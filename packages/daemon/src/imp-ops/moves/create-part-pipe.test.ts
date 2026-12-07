@@ -11,16 +11,35 @@ test('#sendInParts splits the frames into bodies of at most the part size', asyn
     (async function* encodeFrames() {
       yield* new Blob(chunks).stream();
     })(),
-    async (_part, body) => {
-      const bytes = await new Response(body).bytes();
+    (_part, body) => {
+      sizes.push(body.length);
 
-      sizes.push(bytes.length);
+      return Promise.resolve();
     },
     25,
   );
 
   expect(count).toBe(3);
   expect(sizes).toStrictEqual([25, 25, 20]);
+});
+
+test('#sendInParts sends no empty part when the frames end on a part boundary', async () => {
+  const chunks = Array.from({ length: 4 }, (_unused, index) => new Uint8Array(10).fill(index));
+  const sizes: number[] = [];
+
+  const count = await sendInParts(
+    (async function* encodeFrames() {
+      yield* new Blob(chunks).stream();
+    })(),
+    (_part, body) => {
+      sizes.push(body.length);
+
+      return Promise.resolve();
+    },
+    20,
+  );
+
+  expect({ count, sizes }).toStrictEqual({ count: 2, sizes: [20, 20] });
 });
 
 test('#createPartPipe joins the parts back into one stream in order', async () => {
@@ -34,9 +53,7 @@ test('#createPartPipe joins the parts back into one stream in order', async () =
       yield* new Blob(chunks).stream();
     })(),
     async (_part, body) => {
-      const bytes = await new Response(body).bytes();
-
-      await pipe.push(new Blob([bytes]).stream());
+      await pipe.push(body);
     },
     25,
   );
@@ -101,7 +118,7 @@ test('#createPartPipe keeps waiting for the next part until its deadline passes'
     expect(timer.countPending()).toBe(1);
   });
 
-  await pipe.push(new Blob([new Uint8Array([7])]).stream());
+  await pipe.push(new Uint8Array([7]));
 
   pipe.end();
 
@@ -115,7 +132,7 @@ test('#createPartPipe fails the stream and each waiting part with the error it i
 
   const read = new Response(pipe.stream).bytes();
 
-  const pushed = pipe.push(new Blob([new Uint8Array(4)]).stream());
+  const pushed = pipe.push(new Uint8Array(4));
 
   pipe.fail(new Error('the source gave up'));
 

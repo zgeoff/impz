@@ -13,6 +13,7 @@ import { listImageAliases } from '../../platform/db/list-image-aliases';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import { removeImageAlias } from '../../platform/db/remove-image-alias';
+import type { LiveGuard } from '../../platform/db/types';
 import { updateAliasedImageUse } from '../../platform/db/update-aliased-image-use';
 import { updateImageAlias } from '../../platform/db/update-image-alias';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -41,16 +42,22 @@ export type ImageService = ImageAdds &
   ImageBuilds & {
     readonly listImages: () => Promise<ImageRecord[]>;
     readonly readImage: (name: string) => Promise<ImageRecord | undefined>;
-    readonly removeImage: (name: string) => Promise<void>;
+    readonly removeImage: (name: string, guard?: LiveGuard) => Promise<void>;
 
+    // records the image's use as it reads it, so an eviction keeps it for the call that follows
     readonly resolveImage: (name?: string) => Promise<ImageRecord>;
+
+    // reads the image and records no use: the create that follows records it in the transaction
+    // that checks its caller, so a refused create leaves the image as it was
+    readonly resolveCallerImage: (name?: string) => Promise<ImageRecord>;
 
     readonly updateImageAlias: (
       alias: string,
       image: string,
       create?: boolean,
+      guard?: LiveGuard,
     ) => Promise<ImageRecord>;
-    readonly removeImageAlias: (alias: string) => Promise<void>;
+    readonly removeImageAlias: (alias: string, guard?: LiveGuard) => Promise<void>;
 
     // each image name's aliases, sorted; an image with none has no entry
     readonly listImageAliases: (
@@ -64,6 +71,7 @@ export type ImageService = ImageAdds &
       name: string,
       pin: Readonly<{ isPinned: boolean; subject: string }>,
       refPrefix: string | null,
+      guard?: LiveGuard,
     ) => Promise<ImageRecord>;
 
     readonly runImageEviction: () => Promise<void>;
@@ -168,11 +176,20 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     return image ?? updateAliasedImageUse(deps.db, name, clock.now());
   };
 
-  const resolveImage = async (name?: string): Promise<ImageRecord> => {
+  const readImageNamed = async (name: string): Promise<ImageRecord | undefined> => {
+    const image = await readImageByName(deps.db, name);
+
+    return image ?? readImageByAlias(deps.db, name);
+  };
+
+  const resolveImageWith = async (
+    name: string | undefined,
+    readCandidate: (candidate: string) => Promise<ImageRecord | undefined>,
+  ): Promise<ImageRecord> => {
     const names = name === undefined ? [deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE] : [name];
 
     for (const candidate of names) {
-      const image = await resolveImageName(candidate);
+      const image = await readCandidate(candidate);
 
       if (image !== undefined) {
         return image;
@@ -184,8 +201,10 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
 
   // The name goes and the artifact stays while an imp, a pin or another name holds it. A pin that
   // no name is left to unpin would keep the files for good, so it goes with the last name.
-  const removeImageName = (image: ImageRecord): Promise<void> =>
+  const removeImageName = (image: ImageRecord, guard: LiveGuard | undefined): Promise<void> =>
     withImpTransaction(deps.db, async (trx) => {
+      await guard?.(trx);
+
       // an imp or an alias that appears after the first check fails the check again
       const current = await readImageByName(trx, image.name);
 
@@ -231,7 +250,7 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     buildImageFromContext: (...args) => withEviction(() => builds.buildImageFromContext(...args)),
     listImages: () => listImages(deps.db),
     readImage: (name) => readImageByName(deps.db, name),
-    removeImage: async (name) => {
+    removeImage: async (name, guard) => {
       const image = await readImageByName(deps.db, name);
 
       if (image === undefined) {
@@ -240,10 +259,15 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
 
       await requireUnusedImage(deps.db, image);
 
-      await deps.storageGate.join(() => removeImageName(image));
+      await deps.storageGate.join(() => removeImageName(image, guard));
     },
-    updateImagePin: async (name, pin, refPrefix) => {
-      const image = await updateImagePin(deps.db, name, pin, refPrefix);
+    updateImagePin: async (name, pin, refPrefix, guard) => {
+      const image = await updateImagePin(
+        deps.db,
+        name,
+        { ...pin, ...(guard !== undefined && { guard }) },
+        refPrefix,
+      );
 
       if (image !== undefined) {
         return image;
@@ -257,10 +281,12 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
 
       throw buildNotFoundError('image', name);
     },
-    resolveImage,
-    updateImageAlias: async (alias, imageName, create) => {
+    resolveImage: (name) => resolveImageWith(name, resolveImageName),
+    resolveCallerImage: (name) => resolveImageWith(name, readImageNamed),
+    updateImageAlias: async (alias, imageName, create, guard) => {
       const image = await updateImageAlias(deps.db, alias, imageName, {
         ...(create !== undefined && { create }),
+        ...(guard !== undefined && { guard }),
       });
 
       if (image !== undefined) {
@@ -279,8 +305,8 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
         `alias ${alias} is the name of an image; pick another alias`,
       );
     },
-    removeImageAlias: async (alias) => {
-      if (!(await removeImageAlias(deps.db, alias))) {
+    removeImageAlias: async (alias, guard) => {
+      if (!(await removeImageAlias(deps.db, alias, guard))) {
         throw buildNotFoundError('image alias', alias);
       }
     },

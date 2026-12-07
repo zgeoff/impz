@@ -152,7 +152,38 @@ if (isDefinedError(error) && error.code === 'RAM_BUDGET_EXCEEDED') {
 }
 ```
 
-A 401 means the token is wrong.
+An `ORPCError` holds no HTTP status. Read the status of impd's answer with `readErrorStatus(error)`.
+For an error that arrives inside a stream, it returns the status that impd answers for the error's
+code. It returns `undefined` for an error with no status, such as a network failure. A 401 means the
+token is wrong.
+
+```ts
+import { readErrorStatus } from '@impz/client';
+
+if (readErrorStatus(error) === 401) {
+  console.error('the token is wrong');
+}
+```
+
+## Projects and labels
+
+`imps.create` and `imps.fork` take `project` and `labels`. An imp in a project is named
+`project/name` in every call that takes an imp's name, and its URL is its host label,
+`name--project`. A fork takes its source's project and labels unless you name others. `imps.update`
+takes `project`, which `null` clears, and `labels`, which replaces the whole set; a field you leave
+out stays. A name in a project is 3 or more characters with no `--`, and impd refuses a name that is
+taken in the project, or a host label that another imp holds, with `CONFLICT` and no change. The imp
+that `imps.get` returns has `project`, `labels` and `owner` when it has them.
+
+```ts
+const created = await imp.imps.create({ name: 'pr-142', project: 'shop', labels: { tier: 'web' } });
+
+await imp.imps.get({ name: 'shop/pr-142' });
+await imp.imps.update({ name: created.id, labels: { tier: 'db' } });
+```
+
+An older impd drops `project` and `labels` unread, so it creates the imp with no project. Act on an
+imp by its id when two projects can hold the same name.
 
 ## Destroy an imp by its id
 
@@ -185,24 +216,48 @@ To check [imp identity](./imp-identity.md) tokens in a service, import `@impz/cl
 An older impd drops an input field it does not know, and the call succeeds without it. Check its
 features before you send a field that a later impd added:
 
-| Field                                                 | Feature             | Since  |
-| ----------------------------------------------------- | ------------------- | ------ |
-| `grantable` on `tokens.create`                        | `grantableTokens`   | 0.27.0 |
-| `rebind` on `secrets.add` (`replace`)                 | `secretRebind`      | 0.27.0 |
-| `require` on `openExec`                               | `execRequire`       | 0.30.0 |
-| `secretFiles`, `removeSecretFiles` on `system.gc`     | `secretFilesGc`     | 0.31.0 |
-| `id` on `imps.destroy`                                | `destroyIdCheck`    | 6.10.0 |
-| `identity.jwks`, `identity.stageKey`                  | `secretIdentity`    | 6.12.0 |
-| `images.alias`, `images.unalias`                      | `imageAliases`      | 7.8.0  |
-| `generation` on a secret, `staleGrantable` on a token | `secretGenerations` | 8.9.0  |
-| `generation`, and `filter: null`, on `grants.add`     | `secretGenerations` | 8.9.0  |
-| `generations` on `tokens.update`                      | `secretGenerations` | 8.9.0  |
-| `create` on `images.alias`                            | `secretGenerations` | 8.9.0  |
+| Field                                                                        | Feature             | Since  |
+| ---------------------------------------------------------------------------- | ------------------- | ------ |
+| `grantable` on `tokens.create`                                               | `grantableTokens`   | 0.27.0 |
+| `rebind` on `secrets.add` (`replace`)                                        | `secretRebind`      | 0.27.0 |
+| `require` on `openExec`                                                      | `execRequire`       | 0.30.0 |
+| `secretFiles`, `removeSecretFiles` on `system.gc`                            | `secretFilesGc`     | 0.31.0 |
+| `id` on `imps.destroy`                                                       | `destroyIdCheck`    | 6.10.0 |
+| `identity.jwks`, `identity.stageKey`                                         | `secretIdentity`    | 6.12.0 |
+| `images.alias`, `images.unalias`                                             | `imageAliases`      | 7.8.0  |
+| `generation` on a secret, `staleGrantable` on a token                        | `secretGenerations` | 8.9.0  |
+| `generation`, and `filter: null`, on `grants.add`                            | `secretGenerations` | 8.9.0  |
+| `generations` on `tokens.update`                                             | `secretGenerations` | 8.9.0  |
+| `create` on `images.alias`                                                   | `secretGenerations` | 8.9.0  |
+| `grants` on `tokens.create`, and on a token                                  | `tokenGrants`       | 9.0.0  |
+| `hosts.readKey`, `list`, `trust` and `untrust`                               | `hostTrust`         | 9.0.0  |
+| `from` on `moves.receive` and `reissue`, `peer` on `moves.send` and `resume` | `signedMoves`       | 9.0.0  |
+| `project`, `labels` on `imps.create`, `imps.fork`                            | `projects`          | 9.0.0  |
+| `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
 `generation` or `staleGrantable`, so read both as possibly missing. Call `requireFeatures` for
 `secretGenerations` before you send any of them.
+
+An older impd drops `grants` on `tokens.create` unread, so the call fails for want of a `scope`, and
+sends no `grants` on a token. Call `requireFeatures` for `tokenGrants` before you send one, and read
+`grants` on a token as possibly missing. A token made with `grants` has a `scope` and `imps` that
+summarise them: the highest scope, and the name patterns or `null`. Decide from `grants` when a
+token has them, and from `scope` and `imps` otherwise. `isManageOnAll` from `@impz/api` follows that
+rule when you ask whether an identity manages every imp.
+
+An older impd has no `hosts` calls, so each fails as an unknown procedure. Call `requireFeatures`
+for `hostTrust` before you call one.
+
+An older impd drops `from` and `peer` unread, and moves an imp with no signature on its requests.
+Call `requireFeatures` for `signedMoves` before you move an imp, and trust each host on the other
+first ([hosts guide](./hosts.md#trusting-a-host)). An impd with `signedMoves` refuses
+`moves.receive` without `from`, and `moves.send` without `peer`, with `BAD_REQUEST`.
+
+An older impd drops `project` and `labels` unread, so a create or fork makes an imp outside the
+project you named, and an update changes nothing of the two. Call `requireFeatures` for `projects`
+before you send either.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

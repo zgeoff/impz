@@ -5,14 +5,63 @@ list them all, or move one with the commands below.
 
 Each imp host runs its own impd, with its own imps, images, networks, tokens and secrets. The CLI
 saves each host (`impz login`, `impz host ls`, [configuration](./configuration.md#cli)) and calls
-one at a time: the current host, or the one `--host` names. Two commands reach every saved host.
+one host at a time: the current host, or the one `--host` names. Three commands reach more than one.
 `impz new --place` creates an imp on the host that scores the most free RAM, or on the next one when
-that host turns the boot away. `impz ls --all` lists the imps on all of them. `impz move` takes an
-imp from one host to another over the tailnet: a stopped one cold, a sleeping one with its memory.
-[Moves](../architecture/storage/moves.md) covers the stream and the tickets.
+that host turns the boot away. `impz ls --all` lists the imps on all of them. `impz move` calls the
+source and the target in turn, and takes an imp from one host to another over the tailnet: a stopped
+one cold, a sleeping one with its memory. [Moves](../architecture/storage/moves.md) covers the
+stream and the tickets.
 
 Placement and `impz ls --all` run in the CLI, never in impd. Each saved host has its own token, and
 no impd holds another's, so the API of each impd stays one host's. The dashboard shows one host.
+
+## Trusting a host
+
+A host trusts another when it stores the other's public key under a name. Each host holds its own
+trust list. Trust moves nothing by itself. A move needs each of its two hosts to trust the other,
+because the source signs each request to the target, and the target signs each answer.
+
+Each impd makes an Ed25519 key of its own at its first start, in `<data>/identity/host-key.pem`. The
+key is not the credential broker's key. `impz host key` prints its public half as a JWK, whose `kid`
+is the host's issuer, `host:` and the host ID.
+
+To make `big-box` trust `small`, move small's key document to big-box yourself, then compare:
+
+```sh
+impz --host small host key | impz --host big-box host trust small --key -
+```
+
+`impz host trust` prints the issuer and the thumbprint on stderr before it calls impd, from the
+document it is about to send. Read both on small with `impz --host small host key`, which prints
+them on stderr too. The thumbprint (RFC 7638, SHA-256) covers the key and not the `kid`, so compare
+the issuer as well. The CLI never fetches a key from a peer, so `host trust` sends no saved token to
+another host.
+
+| Command                               | What it does                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| `impz host key`                       | Prints this host's key document; `--json` adds the issuer and thumbprint |
+| `impz host trust <name> --key <file>` | Trusts the key in the file, or in stdin for `-`, under `<name>`          |
+| `impz host untrust <name>`            | Removes the host                                                         |
+| `impz host trusted`                   | Lists each trusted host with the thumbprint of its key                   |
+
+- A name is 1 to 63 characters of lowercase letters, digits, `.`, `_` and `-`.
+- Trusting the same name and key again changes nothing. A name that holds another key, or an issuer
+  that another name holds, fails with `CONFLICT`: untrust first. A key rotation is not built yet.
+- A host refuses to trust its own key.
+- A key document has exactly `kty`, `crv`, `x`, `alg`, `use` and `kid`. A private `d`, another
+  member, another key type, or an `x` that is not the unpadded base64url of 32 bytes is refused.
+- `trust` and `untrust` need a `manage` token with no imp patterns, and leave a row in the API audit
+  log: `trust` records the name and the issuer, and `untrust` the name. `host trusted` needs `read`
+  on the host, and `host key` any token.
+- An impd upgraded from a release that let one key stand under several issuers removes those trust
+  rows when it starts, since an issuer must name one host. Trust each such host again.
+- A restore onto a new host brings no trust. The new host has a new ID and a new key, so every peer
+  has to trust it again, and it has to trust each peer.
+- A restore of the database onto the same host brings back the trust list as of the copy
+  ([operations](./operations.md#restore)).
+
+The commands need an impd with the `hostTrust` feature, and a move needs `signedMoves` on both
+hosts.
 
 ## Placement
 
@@ -133,9 +182,13 @@ impz move dev big-box --stop     # stop it first if it runs or sleeps, ending it
 impz --host small move dev big-box   # from a host other than the current one
 ```
 
-The CLI needs a saved host on both sides: a `manage` token for the imp on the source, and a `manage`
-token with no imp patterns on the target, since a receive takes in an image and grants. A move goes
-in four steps:
+Before it calls any host, `impz move` checks that each host trusts the other, and prints the
+`impz host trust` commands for each missing side, and `impz host untrust` first for a host that
+holds another key under the other's issuer. The check asks each host whether it trusts the other's
+key, so the token that may move the one imp is enough for it. Trust each host once, as
+[Trusting a host](#trusting-a-host) says. The CLI needs a saved host on both sides: a `manage` token
+for the imp on the source, and a `manage` token with no imp patterns on the target, since a receive
+takes in an image and grants. A move goes in four steps:
 
 1. The source marks the imp `sending` and counts its data.
 2. The target checks that it has no imp with the same host label and room for twice the data, then
@@ -251,8 +304,9 @@ minutes ([per-imp names](./tailscale.md#what-impd-does)).
 
 ### Tickets
 
-A ticket is the target's one-time secret for the one move: it names the imp and its byte count, and
-it travels in the `Authorization` header, never the URL. Its lifetime:
+A ticket is the target's one-time secret for the one move. It names the imp, its project and its
+byte count, and the one host that may use it. It travels in the `Imp-Move-Ticket` header, never the
+URL, and the source's key signs each request that carries it. Its lifetime:
 
 | Use            | Good for                                                                                |
 | -------------- | --------------------------------------------------------------------------------------- |

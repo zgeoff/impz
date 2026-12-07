@@ -275,7 +275,6 @@ test('#toCallerError gives an event’s reader a LEASED error with counts only',
 
   expect(toCallerError(error, null)).toMatchObject({
     code: 'LEASED',
-    status: 409,
     data: { leases: [], otherCount: 1 },
   });
 });
@@ -304,7 +303,6 @@ test('#toCallerError adds the caller’s own leases to a LEASED error that left 
 
   expect(shown).toMatchObject({
     code: 'LEASED',
-    status: 409,
     message: error.message,
     data: {
       leases: [

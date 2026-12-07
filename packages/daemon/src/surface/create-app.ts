@@ -1,7 +1,6 @@
 import { BUILD_CONTEXT_PATH, MCP_PATH } from '@impz/api';
 import { ORPCError, onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
-import { StrictGetMethodPlugin } from '@orpc/server/plugins';
 import { Elysia } from 'elysia';
 import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
@@ -21,12 +20,14 @@ import { createExecSockets } from './create-exec-sockets';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { createTunnelSocketRoute } from './create-tunnel-socket-route';
+import { ERROR_STATUS_MAP } from './error-status-map';
 import { createReadTicketHolder } from './exec/create-read-ticket-holder';
 import { createExecTickets, isCallerLive } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import type { PublicMcpTransport } from './oauth/public-listener';
+import { withInternalErrors } from './with-internal-errors';
 import { withRetryAfter } from './with-retry-after';
 
 // Bun pings an idle exec socket and closes it when no answer comes, so a
@@ -88,19 +89,29 @@ export function createApp(deps: AppDeps) {
       getImpdLogger('api').error('rpc failed: {failure}', { failure });
     });
 
-  const handler = new RPCHandler(createRouter({ ...deps, execTickets }), {
-    // A GET is what a link or an <img> on any page can make the browser send.
-    plugins: [new StrictGetMethodPlugin()],
+  const router = createRouter({ ...deps, execTickets });
+
+  const handler = new RPCHandler(router, {
+    errorStatusMap: { ...ERROR_STATUS_MAP },
 
     // A silent event stream sends a comment this often, far inside the 360 s
     // that Bun's fetch waits for a byte.
-    eventIteratorKeepAliveInterval: EVENT_KEEPALIVE_MS,
+    toFetchResponse: { eventStream: { keepAlive: { interval: EVENT_KEEPALIVE_MS } } },
     interceptors: [
       onError((failure) => {
         if (!(failure instanceof ORPCError)) {
           logRpcFailure(failure);
         }
       }),
+    ],
+    clientInterceptors: [
+      (call) =>
+        withInternalErrors(
+          () => call.next(),
+          (failure) => {
+            logRpcFailure(failure);
+          },
+        ),
     ],
   });
 
@@ -271,6 +282,7 @@ export function createApp(deps: AppDeps) {
 
   return {
     app,
+    router,
     publicMcp,
 
     closeExecSessions: () => {

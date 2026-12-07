@@ -5,49 +5,60 @@ a host. Find the command in the table, then run it, or open its topic's guide. A
 impz's output follows [JSON output](#json-output). impz saves the hosts it logs in to, each with its
 token; pick one with `--host` or `impz host use`. To run impz from the repo, use `scripts/impz`.
 
-| Command                                    | What it does                                                                              |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `new [name]`                               | create and boot an imp (`--image`, `--cpus`, `--memory`, `--disk`)                        |
-| `ls`, `info`                               | list imps; show RAM use and the budget                                                    |
-| `explain <name>`                           | show how the imp's last boot went, and what its checkpoints keep (`--json`)               |
-| `exec <name> -- cmd`                       | run a command (`-t` for a terminal)                                                       |
-| `console <name>`                           | open a shell in a session that outlives the terminal                                      |
-| `sessions <name>`, `attach <name>`         | list sessions; attach to one from any machine                                             |
-| `service add`, `ls`, `restart`, `rm`       | manage the processes an imp keeps running                                                 |
-| `logs <name> [service]`                    | print a service's log (`-f` to follow)                                                    |
-| `checkpoint`, `checkpoints`, `restore`     | save, list, pin and roll back disk states                                                 |
-| `fork <source> <name>`                     | copy an imp's disk, or a checkpoint (`--from`)                                            |
-| `move <name> <host>`                       | move an imp to another saved host (`--stop` for a cold move)                              |
-| `disk resize <name> <size>`                | grow an imp's disk; the guest grows into it                                               |
-| `gc [--dry-run]`                           | remove what a crash left; `--orphans` also deletes storage that no database row refers to |
-| `db copy [name]`                           | copy impd's database while it runs, under its data directory                              |
-| `backup run`, `ls`, `restore`, `check`     | back imps up off the host and restore them                                                |
-| `sleep`, `wake`, `hold <name> <time>`      | sleep by hand; keep an imp awake for a while                                              |
-| `start`, `stop`, `rm`                      | boot cold, shut down, destroy                                                             |
-| `set <name>`, `top`                        | change CPU limit, weight, vCPUs; watch resource use                                       |
-| `url <name>`                               | print the imp's local and tailnet URLs, and its own tailnet name                          |
-| `proxy <name> <port>...`                   | reach ports in the imp from this machine (`--reverse` the other way)                      |
-| `cp <src> <dest>`                          | copy files and directories into or out of an imp                                          |
-| `policy <name> [open\|public\|box\|none]`  | show or set what the imp may reach (`--allow` for box)                                    |
-| `net create`, `ls`, `rm`, `join`, `leave`  | private networks between imps (`impz new --net`)                                          |
-| `expose <name>`, `unexpose <name>`         | serve the imp to the internet on your domain (`--auth token\|basic`)                      |
-| `image build`, `builds`, `add`, `ls`, `rm` | manage images, and list the builds that run now                                           |
-| `template create`, `ls`, `rm`              | make an image from an imp's disk, to create imps from                                     |
-| `secret add`, `ls`, `refresh`, `rm`        | keep API credentials in impd, never in a guest; renew OAuth and GitHub App tokens         |
-| `identity jwks`, `identity key stage`      | show the keys that verify imp identity tokens, and change the key                         |
-| `grant`, `revoke`, `grants`, `audit`       | let an imp use a token through the host-side broker                                       |
-| `events [name]`                            | follow impd's events as JSON lines                                                        |
-| `mcp --prefix <p>`                         | serve imps to a coding agent as MCP tools over stdio                                      |
-| `oauth client`, `grant`, `passkey`         | manage the clients that may sign in, their grants, and passkeys                           |
-| `bench`                                    | time create, wake and restore on this host ([benchmarks](./bench.md))                     |
-| `token new`, `ls`, `rm`, `key`, `whoami`   | scoped API tokens and their SSH keys, limited to some imps if you like                    |
-| `login <url>`, `host ls`, `use`, `rm`      | save impd hosts and their tokens; pick one (`--host`); `hosts` is short for `host ls`     |
-| `completion bash\|zsh\|fish`               | print the shell completion script                                                         |
+| Command                                    | What it does                                                                                                         |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `new [name]`                               | create and boot an imp (`--image`, `--cpus`, `--memory`, `--disk`)                                                   |
+| `ls`, `info`                               | list imps; show RAM use and the budget                                                                               |
+| `explain <name>`                           | show how the imp's last boot went, and what its checkpoints keep (`--json`)                                          |
+| `exec <name> -- cmd`                       | run a command (`-t` for a terminal)                                                                                  |
+| `console <name>`                           | open a shell in a session that outlives the terminal                                                                 |
+| `sessions <name>`, `attach <name>`         | list sessions; attach to one from any machine                                                                        |
+| `service add`, `ls`, `restart`, `rm`       | manage the processes an imp keeps running                                                                            |
+| `logs <name> [service]`                    | print a service's log (`-f` to follow)                                                                               |
+| `checkpoint`, `checkpoints`, `restore`     | save, list, pin and roll back disk states                                                                            |
+| `fork <source> <name>`                     | copy an imp's disk, or a checkpoint (`--from`)                                                                       |
+| `move <name> <host>`                       | move an imp to another saved host (`--stop` for a cold move)                                                         |
+| `disk resize <name> <size>`                | grow an imp's disk; the guest grows into it                                                                          |
+| `gc [--dry-run]`                           | remove what a crash left; `--orphans` also deletes storage that no database row refers to                            |
+| `db copy [name]`                           | copy impd's database while it runs, under its data directory                                                         |
+| `backup run`, `ls`, `restore`, `check`     | back imps up off the host and restore them                                                                           |
+| `sleep`, `wake`, `hold <name> <time>`      | sleep by hand; keep an imp awake for a while                                                                         |
+| `start`, `stop`, `rm`                      | boot cold, shut down, destroy                                                                                        |
+| `set <name>`, `top`                        | change CPU limit, weight, vCPUs, port, project, labels; watch resource use                                           |
+| `url <name>`                               | print the imp's local and tailnet URLs, and its own tailnet name                                                     |
+| `proxy <name> <port>...`                   | reach ports in the imp from this machine (`--reverse` the other way)                                                 |
+| `cp <src> <dest>`                          | copy files and directories into or out of an imp                                                                     |
+| `policy <name> [open\|public\|box\|none]`  | show or set what the imp may reach (`--allow` for box)                                                               |
+| `net create`, `ls`, `rm`, `join`, `leave`  | private networks between imps (`impz new --net`)                                                                     |
+| `expose <name>`, `unexpose <name>`         | serve the imp to the internet on your domain (`--auth token\|basic`)                                                 |
+| `image build`, `builds`, `add`, `ls`, `rm` | manage images, and list the builds that run now                                                                      |
+| `template create`, `ls`, `rm`              | make an image from an imp's disk, to create imps from                                                                |
+| `secret add`, `ls`, `refresh`, `rm`        | keep API credentials in impd, never in a guest; renew OAuth and GitHub App tokens                                    |
+| `identity jwks`, `identity key stage`      | show the keys that verify imp identity tokens, and change the key                                                    |
+| `grant`, `revoke`, `grants`, `audit`       | let an imp use a token through the host-side broker                                                                  |
+| `events [name]`                            | follow impd's events as JSON lines                                                                                   |
+| `mcp --prefix <p>`                         | serve imps to a coding agent as MCP tools over stdio                                                                 |
+| `oauth client`, `grant`, `passkey`         | manage the clients that may sign in, their grants, and passkeys                                                      |
+| `bench`                                    | time create, wake and restore on this host ([benchmarks](./bench.md))                                                |
+| `token new`, `ls`, `rm`, `key`, `whoami`   | scoped API tokens and their SSH keys, limited by grants if you like                                                  |
+| `login <url>`, `host ls`, `use`, `rm`      | save impd hosts and their tokens; pick one (`--host`); `hosts` is short for `host ls`                                |
+| `host key`, `trust`, `untrust`, `trusted`  | print this host's key; trust, untrust and list the hosts that this host trusts ([trust](./hosts.md#trusting-a-host)) |
+| `completion bash\|zsh\|fish`               | print the shell completion script                                                                                    |
 
 For the flags and rules missing from the table, read each topic's own guide beside this one:
 [copying files](./cp.md), [services](./services.md), [session logs](./session-logs.md),
 [networks](./networks.md), [images](./images.md), [templates](./templates.md),
 [backups](./backups.md), [hosts and moves](./hosts.md), [events](./events.md) and [MCP](./mcp.md).
+
+`impz new` and `impz fork` take `--project <name>` and a repeatable `--label key=value`. An imp in a
+project is named `project/name` in every command, `impz ls` and `impz info` show it that way, and
+its URL is its host label, `name--project`. A fork keeps its source's project and labels unless you
+name others. `impz set` takes `--project <name>` to move an imp, `--no-project` to take it out of
+its project, and `--label key=value` to give it a new set of labels: the labels you give replace
+every label it has. When the imp is public and impd cannot write the DNS record of its new URL yet,
+`impz set` warns and exits 0, and impd tries again every 10 minutes. A name in a project is 3 or
+more characters with no `--`. Each of these refuses against an impd from before projects, which
+would drop them, and changes nothing. `impz new --place` skips such a host.
 
 `impz new` takes `--memory` and `--disk`, each in MiB or with a unit (`512m`, `2g`, `1t`). A disk is
 32 GiB by default. `impz new` and `impz set` take `--cpu-limit` and `--cpu-weight`
@@ -65,9 +76,10 @@ missing or unreadable. Read the
 [artifacts doc](../architecture/storage/artifacts.md#checking-the-files) for what it checks.
 
 To find out why an imp's last boot was cold or restored, run `impz explain <name>`. It prints one
-fact per line: the imp's name and state, and whether the last boot restored the imp's memory or was
-cold, with the reason. A sleeping imp still shows its last boot, and a `next boot` line when its
-next wake will be cold. `--json` prints the same facts as one object.
+fact per line: the imp's name, its project, owner and labels when it has them, its state, and
+whether the last boot restored the imp's memory or was cold, with the reason. A sleeping imp still
+shows its last boot, and a `next boot` line when its next wake will be cold. `--json` prints the
+same facts as one object.
 
 When a wake could not use the saved memory, `impz explain` also prints the fallback: the reason's
 code (`none`, `incompatible`, `no-room`, `load-failed` or `wrong-guest`), its detail, when it
@@ -87,8 +99,9 @@ until the host operator releases it with `checkpoints.unpinKept`
 Every command except `impz exec`, `impz console` and `impz attach` exits 0 on success and 1 when
 impd refuses the call. It exits 2 for a usage error: an unknown command or flag, a missing argument,
 a bad size, a relative `image build --on-host` path, an `IMP_URL` that is not an http URL, or an
-unknown `--host`. `impz exec`, `impz console` and `impz attach` exit with the command's own code, or
-with 128 + n when signal n ended it. They also set these codes themselves:
+unknown `--host`. `impz ls --all` also exits 3 when only some hosts answered
+([hosts](./hosts.md#one-view)). `impz exec`, `impz console` and `impz attach` exit with the
+command's own code, or with 128 + n when signal n ended it. They also set these codes themselves:
 
 | Code | When                                                                                  |
 | ---- | ------------------------------------------------------------------------------------- |

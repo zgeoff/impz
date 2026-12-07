@@ -3,7 +3,6 @@ import { linkSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildStubWideDir } from '../../test-utils/vm/build-stub-wide-dir';
 import { countTreeBytes } from './count-tree-bytes';
 
 async function setupTest() {
@@ -59,18 +58,6 @@ test('it never counts the target of a symlink', async () => {
   symlinkSync(outside, join(ctx.directoryPath, 'tree', 'elsewhere'));
 
   expect(countTreeBytes(join(ctx.directoryPath, 'tree'))).resolves.toBe(0);
-});
-
-test('it counts a tree with 700,000 sibling directories', async () => {
-  const ctx = await setupTest();
-
-  writeFileSync(join(ctx.directoryPath, 'hostname'), 'v'.repeat(20_000));
-
-  const wide = buildStubWideDir(ctx.directoryPath, 700_000);
-
-  expect(countTreeBytes(ctx.directoryPath, { readDir: wide.readDir })).resolves.toBe(
-    statSync(join(ctx.directoryPath, 'hostname')).blocks * 512 - 512,
-  );
 });
 
 test('it counts a tree that does not exist yet as 0', async () => {

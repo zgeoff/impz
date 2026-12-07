@@ -72,13 +72,61 @@ A template's ref holds the name of the imp it was copied from, which can be an i
 token's patterns: the owner shares that imp's disk with every token that may create when they make
 the template.
 
+## Grants
+
+A token can hold several grants instead of one scope and one set of imp patterns. A grant is a scope
+and the imps it reaches: every imp (`all`), or the imps that match every dimension of a selector. A
+selector can list projects, labels, name patterns and owners. The token may do what any one of its
+grants allows.
+
+```sh
+impz token new ci --grant exec:project=shop,label=tier=web
+impz token new ci --grant read:all --grant exec:project=shop --grant 'manage:name=pr-*'
+```
+
+A grant is `<scope>:<selector>`. The selector is `all`, or a comma list of:
+
+| Entry                 | The imp must be                                          |
+| --------------------- | -------------------------------------------------------- |
+| `project=<name>`      | in that project; `project=-` is an imp with no project   |
+| `label=<key>=<value>` | labelled with that pair; give one entry per pair         |
+| `name=<glob>`         | named by the pattern, with `*` for any run of characters |
+| `owner=<iss>\|<sub>`  | owned by that principal                                  |
+
+Repeat `project`, `name` or `owner` to list more than one value: the imp may match any of them. An
+imp must match every dimension that the selector lists. A selector with `name` and no `project`
+reaches only imps with no project.
+
+A token holds at most 32 grants, and a selector lists at most 32 entries of each kind. `--grant`
+replaces `--scope` and `--imps`, and `impz token new` refuses both together. A token never holds a
+`self` grant, which only an imp holds.
+
+You can make a token only with grants that one of your own grants covers. One of your grants covers
+a new grant when its scope is at or above the new grant's scope, and either it is on `all`, or the
+new grant keeps every dimension that yours lists and gives each one only values that yours lists.
+The new grant may add dimensions of its own, which narrows it further. For example,
+`exec:project=shop` covers `exec:project=shop,name=pr-*`, but not `exec:name=pr-*` or
+`exec:project=shop,project=blog`. Otherwise `tokens.create` fails with `FORBIDDEN`. Only a `manage`
+grant on `all` manages tokens, so only the root token and tokens with `manage` on `all` make tokens.
+
+A token made with grants still shows `scope` and `imps` in `impz token ls --json`: its highest
+scope, and its name patterns, or `null` when a grant is on `all`. They summarise the grants for a
+client from before grants. impd decides access from the grants alone. A token made before grants has
+no `grants` of its own, and holds the one grant that its scope and imps make.
+
+`--grantable` and `--image-ref-prefix` need a token with a `manage` grant and no grant on `all`.
+
+`impz token ls` and `impz token whoami` print each grant in the same spelling. The dashboard's
+Tokens page adds a grant row with **Add grant**: the scope and imps fields stay the first grant.
+
 ## Manage tokens
 
-Only a `manage` token with no patterns manages tokens.
+Only a token with a `manage` grant on every imp manages tokens, which a `manage` token with no
+patterns has.
 
 ```sh
 impz token new ci --scope exec --imps 'dev-*'   # prints the secret once, on stdout
-impz token ls                                   # names, scopes, imps, grantable secrets, SSH keys
+impz token ls                                   # names, scopes, imps, grants, grantable secrets, SSH keys
 impz token whoami                               # who impd takes this CLI for
 impz token set agent --grantable 'gh,npm'       # change the secrets it may grant
 impz token set tansy --image-ref-prefix ghcr.io/zgeoff/tansy-   # let it add its images
@@ -95,6 +143,11 @@ new token once, with a copy button.
 Removing a token ends what it opened at once: its dashboard sessions, its event streams, its open
 `/exec` and `/tunnel` sockets (close code 1008), the SSH logins made with its keys, and exec tickets
 it asked for that are not used yet.
+
+A call that is already waiting when you remove its token, such as a stop queued behind another call
+on the same imp, fails with `UNAUTHORIZED` and changes nothing. A call whose token expires while it
+waits fails with `FORBIDDEN`. A call that has already started its work, such as an image pull, runs
+to its end. The root token and a tailnet caller have nothing to remove, so their calls still run.
 
 ## Granting secrets
 
@@ -300,8 +353,8 @@ IMP_TAILNET_IDENTITIES='[
 | `tag:<tag>`    | a tagged node with that tag; a tagged node matches by tags only |
 | `*`            | any tailnet peer                                                |
 
-The identity is named by the user's login, or by the node's name for a tagged node. impd keeps each
-whois answer for a minute.
+impd shows the identity by the user's login, or by the node's name for a tagged node, which has no
+login. impd keeps each whois answer for a minute.
 
 The address must be the client's own:
 

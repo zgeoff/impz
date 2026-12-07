@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
+import { readErrorStatus } from '@impz/client';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -1688,9 +1689,10 @@ test('it refuses a base image with ONBUILD triggers once the builder has it', as
 
   expect(failure).toMatchObject({
     code: 'BAD_REQUEST',
-    status: 400,
     message: 'FROM base.test/onbuild:1 has ONBUILD triggers, which impd refuses',
   });
+
+  expect(readErrorStatus(failure)).toBe(400);
 
   expect(calls).toStrictEqual([
     'info --format {{.ServerVersion}}',
@@ -2540,10 +2542,10 @@ test('it fails a build with 502 before the builder builds it when the frontend p
 
   expect(failure).toMatchObject({
     code: 'BAD_GATEWAY',
-    status: 502,
     message: `the Dockerfile frontend ${DOCKERFILE_FRONTEND}: the pull failed: no route to host`,
   });
 
+  expect(readErrorStatus(failure)).toBe(502);
   expect(builder.builtDockerfiles).toStrictEqual([]);
 });
 
@@ -2577,10 +2579,10 @@ test('it ends a build that fails after the builder built it with an internal err
 
   expect(failure).toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
-    status: 500,
     message: 'docker create in the builder: no space left on device',
   });
 
+  expect(readErrorStatus(failure)).toBe(500);
   expect(uploads).toStrictEqual([]);
 });
 

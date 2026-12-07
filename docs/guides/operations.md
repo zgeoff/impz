@@ -38,6 +38,11 @@ accepts that major. A client accepts only an impd of its own major version
 ([breaking changes](../runbooks/releasing.md#breaking-changes)), so an older client refuses the new
 impd.
 
+Release 9.0.0 changes the wire format of every RPC call, so a client of 9 cannot call an impd of 8
+either. Upgrade a host's impd together with the clients that drive it: the CLI, the MCP server and
+the Pulumi provider. Two hosts speak the same format to each other during a move, so upgrade every
+host to 9 before you move an imp between hosts.
+
 Take `upgrade.sh` from the new image, not from the release the host runs, with the `lib/host-env.sh`
 beside it that it sources. A host that runs under Docker needs the new image's `upgrade.sh`, because
 the `upgrade.sh` of the release it runs cannot move it to Podman. Each release's `upgrade.sh` moves
@@ -338,6 +343,9 @@ What the restored database means at start:
   works again, so delete it once more. The SSH keys bound to tokens follow their tokens. The root
   token in `<data>/token` and the keys in `authorized_keys` are files, which a restore does not
   change.
+- **Trusted hosts** are as they were at the copy, as the tokens are. A host untrusted later is
+  trusted again. After a restore, run `impz host trusted`, and untrust each host that should stay
+  removed. impd's own host key is a file in `<data>/identity`, which a restore does not change.
 - **Secrets and grants** are as they were at the copy. The value of a secret added later is kept
   aside at start, and the secret is gone until you add it again (see the caution above). A secret
   deleted later is back as a row with no value: re-add it with `impz secret add <name> --replace`,

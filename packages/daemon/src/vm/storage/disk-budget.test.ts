@@ -40,7 +40,6 @@ test('it refuses a write that would leave less than the reserve', () => {
 
   expect(budget.requireRoom(4 * 1024 ** 3)).rejects.toMatchObject({
     code: 'DISK_FULL',
-    status: 507,
     message:
       'not enough free disk: 8.0 GiB free, 4.0 GiB wanted, and 5.0 GiB is held in reserve (IMP_DISK_RESERVE_GIB)',
     data: {

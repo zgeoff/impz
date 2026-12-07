@@ -49,6 +49,7 @@ test('it builds a default system info', () => {
     https: null,
     features: {
       sessionOffsets: true,
+      signedMoves: true,
       leases: true,
       grantableTokens: true,
       secretRebind: true,
@@ -78,7 +79,10 @@ test('it builds a default system info', () => {
       eventCursor: true,
       secretGenerations: true,
       githubAppSecrets: true,
+      projects: true,
       secretIdentity: true,
+      tokenGrants: true,
+      hostTrust: true,
     },
   });
 
@@ -141,6 +145,7 @@ test('it applies overrides on top of the defaults', () => {
     https: null,
     features: {
       sessionOffsets: true,
+      signedMoves: true,
       leases: true,
       grantableTokens: true,
       secretRebind: true,
@@ -170,7 +175,10 @@ test('it applies overrides on top of the defaults', () => {
       eventCursor: true,
       secretGenerations: true,
       githubAppSecrets: true,
+      projects: true,
       secretIdentity: true,
+      tokenGrants: true,
+      hostTrust: true,
     },
   });
 });

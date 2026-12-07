@@ -236,6 +236,7 @@ export interface MoveSends {
   halted: Generated<number>;
   imp_id: string;
   mode: Generated<"files" | "zfs">;
+  peer_issuer: string | null;
   peer_url: string | null;
   receipt: string | null;
   step: Generated<MoveSendStep>;
@@ -252,6 +253,8 @@ export interface MoveTickets {
   imp_id: string | null;
   issued_at: number;
   name: string;
+  peer_issuer: string | null;
+  project: string | null;
   receipt: string | null;
   secret_sha256: string;
   slot: number | null;
@@ -425,6 +428,12 @@ export interface OperationSteps {
   undone_at: number | null;
 }
 
+export interface PeerNonces {
+  expires_at: number;
+  issuer: string;
+  nonce: string;
+}
+
 export interface Reconcilers {
   at: number;
   consecutive_errors: number;
@@ -475,6 +484,7 @@ export interface SlotLeases {
 export interface Tokens {
   created_at: number;
   grantable: Generated<string>;
+  grants: string | null;
   id: string;
   image_ref_prefix: string | null;
   imps: string | null;
@@ -490,6 +500,14 @@ export interface TokenSshKeys {
   id: string;
   public_key: string;
   token_id: string;
+}
+
+export interface TrustedIssuers {
+  created_at: number;
+  issuer: string;
+  keys: string;
+  kind: string;
+  name: string;
 }
 
 export interface User {
@@ -549,6 +567,7 @@ export interface DB {
   oauthResource: OauthResource;
   operation_steps: OperationSteps;
   operations: Operations;
+  peer_nonces: PeerNonces;
   reconcilers: Reconcilers;
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;
@@ -556,6 +575,7 @@ export interface DB {
   slot_leases: SlotLeases;
   token_ssh_keys: TokenSshKeys;
   tokens: Tokens;
+  trusted_issuers: TrustedIssuers;
   user: User;
   verification: Verification;
 }

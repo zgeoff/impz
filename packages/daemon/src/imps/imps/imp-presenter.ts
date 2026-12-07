@@ -67,6 +67,14 @@ export function createImpPresenter(
       api.project = imp.project;
     }
 
+    if (Object.keys(imp.labels).length > 0) {
+      api.labels = imp.labels;
+    }
+
+    if (imp.owner !== null) {
+      api.owner = imp.owner;
+    }
+
     if (imp.maxMemoryMib > imp.memoryMib) {
       api.maxMemoryMib = imp.maxMemoryMib;
     }
@@ -202,7 +210,7 @@ export function createImpPresenter(
     readUrls: async (imp) => {
       const local = buildLocalUrl(imp);
       const https = buildHttpsUrl(imp, context.config.https);
-      const service = context.readServiceUrl(imp.id);
+      const service = context.readServiceUrl(imp);
       const publicUrl = buildPublicUrl(imp, context.config.https);
 
       if (!context.config.tailscaleEnabled) {

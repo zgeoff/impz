@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { Imp } from '@impz/api';
 import { formatNote } from './format-note';
 
@@ -6,7 +7,7 @@ export function formatImpInfo(imp: Imp): string {
   const note = formatNote(imp);
 
   const lines = [
-    ['name', imp.name],
+    ['name', formatImpRef(imp)],
     ['state', imp.state],
     ['image', imp.image],
     ['ip', imp.ip],

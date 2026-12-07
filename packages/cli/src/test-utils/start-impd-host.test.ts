@@ -29,7 +29,10 @@ test('it refuses a token other than its root token', async () => {
 
   const reading = createImpClient({ url: host.url, token: 'other-token' }).system.info();
 
-  expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  expect(reading).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+    cause: { response: { status: 401 } },
+  });
 });
 
 test('it boots impd on the settings it is given', async () => {

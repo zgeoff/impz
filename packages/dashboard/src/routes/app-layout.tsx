@@ -1,3 +1,4 @@
+import { isManageOnAll } from '@impz/api';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, Outlet, useNavigate } from '@tanstack/react-router';
 import { Button } from '../button/button';
@@ -13,7 +14,7 @@ export function AppLayout() {
   const queryClient = useQueryClient();
   const impd = useImpd();
   const identity = useQuery({ ...impd.query.tokens.whoami.queryOptions(), ...SLOW });
-  const managesHost = identity.data?.scope === 'manage' && identity.data.imps === null;
+  const managesHost = identity.data !== undefined && isManageOnAll(identity.data);
   const info = useQuery({ ...impd.query.system.info.queryOptions(), ...LIVE });
   const rebootReason = info.data?.rebootReason ?? null;
 
@@ -41,6 +42,9 @@ export function AppLayout() {
         </Link>
         <Link to="/ram" activeProps={{ className: styles['active'] }}>
           RAM
+        </Link>
+        <Link to="/calls" activeProps={{ className: styles['active'] }}>
+          Calls
         </Link>
         {managesHost && (
           <Link to="/tokens" activeProps={{ className: styles['active'] }}>

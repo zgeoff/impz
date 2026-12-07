@@ -1,4 +1,13 @@
-import { EGRESS_MODE_TRAITS, hasScope, isGrantMatching, isImpAllowed } from '@impz/api';
+import {
+  EGRESS_MODE_TRAITS,
+  formatHostLabel,
+  formatImpRef,
+  hasScope,
+  isGrantMatching,
+  isImpAllowed,
+  isManageOnAll,
+  parseImpRef,
+} from '@impz/api';
 import type { EgressMode, Identity, Image, SystemInfo } from '@impz/api';
 import { ORPCError, findMissingFeatures } from '@impz/client';
 import type { ImpClient } from '../config/create-imp-client';
@@ -7,6 +16,10 @@ import type { HostAnswer } from './run-on-hosts';
 
 export interface PlaceRequest {
   readonly name: string | null;
+
+  // where the new imp sits; the name is free, and a grant covers it, per project
+  readonly project: string | null;
+  readonly labels: Readonly<Record<string, string>>;
   readonly image: string | null;
   readonly memoryMib: number | null;
   readonly cpuLimit: number | null;
@@ -58,7 +71,7 @@ export async function readHostProbe(
     info,
     identity,
     images: collectImageNames(images),
-    imps: imps.map((imp) => imp.name),
+    imps: imps.map((imp) => formatImpRef(imp)),
     networks: networks.map((network) => network.name),
   };
 }
@@ -76,11 +89,15 @@ export function buildRanking(
       continue;
     }
 
-    if (request.name !== null && answer.value.imps.includes(request.name)) {
-      throw new Error(`${request.name} exists on ${answer.host} already; pick another name`);
+    const ref =
+      request.name === null ? null : formatImpRef({ project: request.project, name: request.name });
+
+    if (ref !== null && answer.value.imps.includes(ref)) {
+      throw new Error(`${ref} exists on ${answer.host} already; pick another name`);
     }
 
-    const reason = findRefusal(answer.value, request);
+    const reason =
+      findHostLabelRefusal(answer.value, request) ?? findRefusal(answer.value, request);
 
     if (reason === null) {
       ranked.push({ host: answer.host, freeMib: getFreeMib(answer.value.info) });
@@ -118,6 +135,24 @@ export async function createPlaced<T>(
   throw new Error('every host that could take the imp turned it away for RAM');
 }
 
+// Another imp that holds the host label the new imp would take fails the create, so this host
+// cannot take it, though another can.
+function findHostLabelRefusal(probe: HostProbe, request: PlaceRequest): string | null {
+  if (request.name === null) {
+    return null;
+  }
+
+  const label = formatHostLabel({ project: request.project, name: request.name });
+
+  const holder = probe.imps.find((ref) => {
+    const parsed = parseImpRef(ref);
+
+    return parsed?.kind === 'name' && formatHostLabel(parsed) === label;
+  });
+
+  return holder === undefined ? null : `imp ${holder} already holds the host name ${label}`;
+}
+
 function findRefusal(probe: HostProbe, request: PlaceRequest): string | null {
   const info = probe.info;
 
@@ -126,6 +161,7 @@ function findRefusal(probe: HostProbe, request: PlaceRequest): string | null {
   }
 
   return (
+    findProjectRefusal(info, request) ??
     findTokenRefusal(probe.identity, request) ??
     findRamRefusal(info.ramBudgetMib, request.memoryMib ?? info.defaults.memoryMib) ??
     (info.storage.isLow ? 'its storage is low' : null) ??
@@ -137,6 +173,10 @@ function findRefusal(probe: HostProbe, request: PlaceRequest): string | null {
 }
 
 function findTokenRefusal(identity: Identity, request: PlaceRequest): string | null {
+  if (isManageOnAll(identity)) {
+    return null;
+  }
+
   if (identity.grants !== undefined) {
     return findGrantRefusal(identity, identity.grants, request);
   }
@@ -163,7 +203,15 @@ function findTokenRefusal(identity: Identity, request: PlaceRequest): string | n
     : `its token may not touch ${request.name} (${identity.imps.join(', ')})`;
 }
 
-// A new imp has its name, no project, no owner and no labels.
+function findProjectRefusal(info: SystemInfo, request: PlaceRequest): string | null {
+  const isPlaced = request.project !== null || Object.keys(request.labels).length > 0;
+
+  return isPlaced && findMissingFeatures(info, ['projects']).length > 0
+    ? `impd ${info.version} predates projects and labels; upgrade it or use --host`
+    : null;
+}
+
+// A new imp has its name and the project and labels the request names, and no owner.
 function findGrantRefusal(
   identity: Identity,
   grants: NonNullable<Identity['grants']>,
@@ -175,10 +223,6 @@ function findGrantRefusal(
     return `its token has ${identity.scope} scope, not manage`;
   }
 
-  if (managing.some((grant) => grant.on === 'all')) {
-    return null;
-  }
-
   if (request.needsWholeHost) {
     return 'its token is limited to some imps, which --public and --net need it not to be';
   }
@@ -187,11 +231,17 @@ function findGrantRefusal(
     return 'its token is limited to some imps, so the imp needs a name';
   }
 
-  const imp = { id: '', name: request.name, project: null, owner: null, labels: {} };
+  const imp = {
+    id: '',
+    name: request.name,
+    project: request.project,
+    owner: null,
+    labels: request.labels,
+  };
 
   return managing.some((grant) => isGrantMatching(grant, imp))
     ? null
-    : `its token may not touch ${request.name}`;
+    : `its token may not touch ${formatImpRef(imp)}`;
 }
 
 // the governor never admits more memory than the whole budget

@@ -2,8 +2,22 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { listGrantNames, listGrantedRules, readSecretGeneration } from './create-checked-grant';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
+import {
+  createCheckedGrant,
+  listGrantNames,
+  listGrantedRules,
+  readSecret,
+  readSecretGeneration,
+  removeCheckedGrant,
+  removeSecret,
+  upsertSecret,
+} from './create-checked-grant';
 import { readImpByName } from './list-imps';
+import { writeTokenRecord } from './list-token-records';
+import { requireLiveCredential } from './require-live-credential';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -380,4 +394,220 @@ test('#readSecretGeneration returns undefined for a secret that is gone', async 
   const generation = await readSecretGeneration(ctx.db, 'gone');
 
   expect(generation).toBeUndefined();
+});
+
+test('#upsertSecret refuses a caller whose token row is gone, and writes no secret', async () => {
+  const ctx = await setupTest();
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const upserting = upsertSecret(
+    ctx.db,
+    {
+      name: 'gh',
+      kind: 'static',
+      valueFile: 'gh.json',
+      rules: [buildMockBrokerRule()],
+      oauth: null,
+    },
+    false,
+    (queries) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([upserting]);
+
+  const stored = await readSecret(ctx.db, 'gh');
+
+  expect(stored).toBeUndefined();
+});
+
+test('#upsertSecret reads the caller first in the transaction that writes the secret', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await upsertSecret(
+    ctx.db,
+    {
+      name: 'gh',
+      kind: 'static',
+      valueFile: 'gh.json',
+      rules: [buildMockBrokerRule()],
+      oauth: null,
+    },
+    false,
+    (queries) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#removeSecret refuses a caller whose token row is gone, and removes nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-remove' });
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const removing = removeSecret(ctx.db, 'gh', (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([removing]);
+
+  const stored = await readSecret(ctx.db, 'gh');
+
+  expect(stored).toMatchObject({ name: 'gh' });
+});
+
+test('#removeSecret reads the caller first in the transaction that removes the secret', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-remove' });
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await removeSecret(ctx.db, 'gh', (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#createCheckedGrant refuses a caller whose token row is gone, and grants nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev);
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const granting = createCheckedGrant(ctx.db, {
+    impId: dev.id,
+    secretName: 'gh',
+    authority: null,
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(granting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([granting]);
+
+  const names = await listGrantNames(ctx.db, dev.id);
+
+  expect(names).toStrictEqual([]);
+});
+
+test('#createCheckedGrant reads the caller first in the transaction that writes the grant', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev);
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await createCheckedGrant(ctx.db, {
+    impId: dev.id,
+    secretName: 'gh',
+    authority: null,
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(log.readWriteTransaction('grants').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#removeCheckedGrant refuses a caller whose token row is gone, and keeps the grant', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev);
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const revoking = removeCheckedGrant(ctx.db, dev.id, 'gh', {
+    authority: null,
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(revoking).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([revoking]);
+
+  const names = await listGrantNames(ctx.db, dev.id);
+
+  expect(names).toStrictEqual(['gh']);
+});
+
+test('#removeCheckedGrant reads the caller first in the transaction that removes the grant', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-grant' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev);
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await removeCheckedGrant(ctx.db, dev.id, 'gh', {
+    authority: null,
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(log.readWriteTransaction('grants').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });

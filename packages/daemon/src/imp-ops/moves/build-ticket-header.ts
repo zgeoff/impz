@@ -5,25 +5,21 @@ import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { sign } from '../../platform/secrets/sign';
 
-const MOVE_AUTH_SCHEME = 'ImpMove';
-
+export const MOVE_TICKET_HEADER = 'imp-move-ticket';
 export const MOVE_TICKET_PREFIX = '';
 
 export function isSameHash(leftItem: string, rightItem: string): boolean {
   return isSameDigest(Buffer.from(leftItem, 'hex'), Buffer.from(rightItem, 'hex'));
 }
 
-export function readTicketHeader(request: Request): OpaqueToken | null {
-  const header = request.headers.get('authorization') ?? '';
-  const prefix = `${MOVE_AUTH_SCHEME} `;
-
-  return header.startsWith(prefix)
-    ? parseOpaqueToken(MOVE_TICKET_PREFIX, header.slice(prefix.length).trim())
-    : null;
+export function buildTicketHeader(ticket: string): Record<string, string> {
+  return { [MOVE_TICKET_HEADER]: ticket };
 }
 
-export function buildTicketHeader(ticket: string): Record<string, string> {
-  return { authorization: `${MOVE_AUTH_SCHEME} ${ticket}` };
+export function readTicketHeader(request: Request): OpaqueToken | null {
+  const header = request.headers.get(MOVE_TICKET_HEADER) ?? '';
+
+  return parseOpaqueToken(MOVE_TICKET_PREFIX, header.trim());
 }
 
 const ReceiptFileSchema = z.object({
@@ -66,4 +62,23 @@ export function readReceipt(receipt: Readonly<Receipt>, secret: string): Receipt
   }
 
   return ReceiptBodySchema.parse(JSON.parse(receipt.body));
+}
+
+// The imp a saved receipt names, as the sender stored it; null for a receipt that cannot be read.
+export function findReceiptImpId(saved: string | null): string | null {
+  if (saved === null) {
+    return null;
+  }
+
+  try {
+    const receipt = ReceiptSchema.safeParse(JSON.parse(saved));
+
+    const body = receipt.success
+      ? ReceiptBodySchema.safeParse(JSON.parse(receipt.data.body))
+      : null;
+
+    return body?.success === true ? body.data.impId : null;
+  } catch {
+    return null;
+  }
 }

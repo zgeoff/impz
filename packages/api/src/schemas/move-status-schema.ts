@@ -1,4 +1,6 @@
 import * as z from 'zod';
+import { HostKeySchema } from './host-key-schema';
+import { ImpRefSchema } from './imp-ref-schema';
 
 export const MoveStateSchema = z.enum(['sending', 'moved', 'receiving']);
 
@@ -6,7 +8,7 @@ export type MoveState = z.infer<typeof MoveStateSchema>;
 
 // A caller passes a literal tailnet address, so no name lookup can send the
 // move's bytes elsewhere.
-export const PeerUrlSchema = z.url({ protocol: /^https?$/u });
+const PeerUrlSchema = z.url({ protocol: /^https?$/u });
 
 export const WarmHostSchema = z.object({
   firecrackerVersion: z.string(),
@@ -55,10 +57,34 @@ export const MovePlanSchema = z.object({
 
 export type MovePlan = z.infer<typeof MovePlanSchema>;
 
+// A host's issuer, as `hosts.readKey` gives it
+export const MoveIssuerSchema = HostKeySchema.shape.kid;
+
+export const MoveSendInputSchema = z.object({
+  name: ImpRefSchema,
+  to: PeerUrlSchema,
+  ticket: z.string(),
+
+  // the target's issuer, which the ticket names; needed with `signedMoves`
+  peer: MoveIssuerSchema.optional(),
+});
+
+export const MoveResumeInputSchema = z.object({
+  name: ImpRefSchema,
+  ticket: z.string().optional(),
+
+  // the target's issuer, needed with a new `ticket`
+  peer: MoveIssuerSchema.optional(),
+});
+
 export const MoveTicketSchema = z.object({
   ticket: z.string(),
   expiresAt: z.date(),
   peerUrl: PeerUrlSchema,
+
+  // the target's own issuer, which the source names as `peer` when it sends; an older impd gives
+  // none
+  issuer: MoveIssuerSchema.optional(),
 });
 
 export type MoveTicket = z.infer<typeof MoveTicketSchema>;

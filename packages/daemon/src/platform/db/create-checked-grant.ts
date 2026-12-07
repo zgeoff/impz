@@ -16,9 +16,13 @@ import type {
 } from '@impz/api';
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
+import { requireAllowed } from '../principal/require-allowed';
 import type { DB } from './db';
+import { formatBindingColumns } from './format-binding-columns';
 import { readTokenGrantable } from './list-token-records';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { requireGrantAllowed } from './require-grant-allowed';
+import type { LiveCheck, LiveGuard } from './types';
 
 export type SecretRow = Selectable<DB['secrets']>;
 
@@ -52,7 +56,9 @@ export interface GrantClash {
 
 export interface GrantAuthority {
   readonly tokenId: string;
-  readonly generation: string;
+
+  // the generation of the secret the token's list names; null for a token that needs no listing
+  readonly generation: string | null;
 }
 
 export interface GrantOptions {
@@ -61,6 +67,9 @@ export interface GrantOptions {
 
   // refuses the grant when the secret's generation differs
   readonly generation?: string | undefined;
+
+  // reads the caller's credential in the grant's transaction
+  readonly guard?: LiveGuard | undefined;
 }
 
 export type GrantOutcome =
@@ -100,8 +109,7 @@ export async function createSecret(
       kind: secret.kind,
       rules: JSON.stringify(secret.rules),
       env: JSON.stringify(secret.env ?? []),
-      oauth: formatOAuthConfig(secret.oauth),
-      github_app: formatGithubAppConfig(secret.githubApp),
+      ...formatBindingColumns(secret),
       generation: createGeneration(),
       value_file: secret.valueFile,
       created_at: Date.now(),
@@ -121,8 +129,11 @@ export function upsertSecret(
   db: ImpDatabase,
   secret: Readonly<NewSecret>,
   rebind: boolean,
+  check?: LiveCheck,
 ): Promise<ReplaceOutcome> {
   return db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
     const existing = await readSecret(trx, secret.name);
 
     if (existing === undefined) {
@@ -151,8 +162,7 @@ export function upsertSecret(
         kind: secret.kind,
         rules: JSON.stringify(secret.rules),
         env: JSON.stringify(secret.env ?? []),
-        oauth: formatOAuthConfig(secret.oauth),
-        github_app: formatGithubAppConfig(secret.githubApp),
+        ...formatBindingColumns(secret),
         value_file: secret.valueFile,
         ...(!isRotation && { generation: createGeneration() }),
       })
@@ -219,8 +229,16 @@ export async function listSecrets(
   }));
 }
 
-export function removeSecret(db: ImpDatabase, name: string): Promise<string | null> {
+export function removeSecret(
+  db: ImpDatabase,
+  name: string,
+  guard?: LiveGuard,
+): Promise<string | null> {
   return db.transaction().execute(async (trx) => {
+    const live = await guard?.(trx);
+
+    requireAllowed(live, 'manage', { on: 'host' });
+
     const row = await trx
       .deleteFrom('secrets')
       .where('name', '=', name)
@@ -257,6 +275,9 @@ export interface CreateCheckedGrantOptions {
 
   // refuses the grant when the secret's generation differs
   readonly generation?: string | undefined;
+
+  // runs first in the transaction; a throw rolls it back
+  readonly guard?: LiveGuard | undefined;
 }
 
 export function createCheckedGrant(
@@ -266,12 +287,18 @@ export function createCheckedGrant(
   const impId = options.impId;
 
   return db.transaction().execute(async (trx) => {
+    const live = await options.guard?.(trx);
     const secret = await readSecret(trx, options.secretName);
     const refusal = await checkAuthority(trx, options.authority, secret);
 
     if (refusal !== null) {
       return { kind: refusal };
     }
+
+    await requireGrantAllowed(trx, live, impId, {
+      name: options.secretName,
+      generation: secret?.generation ?? null,
+    });
 
     if (options.generation !== undefined && options.generation !== secret?.generation) {
       return { kind: 'generation-changed' };
@@ -306,19 +333,30 @@ export async function createFileRemoval(
     .execute();
 }
 
+interface RemoveCheckedGrantOptions {
+  readonly authority: Readonly<GrantAuthority> | null;
+  readonly guard?: LiveGuard;
+}
+
 export function removeCheckedGrant(
   db: ImpDatabase,
   impId: string,
   secretName: string,
-  authority: Readonly<GrantAuthority> | null,
+  options: RemoveCheckedGrantOptions,
 ): Promise<RevokeOutcome> {
   return db.transaction().execute(async (trx) => {
+    const live = await options.guard?.(trx);
     const secret = await readSecret(trx, secretName);
-    const refusal = await checkAuthority(trx, authority, secret);
+    const refusal = await checkAuthority(trx, options.authority, secret);
 
     if (refusal !== null) {
       return { kind: refusal };
     }
+
+    await requireGrantAllowed(trx, live, impId, {
+      name: secretName,
+      generation: secret?.generation ?? null,
+    });
 
     const result = await trx
       .deleteFrom('grants')
@@ -449,6 +487,10 @@ async function checkAuthority(
     return 'no-token';
   }
 
+  if (authority.generation === null) {
+    return null;
+  }
+
   const listed = grantable.some(
     (entry) => entry.name === secret?.name && entry.generation === authority.generation,
   );
@@ -492,27 +534,8 @@ function isSameBinding(
   return (
     left.kind === right.kind &&
     toBindingKey(left.rules) === toBindingKey(right.rules) &&
-    formatOAuthConfig(left.oauth) === formatOAuthConfig(right.oauth) &&
-    formatGithubAppConfig(left.githubApp) === formatGithubAppConfig(right.githubApp)
+    JSON.stringify(formatBindingColumns(left)) === JSON.stringify(formatBindingColumns(right))
   );
-}
-
-function formatOAuthConfig(oauth: Readonly<OAuthConfig> | null | undefined): string | null {
-  return oauth === null || oauth === undefined
-    ? null
-    : JSON.stringify({
-        tokenUrl: oauth.tokenUrl,
-        clientId: oauth.clientId,
-        tokenFormat: oauth.tokenFormat,
-      });
-}
-
-function formatGithubAppConfig(
-  githubApp: Readonly<GithubAppConfig> | null | undefined,
-): string | null {
-  return githubApp === null || githubApp === undefined
-    ? null
-    : JSON.stringify({ clientId: githubApp.clientId, installationId: githubApp.installationId });
 }
 
 function parseGithubApp(json: string | null): GithubAppConfig | null {

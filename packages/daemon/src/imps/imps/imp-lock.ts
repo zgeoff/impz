@@ -3,6 +3,9 @@ import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import type { LiveCredential } from '../../platform/db/types';
 import {
   buildMovingError,
   buildNotFoundError,
@@ -12,7 +15,7 @@ import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkLiveness } from './check-liveness';
-import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 
 const LOCKED = Symbol('locked');
 const MOVING: unique symbol = Symbol('moving');
@@ -32,9 +35,11 @@ interface WithImpOptions {
 export interface ImpLock {
   readonly findImp: (target: ImpTarget) => Promise<ImpRecord>;
 
+  // `live` is the caller as the lock's credential check read it, for an action that decides again;
+  // undefined when the target names no caller
   readonly withImp: <T>(
     target: ImpTarget,
-    action: (imp: LockedImp) => Promise<T>,
+    action: (imp: LockedImp, live: LiveCredential | undefined) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
 
@@ -44,6 +49,7 @@ export interface ImpLock {
     options?: WithImpOptions,
   ) => Promise<T>;
 
+  // `insert` checks the caller's credential first in the transaction that writes the imp
   readonly withNewImp: <T>(
     id: string,
     insert: () => Promise<ImpRecord>,
@@ -77,7 +83,7 @@ export function toLockedImp(held: LockedImp, next: ImpRecord): LockedImp {
   return { ...next, [LOCKED]: held[LOCKED] };
 }
 
-export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): ImpLock {
+export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpDisk): ImpLock {
   const mutex = buildKeyedMutex();
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
@@ -123,7 +129,19 @@ export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): 
             throw buildNotFoundError('imp', formatImpTarget(target));
           }
 
-          return runAbout(imp, action);
+          // The call's one credential check: after the waits for the lock and the storage gate, and
+          // after the locked read with its repair, which is impd's own and runs whole either way.
+          const live =
+            target.caller === undefined
+              ? undefined
+              : await requireLiveCredential(context.db, target.caller, context.now());
+
+          // the imp may have moved, or been relabelled, while this call waited
+          if (target.approved !== undefined) {
+            requireApprovedPlacement(imp, target.approved);
+          }
+
+          return runAbout(imp, (locked) => action(locked, live));
         }),
       );
     },

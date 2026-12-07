@@ -1,6 +1,8 @@
+import { formatImpRef } from '@impz/client';
 import type { Imp } from '@impz/client';
 import { formatMib } from '@impz/shared';
 import { Link } from '@tanstack/react-router';
+import { formatLabels } from '../imp-details/format-labels';
 import {
   formatCpuUse,
   formatDiskUse,
@@ -35,9 +37,12 @@ export function ImpTable(props: ImpTableProps) {
         {props.imps.map((imp) => (
           <tr key={imp.id}>
             <td>
-              <Link to="/imps/$name" params={{ name: imp.name }}>
-                {imp.name}
+              <Link to="/imps/$id" params={{ id: imp.id }}>
+                {formatImpRef(imp)}
               </Link>
+              {imp.labels !== undefined && (
+                <div className={styles['labels']}>{formatLabels(imp.labels)}</div>
+              )}
               <ImpNotes imp={imp} nowMs={props.nowMs} />
             </td>
             <td>

@@ -4,7 +4,9 @@ import { readImpSight } from './read-imp-sight';
 
 export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
-    add: os.secrets.add.handler((context) => deps.broker.addSecret(context.input)),
+    add: os.secrets.add.handler((context) =>
+      deps.broker.addSecret(context.input, context.context.requireLive),
+    ),
 
     list: os.secrets.list.handler(async (context) => {
       const canSee = await readImpSight(
@@ -27,9 +29,11 @@ export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
         githubApp: secret.githubApp,
       }));
     }),
-    refresh: os.secrets.refresh.handler((context) => deps.broker.refreshSecret(context.input.name)),
+    refresh: os.secrets.refresh.handler((context) =>
+      deps.broker.refreshSecret(context.input.name, context.context.requireLive),
+    ),
     delete: os.secrets.delete.handler(async (context) => {
-      await deps.broker.deleteSecret(context.input.name);
+      await deps.broker.deleteSecret(context.input.name, context.context.requireLive);
 
       return {};
     }),

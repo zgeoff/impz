@@ -43,10 +43,14 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
       const image =
         'imp' in input
           ? await deps.templates.createTemplate(
-              readTemplateTarget(context.context.imps, input.imp),
+              readTemplateTarget(context.context, input.imp),
               input.name,
             )
-          : await deps.images.addImage(input.ref, input.name, { signal, onResolved });
+          : await deps.images.addImage(input.ref, input.name, {
+              signal,
+              onResolved,
+              guard: context.context.requireLive,
+            });
 
       return readApiImage(image);
     }),
@@ -63,13 +67,14 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           const image =
             'imp' in input
               ? await deps.templates.createTemplate(
-                  readTemplateTarget(context.context.imps, input.imp),
+                  readTemplateTarget(context.context, input.imp),
                   input.name,
                 )
               : await deps.images.addImage(input.ref, input.name, {
                   signal,
                   setPhase: report.setPhase,
                   onResolved,
+                  guard: context.context.requireLive,
                 });
 
           return readApiImage(image);
@@ -110,6 +115,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
                     },
                   },
                   setBuilder: run.setBuilder,
+                  guard: context.context.requireLive,
                 },
               );
 
@@ -132,6 +138,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
               signal,
               setPhase: report.setPhase,
               output: report.output,
+              guard: context.context.requireLive,
             },
           );
 
@@ -146,13 +153,16 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.contextDir,
         context.input.name,
         context.input.dockerfile,
-        { ...(context.signal !== undefined && { signal: context.signal }) },
+        {
+          ...(context.signal !== undefined && { signal: context.signal }),
+          guard: context.context.requireLive,
+        },
       );
 
       return readApiImage(image);
     }),
     delete: os.images.delete.handler(async (context) => {
-      await deps.images.removeImage(context.input.name);
+      await deps.images.removeImage(context.input.name, context.context.requireLive);
 
       return {};
     }),
@@ -164,6 +174,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
         findPinRefPrefix(context.context.principal),
+        context.context.requireLive,
       );
 
       return readApiImage(image);
@@ -176,6 +187,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
         findPinRefPrefix(context.context.principal),
+        context.context.requireLive,
       );
 
       return readApiImage(image);
@@ -185,21 +197,30 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.alias,
         context.input.image,
         context.input.create,
+        context.context.requireLive,
       );
 
       return readApiImage(image);
     }),
     unalias: os.images.unalias.handler(async (context) => {
-      await deps.images.removeImageAlias(context.input.alias);
+      await deps.images.removeImageAlias(context.input.alias, context.context.requireLive);
 
       return {};
     }),
   };
 }
 
-// the imp an image's `imp` field resolved to, which the template copies by its ID
-function readTemplateTarget(imps: ResolvedImps, reference: string): ImpTarget {
-  return { kind: 'resolved', imp: requireResolvedImp(imps, 'imp', reference) };
+// the imp an image's `imp` field resolved to, which the template copies by its ID, with the caller
+// that the imp's lock checks
+function readTemplateTarget(
+  call: Readonly<{ imps: ResolvedImps; principal: Principal }>,
+  reference: string,
+): ImpTarget {
+  return {
+    kind: 'resolved',
+    imp: requireResolvedImp(call.imps, 'imp', reference),
+    caller: call.principal,
+  };
 }
 
 interface ImageOpCall {

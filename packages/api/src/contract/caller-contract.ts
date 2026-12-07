@@ -1,4 +1,4 @@
-import { eventIterator } from '@orpc/contract';
+import { asyncIteratorObject } from '@orpc/contract';
 import * as z from 'zod';
 import { DockerfilePathSchema } from '../protocols/build-context-query-schema';
 import { ApiCallSchema } from '../schemas/api-call-schema';
@@ -30,10 +30,12 @@ import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ImpSchema } from '../schemas/imp-schema';
 import { LeaseLabelSchema, LeaseSchema, LeaseTtlSchema } from '../schemas/lease-schema';
 import {
+  MoveIssuerSchema,
   MovePlanSchema,
+  MoveResumeInputSchema,
+  MoveSendInputSchema,
   MoveStatusSchema,
   MoveTicketSchema,
-  PeerUrlSchema,
   WarmHostSchema,
   WarmMoveSchema,
 } from '../schemas/move-status-schema';
@@ -77,7 +79,9 @@ import { SessionNameSchema, SessionSchema } from '../schemas/session-schema';
 import { DatabaseCopySchema, StorageGcSchema } from '../schemas/storage-gc-schema';
 import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-info-schema';
 import { ACCESS } from './access';
+import { accessMeta } from './access-meta';
 import { contractBase as base } from './contract-base';
+import { hostsContract } from './hosts-contract';
 import { impsContract } from './imps-contract';
 import { tokensContract } from './tokens-contract';
 
@@ -127,7 +131,7 @@ export const callerContract = {
       .output(z.object({ released: z.boolean() })),
 
     list: base
-      .meta({ access: { scope: 'exec', on: 'any', audit: false } })
+      .meta(accessMeta({ access: { scope: 'exec', on: 'any', audit: false } }))
       .input(z.object({ name: ImpRefSchema.optional(), label: LeaseLabelSchema.optional() }))
       .output(z.array(LeaseSchema)),
   },
@@ -157,6 +161,9 @@ export const callerContract = {
         z.object({
           name: NameSchema,
 
+          // the sending host's issuer, whose requests the ticket takes; needed with `signedMoves`
+          from: MoveIssuerSchema.optional(),
+
           // the project the imp sits in on the source; a name is free per project
           project: ProjectNameSchema.nullable().optional(),
           bytes: z.int().nonnegative(),
@@ -167,7 +174,7 @@ export const callerContract = {
 
     send: base
       .meta(ACCESS.manageImpNoGrantable)
-      .input(z.object({ name: ImpRefSchema, to: PeerUrlSchema, ticket: z.string() }))
+      .input(MoveSendInputSchema)
       .output(MoveStatusSchema),
 
     status: base
@@ -178,12 +185,12 @@ export const callerContract = {
     // the ID or reference of the imp that waits for its commit
     reissue: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ name: ImpRefSchema }))
+      .input(z.object({ name: ImpRefSchema, from: MoveIssuerSchema.optional() }))
       .output(MoveTicketSchema),
 
     resume: base
       .meta(ACCESS.manageImpNoGrantable)
-      .input(z.object({ name: ImpRefSchema, ticket: z.string().optional() }))
+      .input(MoveResumeInputSchema)
       .output(MoveStatusSchema),
 
     abort: base
@@ -272,13 +279,13 @@ export const callerContract = {
     build: base.meta(ACCESS.manageHost).input(ImageBuildInputSchema).output(ImageSchema),
 
     addStream: base
-      .meta({ access: { scope: 'manage', on: 'image', audit: 'refusals' } })
+      .meta(accessMeta({ access: { scope: 'manage', on: 'image', audit: 'refusals' } }))
       .input(ImageAddInputSchema)
-      .output(eventIterator(ImageOpEventSchema)),
+      .output(asyncIteratorObject(ImageOpEventSchema)),
     buildStream: base
-      .meta({ access: { scope: 'manage', on: 'host', audit: 'refusals' } })
+      .meta(accessMeta({ access: { scope: 'manage', on: 'host', audit: 'refusals' } }))
       .input(ImageBuildStreamInputSchema)
-      .output(eventIterator(ImageOpEventSchema)),
+      .output(asyncIteratorObject(ImageOpEventSchema)),
 
     // a running build's steps show its Dockerfile's commands: host-wide
     builds: base.meta(ACCESS.readHost).output(z.array(ImageBuildRunSchema)),
@@ -303,7 +310,9 @@ export const callerContract = {
 
   exec: {
     ticket: base
-      .meta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: false } })
+      .meta(
+        accessMeta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: 'refusals' } }),
+      )
       .input(ImpRefInputSchema)
       .output(z.object({ ticket: z.string(), expiresAt: z.date() })),
   },
@@ -370,7 +379,7 @@ export const callerContract = {
           follow: z.boolean().optional(),
         }),
       )
-      .output(eventIterator(ServiceLogSchema)),
+      .output(asyncIteratorObject(ServiceLogSchema)),
   },
 
   // whoever may run a command in the imp may write a file there as root
@@ -488,7 +497,7 @@ export const callerContract = {
     stream: base
       .meta(ACCESS.readAny)
       .input(EventCursorSchema.optional())
-      .output(eventIterator(ImpEventSchema)),
+      .output(asyncIteratorObject(ImpEventSchema)),
 
     list: base
       .meta(ACCESS.readAny)
@@ -578,6 +587,8 @@ export const callerContract = {
   },
 
   tokens: tokensContract,
+
+  hosts: hostsContract,
 };
 
 export type CallerContract = typeof callerContract;

@@ -8,17 +8,17 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
-import { ROOT_TOKEN_ID } from '../identity/auth/token-store';
 import type { ImpService } from '../imps/imps/imp-service';
 import { createImage } from '../platform/db/create-image';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { buildSessionValue } from '../platform/http/session-cookie';
+import { ROOT_TOKEN_ID } from '../platform/principal/constants';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
 import { createBuilderImage } from '../test-utils/imps/create-builder-image';
@@ -125,6 +125,7 @@ test('it serves system.info from config and the database', async () => {
     public: null,
     https: null,
     features: {
+      signedMoves: true,
       sessionOffsets: true,
       leases: true,
       grantableTokens: true,
@@ -155,7 +156,10 @@ test('it serves system.info from config and the database', async () => {
       eventCursor: true,
       secretGenerations: true,
       githubAppSecrets: true,
+      projects: true,
       secretIdentity: false,
+      tokenGrants: true,
+      hostTrust: true,
     },
     ksm: null,
   });
@@ -262,15 +266,16 @@ test('it rejects a request with the wrong token', async () => {
 
   const sendClientRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const client: ContractRouterClient<ImpContract> = createORPCClient(
+  const client: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: 'Bearer wrong' },
-      fetch: sendClientRequest,
+      fetch: (url, init) => sendClientRequest(new Request(url, init)),
     }),
   );
 
-  expect(client.system.info()).rejects.toMatchObject({ status: 401 });
+  expect(client.system.info()).rejects.toMatchObject({ response: { status: 401 } });
 });
 
 test('it answers 404 for a procedure the API does not have', async () => {
@@ -1856,14 +1861,15 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
   const expiresAt = ctx.now() + 60_000;
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const dashboard: ContractRouterClient<ImpContract> = createORPCClient(
+  const dashboard: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendDashboardRequest,
+      fetch: (url, init) => sendDashboardRequest(new Request(url, init)),
     }),
   );
 

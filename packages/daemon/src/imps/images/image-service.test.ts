@@ -10,16 +10,22 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadConfig } from '../../config';
 import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
+import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { openDatabase } from '../../platform/db/open-database';
+import { readImageByAlias } from '../../platform/db/read-image-by-alias';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { runCommand } from '../../platform/process/run-command';
 import { runStreamed } from '../../platform/process/run-streamed';
 import { startRealTimer } from '../../platform/process/start-real-timer';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
@@ -972,6 +978,39 @@ test('#resolveImage records the lookup as a use of the image', async () => {
   expect(uses[0]?.lastUsedAt).toBe(Date.parse('2030-01-01T00:00:00Z'));
 });
 
+test('#resolveCallerImage reads the image an alias names, and records no use', async () => {
+  const ctx = await setupTest();
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+    clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
+  });
+
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'web-0a1b2c3' }));
+
+  await images.updateImageAlias('web', 'web-0a1b2c3', true);
+
+  const before = await ctx.readLastUses();
+  const resolved = await images.resolveCallerImage('web');
+
+  expect(resolved).toStrictEqual(image);
+
+  const after = await ctx.readLastUses();
+
+  expect(after).toStrictEqual(before);
+});
+
 test('#addImage evicts an old image under storage pressure, even when the add fails', async () => {
   const ctx = await setupTest();
 
@@ -1624,6 +1663,94 @@ test('#removeImageAlias answers NOT_FOUND for an alias that does not exist', asy
     code: 'NOT_FOUND',
     message: 'image alias agent not found',
   });
+});
+
+test('#removeImageAlias refuses a caller whose token row is gone, and keeps the alias', async () => {
+  const ctx = await setupTest();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
+
+  await ctx.images.updateImageAlias('agent', 'base-1');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const removing = ctx.images.removeImageAlias('agent', (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([removing]);
+
+  const found = await readImageByAlias(ctx.db, 'agent');
+
+  expect(found?.name).toBe('base-1');
+});
+
+test('#removeImageAlias reads the caller first in the transaction that removes the alias', async () => {
+  const ctx = await setupTest();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
+
+  await ctx.images.updateImageAlias('agent', 'base-1');
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.images.removeImageAlias('agent', (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#removeImage refuses a caller whose token row is gone, and keeps the image', async () => {
+  const ctx = await setupTest();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const removing = ctx.images.removeImage('web', (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([removing]);
+
+  const found = await readImageByName(ctx.db, 'web');
+
+  expect(found?.name).toBe('web');
+});
+
+test('#removeImage reads the caller first in the transaction that removes the image name', async () => {
+  const ctx = await setupTest();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.images.removeImage('web', (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });
 
 test('#addImage refuses a name an alias holds, before any pull', async () => {

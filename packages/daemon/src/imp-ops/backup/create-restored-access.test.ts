@@ -117,6 +117,10 @@ test('it migrates a copy from an older impd forward before it reads the copy', a
 
   expect(result).toStrictEqual({ tokens: ['agent'], secrets: ['gh'], skipped: [] });
   expect(restored?.generation).toMatch(/^[0-9a-f]{32}$/v);
+
+  expect(ctx.tokens.findById('tok0123456789abc')?.grants).toStrictEqual([
+    { scope: 'exec', on: 'all' },
+  ]);
 });
 
 test('it refuses a copy from a newer impd and writes nothing', async () => {
@@ -170,4 +174,27 @@ test('it leaves out a secret whose value file names a path outside the secrets d
   });
 
   expect(found).toBeUndefined();
+});
+
+test('it restores a token with its grants from a copy that has them', async () => {
+  const ctx = await setupTest();
+  const source = await createTestDatabase();
+
+  await writeTokenRecord(
+    source.db,
+    buildMockTokenRecord({
+      name: 'agent',
+      scope: 'exec',
+      imps: [],
+      grants: [{ scope: 'exec', on: { projects: ['shop'] } }],
+    }),
+    [],
+  );
+
+  await writeConsistentCopy(source.db, ctx.copyPath);
+  await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
+
+  expect(ctx.tokens.list().map((token) => token.grants)).toStrictEqual([
+    [{ scope: 'exec', on: { projects: ['shop'] } }],
+  ]);
 });

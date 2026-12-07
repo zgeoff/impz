@@ -14,6 +14,7 @@ import {
   updateImpAddress,
   updateImpMove,
 } from '../../platform/db/list-imps';
+import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubBrokerSocketUpstream } from '../../test-utils/network/start-stub-broker-socket-upstream';
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
@@ -1710,4 +1711,153 @@ test('it sends a request to the imp a route authorized, though another imp holds
   const body = await response.text();
 
   expect(body).toBe('the authorized imp');
+});
+
+test('it answers 404 on the slot listener of a destroyed imp, and the imp that takes its slot sees no request', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const seen: string[] = [];
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      seen.push(request.url);
+
+      return new Response('replacement');
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const old = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
+
+  await proxy.syncListeners();
+
+  const oldPort = proxy.readImpPort(old.id);
+
+  invariant(oldPort !== null);
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
+
+  const replacement = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
+  const response = await fetch(`http://127.0.0.1:${String(oldPort)}/`);
+
+  expect(replacement.slot).toBe(old.slot);
+  expect(response.status).toBe(404);
+  expect(seen).toStrictEqual([]);
+});
+
+test('it serves an imp that moved to another project on its slot listener under the new host label', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: () => new Response('imp'),
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const imp = await seedLoopbackImp(ctx, { name: 'web', httpPort: upstream.port });
+
+  await proxy.syncListeners();
+
+  await updateImpSettings(ctx.db, imp.id, {
+    cpu: imp.cpu,
+    vcpus: imp.vcpus,
+    httpPort: imp.httpPort,
+    project: 'shop',
+  });
+
+  await proxy.syncListeners();
+
+  const port = proxy.readImpPort(imp.id);
+
+  invariant(port !== null);
+
+  const response = await fetch(`http://127.0.0.1:${String(port)}/`);
+  const body = await response.text();
+
+  expect(body).toBe('imp');
+});
+
+test('it serves no other imp on a slot listener whose imp left the host label that imp now holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const seen: string[] = [];
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      seen.push(request.url);
+
+      return new Response('taker');
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await ctx.impd.imps.createImp({ name: 'web' });
+
+  // a loopback address would clash with the taker's
+  const mover = await readImpByName(ctx.db, 'web');
+
+  invariant(mover !== undefined);
+
+  await proxy.syncListeners();
+
+  const port = proxy.readImpPort(mover.id);
+
+  invariant(port !== null);
+
+  await updateImpSettings(ctx.db, mover.id, {
+    cpu: mover.cpu,
+    vcpus: mover.vcpus,
+    httpPort: mover.httpPort,
+    project: 'shop',
+  });
+
+  await seedLoopbackImp(ctx, { name: 'web', httpPort: upstream.port });
+
+  const response = await fetch(`http://127.0.0.1:${String(port)}/`);
+
+  expect({ status: response.status, seen }).toStrictEqual({ status: 404, seen: [] });
 });

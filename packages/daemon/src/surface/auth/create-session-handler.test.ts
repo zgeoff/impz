@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { loadTokenStore } from '../../identity/auth/token-store';
 import { readSession, readSessionCookies } from '../../platform/http/session-cookie';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createSessionHandler } from './create-session-handler';
 
@@ -25,7 +26,11 @@ async function setupTest() {
 test('#login sets a session cookie naming the token, for 30 days', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'viewer', scope: 'read', imps: null });
+
+  const made = await tokens.create(
+    { name: 'viewer', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -235,7 +240,7 @@ test('#login refuses a body that is not JSON', async () => {
   expect(response.headers.get('set-cookie')).toBeNull();
 });
 
-test('#login refuses a GET, which a link on any page can send', async () => {
+test('#login answers no GET, which a link on any page can send', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
@@ -248,10 +253,7 @@ test('#login refuses a GET, which a link on any page can send', async () => {
     }),
   );
 
-  invariant(response);
-
-  expect(response.status).toBe(405);
-  expect(response.headers.get('set-cookie')).toBeNull();
+  expect(response).toBeNull();
 });
 
 test('#logout clears the plain cookie over plain HTTP and reports the logout', async () => {
@@ -374,3 +376,47 @@ test.each(['/rpc/auth/whoami', '/rpc/system/info', '/rpc/authors'])(
     expect(answered).toBeNull();
   },
 );
+
+test('#login answers a failure that carries a code of its own as an internal error, and logs it', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.loadTokens('root-secret');
+
+  const logFailure = mock<(failure: unknown) => void>();
+
+  const error = Object.assign(new Error('ENOENT: no such file, open /var/lib/impd/tokens'), {
+    code: 'ENOENT',
+  });
+
+  const sessions = createSessionHandler({
+    tokens: {
+      ...tokens,
+      authenticate: () => {
+        throw error;
+      },
+    },
+    rootToken: 'root-secret',
+    now: Date.now,
+    logFailure,
+  });
+
+  const response = await sessions.respond(
+    new Request('http://imp:7070/rpc/auth/login', {
+      method: 'POST',
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: JSON.stringify({ json: { token: 'root-secret' } }),
+    }),
+  );
+
+  invariant(response);
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 500,
+    body: {
+      json: { defined: false, code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' },
+    },
+  });
+
+  expect(logFailure).toHaveBeenCalledExactlyOnceWith(error);
+});

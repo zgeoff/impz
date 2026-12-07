@@ -6,6 +6,6 @@ test.each(ApiActorSchema.options)('#toApiActor keeps the %s kind', (kind) => {
   expect(toApiActor(kind)).toBe(kind);
 });
 
-test.each(['host', 'imp'] as const)('#toApiActor refuses the %s kind', (kind) => {
+test.each(['imp'] as const)('#toApiActor refuses the %s kind', (kind) => {
   expect(() => toApiActor(kind)).toThrow();
 });

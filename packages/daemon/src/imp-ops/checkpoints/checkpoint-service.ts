@@ -1,5 +1,13 @@
+import { isDeepStrictEqual } from 'node:util';
 import { formatImpRef } from '@impz/api';
-import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
+import type {
+  Checkpoint,
+  CheckpointDetail,
+  Imp,
+  ImpAttributes,
+  KeptCheckpoint,
+  PrincipalId,
+} from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { customAlphabet, customRandom } from 'nanoid';
 import type { ImageService } from '../../imps/images/image-service';
@@ -29,6 +37,8 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
+import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildConflictError,
@@ -52,6 +62,15 @@ interface ForkInput {
   readonly name: string;
   readonly checkpoint?: string | undefined;
 
+  // the fork's project and labels; the source's when left out, and none for a null project
+  readonly project?: string | null | undefined;
+  readonly labels?: Readonly<Record<string, string>> | undefined;
+
+  // the source as the access check read it; the fork fails when the source's project or labels no
+  // longer match, so a fork never inherits a placement the check did not see. None when impd
+  // itself forks.
+  readonly approved?: Readonly<ImpAttributes> | undefined;
+
   // the caller, who owns the fork; none when impd itself forks
   readonly owner?: PrincipalId | null;
 }
@@ -59,21 +78,27 @@ interface ForkInput {
 export interface CheckpointService {
   readonly createCheckpoint: (target: ImpTarget, label: string | undefined) => Promise<Checkpoint>;
   readonly listCheckpoints: (target: ImpTarget) => Promise<Checkpoint[]>;
-  readonly removeCheckpoint: (target: ImpTarget, ref: string) => Promise<void>;
+  readonly removeCheckpoint: (target: ImpTarget, ref: string, guard?: LiveGuard) => Promise<void>;
   readonly restoreCheckpoint: (target: ImpTarget, ref: string) => Promise<Imp>;
 
   // `subject` names the caller in the pin's holder
-  readonly pinCheckpoint: (target: ImpTarget, ref: string, subject: string) => Promise<void>;
+  readonly pinCheckpoint: (
+    target: ImpTarget,
+    ref: string,
+    subject: string,
+    guard?: LiveGuard,
+  ) => Promise<void>;
 
   // A caller scoped to some imps drops only its own pin; any other caller drops every pin.
   readonly unpinCheckpoint: (
     target: ImpTarget,
     ref: string,
     caller: Readonly<{ subject: string; isScoped: boolean }>,
+    guard?: LiveGuard,
   ) => Promise<void>;
   readonly listCheckpointDetails: (target: ImpTarget) => Promise<CheckpointDetail[]>;
   readonly listKeptCheckpoints: () => Promise<KeptCheckpoint[]>;
-  readonly unpinKeptCheckpoint: (checkpointId: string) => Promise<void>;
+  readonly unpinKeptCheckpoint: (checkpointId: string, guard?: LiveGuard) => Promise<void>;
 
   // Disk only, because a memory fork would duplicate entropy and IDs.
   readonly forkImp: (input: ForkInput) => Promise<ForkedImp>;
@@ -88,7 +113,7 @@ export interface CheckpointServiceDeps {
   readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
-  readonly images: Pick<ImageService, 'resolveImage'>;
+  readonly images: Pick<ImageService, 'resolveCallerImage'>;
   readonly storage: Pick<
     StorageBackend,
     'kind' | 'resolveImpPaths' | 'restoreImpDisk' | 'createImpDisk'
@@ -223,7 +248,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         if (refusal !== null) {
           throw new ImpdError('CHECKPOINT_BUDGET_EXCEEDED', {
-            status: 409,
             message: `${formatImpRef(imp)} holds ${String(refusal.used)} of ${String(refusal.limit)} ${refusal.budget === 'count' ? 'checkpoints' : 'checkpoint bytes'}; delete one first (IMP_CHECKPOINT_MAX_${refusal.budget.toUpperCase()})`,
             data: refusal,
           });
@@ -284,43 +308,54 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       return kept.map((detail) => toApiKeptCheckpoint(detail));
     },
 
-    pinCheckpoint: (target, ref, subject) =>
+    pinCheckpoint: (target, ref, subject, guard) =>
       deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
-        const held = await deps.artifacts.holdArtifact(checkpoint.id, { holder: `pin:${subject}` });
 
-        if (held.kind === 'refused') {
-          throw buildNotFoundError('checkpoint', ref);
-        }
+        await withImpTransaction(deps.db, async (trx) => {
+          await guard?.(trx);
+
+          const held = await deps.artifacts.holdArtifact(
+            checkpoint.id,
+            { holder: `pin:${subject}` },
+            trx,
+          );
+
+          if (held.kind === 'refused') {
+            throw buildNotFoundError('checkpoint', ref);
+          }
+        });
       }),
 
-    unpinCheckpoint: (target, ref, caller) =>
+    unpinCheckpoint: (target, ref, caller, guard) =>
       deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         const ownSubject = caller.isScoped ? caller.subject : null;
 
-        await removeCheckpointPins(deps.db, checkpoint.id, ownSubject);
+        await removeCheckpointPins(deps.db, checkpoint.id, ownSubject, guard);
       }),
 
-    unpinKeptCheckpoint: async (checkpointId) => {
+    unpinKeptCheckpoint: async (checkpointId, guard) => {
       const kept = await listKeptCheckpoints(deps.db, null);
 
       if (!kept.some((detail) => detail.checkpoint.id === checkpointId)) {
         throw buildNotFoundError('checkpoint', checkpointId);
       }
 
-      await removeCheckpointPins(deps.db, checkpointId, null);
+      await removeCheckpointPins(deps.db, checkpointId, null, guard);
       await runRetention(checkpointId);
     },
 
-    removeCheckpoint: (target, ref) =>
+    removeCheckpoint: (target, ref, guard) =>
       deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         // the label and the imp's hold go together, and retention removes the files once no other
         // imp holds the checkpoint
         await withImpTransaction(deps.db, async (trx, at) => {
+          await guard?.(trx);
+
           if (checkpoint.label !== null) {
             await deps.artifacts.releaseArtifact(
               checkpoint.id,
@@ -395,7 +430,16 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     forkImp: async (input) => {
-      const source = await deps.imps.lockImp(input.source, async (imp) => {
+      // The fork's one credential check runs first in the transaction that writes the fork's row,
+      // so the source's locks here name no caller: the first only reads, and a check in the second
+      // would leave a fork half made.
+      const { caller, ...sourceTarget } = input.source;
+
+      const source = await deps.imps.lockImp(sourceTarget, async (imp) => {
+        if (input.approved !== undefined) {
+          requireApprovedPlacement(imp, input.approved);
+        }
+
         const policy = await readEgressPolicy(deps.db, imp.id);
 
         const checkpoint =
@@ -430,8 +474,15 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         isSourceChanged: false,
       };
 
+      // a source that moved or was relabelled since the first lock is not the one the fork's
+      // project, labels and access check came from
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
-        if (imp === null || imp.id !== source.imp.id) {
+        if (
+          imp === null ||
+          imp.id !== source.imp.id ||
+          imp.project !== source.project ||
+          !isDeepStrictEqual(imp.labels, source.labels)
+        ) {
           made.isSourceChanged = true;
 
           throw buildSourceChangedError(
@@ -444,7 +495,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         made.forkId = impId;
 
         try {
-          await deps.imps.lockImp(input.source, async (imp) => {
+          await deps.imps.lockImp(sourceTarget, async (imp) => {
             requireSameSource(imp);
 
             if (input.checkpoint === undefined) {
@@ -471,7 +522,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       try {
         const fork = await deps.imps.createImp({
           name: input.name,
-          image: await deps.images.resolveImage(source.imp.image),
+          image: await deps.images.resolveCallerImage(source.imp.image),
           imageDigest: source.imageDigest,
           imageArtifactId: source.imageArtifactId,
 
@@ -489,9 +540,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           isIdentityResetPending: true,
           isBackedUp: source.isBackedUp,
           ...(input.owner !== undefined && { owner: input.owner }),
-          project: source.project,
-          labels: source.labels,
+          project: input.project === undefined ? source.project : input.project,
+          labels: input.labels ?? source.labels,
           prepareDisk: createForkDisk,
+          ...(caller !== undefined && { caller }),
+          ...(input.approved !== undefined && { forkedFrom: input.approved }),
         });
 
         return { imp: fork, sourceId: source.imp.id };

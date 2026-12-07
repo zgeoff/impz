@@ -23,9 +23,7 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
-import { isImpSetChange } from '../platform/db/is-imp-set-change';
 import { openDatabase } from '../platform/db/open-database';
-import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
@@ -36,7 +34,6 @@ import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stal
 import { writeDiskOriginHolds } from '../vm/storage/artifacts/write-disk-origin-holds';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
-import { isUsageChange } from '../vm/storage/is-usage-change';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createImpdApp } from './create-impd-app';
@@ -50,9 +47,11 @@ import { createImpdStorage } from './create-impd-storage';
 import type { ImpdStorage } from './create-impd-storage';
 import { createTailnetAccess } from './create-tailnet-access';
 import { createWriteWork } from './create-write-work';
+import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
 import { loadImpdAccess } from './load-impd-access';
+import { loadImpdHost } from './load-impd-host';
 import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
 import { startImpdListeners } from './start-impd-listeners';
@@ -134,7 +133,7 @@ async function startImpdParts(
     return files;
   });
 
-  const hostId = loadOrCreateHostId(config.dataDir);
+  const self = await loadImpdHost(config.dataDir);
 
   const db = await runStep(
     'database',
@@ -206,7 +205,7 @@ async function startImpdParts(
       broker,
       egress,
       ipv6: firewall.ipv6,
-      readServiceUrl: (impId) => namesHolder.names?.readUrl(impId) ?? null,
+      readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
       readTailscale,
       triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     }),
@@ -240,16 +239,14 @@ async function startImpdParts(
 
   const writeWork = createWriteWork();
 
-  const unsubscribeWrites = db.log.subscribe((event) => {
-    if (isUsageChange(event)) {
-      diskUsage.requestRefresh();
-    }
-
-    if (isImpSetChange(event)) {
-      writeWork.run(proxyHolder.proxy?.syncListeners());
-      writeWork.run(broker.applyGrants());
-      writeWork.run(namesHolder.names?.trySync());
-    }
+  const unsubscribeWrites = followDbWrites({
+    log: db.log,
+    writeWork,
+    diskUsage,
+    proxyHolder,
+    namesHolder,
+    egress,
+    broker,
   });
 
   const dbWrites = {
@@ -357,7 +354,7 @@ async function startImpdParts(
   const authorizedKeys = createAuthorizedKeys(join(setupSshDir(config.dataDir), 'authorized_keys'));
 
   const access = await runStep('access', () =>
-    loadImpdAccess(config, deps, authorizedKeys.probeListed, hostId),
+    loadImpdAccess(config, deps, authorizedKeys.probeListed, self),
   );
 
   plan.oauth = access.oauth.admin;
@@ -387,8 +384,9 @@ async function startImpdParts(
       ? null
       : wireTailnetNames({
           names: config.tailnetNames,
-          hostId,
+          hostId: self.id,
           config,
+          proxyHolder,
           db,
           imps,
           readTailscale,
@@ -408,6 +406,7 @@ async function startImpdParts(
       egress,
       audit: services.audit,
       readIdentity: () => identity,
+      trust: access.trust,
     },
     {
       readTailnetIp: async () => {
@@ -438,7 +437,7 @@ async function startImpdParts(
     egress,
     identity,
     peers,
-    tailnet: createTailnetAccess(config, deps, readTailscale, hostId),
+    tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
     backups,
     moves,
     publicRecords,
@@ -447,7 +446,7 @@ async function startImpdParts(
     readTailnetNames: tailnetNames === null ? null : tailnetNames.readStatus,
     host,
     isReady: () => state.ready,
-    hostId,
+    hostId: self.id,
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
 
@@ -461,7 +460,7 @@ async function startImpdParts(
       api,
       access,
       imps,
-      hostId,
+      hostId: self.id,
       peers,
       broker,
       audit: services.audit,

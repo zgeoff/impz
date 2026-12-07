@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { ORPCError } from '@impz/client';
+import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import { formatError, formatUnauthorized } from './run-action';
 
 test('#formatError lists the validation issues of a BAD_REQUEST', () => {
@@ -32,7 +33,7 @@ test('#formatError prints the code and message of another impd error', () => {
 });
 
 test('#formatError prints the token hint for a 401 when no saved host was used', () => {
-  const error = new ORPCError('UNAUTHORIZED', { status: 401 });
+  const error = buildStubImpdError('UNAUTHORIZED');
 
   expect(formatError(error)).toBe(
     'unauthorized: set IMP_TOKEN to the token from <IMP_DATA_DIR>/token, or run impz login <url>',
@@ -40,7 +41,7 @@ test('#formatError prints the token hint for a 401 when no saved host was used',
 });
 
 test('#formatError names the saved host to log in to again for a 401', () => {
-  const error = new ORPCError('UNAUTHORIZED', { status: 401 });
+  const error = buildStubImpdError('UNAUTHORIZED');
 
   expect(
     formatError(error, { host: 'work', url: 'https://imp.example.com', token: 'secret' }),

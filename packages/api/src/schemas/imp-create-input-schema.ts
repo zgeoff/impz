@@ -2,13 +2,19 @@ import * as z from 'zod';
 import { CpuLimitSchema } from './cpu-limit-schema';
 import { CpuWeightSchema } from './cpu-weight-schema';
 import { EgressPolicySchema } from './egress-policy-schema';
+import { LabelsSchema } from './labels-schema';
 import { NameSchema } from './name-schema';
 import { MAX_CREATE_NETWORKS } from './network-schema';
 import { PortSchema } from './port-schema';
+import { ProjectNameSchema } from './project-name-schema';
 import { VcpusSchema } from './vcpus-schema';
 
 export const ImpCreateInputSchema = z.object({
   name: NameSchema.optional(),
+
+  // the project the imp sits in; a name is free per project
+  project: ProjectNameSchema.optional(),
+  labels: LabelsSchema.optional(),
   image: NameSchema.optional(),
   vcpus: VcpusSchema.optional(),
   memoryMib: z.int().min(128).optional(),

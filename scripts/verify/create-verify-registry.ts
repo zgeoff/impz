@@ -22,6 +22,7 @@ import {
   SERVICE_SECRET_ENV,
 } from './constants.ts';
 import { createImp } from './create-imp.ts';
+import { createProjectImp } from './create-project-imp.ts';
 import { createServiceClient } from './create-service-client.ts';
 import { featurePaths, ignoredPaths } from './feature-paths.ts';
 import { listImages } from './list-images.ts';
@@ -31,15 +32,51 @@ import { makeLaunchCommand } from './make-launch-command.ts';
 import { parseProdEndpoints } from './parse-prod-endpoints.ts';
 import { readGuestArch } from './read-guest-arch.ts';
 import { readImpEvents } from './read-imp-events.ts';
+import { readImp } from './read-imp.ts';
 import { removeImp } from './remove-imp.ts';
 import { parseRunEndpoints } from './run-endpoints.ts';
 import { runImpCommand } from './run-imp-command.ts';
 import { sleepImpById } from './sleep-imp-by-id.ts';
 import { sleepImp } from './sleep-imp.ts';
+import { tryHostTrust } from './try-host-trust.ts';
+import { tryTokenGrants } from './try-token-grants.ts';
 import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 
 const impName = z.string().regex(/^wv-[a-z0-9-]+$/u, 'Name a verify imp wv-<name>.');
 const nameInput = z.strictObject({ name: impName });
+const tokenGrantsInput = z.strictObject({ covered: impName, outside: impName });
+
+const tokenGrantsData = z.strictObject({
+  grants: z.array(z.unknown()),
+  listed: z.array(z.string()),
+  outside: z.string(),
+  deleted: z.boolean(),
+});
+
+const hostTrustData = z.strictObject({
+  issuer: z.string(),
+  thumbprint: z.string(),
+  listed: z.array(z.string()),
+  refused: z.string(),
+  remaining: z.array(z.string()),
+});
+
+// a verify imp's name, or project/name for one in a verify project
+const impRef = z
+  .string()
+  .regex(
+    /^(?:wv-[a-z0-9-]+\/)?wv-[a-z0-9-]+$/u,
+    'Name a verify imp wv-<name> or wv-<project>/wv-<name>.',
+  );
+
+const refInput = z.strictObject({ name: impRef });
+
+const projectImpInput = z.strictObject({
+  name: impName,
+  project: z.string().regex(/^wv-[a-z0-9]+$/u, 'Name a verify project wv-<project>.'),
+  label: z.string().regex(/^[a-z0-9._-]+=[a-z0-9._-]+$/u, 'Give one label as key=value.'),
+});
+
 const checkpointInput = z.strictObject({ checkpoint: z.string().min(1) });
 const commandInput = z.strictObject({ name: impName, command: z.string().min(1) });
 const noInput = z.strictObject({});
@@ -55,6 +92,14 @@ const keptCheckpoint = z.strictObject({
 
 const keptData = z.strictObject({ checkpoints: z.array(keptCheckpoint) });
 const impsData = z.strictObject({ imps: z.array(impData) });
+
+const placedImpData = z.strictObject({
+  name: z.string(),
+  project: z.string().nullable(),
+  labels: z.record(z.string(), z.string()),
+  url: z.string(),
+});
+
 const imageData = z.strictObject({ name: z.string(), arch: z.string() });
 const imagesData = z.strictObject({ images: z.array(imageData) });
 const guestArchData = z.strictObject({ guestArch: z.string().nullable() });
@@ -136,6 +181,16 @@ export function createVerifyRegistry(): Wringer {
       run: (input, ctx) => createImp(ctx.endpoints, input.name),
     })
     .action({
+      name: 'create-project-imp',
+      summary:
+        'Create the imp from the tiny image in a project, with one label, as an operator with the root token',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: projectImpInput,
+      data: impData,
+      run: (input, ctx) => createProjectImp(ctx.endpoints, input),
+    })
+    .action({
       name: 'sleep-imp',
       summary: 'Put the imp to sleep, as an operator with the root token',
       effect: 'write',
@@ -160,9 +215,29 @@ export function createVerifyRegistry(): Wringer {
         'Destroy the imp, as an operator with the root token; an imp already gone is a no-op',
       effect: 'write',
       targets: LAUNCH_TARGETS,
-      input: nameInput,
+      input: refInput,
       data: removedData,
       run: (input, ctx) => removeImp(ctx.endpoints, input.name),
+    })
+    .action({
+      name: 'try-token-grants',
+      summary:
+        'Make a token with one exec grant on the covered imp, list the imps with it, ask it for the outside imp, and delete the token',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: tokenGrantsInput,
+      data: tokenGrantsData,
+      run: (input, ctx) => tryTokenGrants(ctx.endpoints, input.covered, input.outside),
+    })
+    .action({
+      name: 'try-host-trust',
+      summary:
+        "Read this host's key, trust a new key as wv-peer, list it, be refused a second key under that name, untrust it and list none",
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: noInput,
+      data: hostTrustData,
+      run: (_input, ctx) => tryHostTrust(ctx.endpoints),
     })
     .action({
       name: 'unpin-kept-checkpoint',
@@ -190,6 +265,15 @@ export function createVerifyRegistry(): Wringer {
       args: noInput,
       data: impsData,
       run: makeLaunchCommand((_args, ctx) => listImps(ctx.endpoints)),
+    })
+    .command({
+      path: ['imps', 'get'],
+      summary:
+        'Read one imp by its name or project/name, with its project, labels and URL, as an operator with the root token',
+      effect: 'read',
+      args: refInput,
+      data: placedImpData,
+      run: makeLaunchCommand((args, ctx) => readImp(ctx.endpoints, args.name)),
     })
     .command({
       path: ['checkpoints', 'kept'],
@@ -271,7 +355,7 @@ export function createVerifyRegistry(): Wringer {
       {
         name: 'api-lifecycle',
         summary:
-          'Create, list, sleep and destroy an imp through the API, and follow it in `impz events`',
+          'Create, list, sleep and destroy an imp through the API, follow `impz events`, and use a grants token',
         paths: featurePaths['api-lifecycle'],
       },
       {

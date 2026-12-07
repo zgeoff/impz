@@ -1,17 +1,9 @@
 import * as z from 'zod';
+import { AccessGrantSchema } from './access-grant-schema';
+import { ImpPatternSchema } from './imp-pattern-schema';
 import { NameSchema } from './name-schema';
+import { ScopeSchema } from './scope-schema';
 import { SecretNameSchema } from './secret-schema';
-
-export const ScopeSchema = z.enum(['read', 'exec', 'manage']);
-
-export type Scope = z.infer<typeof ScopeSchema>;
-
-export const ImpPatternSchema = z
-  .string()
-  .regex(
-    /^[a-z*][a-z0-9*-]{0,30}$/u,
-    'must be an imp name, with * for any run of characters, such as dev-*',
-  );
 
 export const MAX_SSH_KEYS = 16;
 const MAX_GRANTABLE = 32;
@@ -48,6 +40,10 @@ export const TokenSchema = z.object({
   scope: ScopeSchema,
 
   imps: z.array(ImpPatternSchema).readonly().nullable(),
+
+  // An impd from before grants sends none, so a client sees it missing. With grants, scope and imps
+  // only summarise them for a client from before grants.
+  grants: z.array(AccessGrantSchema).readonly().optional(),
 
   sshKeys: z.array(SshKeySchema).readonly(),
 

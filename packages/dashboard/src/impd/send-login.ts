@@ -1,3 +1,4 @@
+import { readErrorStatus } from '@impz/client';
 import type { ImpClient } from '@impz/client';
 import { ORPCError, safe } from '@orpc/client';
 
@@ -10,7 +11,7 @@ export async function sendLogin(client: ImpClient, token: string): Promise<Login
     return 'ok';
   }
 
-  if (result.isDefined && result.error.code === 'UNAUTHORIZED') {
+  if (result.definedError?.code === 'UNAUTHORIZED') {
     return 'wrong-token';
   }
 
@@ -29,6 +30,6 @@ export async function sendLogout(client: ImpClient): Promise<void> {
   }
 
   throw result.error instanceof ORPCError
-    ? new Error(`impd did not log out (HTTP ${String(result.error.status)})`)
+    ? new Error(`impd did not log out (HTTP ${String(readErrorStatus(result.error))})`)
     : result.error;
 }

@@ -10,13 +10,13 @@ export interface LastBoot {
 // event for the imp is its last boot.
 export function pickLastBoot(
   events: readonly ImpEvent[],
-  name: string,
+  impID: string,
   previous: LastBoot,
 ): LastBoot {
   let last = previous;
 
   for (const event of events) {
-    if (event.ev !== 'ImpChanged' || event.imp.name !== name) {
+    if (event.ev !== 'ImpChanged' || event.imp.id !== impID) {
       continue;
     }
 

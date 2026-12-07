@@ -3,6 +3,7 @@ import { createConnection } from 'node:net';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
+import * as dnsPacket from 'dns-packet';
 import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { resolveIpv6Plan } from '../../host-net/net/ipv6-plan';
@@ -14,9 +15,15 @@ import {
   writeMember,
   writeNetwork,
 } from '../../platform/db/list-networks';
+import { writeTokenRecord } from '../../platform/db/list-token-records';
+import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
 import { startStubEchoServer } from '../../test-utils/network/start-stub-echo-server';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { EgressDeps } from './egress-service';
 
@@ -1603,4 +1610,141 @@ test('it logs a rebuild of the table that nft refuses too after a failed change'
 
   expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
   expect(ctx.logs).toContain('WARNING impd.egress rebuilding the table: nft exited 1: table busy');
+});
+
+test('#setPolicy refuses a caller whose token was removed, and keeps the policy it had', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'box', allow: ['github.com'] } });
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const setting = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev', caller },
+    { mode: 'open', allow: [] },
+  );
+
+  expect(setting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([setting]);
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev !== undefined);
+
+  const policy = await readEgressPolicy(ctx.db, dev.id);
+
+  expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com'] });
+});
+
+test('#setPolicy reads the caller first in the transaction that writes the policy', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'box', allow: ['github.com'] } });
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev', caller },
+    { mode: 'open', allow: [] },
+  );
+
+  expect(log.readWriteTransaction('imps').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test("it answers a moved imp's new network name, and not its old one, while the table write waits", async () => {
+  updateEnv('IMP_SUBNET', '127.0.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const network = await writeNetwork(ctx.db, 'lab');
+
+  invariant(network);
+
+  await ctx.impd.imps.createImp({ name: 'web', networkIds: [network.id] });
+  await ctx.impd.imps.createImp({ name: 'db', networkIds: [network.id] });
+
+  const moved = await readImpByName(ctx.db, 'web');
+  const peer = await readImpByName(ctx.db, 'db');
+
+  invariant(moved && peer);
+
+  const replies = new Map([
+    [1, Promise.withResolvers<dnsPacket.Packet>()],
+    [2, Promise.withResolvers<dnsPacket.Packet>()],
+  ]);
+
+  const socket = await Bun.udpSocket({
+    hostname: peer.ip,
+    socket: {
+      data: (_socket, data) => {
+        const reply = dnsPacket.decode(Buffer.from(data));
+
+        replies.get(reply.id ?? 0)?.resolve(reply);
+      },
+    },
+  });
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  const held = ctx.nft.hold((script) => script.startsWith('table inet imp_egress {}\n'));
+
+  onTestFinished(() => {
+    held.release();
+  });
+
+  await ctx.client.imps.update({ name: 'web', project: 'shop' });
+
+  await held.reached;
+
+  socket.send(
+    buildMockDnsQuery({ name: 'web.lab.internal', type: 'A', id: 1 }),
+    ctx.config.egressDnsPort,
+    '127.0.0.1',
+  );
+
+  socket.send(
+    buildMockDnsQuery({ name: 'web--shop.lab.internal', type: 'A', id: 2 }),
+    ctx.config.egressDnsPort,
+    '127.0.0.1',
+  );
+
+  const received = await Promise.all([replies.get(1)?.promise, replies.get(2)?.promise]);
+
+  expect(received).toMatchObject([
+    { rcode: 'NXDOMAIN', answers: [] },
+    {
+      rcode: 'NOERROR',
+      answers: [{ type: 'A', name: 'web--shop.lab.internal', data: moved.ip }],
+    },
+  ]);
+});
+
+test('it rebuilds the table, and with it the private network names, when an update moves an imp to another project', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const runsBefore = ctx.nft.runs.length;
+
+  await ctx.client.imps.update({ name: 'dev', project: 'shop' });
+
+  await waitFor(() => {
+    expect(ctx.nft.runs.length).toBeGreaterThan(runsBefore);
+  });
 });

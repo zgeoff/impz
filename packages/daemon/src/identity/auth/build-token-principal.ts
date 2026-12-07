@@ -1,4 +1,4 @@
-import type { Scope } from '@impz/api';
+import type { AccessGrant, Scope } from '@impz/api';
 import type { GrantableSecret } from '../../platform/db/list-token-records';
 import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
 import type { Principal } from '../../platform/principal/types';
@@ -8,6 +8,9 @@ interface TokenPrincipalSource {
   readonly name: string;
   readonly scope: Scope;
   readonly imps: readonly string[] | null;
+
+  // absent or null for a token from before grants
+  readonly grants?: readonly AccessGrant[] | null;
   readonly grantable: readonly GrantableSecret[];
   readonly imageRefPrefix: string | null;
 }
@@ -23,7 +26,7 @@ export function buildTokenPrincipal(
     kind: 'token',
     display: token.name,
     leaseDisplay: token.name,
-    grants: toLegacyGrants(token),
+    grants: token.grants ?? toLegacyGrants(token),
     grantable: token.grantable,
     imageRefPrefix: token.imageRefPrefix,
     credentialId: token.id,

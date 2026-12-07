@@ -603,6 +603,18 @@
               "secretGenerations": {
                 "type": "boolean"
               },
+              "tokenGrants": {
+                "type": "boolean"
+              },
+              "hostTrust": {
+                "type": "boolean"
+              },
+              "signedMoves": {
+                "type": "boolean"
+              },
+              "projects": {
+                "type": "boolean"
+              },
               "githubAppSecrets": {
                 "type": "boolean"
               }
@@ -805,6 +817,36 @@
           "project": {
             "type": "string",
             "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
+          "labels": {
+            "readOnly": true,
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9._-]{1,63}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z0-9._-]{1,63}$"
+            }
+          },
+          "owner": {
+            "type": "object",
+            "properties": {
+              "iss": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sub": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "iss",
+              "sub"
+            ],
+            "additionalProperties": false
           },
           "image": {
             "type": "string",
@@ -1337,6 +1379,36 @@
             "project": {
               "type": "string",
               "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+            },
+            "labels": {
+              "readOnly": true,
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z0-9._-]{1,63}$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[a-z0-9._-]{1,63}$"
+              }
+            },
+            "owner": {
+              "type": "object",
+              "properties": {
+                "iss": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sub": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "iss",
+                "sub"
+              ],
+              "additionalProperties": false
             },
             "image": {
               "type": "string",
@@ -1889,6 +1961,243 @@
           "integrity"
         ],
         "additionalProperties": false
+      }
+    },
+    "host key": {
+      "procedure": "hosts.readKey",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
+          "key": {
+            "type": "object",
+            "properties": {
+              "kty": {
+                "type": "string",
+                "const": "OKP"
+              },
+              "crv": {
+                "type": "string",
+                "const": "Ed25519"
+              },
+              "x": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+              },
+              "alg": {
+                "type": "string",
+                "const": "EdDSA"
+              },
+              "use": {
+                "type": "string",
+                "const": "sig"
+              },
+              "kid": {
+                "type": "string",
+                "pattern": "^host:[0-9a-f]{32}$"
+              }
+            },
+            "required": [
+              "kty",
+              "crv",
+              "x",
+              "alg",
+              "use",
+              "kid"
+            ],
+            "additionalProperties": false
+          },
+          "thumbprint": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "issuer",
+          "key",
+          "thumbprint"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "host trust": {
+      "procedure": "hosts.trust",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
+          "kind": {
+            "type": "string",
+            "const": "host"
+          },
+          "keys": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kty": {
+                  "type": "string",
+                  "const": "OKP"
+                },
+                "crv": {
+                  "type": "string",
+                  "const": "Ed25519"
+                },
+                "x": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+                },
+                "alg": {
+                  "type": "string",
+                  "const": "EdDSA"
+                },
+                "use": {
+                  "type": "string",
+                  "const": "sig"
+                },
+                "kid": {
+                  "type": "string",
+                  "pattern": "^host:[0-9a-f]{32}$"
+                }
+              },
+              "required": [
+                "kty",
+                "crv",
+                "x",
+                "alg",
+                "use",
+                "kid"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "thumbprints": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "name",
+          "issuer",
+          "kind",
+          "keys",
+          "thumbprints",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "host untrust": {
+      "procedure": "hosts.untrust",
+      "schema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    "host trusted": {
+      "procedure": "hosts.list",
+      "schema": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+            },
+            "issuer": {
+              "type": "string",
+              "pattern": "^host:[0-9a-f]{32}$"
+            },
+            "kind": {
+              "type": "string",
+              "const": "host"
+            },
+            "keys": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kty": {
+                    "type": "string",
+                    "const": "OKP"
+                  },
+                  "crv": {
+                    "type": "string",
+                    "const": "Ed25519"
+                  },
+                  "x": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+                  },
+                  "alg": {
+                    "type": "string",
+                    "const": "EdDSA"
+                  },
+                  "use": {
+                    "type": "string",
+                    "const": "sig"
+                  },
+                  "kid": {
+                    "type": "string",
+                    "pattern": "^host:[0-9a-f]{32}$"
+                  }
+                },
+                "required": [
+                  "kty",
+                  "crv",
+                  "x",
+                  "alg",
+                  "use",
+                  "kid"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "thumbprints": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              }
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          "required": [
+            "name",
+            "issuer",
+            "kind",
+            "keys",
+            "thumbprints",
+            "createdAt"
+          ],
+          "additionalProperties": false
+        }
       }
     }
   }

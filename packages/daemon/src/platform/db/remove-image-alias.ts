@@ -1,13 +1,22 @@
-import type { ImpQueries } from './open-database';
+import type { ImpDatabase } from './open-database';
+import type { LiveGuard } from './types';
 
-export async function removeImageAlias(db: ImpQueries, alias: string): Promise<boolean> {
-  const row = await db
-    .deleteFrom('artifact_tags')
-    .where('scope', '=', 'images')
-    .where('name', '=', alias)
-    .where('alias_of', 'is not', null)
-    .returning('name')
-    .executeTakeFirst();
+export function removeImageAlias(
+  db: ImpDatabase,
+  alias: string,
+  guard?: LiveGuard,
+): Promise<boolean> {
+  return db.transaction().execute(async (trx) => {
+    await guard?.(trx);
 
-  return row !== undefined;
+    const row = await trx
+      .deleteFrom('artifact_tags')
+      .where('scope', '=', 'images')
+      .where('name', '=', alias)
+      .where('alias_of', 'is not', null)
+      .returning('name')
+      .executeTakeFirst();
+
+    return row !== undefined;
+  });
 }

@@ -9,6 +9,10 @@ export const WakeParamsSchema = z.object({
   vmId: z.string(),
   impId: z.string(),
   slot: z.number(),
+
+  // The lease that the wake attaches its VM to, which each step reads again by this ID. A wake
+  // stored before leases named none, and its steps read the lease by slot and imp.
+  leaseId: z.string().nullable().default(null),
   cpu: z.object({ limit: z.number().nullable(), weight: z.number() }),
   memoryMib: z.number(),
   jailUid: z.number().nullable(),

@@ -19,19 +19,10 @@ import { formatOAuthState, parseOAuthState, readJwtExpiry } from './parse-oauth-
 import type { OAuthStateFile } from './parse-oauth-state';
 import { parseTokenAnswer } from './parse-token-answer';
 import type { Classified, TokenResponse } from './parse-token-answer';
+import { postForAnswer } from './post-for-answer';
+import type { OAuthFetch, PostTarget } from './post-for-answer';
 import type { SecretFiles } from './secret-files';
 import { signAppJwt } from './sign-app-jwt';
-
-interface OAuthRequest {
-  readonly method: 'POST';
-  readonly headers: Headers;
-  readonly body?: string;
-  readonly redirect: 'manual';
-  readonly signal: AbortSignal;
-  readonly tls?: { readonly ca: readonly string[] };
-}
-
-export type OAuthFetch = (url: string, init: OAuthRequest) => Promise<Response>;
 
 type RefreshOutcome =
   | { readonly kind: 'refreshed'; readonly rotated: boolean }
@@ -44,7 +35,13 @@ type RefreshOutcome =
   | { readonly kind: 'skipped' };
 
 export interface OAuthRefresher {
-  readonly refresh: (name: string, force: boolean) => Promise<RefreshOutcome>;
+  // `check` runs once the secret's lock is held, before the refresh writes; a refresh that names
+  // one takes the lock itself instead of joining a refresh in flight, so its failure is its own
+  readonly refresh: (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ) => Promise<RefreshOutcome>;
 
   readonly refreshAfterRejection: (name: string, refreshedAt: number | null) => Promise<boolean>;
 
@@ -72,8 +69,13 @@ const REJECTION_FLOOR_MS = 5 * 60_000;
 
 export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const now = deps.now ?? Date.now;
-  const send = deps.fetch ?? sendWithCA;
-  const timeoutMs = deps.timeoutMs ?? 30_000;
+
+  const target: PostTarget = {
+    send: deps.fetch ?? sendWithCA,
+    resolveUpstream: deps.resolveUpstream,
+    timeoutMs: deps.timeoutMs ?? 30_000,
+  };
+
   const locks = buildKeyedMutex();
   const inflight = createSingleFlight<RefreshOutcome>();
 
@@ -124,32 +126,6 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     return text === null ? null : parseOAuthState(text);
   };
 
-  const postForAnswer = async (
-    url: URL,
-    headers: Headers,
-    body: string | undefined,
-  ): Promise<{ readonly status: number; readonly text: string } | { readonly error: string }> => {
-    const upstream = deps.resolveUpstream(url.host);
-
-    try {
-      const response = await send(`${upstream.origin}${url.pathname}${url.search}`, {
-        method: 'POST',
-        headers,
-        ...(body !== undefined && { body }),
-        redirect: 'manual',
-        signal: AbortSignal.timeout(timeoutMs),
-        ...(upstream.ca !== null && { tls: { ca: upstream.ca } }),
-      });
-
-      return { status: response.status, text: await response.text() };
-    } catch (error) {
-      return {
-        error:
-          error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'network error',
-      };
-    }
-  };
-
   const sendTokenRequest = async (
     config: Readonly<OAuthConfig>,
     refreshToken: string,
@@ -174,7 +150,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       body = new URLSearchParams(fields).toString();
     }
 
-    const answer = await postForAnswer(new URL(config.tokenUrl), headers, body);
+    const answer = await postForAnswer(target, new URL(config.tokenUrl), headers, body);
 
     if ('error' in answer) {
       return { kind: 'transient', error: answer.error };
@@ -208,7 +184,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       `https://api.github.com/app/installations/${config.installationId}/access_tokens`,
     );
 
-    const answer = await postForAnswer(url, headers, undefined);
+    const answer = await postForAnswer(target, url, headers, undefined);
 
     if ('error' in answer) {
       return { kind: 'transient', error: answer.error };
@@ -229,7 +205,13 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     return sendTokenRequest(secret.oauth, key);
   };
 
-  const runRefresh = async (name: string, force: boolean): Promise<RefreshOutcome> => {
+  // `check` runs after the reads and before the first write or the provider call, so a credential
+  // that went during the reads leaves the secret as it was
+  const runRefresh = async (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ): Promise<RefreshOutcome> => {
     const secret = await readSecret(deps.db, name);
 
     if (!isRefreshedSecret(secret)) {
@@ -248,6 +230,8 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
       return { kind: 'unreadable' };
     }
+
+    await check?.();
 
     if (unsaved.has(name) && !writeState(name, secret.valueFile, state)) {
       return { kind: 'transient', error: 'value file not writable' };
@@ -402,13 +386,26 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     return { kind: 'needs-login', error: failure.error };
   };
 
-  const startRefresh = async (name: string, force: boolean): Promise<RefreshOutcome> => {
+  const startRefresh = async (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ): Promise<RefreshOutcome> => {
     if (lifecycle.stopping) {
       return { kind: 'transient', error: 'impd is stopping' };
     }
 
+    const runChecked = (): Promise<RefreshOutcome> =>
+      withLock(name, async () => {
+        await check?.();
+
+        return runRefresh(name, force, check);
+      });
+
     const run = (): Promise<RefreshOutcome> =>
-      inflight.run(name, () => withLock(name, () => runRefresh(name, force)));
+      check === undefined
+        ? inflight.run(name, () => withLock(name, () => runRefresh(name, force)))
+        : runChecked();
 
     const outcome = await run();
 

@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
-import { ImageRefPrefixSchema, ImpPatternSchema, ScopeSchema, SecretNameSchema } from '@impz/api';
-import type { Scope } from '@impz/api';
+import {
+  ImageRefPrefixSchema,
+  ImpPatternSchema,
+  ScopeSchema,
+  SecretNameSchema,
+  isScopedManager,
+  parseGrantSpelling,
+} from '@impz/api';
+import type { AccessGrant, Scope } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import { choice } from 'gunshi/combinators';
 import { jsonArg } from '../args/name-arg';
@@ -17,17 +24,23 @@ const newCommand = defineCommand({
   args: {
     name: tokenArg,
     scope: choice(ScopeSchema.options, {
-      description: 'read, exec (read and run things in imps) or manage (everything)',
-      required: true,
+      description:
+        'read, exec (read and run things in imps) or manage (everything); give this or --grant',
     }),
     imps: {
       type: 'string',
       description: "limit it to these imps, such as 'dev-*' (comma-separated; default every imp)",
     },
+    grant: {
+      type: 'string',
+      multiple: true,
+      description:
+        '<scope>:<selector>, once per grant, in place of --scope and --imps: the selector is all, or a comma list of project=<name> (project=- for no project), label=<key>=<value>, name=<glob> and owner=<iss>|<sub>, such as exec:project=shop,label=tier=web',
+    },
     grantable: {
       type: 'string',
       description:
-        "secrets it may grant to its imps and revoke, such as 'gh,npm' (comma-separated; needs manage and --imps)",
+        "secrets it may grant to its imps and revoke, such as 'gh,npm' (comma-separated; needs manage and imps, or a manage grant and none on all)",
     },
     'image-ref-prefix': {
       type: 'string',
@@ -44,19 +57,29 @@ const newCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       const scope = ctx.values.scope;
       const imps = parseImpPatterns(ctx.values.imps);
+      const grants = readGrantFlags(ctx.values.grant);
       const grantable = parseGrantable(ctx.values.grantable);
       const prefixArg = ctx.values['image-ref-prefix'];
       const imageRefPrefix = prefixArg === undefined ? undefined : parseImageRefPrefix(prefixArg);
 
-      if (imageRefPrefix !== undefined && (scope !== 'manage' || imps === undefined)) {
-        throw new UsageError('--image-ref-prefix needs --scope manage and --imps');
+      requireOneForm(grants, scope, imps);
+
+      if (imageRefPrefix !== undefined && !isDelegating(grants, scope, imps)) {
+        throw new UsageError(
+          '--image-ref-prefix needs --scope manage and --imps, or a manage grant and none on all',
+        );
       }
 
-      if (grantable !== undefined) {
-        requireGrantScope(scope, imps);
+      if (grantable !== undefined && !isDelegating(grants, scope, imps)) {
+        throw new UsageError(
+          '--grantable needs --scope manage and --imps, or a manage grant and none on all',
+        );
       }
 
       await requireFeatures(client, {
+        ...(grants !== undefined && {
+          tokenGrants: 'drop --grant and make the token with --scope and --imps',
+        }),
         ...(imageRefPrefix !== undefined && {
           tokenImageAdd: 'drop --image-ref-prefix and make a token that adds no image',
         }),
@@ -70,7 +93,8 @@ const newCommand = defineCommand({
 
       const made = await client.tokens.create({
         name: ctx.values.name,
-        scope,
+        ...(grants !== undefined && { grants }),
+        ...(scope !== undefined && { scope }),
         ...(imps !== undefined && { imps }),
         ...(sshKeys !== undefined && { sshKeys }),
         ...(grantable !== undefined && { grantable }),
@@ -286,6 +310,22 @@ function parseImpPatterns(text: string | undefined): string[] | undefined {
   return patterns;
 }
 
+function readGrantFlags(texts: readonly string[] | undefined): AccessGrant[] | undefined {
+  if (texts === undefined) {
+    return undefined;
+  }
+
+  return texts.map((text) => {
+    const parsed = parseGrantSpelling(text);
+
+    if (parsed.grant === undefined) {
+      throw new UsageError(`--grant ${parsed.error}`);
+    }
+
+    return parsed.grant;
+  });
+}
+
 function parseGrantable(text: string | undefined): string[] | undefined {
   if (text === undefined) {
     return undefined;
@@ -317,12 +357,28 @@ function parseImageRefPrefix(text: string): string {
   return parsed.data;
 }
 
+function requireOneForm(
+  grants: readonly AccessGrant[] | undefined,
+  scope: Scope | undefined,
+  imps: readonly string[] | undefined,
+): void {
+  if (grants !== undefined && (scope !== undefined || imps !== undefined)) {
+    throw new UsageError('--grant takes the place of --scope and --imps; give one form');
+  }
+
+  if (grants === undefined && scope === undefined) {
+    throw new UsageError('give --scope, or --grant once per grant');
+  }
+}
+
 // impd refuses a list on any other token, but an older impd would not see
 // the list at all
-function requireGrantScope(scope: Scope, imps: readonly string[] | undefined): void {
-  if (scope !== 'manage' || imps === undefined) {
-    throw new UsageError('--grantable needs --scope manage and --imps');
-  }
+function isDelegating(
+  grants: readonly AccessGrant[] | undefined,
+  scope: Scope | undefined,
+  imps: readonly string[] | undefined,
+): boolean {
+  return grants === undefined ? scope === 'manage' && imps !== undefined : isScopedManager(grants);
 }
 
 function readKeyFile(path: string): string[] {

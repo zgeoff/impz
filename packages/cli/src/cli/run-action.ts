@@ -1,4 +1,4 @@
-import { MissingFeatureError, ORPCError } from '@impz/client';
+import { MissingFeatureError, ORPCError, readErrorStatus } from '@impz/client';
 import * as z from 'zod';
 import { loadCliConfig } from '../config/cli-config';
 import type { CliConfig } from '../config/cli-config';
@@ -16,19 +16,19 @@ const ValidationDataSchema = z.object({ issues: z.array(IssueSchema) });
 
 export async function runAction(
   impz: ImpzExtension,
-  action: (client: ImpClient) => Promise<void>,
+  action: (client: ImpClient, config: CliConfig) => Promise<void>,
 ): Promise<void> {
   const config = loadCliConfig(impz.io.env, impz.host, impz.io.printError);
 
   try {
-    await action(createImpClient(config));
+    await action(createImpClient(config), config);
   } catch (error) {
     throw toCallError(error, config);
   }
 }
 
 export function toCallError(error: unknown, config: CliConfig): unknown {
-  if (error instanceof ORPCError && error.status === 401) {
+  if (error instanceof ORPCError && readErrorStatus(error) === 401) {
     return new Error(formatUnauthorized(config), { cause: error });
   }
 
@@ -37,7 +37,7 @@ export function toCallError(error: unknown, config: CliConfig): unknown {
 
 export function formatError(error: unknown, config: CliConfig | null = null): string {
   if (error instanceof ORPCError) {
-    if (error.status === 401) {
+    if (readErrorStatus(error) === 401) {
       return formatUnauthorized(config);
     }
 

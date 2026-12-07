@@ -10,7 +10,6 @@ export class LeasedError extends ImpdError<'LEASED'> {
 
   constructor(impName: string, leases: readonly LeaseRecord[]) {
     super('LEASED', {
-      status: 409,
       message: `imp ${impName} has ${String(leases.length)} lease(s); force ends them`,
       data: { leases: [], otherCount: leases.length },
     });

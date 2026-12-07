@@ -50,7 +50,7 @@ test('it rejects a plain-text error answer as an ORPCError with its status', () 
 
   expect(rpc.system.features()).rejects.toMatchObject({
     code: 'UNEXPECTED_ANSWER',
-    status: 503,
+    cause: { response: { status: 503 } },
     message: 'impd answered with 503',
   });
 });
@@ -59,7 +59,7 @@ test('it passes impd’s own JSON error through as oRPC reads it', () => {
   network.use(
     http.post('http://impd.test/rpc/system/features', () =>
       HttpResponse.json(
-        { json: { defined: false, code: 'UNAUTHORIZED', status: 401, message: 'Unauthorized' } },
+        { json: { defined: false, code: 'UNAUTHORIZED', message: 'Unauthorized' } },
         { status: 401 },
       ),
     ),
@@ -67,7 +67,10 @@ test('it passes impd’s own JSON error through as oRPC reads it', () => {
 
   const rpc = createRpcClient({ url: 'http://impd.test', token: 'wrong' });
 
-  expect(rpc.system.features()).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  expect(rpc.system.features()).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+    cause: { response: { status: 401 } },
+  });
 });
 
 test('it sends the call through a fetch the caller gives', async () => {
@@ -90,4 +93,81 @@ test('it sends the call through a fetch the caller gives', async () => {
   await rpc.system.features();
 
   expect(sent).toHaveBeenCalledExactlyOnceWith('/rpc/system/features');
+});
+
+test('it rejects a redirect that a browser hides, in place of an empty output', async () => {
+  const hiddenRedirect = Object.defineProperties(new Response(null), {
+    type: { value: 'opaqueredirect' },
+    status: { value: 0 },
+  });
+
+  const rpc = createRpcClient({
+    url: 'http://in-process.test',
+    token: 'root-token',
+    fetch: () => Promise.resolve(hiddenRedirect),
+  });
+
+  const failure: unknown = await rpc.system.features().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with a redirect',
+    cause: { response: { status: 0 } },
+  });
+});
+
+test('it calls a procedure with the query string of the base url', async () => {
+  const received = mock<(url: string) => void>();
+
+  network.use(
+    http.post('http://impd.test/prefix/rpc/system/features', (info) => {
+      received(info.request.url);
+
+      return HttpResponse.json({ json: { version: '2.4.1', features: SYSTEM_FEATURES } });
+    }),
+  );
+
+  const rpc = createRpcClient({ url: 'http://impd.test/prefix?route=blue', token: 'root-token' });
+
+  await rpc.system.features();
+
+  expect(received).toHaveBeenCalledExactlyOnceWith(
+    'http://impd.test/prefix/rpc/system/features?route=blue',
+  );
+});
+
+test('it rejects a redirect with its status, and sends the token to no other host', async () => {
+  const redirected = mock<(authorization: string | null) => void>();
+
+  network.use(
+    http.post('http://impd.test/rpc/system/features', () =>
+      HttpResponse.json(
+        { json: { version: '2.4.1', features: SYSTEM_FEATURES } },
+        { status: 307, headers: { location: 'http://other.test/rpc/system/features' } },
+      ),
+    ),
+    http.post('http://other.test/rpc/system/features', (info) => {
+      redirected(info.request.headers.get('authorization'));
+
+      return HttpResponse.json({ json: { version: '2.4.1', features: SYSTEM_FEATURES } });
+    }),
+  );
+
+  const rpc = createRpcClient({ url: 'http://impd.test', token: 'root-token' });
+
+  const failure: unknown = await rpc.system.features().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with 307',
+    cause: { response: { status: 307 } },
+  });
+
+  expect(redirected).not.toHaveBeenCalled();
 });

@@ -351,14 +351,14 @@ test('it finishes the unfinished release of a slot before an explicit-slot creat
 
 test.each([
   {
-    held: { name: 'pr--shop', project: null },
-    made: { name: 'pr', project: 'shop' },
-    message: 'imp shop/pr would share its host label with imp pr--shop',
+    held: { name: 'pr-142--shop', project: null },
+    made: { name: 'pr-142', project: 'shop' },
+    message: 'imp shop/pr-142 would share its host label with imp pr-142--shop',
   },
   {
-    held: { name: 'pr', project: 'shop' },
-    made: { name: 'pr--shop', project: null },
-    message: 'imp pr--shop would share its host label with imp shop/pr',
+    held: { name: 'pr-142', project: 'shop' },
+    made: { name: 'pr-142--shop', project: null },
+    message: 'imp pr-142--shop would share its host label with imp shop/pr-142',
   },
 ])(
   '#createImp refuses $made.name in project $made.project while $held.name holds its host label',

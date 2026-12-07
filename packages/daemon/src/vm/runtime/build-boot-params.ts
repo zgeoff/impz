@@ -1,11 +1,17 @@
+import type { SlotLease } from '../../platform/db/slot-lease';
 import type { BootParams } from './boot-params';
 import type { BootPlan } from './vm-runtime';
 
-export function buildBootParams(plan: Readonly<BootPlan>, vmId: string): BootParams {
+export function buildBootParams(
+  plan: Readonly<BootPlan>,
+  lease: Readonly<SlotLease>,
+  vmId: string,
+): BootParams {
   return {
     vmId,
     impId: plan.impId,
     slot: plan.slot,
+    leaseId: lease.leaseId,
     cpu: { limit: plan.cpu.limit, weight: plan.cpu.weight },
     memoryMib: plan.memoryMib,
     jailUid: plan.jailUid,
@@ -20,6 +26,6 @@ export function buildBootParams(plan: Readonly<BootPlan>, vmId: string): BootPar
     hugePages: plan.hugePages ?? null,
     dns: [...plan.dns],
     isIdentityReset: plan.isIdentityReset,
-    link: plan.link,
+    link: lease.link,
   };
 }

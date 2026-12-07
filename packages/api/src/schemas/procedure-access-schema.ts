@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { ScopeSchema } from './token-schema';
+import { ScopeSchema } from './scope-schema';
 
 const FieldsSchema = z.array(z.string()).readonly();
 const NoSessionAccessSchema = z.object({ on: z.literal('none') });
@@ -15,7 +15,7 @@ const ImpAccessSchema = z.object({
   on: z.literal('imp'),
   fields: FieldsSchema,
   noGrantable: z.literal(true).optional(),
-  audit: z.literal(false).optional(),
+  audit: z.union([z.literal(false), z.literal('refusals')]).optional(),
 });
 
 const GrantAccessSchema = z.object({

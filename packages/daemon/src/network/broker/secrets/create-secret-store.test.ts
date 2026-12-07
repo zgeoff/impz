@@ -13,10 +13,18 @@ import { createReachPolicy } from '../../../host-net/net/reach-policy';
 import { readSecret, removeSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
 import type { SecretRecord } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
+import { writeTokenRecord } from '../../../platform/db/list-token-records';
+import { requireLiveCredential } from '../../../platform/db/require-live-credential';
+import type { LiveGuard } from '../../../platform/db/types';
+import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
+import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
+import { buildStubLiveGuard } from '../../../test-utils/platform/build-stub-live-guard';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
 import { createBroker } from '../broker-service';
@@ -1730,4 +1738,127 @@ test('it refuses a rule whose header is imp-identity', async () => {
       rules: [{ host: 'tasks.imp.internal', header: 'imp-identity', scheme: 'raw' }],
     }),
   ).rejects.toThrow();
+});
+
+test('#addSecret refuses a caller whose token row is gone, and leaves no secret or value file', async () => {
+  const ctx = await setupTest();
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const adding = ctx.impd.broker.addSecret(
+    { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  const stored = await readSecret(ctx.db, 'gh');
+  const files = await readdir(join(ctx.dataDir, 'secrets'));
+
+  expect(stored).toBeUndefined();
+  expect(files).toStrictEqual([]);
+});
+
+test('#addSecret writes no value file until the caller check has passed', async () => {
+  const ctx = await setupTest();
+
+  const seen: string[][] = [];
+
+  const adding = ctx.impd.broker.addSecret(
+    { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
+    async () => {
+      const listed = await readdir(join(ctx.dataDir, 'secrets'));
+
+      seen.push(listed);
+      throw buildCredentialGoneError();
+    },
+  );
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  expect(seen).toStrictEqual([[]]);
+});
+
+test('#addSecret reads the caller first in the transaction that writes the secret', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.broker.addSecret(
+    { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#addSecret refuses a replacement whose credential is gone, and keeps the old row and value file', async () => {
+  const ctx = await setupTest();
+
+  await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
+
+  const before = await readSecret(ctx.db, 'gh');
+
+  invariant(before);
+
+  const replacing = ctx.impd.broker.addSecret(
+    { name: 'gh', kind: 'github', value: 'sk-synthetic-2', replace: true },
+    () => Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(replacing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([replacing]);
+
+  const after = await readSecret(ctx.db, 'gh');
+  const files = await readdir(join(ctx.dataDir, 'secrets'));
+
+  expect(after).toStrictEqual(before);
+  expect(files).toStrictEqual([before.valueFile]);
+});
+
+test('#refreshSecret refuses a caller whose credential went while it waited for the secret’s lock, and sends no refresh', async () => {
+  const ctx = await setupTest();
+
+  const tokens = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
+
+  network.use(tokens.handler);
+  tokens.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
+
+  await ctx.client.secrets.add({
+    name: 'codex',
+    kind: 'oauth',
+    value: 'fake-refresh-0',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+  });
+
+  const sentBefore = tokens.requests.length;
+  const stub = buildStubLiveGuard();
+
+  // the first call is the check before the reads; the one under the secret's lock finds it gone
+  const guard: LiveGuard = (queries) =>
+    stub.inTransaction.length === 0
+      ? stub.guard(queries)
+      : Promise.reject(buildCredentialGoneError());
+
+  const refreshing = ctx.impd.broker.refreshSecret('codex', guard);
+
+  expect(refreshing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refreshing]);
+
+  expect(tokens.requests).toHaveLength(sentBefore);
 });

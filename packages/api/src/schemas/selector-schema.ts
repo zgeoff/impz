@@ -1,8 +1,8 @@
 import * as z from 'zod';
+import { ImpPatternSchema } from './imp-pattern-schema';
 import { LabelsSchema } from './labels-schema';
 import { PrincipalIdSchema } from './principal-id-schema';
 import { ProjectNameSchema } from './project-name-schema';
-import { ImpPatternSchema } from './token-schema';
 
 // '-' is no project
 const ProjectEntrySchema = z.union([ProjectNameSchema, z.literal('-')]);

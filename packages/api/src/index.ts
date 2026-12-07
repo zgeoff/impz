@@ -124,6 +124,8 @@ export type { ProcedureMeta } from './contract/contract-base';
 export type { CallerAccess } from './schemas/procedure-access-schema';
 export { ImpCreateInputSchema } from './schemas/imp-create-input-schema';
 export { IMP_ERRORS } from './contract/imp-errors';
+export { IMP_ERROR_STATUS_MAP } from './contract/imp-error-status-map';
+export { findOnlySchema } from './contract/find-only-schema';
 export type { ForbiddenReason } from './contract/imp-errors';
 export { isImpAllowed } from './rules/is-imp-allowed';
 export { ImpKindSchema, ImpSchema, ImpStateSchema } from './schemas/imp-schema';
@@ -135,6 +137,7 @@ export type {
   ImpKind,
   ImpState,
   OutdatedPart,
+  UpdateResult,
 } from './schemas/imp-schema';
 
 export { ProtocolSchemaSchema, buildProtocolSchema } from './protocols/build-protocol-schema';
@@ -142,7 +145,14 @@ export type { MessageDirection, ProtocolSchema } from './protocols/build-protoco
 export { CONSOLE_SHELL } from './protocols/console-shell';
 export { MCP_PATH } from './protocols/mcp-path';
 export { MOVE_RECEIVE_PATH } from './protocols/move-receive-path';
-export { MoveStateSchema, WarmHostSchema, WarmMoveSchema } from './schemas/move-status-schema';
+
+export {
+  MoveIssuerSchema,
+  MoveStateSchema,
+  WarmHostSchema,
+  WarmMoveSchema,
+} from './schemas/move-status-schema';
+
 export { movePeerContract } from './contract/move-peer-contract';
 
 export {
@@ -263,15 +273,11 @@ export {
   SystemInfoSchema,
 } from './schemas/system-info-schema';
 
-export {
-  ImageRefPrefixSchema,
-  ImpPatternSchema,
-  MAX_SSH_KEYS,
-  ScopeSchema,
-  TokenSchema,
-} from './schemas/token-schema';
-
-export type { Scope, SshKey, Token } from './schemas/token-schema';
+export { ImpPatternSchema } from './schemas/imp-pattern-schema';
+export { ScopeSchema } from './schemas/scope-schema';
+export type { Scope } from './schemas/scope-schema';
+export { ImageRefPrefixSchema, MAX_SSH_KEYS, TokenSchema } from './schemas/token-schema';
+export type { SshKey, Token } from './schemas/token-schema';
 export type { Identity } from './schemas/identity-schema';
 export { GrantPatternSchema, RedirectUriSchema } from './schemas/oauth-client-schema';
 
@@ -283,7 +289,17 @@ export type {
 } from './schemas/oauth-client-schema';
 
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
+export { HostKeySchema, TrustedHostNameSchema } from './schemas/host-key-schema';
+export type { HostKey, TrustedHost } from './schemas/host-key-schema';
+export { readHostKeyThumbprint } from './rules/read-host-key-thumbprint';
 export { hasScope } from './rules/has-scope';
+export { formatGrantSpelling } from './rules/format-grant-spelling';
+export { isManageOnAll } from './rules/is-manage-on-all';
+export { isScopedManager } from './rules/is-scoped-manager';
+export { parseGrantSpelling } from './rules/parse-grant-spelling';
+export type { ParsedGrant } from './rules/parse-grant-spelling';
+export { NewTokenSchema } from './schemas/new-token-schema';
+export type { NewToken } from './schemas/new-token-schema';
 export { AccessGrantSchema } from './schemas/access-grant-schema';
 export type { AccessGrant } from './schemas/access-grant-schema';
 export { ImpAttributesSchema } from './schemas/imp-attributes-schema';

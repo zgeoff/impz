@@ -10,6 +10,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { loadConfig } from '../../config';
 import { createImage, readImageByName } from '../../platform/db/create-image';
 import { listImps } from '../../platform/db/list-imps';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { runChecked, runCommand } from '../../platform/process/run-command';
 import { runStreamed } from '../../platform/process/run-streamed';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -2030,4 +2031,121 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   expect(box).toBeUndefined();
   expect(stored).toStrictEqual([]);
   expect(status.pendingBytes).toBe(0);
+});
+
+test('#addImage refuses a caller whose guard fails once a builder is ready, and pulls and writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const adding = images.addImage('busybox', 'box', {
+    guard: () => Promise.reject(buildCredentialGoneError()),
+  });
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
+
+  expect([pulls, await readImageByName(ctx.db, 'box')]).toStrictEqual([[], undefined]);
+});
+
+test('#addImage runs its one check after the platform probe and before the pull, and a refusal pulls nothing', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const seen: string[][] = [];
+
+  const adding = images.addImage('busybox', 'box', {
+    guard: () => {
+      seen.push(builder.guest.runs.map((run) => run.argv.slice(0, 2).join(' ')));
+
+      return Promise.reject(buildCredentialGoneError());
+    },
+  });
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
+
+  expect({
+    checks: seen.length,
+    isProbed: seen.flat().includes('docker version'),
+    pulls,
+    image: await readImageByName(ctx.db, 'box'),
+  }).toStrictEqual({ checks: 1, isProbed: true, pulls: [], image: undefined });
 });

@@ -45,16 +45,16 @@ type ImpRef =
 const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 ```
 
-- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`
-  and an image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are
-  new names, as are `moves.receive`'s and `backups.restore`'s `as`.
+- Each `name` input that names an existing imp takes an `ImpRef`, as do a fork's `source` and an
+  image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are new
+  names, as are `moves.receive`'s and `backups.restore`'s `as`.
 - The exec and tunnel socket messages and the SSH login username take a reference too, and resolve
   it the way a route does. An exec ticket holds the resolved imp's ID and compares by ID, so a
   ticket issued for one spelling works for another spelling of the same imp.
-- `imps.destroy`'s `id` is an imp ID.
+- `imps.destroy`'s `id` is an imp ID. It must name the imp the reference resolves to, or the call
+  fails with `CONFLICT` and the reason `id_changed`: the name passed to another imp after the caller
+  read it, which the caller couldn't prevent.
 - A plain name means the imp with no project. It never falls back to an imp in a project.
-- When an input carries both an `id` and an `ImpRef`, they must name the same imp, or the call fails
-  with `BAD_REQUEST`.
 - A reference to an imp that doesn't exist, or that the caller may not see, fails with the same
   `not_found`. A `names` or `projects` selector decides a reference to no imp as it would an imp
   with that project and name, so the two cases give a caller the same answer. A handler acts on the
@@ -87,8 +87,26 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 - The imps table gains `owner_iss`, `owner_sub`, `project` and `labels`. Names are unique per
   project, with no project counted as one project.
 - `imps.create` and a fork take `project` and `labels`. A fork's default is its source's project and
-  labels, and its owner is the caller. `imps.update` changes `project` and `labels`. No procedure
-  changes an owner.
+  labels, and its owner is the caller. No procedure changes an owner.
+- `imps.update` takes `project` and `labels`. `labels` replaces the whole set, and an update that
+  leaves `labels` out keeps the set. `project: null` takes the imp out of its project, and an update
+  that leaves `project` out keeps it. A fork that names `project: null` is made in no project, and
+  the check decides on that fork, not on the source's project.
+- A call that breaks one of these rules changes nothing: a name that does not fit a project (under 3
+  characters, or holding `--`) on a create, a fork or an update, a name that is taken in the new
+  project, and a host label that another imp holds. An update checks the label in the transaction
+  that writes it, as an insert does.
+- A changed project changes the imp's host label, and with it the name of its tailnet service. Its
+  URLs, public record and private network names follow at once. From the update's commit, a new
+  request through the old tailnet name reaches no imp: while the old name's socket is open, its
+  listener answers 404, because it checks the imp's current service name on each request. The
+  update's change event then makes impd close that socket, which ends any connection still open
+  through it, and run a names pass, which removes the old service and publishes the new one.
+- The guest hostname stays the bare name. The update returns once impd has tried to write the public
+  record of the new label, with a warning when the record is not written yet. The same change event
+  restarts the slot's listener in the wake proxy under the new host label, and the listener serves
+  only the imp that held the slot when it started. The egress table, which holds the private network
+  names, rebuilds from the database.
 - A tagged tailnet node with no stable ID owns nothing, because a later node can take its name, so
   the imps it creates have no owner. An imp that a tagged node created before nodes had their own
   `tailnet-node:` form keeps the `tailnet:<stable node ID>` owner it was stored with.
@@ -226,7 +244,11 @@ declare function decide(request: AccessRequest): Decision;
   target matches any grant at or above the request's scope. `decide()` ignores grants for a `move`
   target and runs the checks below.
 - For `imps` with `becomes`, a grant must match both the imp and what it becomes, so a caller can't
-  relabel an imp out of reach of its own grants or into another's.
+  relabel an imp out of reach of its own grants or into another's. An `imps.update` that changes the
+  project or the labels passes `becomes`, built by the same function that the handler uses for the
+  write. The handler also writes only to an imp whose project and labels still match the imp the
+  check read, and an update or a fork that finds them changed fails with a conflict and writes
+  nothing, so the check and the write can't differ.
 - A fork checks its source as an `imps` target and its new imp as a `create` target, both at the
   procedure's scope. A `create` target is matched by its project, labels and new name.
 - An `image` target is matched by a grant whose `names` or `'all'` covers the image's name, as
@@ -251,11 +273,60 @@ declare function decide(request: AccessRequest): Decision;
   handler never resolves a reference again. The audit row takes the imp's ID, project and name as
   the middleware resolved them before the handler ran, so a destroy still records them, and the
   audit reads no imp after the call. A reference to no imp records the project and name it spells,
-  with no ID. A create or a fork records its new name, in the source's project for a fork, and takes
-  the new imp's ID only from the handler's result.
-- Every handler that writes re-reads the principal's credential inside its write transaction, and
-  fails when it was revoked or expired. A write that changes grants, secrets, a project or labels
-  also runs `decide()` again in that transaction, as `create-checked-grant` does today.
+  with no ID. A create or a fork records its new name in the project its input names, in the
+  source's project for a fork that names none, and takes the new imp's ID and project only from the
+  handler's result.
+- Every handler that writes re-reads the principal's credential where it writes, and fails when the
+  credential was removed or has expired. A credential is live when its row exists:
+  - a `token` or `dashboard` caller needs its row in `tokens`;
+  - an `ssh` caller using a token's key needs the key's row in `token_ssh_keys` and its token's row
+    in `tokens`;
+  - an `oauth` caller needs the grant's `user` row, and its approving token's row when it has one.
+
+  The root token, a tailnet caller, a service client and an `authorized_keys` key have no row to
+  remove, so they stay live. Every kind fails once its `expiresAt` has passed, by the clock read at
+  the check, not the one the middleware read. A removed credential fails with `UNAUTHORIZED` and an
+  expired one with `FORBIDDEN`, and the audit row holds that code. A call runs the check at one of
+  two places:
+  - A write that is one transaction runs the check as the first statement of that transaction. The
+    function that opens the transaction runs it, the `platform/db` write or the store method, and
+    takes the caller or the caller's check as an argument. Removing a token is a transaction on the
+    same single connection, so the write commits only when the credential was live in its
+    transaction. A create runs the check in the transaction that writes the imp's row, its holds and
+    the image's use, and decides the create again there, and a fork also the fork of its source, on
+    the principal as its token's row holds it, so grants narrowed since the access check refuse the
+    write.
+  - Every other call runs the check after its last wait that can be long, such as the imp's lock, a
+    mutex, the storage gate, the backup lock or the wait for a builder, and right before the first
+    effect the caller asked for. Under the imp's lock, the lock re-reads the imp, probes its VM and
+    makes any repair the probe calls for, then runs the check, then the action. A repair is impd's
+    own fix of a dead VM's row, so it runs whole whatever the credential. A call on an imp named by
+    the access check also fails with `CONFLICT` when the imp holds another project or labels once
+    the lock is held. A storage collection runs the check inside the backend's sweep, after the
+    sweep lists what it drops and before its first removal. An OAuth client update or delete runs it
+    right before the call into the OAuth library, which reads the client again before its own write,
+    out of impd's reach.
+
+  A check holds only at its point. A call that passed its check runs to its end, and removing the
+  token later neither stops nor undoes it: an image add that passed its check before the pull still
+  writes the image. Nothing impd writes for the caller commits before the check, bookkeeping
+  included, so a refused create or fork leaves the image's last use as it was, and a stream records
+  the imp's activity only after the check. Two calls check more than once: an exec that needs the
+  broker takes the imp's lock a second time after a wake, and a log follow checks each time it opens
+  its streams again. A call from impd itself, such as the idle loop, names no caller and skips the
+  check. `exec.ticket` audits only its refusals, so a ticket refused for a removed credential leaves
+  an audit row.
+
+  A write that changes grants or secrets also builds the principal again from the rows the check
+  read and runs `decide()` again on the same target in that transaction, as `create-checked-grant`
+  does, including a token with `manage` on every imp: its row is read in the same transaction, and
+  the `grantable` list is the only part that skipped. A secret's replacement runs the check and the
+  second `decide()` inside the upsert transaction. `tokens.create` runs its cover rule in its write
+  transaction, after the check. `imps.update` takes the imp's lock and runs the check once the lock
+  is held. It then runs `decide()` again on the principal the check read, against the target the
+  access check used, `becomes` included, before it writes the project and labels. A create or a fork
+  writes its project and labels in the transaction that runs its check.
+
 - Exec tickets, lease routes, event, network and secret lists, and `imps.list` filter with
   `decide({ principal, scope: 'read', target: { on: 'imps', imps: [imp], becomes: null }, now })`.
   An event stream checks each event against the imp's attributes, which it reads from the imp change
@@ -274,8 +345,28 @@ declare function decide(request: AccessRequest): Decision;
   lists `names` and no `projects`, B may list no `projects` other than `'-'`, so a minted grant
   never reaches an imp in a project.
 - Only an `imp` principal holds a `self` grant.
-- `tokens.create` takes `grants`, or the old `scope` and `imps`, never both. `tokens.list` and
-  whoami return `grants`, and the old fields too until the next major version.
+- `tokens.create` takes `grants` (1 to 32), or the old `scope` and `imps`, never both. It refuses a
+  `self` grant with `BAD_REQUEST`, and a grant that none of the caller's grants covers with
+  `FORBIDDEN`; for the old form it checks the one grant that `scope` and `imps` make. A selector in
+  a new token's grants lists at most 32 entries per dimension; a stored grant or an identity may
+  list more.
+- A token stores its grants in the nullable `tokens.grants` column, as JSON. A row with NULL is a
+  token from before grants, and its grants come from `scope` and `imps`. A row whose grants do not
+  parse disables its token, which impd logs and leaves out of every read.
+- A token made with `grants` still fills `scope` and `imps` on its row, as the highest scope and the
+  name globs, or null when a grant is on `'all'`. A token whose grants name no globs, such as one
+  limited to a project, reports an empty `imps`, never null, because a client from before grants
+  reads null as every imp. A client from before grants reads them as a summary, and nothing decides
+  access from them once `grants` is set. `tokens.list` and whoami return `grants`, and the old
+  fields too until the next major version. A token from before grants has no `grants` in
+  `tokens.list`.
+- `grantable` and `imageRefPrefix` keep their rule in grant terms: the token needs a `manage` grant
+  and no grant on `'all'`.
+- The tokens routes stay `manageHost`, which only a `manage` grant on `'all'` passes. A token with
+  `manage` on a project cannot manage tokens. `host` stays all-access only.
+- `impz token new --grant <scope>:<selector>` makes a grant, and `impz token ls` and
+  `impz token whoami` print each grant in the same spelling. The impd feature `tokenGrants` tells a
+  client that impd takes `grants`.
 
 ### Callers from before grants
 
@@ -355,7 +446,7 @@ await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 ```ts
 // identity/trust
 interface TrustBundle {
-  readonly self: HostIdentity; // a stable host ID and an Ed25519 key in the state directory
+  readonly self: HostKeyIdentity; // the host's issuer and its Ed25519 key, from the state directory
   readonly findIssuer: (issuer: string) => TrustedIssuer | null;
   readonly addIssuer: (issuer: TrustedIssuer) => Promise<void>;
   readonly removeIssuer: (issuer: string) => Promise<void>; // also ends that issuer's sessions
@@ -380,6 +471,63 @@ interface TrustedIssuer {
   inserts each nonce under a unique key before acting, so two copies of one request change state at
   most once, and keeps each nonce for 70 s.
 - A verified peer becomes a `host` principal.
+
+The host key and the trust list:
+
+- **A separate host key.** impd makes an Ed25519 key of its own, `<data>/identity/host-key.pem`
+  (PKCS8, `0600` in a `0700` folder), at its first start. The broker's identity key stays the
+  broker's. The type is `HostKeyIdentity`, because `HostIdentity` names the VM facts in
+  `vm/sleep/vm-identity.ts`. A backup never holds the key.
+- **The key document carries the host's ID.** A host's public key is a JWK with exactly
+  `kty: 'OKP'`, `crv: 'Ed25519'`, `x`, `alg: 'EdDSA'`, `use: 'sig'` and `kid: 'host:<hostId>'`, and
+  the issuer is the `kid`. `x` is the one canonical spelling of its 32 bytes, unpadded base64url,
+  since another spelling of the same bytes would give another thumbprint. Any other member, the
+  private `d` too, fails the schema.
+- **The table.** `trusted_issuers` holds `issuer` (the primary key), `kind` (`host`; `controller`
+  comes later), `name` (unique), `keys` (a JSON array of JWKs) and `created_at`. It holds no URL.
+- **One key per issuer for now.** Trusting the same name, issuer and key again changes nothing. A
+  name or an issuer already stored with anything different fails with `CONFLICT`: untrust first.
+  impd refuses to trust itself with `BAD_REQUEST`.
+- **The operator moves the key.** The CLI never fetches a peer's key. It prints the issuer and the
+  thumbprint, computed from the exact document it sends, on stderr before the write.
+- **Access.** `hosts.readKey` is open to any caller, as `identity.jwks` is. `hosts.list` takes
+  `read` on the host, and `hosts.trust` and `hosts.untrust` take `manage` on the host. A tailnet
+  rule with `manage` and no imp patterns is the operator's grant of the whole host, as it is for
+  `tokens.create`. Each write runs the credential check first in its transaction.
+- **A database restore on the same host brings back the trust list as of the copy**, as it brings
+  back the tokens. A backup restore onto a new host brings no trust: it reads no trust row, and the
+  new host has a key of its own, so each peer trusts it again.
+- **A peer call is signed by one trusted key.** The four peer routes, `offer`, `receive` (the
+  stream's parts and finish), `commit` and `abort`, take only a request that a key of a
+  `trusted_issuers` row signed, with the issuer as the `keyid`. The signature must cover the method,
+  the target URI and the `Imp-Move-Ticket` header, and `Content-Digest`, `X-Imp-Move-Part` and
+  `X-Imp-Move-Finish` when the request carries them. A request that fails here gets an unsigned
+  answer and writes no nonce, so a host that is not trusted cannot fill the nonce table.
+- **The checks run in this order:** the tailnet address, the signature, that the path is one of the
+  four peer routes (an unknown one gets a signed `404`), the ticket's secret, the ticket's issuer
+  against the signer, the nonce, the body against its `Content-Digest`, then `decide()`. The
+  signature is checked against this host's own peer URL with the request's path and query, never the
+  URL the server saw, which a proxy can rewrite. A repeated nonce is refused with `CONFLICT`. impd
+  keeps at most 20,000 live nonces per issuer, and refuses more with `TOO_MANY_REQUESTS`.
+- **A ticket belongs to one host and one project.** `moves.receive` takes the sender's issuer as
+  `from`, and `moves.send` and `moves.resume` take the target's as `peer`. A trusted host that
+  presents a ticket made for another host is refused, and so is a stream whose header names another
+  project than the ticket's.
+- **A part is 4 MiB.** The part size was measured by moving a 4 GiB disk of random bytes between two
+  test impds, three times at each of 4, 16 and 64 MiB through the `partBytes` override, with the
+  target's body limit raised to fit the largest part. The medians of the stream time were 42.2 s at
+  4 MiB, 42.3 s at 16 MiB and 43.3 s at 64 MiB, so all three are within 5% of the fastest. The
+  smallest size within 5% of the fastest is used, which also holds the least memory on each side.
+- **A part reaches no reader before its digest matches.** The target reads a part whole, compares it
+  with its `Content-Digest`, and passes it on only when the two agree. A part that differs stages
+  nothing. A stream writes its receipt only after its finish request passes its own checks, so a
+  finish whose digest differs ends the stream and leaves no receipt.
+- **The `host` principal holds no grants.** `decide()` allows a peer call by its `move` target
+  alone: the ticket's host is the caller, and the step has not expired or is one that outlives its
+  ticket. The API audit log records the call with the actor `host` and the name the operator gave
+  the host.
+- **Untrusting a host ends its streams.** `hosts.untrust` fails each open stream of that issuer, and
+  each write of a move checks the key again in its own transaction.
 - A controller signs a host credential for a host key with its own key, and the request carries that
   credential. impd checks that credential against the same bundle, in the same way.
 
@@ -391,7 +539,8 @@ interface TrustedIssuer {
   them is keyed by a `leaseId` that `releaseSlot` retires and drains first.
 - impd no longer trusts a peer host for having a tailnet address. A send goes only to a peer URL
   that is a literal tailnet address, over HTTPS or plain HTTP, because impd trusts the tailnet to
-  keep the disk stream private.
+  keep the disk stream private. The target refuses a peer that its connected socket does not show on
+  the tailnet.
 
 ## Decisions
 
@@ -410,7 +559,6 @@ interface TrustedIssuer {
 
 - The RFC 9421 library. When no maintained library passes the RFC's own test vectors, the builder
   writes the signing base on WebCrypto and tests it against those vectors.
-- Whether `TrustBundle.self` reuses the key that the broker's identity already stores.
 - The table layout for grants, issuers and seen nonces.
 - How `explain` prints an imp's owner and project.
 - The PR order, as long as every caller is on `decide()` before the part is done.
@@ -440,6 +588,8 @@ packages/daemon/src/host-net/      GuestAttribution
   reaches the second.
 - Run a chaos case that sends one signed move request twice at once, and across a restart. State
   changes once.
-- Run a chaos case that revokes a token while its stop request waits after `decide()`. The stop
-  doesn't commit.
+- Run a chaos case that removes a token while its stop, sleep or destroy request waits on the imp's
+  lock after `decide()`. The call fails with `UNAUTHORIZED`, the imp keeps its state, and the audit
+  row holds the code. It runs in process in the unit run, where a test can hold the lock; the
+  end-to-end chaos suite can't pause a request at the lock.
 - `explain` shows an imp's owner, project and labels, and for a refused call, the closest grant.

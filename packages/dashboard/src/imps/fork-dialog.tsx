@@ -1,3 +1,5 @@
+import { formatImpRef } from '@impz/client';
+import type { Imp } from '@impz/client';
 import { useMutation } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Button } from '../button/button';
@@ -11,7 +13,9 @@ import { Modal } from '../modal/modal';
 interface ForkDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  readonly source: string;
+
+  // the imp to fork, which the call names by its ID
+  readonly source: Pick<Imp, 'id' | 'name' | 'project'>;
   readonly checkpoint?: string;
 }
 
@@ -23,7 +27,7 @@ export function ForkDialog(props: ForkDialogProps) {
   const fork = useMutation({
     mutationFn: (name: string) =>
       impd.client.imps.fork({
-        source: props.source,
+        source: props.source.id,
         name,
         ...(props.checkpoint !== undefined && { checkpoint: props.checkpoint }),
       }),
@@ -32,7 +36,7 @@ export function ForkDialog(props: ForkDialogProps) {
 
       props.onOpenChange(false);
 
-      await navigate({ to: '/imps/$name', params: { name: imp.name } });
+      await navigate({ to: '/imps/$id', params: { id: imp.id } });
     },
   });
 
@@ -45,7 +49,7 @@ export function ForkDialog(props: ForkDialogProps) {
         fork.reset();
         props.onOpenChange(open);
       }}
-      title={`Fork ${props.source}`}
+      title={`Fork ${formatImpRef(props.source)}`}
       description={`A new imp from ${from}. It boots fresh: the disk is copied, not the memory.`}
     >
       <form

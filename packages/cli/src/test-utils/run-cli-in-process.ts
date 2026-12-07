@@ -9,6 +9,9 @@ import type { CliResult, StartCliOptions } from './start-cli';
 
 interface InProcessOptions extends StartCliOptions {
   readonly sleep?: (durationMs: number) => Promise<void>;
+
+  // what the command has printed so far, readable while it runs, such as from a stub impd
+  readonly liveOutput?: { stdout: string; stderr: string };
 }
 
 export async function runCLIInProcess(options: Readonly<InProcessOptions>): Promise<CliResult> {
@@ -19,7 +22,7 @@ export async function runCLIInProcess(options: Readonly<InProcessOptions>): Prom
   });
 
   const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
-  const output = { stdout: '', stderr: '' };
+  const output = options.liveOutput ?? { stdout: '', stderr: '' };
   const piped = options.stdin === undefined ? [] : [Buffer.from(options.stdin)];
 
   const io: CommandIO = {

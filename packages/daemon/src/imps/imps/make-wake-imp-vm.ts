@@ -30,6 +30,7 @@ import { pickWakeHugePages } from './pick-wake-huge-pages';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
+import { setUpWakeLease } from './set-up-wake-lease';
 
 interface WakeDeps {
   readonly context: ImpContext;
@@ -119,6 +120,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const outcome = await context.vms
       .wakeVm({
         ...buildPlacement(imp),
+        setUpLease: () => setUpWakeLease(context, imp),
         readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
         ...(hugePages !== null && { hugePages }),
         memory: meta === null ? undefined : toMemoryIdentity(meta),

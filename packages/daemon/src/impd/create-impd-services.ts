@@ -52,7 +52,12 @@ export function createImpdServices(
     ...freezer,
   });
 
-  const networks = createNetworkService({ db, egress: parts.egress, imps: parts.imps });
+  const networks = createNetworkService({
+    db,
+    ...(deps.now !== undefined && { now: deps.now }),
+    egress: parts.egress,
+    imps: parts.imps,
+  });
 
   const gc = createStorageGc({
     db,

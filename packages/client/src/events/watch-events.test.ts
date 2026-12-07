@@ -5,8 +5,8 @@ import type { ImpEvent } from '@impz/api';
 import { buildMockCheckpoint } from '@impz/api/test-utils/build-mock-checkpoint';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
-import { ORPCError } from '@orpc/client';
 import { UnknownProcedureError } from '../connection/unknown-procedure-error';
+import { buildStubImpdError } from '../test-utils/build-stub-impd-error';
 import { watchEvents } from './watch-events';
 import type { EventSource, WatchEventsOptions } from './watch-events';
 
@@ -425,8 +425,7 @@ test('it tells each open the cursor its stream starts at', async () => {
 });
 
 test('it ends with impd’s refusal of the stream, without opening another', () => {
-  const refusal = new ORPCError('FORBIDDEN', { status: 403 });
-
+  const refusal = buildStubImpdError('FORBIDDEN');
   const stream = mock(() => Promise.reject(refusal));
 
   const watching = watchEvents(
@@ -490,7 +489,7 @@ test('it ends with what an event callback throws, even with a reconnect', () => 
 });
 
 test('it ends with what the open callback throws', () => {
-  const failure = new ORPCError('NOT_FOUND', { status: 404 });
+  const failure = buildStubImpdError('NOT_FOUND');
 
   const watching = watchEvents(
     { events: { stream: () => Promise.resolve(Readable.from([])) } },

@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { readServiceToken } from '../../test-utils/identity/read-service-token';
 import { seedOAuthGrant } from '../../test-utils/identity/seed-oauth-grant';
 import { seedServiceFiles } from '../../test-utils/identity/seed-service-files';
@@ -106,7 +107,11 @@ test('it reads the principal of a grant the owner approved, limited to the imps 
 
 test('it reads the principal of a grant an imp token approved, under that token', async () => {
   const ctx = await setupTest();
-  const made = await ctx.tokens.create({ name: 'laptop', scope: 'manage', imps: ['dev-*'] });
+
+  const made = await ctx.tokens.create(
+    { name: 'laptop', scope: 'manage', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   const approver = ctx.tokens.authenticate(made.secret);
   const tokenID = approver?.credentialId ?? null;
@@ -151,7 +156,11 @@ test('it lists a grant the owner approved, as the passkey approved it, with when
 
 test('it ends a grant an imp token approved once the token is removed', async () => {
   const ctx = await setupTest();
-  const made = await ctx.tokens.create({ name: 'laptop', scope: 'manage', imps: null });
+
+  const made = await ctx.tokens.create(
+    { name: 'laptop', scope: 'manage', imps: null },
+    buildMockPrincipal(),
+  );
 
   const approver = ctx.tokens.authenticate(made.secret);
   const tokenID = approver?.credentialId ?? null;
@@ -174,7 +183,11 @@ test('it ends a grant an imp token approved once the token is removed', async ()
 
 test('it ends a grant whose approving token no longer holds its scope, and refuses the token', async () => {
   const ctx = await setupTest();
-  const made = await ctx.tokens.create({ name: 'laptop', scope: 'read', imps: null });
+
+  const made = await ctx.tokens.create(
+    { name: 'laptop', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
 
   const approver = ctx.tokens.authenticate(made.secret);
   const tokenID = approver?.credentialId ?? null;

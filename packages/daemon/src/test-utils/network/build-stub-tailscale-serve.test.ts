@@ -34,6 +34,64 @@ test('it reports a service written on both ports as tailscale serve status does'
   });
 });
 
+test('it replaces every handler of a service with the endpoints set-config reads from stdin', async () => {
+  const serve = buildStubTailscaleServe({ tailnet: 'tail9.ts.net' });
+
+  await serve.run([
+    'tailscale',
+    'serve',
+    '--service=svc:dev',
+    '--https=8443',
+    'http://10.0.0.2:80',
+  ]);
+
+  await serve.runChecked(['tailscale', 'serve', 'set-config', '--service=svc:dev', '/dev/stdin'], {
+    stdin: JSON.stringify({
+      version: '0.0.1',
+      endpoints: { 'tcp:80': 'http://unix:/run/a.sock', 'tcp:443': 'https://unix:/run/a.sock' },
+    }),
+  });
+
+  const status = await serve.runChecked(['tailscale', 'serve', 'status', '--json']);
+
+  expect(JSON.parse(status)).toStrictEqual({
+    Services: {
+      'svc:dev': {
+        TCP: { '80': { HTTP: true }, '443': { HTTPS: true } },
+        Web: {
+          'dev.tail9.ts.net:80': { Handlers: { '/': { Proxy: 'unix:/run/a.sock' } } },
+          'dev.tail9.ts.net:443': { Handlers: { '/': { Proxy: 'unix:/run/a.sock' } } },
+        },
+      },
+    },
+  });
+});
+
+test('it refuses a set-config whose file is not a services configuration file', async () => {
+  const serve = buildStubTailscaleServe();
+
+  const result = await serve.run(
+    ['tailscale', 'serve', 'set-config', '--service=svc:dev', '/dev/stdin'],
+    { stdin: JSON.stringify({ endpoints: {} }) },
+  );
+
+  expect(result.exitCode).toBe(1);
+});
+
+test('it fails every write after the ones failWritesAfter allows, and still reads the status', async () => {
+  const serve = buildStubTailscaleServe();
+
+  serve.failWritesAfter(1, 'tailscaled refused the write');
+
+  const results = [
+    await serve.run(['tailscale', 'serve', '--service=svc:dev', '--http=80', 'http://10.0.0.2:80']),
+    await serve.run(['tailscale', 'serve', 'clear', 'svc:dev']),
+    await serve.run(['tailscale', 'serve', 'status', '--json']),
+  ];
+
+  expect(results.map((result) => result.exitCode)).toStrictEqual([0, 1, 0]);
+});
+
 test('it drops a service from the status once it is cleared', async () => {
   const serve = buildStubTailscaleServe();
 

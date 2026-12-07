@@ -15,7 +15,6 @@ export function buildFaultResponse(answer: DefinedFault | RawFault): Response {
       json: {
         defined: true,
         code: answer.code,
-        status: answer.status,
         message: answer.message ?? answer.code,
         ...(answer.data !== undefined && { data: answer.data }),
       },

@@ -3,6 +3,8 @@ import type { ForkResult } from '@impz/api';
 import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
 import { detachKeyArg, jsonArg, nameArg, requireSessionName } from '../args/name-arg';
+import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
+import { requirePlacementFeature } from '../args/require-placement-feature';
 import { defineCommand } from '../cli/define-command';
 import { listOperands } from '../cli/dispatch-verb';
 import { runAction } from '../cli/run-action';
@@ -273,13 +275,26 @@ export const forkCommand = defineCommand({
     source: { type: 'positional', description: 'imp to fork', required: true },
     name: { type: 'positional', description: 'name of the new imp', required: true },
     from: { type: 'string', description: 'checkpoint id or label (default: the live disk)' },
+    project: {
+      ...projectArg,
+      description: "the fork's project (default: the source's project)",
+    },
+    label: {
+      ...labelArg,
+      description: "KEY=VALUE; give it once per label (default: the source's labels)",
+    },
     json: jsonArg,
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
+      const placement = readPlacementArgs(ctx.values);
+
+      await requirePlacementFeature(client, placement, 'make the fork without them');
+
       const imp = await client.imps.fork({
         source: ctx.values.source,
         name: ctx.values.name,
+        ...placement,
         ...(ctx.values.from !== undefined && { checkpoint: ctx.values.from }),
       });
 

@@ -87,7 +87,6 @@ export function toCallerError(error: unknown, viewer: Readonly<LeaseViewer> | nu
       : buildVisibleProtected(viewer, error.protectedImps);
 
   return new ImpdError(error.code, {
-    status: error.status,
     message: error.message,
     data: { ...base, ...shown },
     cause: error.cause,

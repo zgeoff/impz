@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { formatImpRef, parseImpRef } from '@impz/api';
-import type { EgressPolicy, Imp, ImpKind, ImpRef, PrincipalId } from '@impz/api';
+import type { EgressPolicy, Imp, ImpAttributes, ImpKind, ImpRef, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import {
@@ -9,7 +9,7 @@ import {
   readCheckpointDetails,
 } from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
-import { listImps, removeImp, updateImpDisk, updateImpSettings } from '../../platform/db/list-imps';
+import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -18,6 +18,7 @@ import {
   buildIdChangedError,
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
@@ -33,7 +34,9 @@ import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 import { requireFreeName } from './require-free-name';
-import { resolveCpuSettings } from './resolve-cpu-settings';
+import { requireProjectImpName } from './require-project-imp-name';
+import { updateImp } from './update-imp';
+import type { ImpUpdate } from './update-imp';
 
 interface CreateImpInput {
   readonly name?: string | undefined;
@@ -76,20 +79,20 @@ interface CreateImpInput {
   readonly priorityName?: string;
 
   readonly owner?: PrincipalId | null;
-  readonly project?: string | null;
-  readonly labels?: Readonly<Record<string, string>>;
+
+  // the principal behind a call that makes the imp; the transaction that writes the imp's row
+  // checks its credential first
+  readonly caller?: Readonly<Principal>;
+
+  // the imp a fork copies; that transaction also checks that the caller may still fork it
+  readonly forkedFrom?: Readonly<ImpAttributes>;
+  readonly project?: string | null | undefined;
+  readonly labels?: Readonly<Record<string, string>> | undefined;
 }
 
 interface DestroyOptions {
   readonly isMove?: boolean;
   readonly id?: string | undefined;
-}
-
-interface ImpUpdate {
-  readonly cpuLimit?: number | null | undefined;
-  readonly cpuWeight?: number | undefined;
-  readonly vcpus?: number | undefined;
-  readonly httpPort?: number | undefined;
 }
 
 export interface ImpCommands {
@@ -112,6 +115,10 @@ export interface ImpCommands {
   readonly destroyImp: (name: ImpTarget, options?: DestroyOptions) => Promise<void>;
 
   readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
+
+  // Destroys the imp only if, under its lock, it is still a move's staged copy; a commit that
+  // landed first leaves it.
+  readonly destroyStagedImp: (id: string) => Promise<void>;
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
   readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
@@ -122,7 +129,7 @@ export interface ImpCommands {
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp
   // is stopped.
-  readonly updateImp: (name: ImpTarget, change: ImpUpdate) => Promise<Imp>;
+  readonly updateImp: (name: ImpTarget, change: ImpUpdate, approved: ImpAttributes) => Promise<Imp>;
 }
 
 interface ImpCommandParts {
@@ -204,6 +211,10 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       const received = performance.now();
       const image = input.image;
 
+      if (input.name !== undefined) {
+        requireProjectImpName(input.name, input.project ?? null);
+      }
+
       requireFreeName(context.config.https, input.name, input.project ?? null);
       requireGuestArch(`image ${image.name}`, image.arch, context.config.guestArch);
 
@@ -276,14 +287,19 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           await (
             input.prepareDisk ??
             ((impId) =>
-              context.storage.createImpDisk(impId, { kind: 'artifact', key: image.storageKey }))
+              context.storage.createImpDisk(impId, {
+                kind: 'artifact',
+                key: image.storageKey,
+              }))
           )(imp.id);
 
           timing.cloneMs = Math.round(performance.now() - started);
 
           getImpdLogger('imps')
             .with({ imp: imp.name })
-            .info('disk cloned in {cloneMs}ms', { cloneMs: String(timing.cloneMs) });
+            .info('disk cloned in {cloneMs}ms', {
+              cloneMs: String(timing.cloneMs),
+            });
         };
 
         const growNewDisk = async () => {
@@ -320,7 +336,10 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             throw error;
           }
 
-          const stopped = await ops.updateState(imp, { reason: 'stopped', state: 'stopped' });
+          const stopped = await ops.updateState(imp, {
+            reason: 'stopped',
+            state: 'stopped',
+          });
 
           return presenter.readApi(stopped);
         }
@@ -454,6 +473,18 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       });
     },
 
+    destroyStagedImp: async (id) => {
+      await lock.withImpId(
+        id,
+        async (imp) => {
+          if (imp?.moveState === 'receiving') {
+            await removeLockedImp(imp);
+          }
+        },
+        { isMove: true },
+      );
+    },
+
     readUrls: async (name) => {
       const imp = await lock.findImp(name);
 
@@ -540,28 +571,8 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         return presenter.readApi(resized);
       }),
 
-    updateImp: (name, change) =>
-      lock.withImp(name, async (imp) => {
-        const vcpus = change.vcpus ?? imp.vcpus;
-
-        if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
-          throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
-        }
-
-        const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
-
-        const updated = await updateImpSettings(context.db, imp.id, {
-          cpu,
-          vcpus,
-          httpPort: change.httpPort ?? imp.httpPort,
-        });
-
-        if (updated.state === 'running') {
-          context.cgroups.apply(imp.id, cpu);
-        }
-
-        return presenter.readApi(toLockedImp(imp, updated));
-      }),
+    updateImp: (name, change, approved) =>
+      updateImp({ context, lock, presenter }, name, change, approved),
   };
 }
 

@@ -47,5 +47,5 @@ test('it lets a tailnet member a rule names reach the API without a token, with 
   );
 
   expect(identity).toMatchObject({ kind: 'tailnet', scope: 'read', imps: null });
-  expect(stop).toMatchObject({ code: 'FORBIDDEN', status: 403 });
+  expect(stop).toMatchObject({ code: 'FORBIDDEN', cause: { response: { status: 403 } } });
 });

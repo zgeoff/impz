@@ -6,6 +6,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { runMigrations } from '../../platform/db/run-migrations';
@@ -513,7 +514,16 @@ test('it adopts a VM a cut wake left running with its memory', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const pid = ctx.fake.spawnOrphan({ paths });
+  const lease = await ctx.imps.guestNetwork.readImpLease(created.id);
+
+  invariant(lease);
+
+  const pid = ctx.fake.spawnOrphan({
+    paths,
+    vmId: 'v_wake',
+    attachment: pickGuestNic(lease),
+  });
+
   const lines = captureImpdLogs();
 
   await ctx.restartImpd();

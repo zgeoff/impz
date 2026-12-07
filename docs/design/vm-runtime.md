@@ -30,13 +30,14 @@ flowchart LR
 const outcome = await vms.wakeVm({
   memory: await artifacts.readTagged({ scope: { imp: imp.id }, name: 'sleep' }), // Artifact | undefined
   spec: buildVmSpec(imp),
-  lease,
+  setUpLease: () => setUpLease(imp), // runs once the wake is admitted; setUpLease is the caller's own
   onUnusableMemory: 'boot', // or 'fail'
 });
 // → { kind: 'restored', vm: { handle: { vmm: 'firecracker', vmId: 'v_9f2…' }, … } }
 //   or { kind: 'booted', vm, fallback: { reason: { code: 'incompatible', part: 'vmmVersion',
 //        was: 'v1.16.0', now: 'v1.17.0' }, isMemoryKept: true } }
-// isMemoryKept is true here because the check failed before the VM was launched.
+// The runtime reports isMemoryKept as true here because the check failed before the VM was
+// launched. impd drops the memory when the fresh boot is admitted, so its `booted` event says false.
 ```
 
 ```ts
@@ -104,7 +105,7 @@ interface GuestIdentity {
 interface WakeRequest {
   readonly memory: Artifact | undefined; // undefined boots fresh with code 'none'
   readonly spec: VmSpec;
-  readonly lease: SlotLease;
+  readonly setUpLease: () => Promise<SlotLease>; // runs once the wake is admitted
   readonly onUnusableMemory: 'boot' | 'fail';
 }
 
@@ -137,15 +138,17 @@ type UnusableMemory =
 // vm/runtime. The steps the lifecycle operations run, from part 2; claimGuest from part 4. Each takes and returns JSON.
 // Each comment gives the step's onRestart rule in @impz/durable: rerun runs the step again,
 // fail ends the operation and runs its undo, and unknown runs `inspect` and lets its answer decide.
+// A step has one rule in each operation it appears in, and the comment names the rule of the wake,
+// or of the operation named in it; lifecycle.md has each operation's table.
 // Only the lifecycle operations in vm/runtime call these, and an import zone fails any import of
 // VmSteps from outside vm/runtime.
 interface VmSteps {
   readonly launch: (plan: LaunchPlan) => Promise<void>; // plan carries the vmId; unknown
   readonly inspect: (handle: VmHandle) => Promise<VmPhase>; // a pure read
-  readonly configureBoot: (handle: VmHandle, spec: VmSpec) => Promise<void>; // rerun
+  readonly configureBoot: (handle: VmHandle, spec: VmSpec) => Promise<void>; // boot: fail
   readonly loadMemory: (handle: VmHandle, memory: string) => Promise<void>; // unknown
-  readonly resume: (handle: VmHandle) => Promise<void>; // rerun; a no-op when running
-  readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<RunningVm>; // rerun
+  readonly resume: (handle: VmHandle) => Promise<void>; // wake: unknown; boot: fail; a no-op when running
+  readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<RunningVm>; // wake: rerun; boot: fail
   readonly claimGuest: (handle: VmHandle, claim: GuestClaim) => Promise<RunningVm>; // rerun by claimId
   readonly pause: (handle: VmHandle) => Promise<void>; // rerun
   readonly writeMemory: (handle: VmHandle, impId: string) => Promise<string>; // fail; undo drops the artifact
@@ -257,7 +260,8 @@ guest.
   boot template's memory stays usable, because each restore from it gets a disk of its own.
 - A VM that won't stop is never a fallback. Its error goes to the caller, and the imp goes to
   `error`, because the group may still hold the disk.
-- impd writes the `Fallback` into the `woke` event and the imp's status, and `explain` shows it.
+- impd writes the `Fallback` into the `booted` event that ends the wake and into the imp's status,
+  and `explain` shows it.
 - `wakeVm` never boots fresh in any other case.
 - `findIncompatibility` never compares `guestKernel`, because the kernel lives in the memory image.
   It skips `systemDrive` when the drive at `systemDrivePath` still exists, and the wake reopens that
@@ -312,8 +316,9 @@ guest.
 3. **Memory as artifacts.** Once the artifact service exists, `sleepVm` returns an artifact, and
    `MemoryIdentity` moves into the memory artifact's meta, in place of today's snapshot metadata and
    `firecrackerVersion`.
-4. **New identities.** Once the [guest network](./guest-network.md) exists, `wakeVm` takes a lease,
-   and `claimGuest` and `Reidentify` land with forks and pools.
+4. **New identities.** Once the [guest network](./guest-network.md) exists, `bootVm` and `wakeVm`
+   take a lease and read it again by its ID in each step ([Builder decides](#builder-decides)), and
+   `claimGuest` and `Reidentify` land with forks and pools.
 
 Today's `VmRunner` calls from outside `vm/` move as follows.
 
@@ -348,7 +353,26 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   `backends/firecracker`. `memory`, `sleep`, `templates`, `watchdog`, `agent-client` and
   `guest-channels` stay and call the runtime. `files`, `storage`, `imps-contract` and `vm-config.ts`
   don't change.
-- How `VmSpec` is built from an imp row.
+- How `VmSpec` is built from an imp row. `VmSpec` stays a sketch: the code keeps the plan types
+  `BootPlan` and `WakeRequest` with their names, and `bootVm(plan, lease)` and
+  `WakeRequest.setUpLease` carry the lease as the sketches above show, the wake's by a callback.
+  `sleepVm` takes no lease, because a sleep attaches nothing, and the boot template restore takes
+  one the same way.
+- **The lease says which NIC a VM gets.** The params of a boot and of a wake carry `leaseId`, and
+  each step that needs the NIC reads the lease row by that ID and takes the tap, the namespace and
+  the link from it. The step fails, and the operation undoes as it does for any failed step, when
+  the lease is gone, is `retiring`, or has another `impId` or `slot` than the params. So a restart
+  never attaches a VM to a lease that another imp took. Params stored before `leaseId` existed read
+  the lease by slot and imp ID. The caller sets the lease up before it calls `bootVm`, and a wake
+  asks for it through `setUpLease` once it is admitted, so a wake that boots fresh at once sets
+  nothing up twice. A step reads a lease and never sets one up. The resume step reads the lease
+  again before it takes the `sleep` tag off the memory, so a wake that a restart cut after its load
+  never resumes a guest whose lease went. A read of the lease that fails counts as a lost lease.
+  With namespaces off, impd's start makes the host tap of each cut wake again before any operation
+  resumes. A boot takes the lease its setup ends with, and the fallback boot of a wake runs that
+  setup too, so it never reuses the lease the wake was given.
+- **A step that fails on its lease is not unusable memory.** The wake then fails, keeps its `sleep`
+  tag and its memory, and boots nothing fresh, even with `onUnusableMemory: 'boot'`.
 - Whether `@impz/testing` keeps its pid-based stand-ins behind its current API, or takes a major
   version.
 

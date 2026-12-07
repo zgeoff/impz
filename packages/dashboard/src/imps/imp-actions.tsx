@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/client';
 import type { Imp } from '@impz/client';
 import { useMutation } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -34,13 +35,13 @@ const ACTIONS_BY_STATE: Readonly<Record<Imp['state'], readonly LifecycleAction[]
 };
 
 const RUN_ACTION: Readonly<
-  Record<LifecycleAction, (client: Impd['client'], name: string) => Promise<Imp>>
+  Record<LifecycleAction, (client: Impd['client'], id: string) => Promise<Imp>>
 > = {
-  sleep: (client, name) => client.imps.sleep({ name }),
-  wake: (client, name) => client.imps.wake({ name }),
-  restart: (client, name) => client.imps.wake({ name, restartError: true }),
-  start: (client, name) => client.imps.start({ name }),
-  stop: (client, name) => client.imps.stop({ name }),
+  sleep: (client, id) => client.imps.sleep({ name: id }),
+  wake: (client, id) => client.imps.wake({ name: id }),
+  restart: (client, id) => client.imps.wake({ name: id, restartError: true }),
+  start: (client, id) => client.imps.start({ name: id }),
+  stop: (client, id) => client.imps.stop({ name: id }),
 };
 
 export function ImpActions(props: ImpActionsProps) {
@@ -48,10 +49,10 @@ export function ImpActions(props: ImpActionsProps) {
   const refresh = useRefresh();
   const navigate = useNavigate();
   const [confirmDestroy, setConfirmDestroy] = useState(false);
-  const name = props.imp.name;
+  const id = props.imp.id;
 
   const lifecycle = useMutation({
-    mutationFn: (action: LifecycleAction) => RUN_ACTION[action](impd.client, name),
+    mutationFn: (action: LifecycleAction) => RUN_ACTION[action](impd.client, id),
     onSettled: refresh,
   });
 
@@ -71,7 +72,7 @@ export function ImpActions(props: ImpActionsProps) {
     <div className={styles['actions']}>
       {buttons}
       {props.imp.state !== 'creating' && (
-        <Link className={styles['link']} to="/imps/$name/console" params={{ name }}>
+        <Link className={styles['link']} to="/imps/$id/console" params={{ id }}>
           Console
         </Link>
       )}
@@ -88,11 +89,11 @@ export function ImpActions(props: ImpActionsProps) {
       <ConfirmDialog
         open={confirmDestroy}
         onOpenChange={setConfirmDestroy}
-        title={`Destroy ${name}?`}
+        title={`Destroy ${formatImpRef(props.imp)}?`}
         description="Its disk, memory and checkpoints are deleted. This cannot be undone."
         confirmLabel="Destroy"
         onConfirm={async () => {
-          await impd.client.imps.destroy({ name });
+          await impd.client.imps.destroy({ name: id });
 
           // away first, so the page does not ask for the imp it just destroyed
           if (props.afterDestroy !== undefined) {

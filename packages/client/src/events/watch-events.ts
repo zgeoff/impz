@@ -2,6 +2,7 @@ import type { EventCursor, ImpEvent } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import pRetry, { AbortError } from 'p-retry';
 import type { RetryContext } from 'p-retry';
+import { readErrorStatus } from '../connection/read-error-status';
 import { UnknownProcedureError } from '../connection/unknown-procedure-error';
 import type { CallOptions } from '../types';
 import { createEventFilter } from './create-event-filter';
@@ -77,11 +78,17 @@ export async function watchEvents(
     }
   };
 
-  const shouldReconnect = (context: RetryContext): boolean => {
+  const shouldRetry = (context: RetryContext): boolean => {
     const error = context.error;
-    const shouldRetry = reconnect?.shouldRetry ?? isNotRefused;
 
-    return error instanceof StreamEndError && (error.reason === null || shouldRetry(error.reason));
+    if (!(error instanceof StreamEndError) || error.reason === null) {
+      return error instanceof StreamEndError;
+    }
+
+    return (
+      reconnect?.shouldRetry?.(error.reason) ??
+      isNotRefused(error.reason, readErrorStatus(error.reason))
+    );
   };
 
   try {
@@ -92,7 +99,7 @@ export async function watchEvents(
           minTimeout: reconnect.delayMs,
           factor: 1,
           ...(signal !== undefined && { signal }),
-          shouldRetry: shouldReconnect,
+          shouldRetry,
         }));
   } catch (error) {
     requireCleanEnd(error, signal);
@@ -132,12 +139,12 @@ async function disposeEvents(events: AsyncIterator<ImpEvent>): Promise<void> {
   }
 }
 
-function isNotRefused(error: unknown): boolean {
+function isNotRefused(error: unknown, status: number | undefined): boolean {
   if (error instanceof UnknownProcedureError) {
     return false;
   }
 
-  return !(error instanceof ORPCError && error.status >= 400 && error.status < 500);
+  return !(error instanceof ORPCError) || status === undefined || status < 400 || status >= 500;
 }
 
 function requireCleanEnd(error: unknown, signal: AbortSignal | undefined): void {

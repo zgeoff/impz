@@ -3,12 +3,11 @@ import type { TerminalConnection, TerminalEnd, TerminalSource } from './terminal
 
 export function createConsoleSource(
   client: Pick<ImpClient, 'openConsole'>,
-  name: string,
+  impID: string,
 ): TerminalSource {
   return {
-    label: `console on ${name}`,
     open: async (size, signal) => {
-      const handle = await client.openConsole(name, { cols: size.cols, rows: size.rows, signal });
+      const handle = await client.openConsole(impID, { cols: size.cols, rows: size.rows, signal });
 
       return readTerminalConnection(handle);
     },

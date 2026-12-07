@@ -1,18 +1,23 @@
 import { callerContract, formatImpRef, parseImpRef } from '@impz/api';
 import type { ImpRef } from '@impz/api';
-import { mapEventIterator } from '@orpc/client';
+import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { implement } from '@orpc/server';
 import { toCallerError } from '../identity/auth/require-lease-holder';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpQueries } from '../platform/db/open-database';
+import { requireLiveCredential } from '../platform/db/require-live-credential';
+import type { LiveGuard } from '../platform/db/types';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
+import { isImpdError } from '../platform/errors/impd-error';
 import type { Principal } from '../platform/principal/types';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import { requireCallAccess } from './require-call-access';
 import type { ResolvedImps } from './require-call-access';
+import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';
 
 export interface RpcContext {
@@ -27,6 +32,7 @@ export interface AuditDetail {
 export type RpcImplementer = ReturnType<typeof createImplementer>;
 
 interface ImplementerDeps {
+  readonly db: ImpQueries;
   readonly broker: Pick<RouterDeps['broker'], 'readSecretGeneration'>;
   readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef'>;
   readonly images: Pick<RouterDeps['images'], 'readImage'>;
@@ -81,6 +87,12 @@ export function createImplementer(deps: ImplementerDeps) {
         return resolved;
       };
 
+      // A handler runs this at its write, or hands it to the service that writes, which runs it
+      // first in its transaction. `nowMs` is the access check's instant: this reads the clock
+      // again, so a credential that expired while the call waited is refused.
+      const requireLive: LiveGuard = (queries = deps.db) =>
+        requireLiveCredential(queries, principal, deps.now());
+
       const auditDetail: AuditDetail = { value: null };
       const startedAt = deps.now();
 
@@ -124,11 +136,25 @@ export function createImplementer(deps: ImplementerDeps) {
 
         try {
           const result = await options.next({
-            context: { auditDetail, principal, nowMs, imps: resolved },
+            context: {
+              auditDetail,
+              principal,
+              nowMs,
+              imps: resolved,
+              requireLive,
+            },
           });
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
+          // a call that audits only its refusals leaves a row when its credential went while it ran
+          if (
+            isRefusalAuditedAccess(access) &&
+            (isImpdError(error, 'UNAUTHORIZED') || isImpdError(error, 'FORBIDDEN'))
+          ) {
+            deps.audit.record(buildCall(imp), error);
+          }
+
           throw toApiError(error);
         }
       }
@@ -137,7 +163,13 @@ export function createImplementer(deps: ImplementerDeps) {
         const resolved = await requireAccess();
 
         const result = await options.next({
-          context: { auditDetail, principal, nowMs, imps: resolved },
+          context: {
+            auditDetail,
+            principal,
+            nowMs,
+            imps: resolved,
+            requireLive,
+          },
         });
 
         deps.audit.record(buildCall(toMadeImp(procedure, imp, result.output)), null);
@@ -173,7 +205,7 @@ async function readAuditedImp(
   const sourceRef = sourceText === null ? null : parseImpRef(sourceText);
   const source = sourceRef === null ? undefined : await readImp(sourceRef);
 
-  return toNewAuditedImp(text, sourceText, source);
+  return toNewAuditedImp(text, sourceText, source, findStringField(input, 'project'));
 }
 
 function findStringField(value: unknown, key: string): string | null {
@@ -186,25 +218,26 @@ function findStringField(value: unknown, key: string): string | null {
   return typeof field === 'string' ? field : null;
 }
 
-// The imp a create or a fork makes, which has no ID yet. A fork lands in its source's project, so a
-// fork whose source no read found by ID names no project to record the new name in, and records no
-// imp rather than the new name with no project.
+// The imp a create or a fork makes, which has no ID yet, in the project the input names. A fork
+// that names none lands in its source's project, so one whose source no read found by ID records
+// no imp rather than the new name with no project.
 function toNewAuditedImp(
   text: string | null,
   sourceText: string | null,
   source: Readonly<ImpRecord> | undefined,
+  project: string | null,
 ): AuditedImp | null {
   if (text === null) {
     return null;
   }
 
   if (sourceText === null) {
-    return toAuditedImp(text, undefined) ?? { id: null, project: null, name: text };
+    return { id: null, project, name: text };
   }
 
   const placed = toAuditedImp(sourceText, source);
 
-  return placed === null ? null : { id: null, project: placed.project, name: text };
+  return placed === null ? null : { id: null, project: project ?? placed.project, name: text };
 }
 
 // The imp a call names when reading it failed: the names the call spelled, with no ID.
@@ -217,7 +250,7 @@ function unresolvedImp(procedure: string, input: unknown): AuditedImp | null {
 
   const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
 
-  return toNewAuditedImp(text, sourceText, undefined);
+  return toNewAuditedImp(text, sourceText, undefined, findStringField(input, 'project'));
 }
 
 // a stream's error comes after the procedure returned, outside the catch above
@@ -229,9 +262,8 @@ function withStreamErrors<T extends { readonly output: unknown }>(
     return result;
   }
 
-  const output = mapEventIterator(result.output, {
-    value: (value) => Promise.resolve(value),
-    error: (failure) => Promise.resolve(toApiError(failure)),
+  const output = wrapAsyncIteratorPreservingEventMeta(result.output, {
+    mapError: (failure) => toInternalError(toApiError(failure)),
   });
 
   return { ...result, output };
@@ -241,8 +273,8 @@ function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
 }
 
-// The imp a create or a fork made takes its ID and name from the call's own result, and keeps the
-// project the call put it in; any other call keeps the imp it named.
+// The imp a create or a fork made takes its ID, name and project from the call's own result; any
+// other call keeps the imp it named.
 function toMadeImp(
   procedure: string,
   named: Readonly<AuditedImp> | null,
@@ -255,5 +287,7 @@ function toMadeImp(
   const id = findStringField(output, 'id');
   const name = findStringField(output, 'name');
 
-  return id === null || name === null ? named : { id, project: named?.project ?? null, name };
+  return id === null || name === null
+    ? named
+    : { id, project: findStringField(output, 'project'), name };
 }

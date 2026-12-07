@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { callerContract } from '@impz/api';
-import { traverseContractProcedures } from '@orpc/server';
+import { walkProcedureContractsSync } from '@orpc/server';
 import {
   PROCEDURE_ACCESS,
   findDeclaredAccess,
@@ -12,8 +12,8 @@ import {
 test('#PROCEDURE_ACCESS has a rule for every procedure a caller reaches, and no stale rule', () => {
   const paths: string[] = [];
 
-  traverseContractProcedures({ router: callerContract, path: [] }, (procedure) => {
-    paths.push(procedure.path.join('.'));
+  walkProcedureContractsSync(callerContract, (_contract, path) => {
+    paths.push(path.join('.'));
   });
 
   expect(Object.keys(PROCEDURE_ACCESS)).toIncludeSameMembers(paths);
@@ -42,6 +42,7 @@ test.each([
 test.each([
   ['images.addStream', true],
   ['images.buildStream', true],
+  ['exec.ticket', true],
   ['imps.sleep', false],
   ['imps.someday', false],
 ])('#isRefusalAudited answers %s with %p', (procedure, audited) => {

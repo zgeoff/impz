@@ -53,6 +53,7 @@ export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
 export { buildTestVmPaths } from './vm/build-test-vm-paths';
 export { dialStubAgent } from './vm/dial-stub-agent';
 export { createImage, readImageByName, updateImagePin } from '../platform/db/create-image';
+export { writeApiCall } from '../platform/db/list-api-calls';
 export { createImp, readImpByName, updateImpMove } from '../platform/db/list-imps';
 export { MIGRATIONS } from '../platform/db/run-migrations';
 export { loadConfig } from '../config';

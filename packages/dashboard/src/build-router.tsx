@@ -2,6 +2,7 @@ import type { RouterHistory } from '@tanstack/react-router';
 import { Outlet, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { lazy } from 'react';
 import { AppLayout } from './routes/app-layout';
+import { CallsPage } from './routes/calls-page';
 import { ImagesPage } from './routes/images-page';
 import { ImpPage } from './routes/imp-page';
 import { ImpsPage } from './routes/imps-page';
@@ -38,13 +39,13 @@ const impsRoute = createRoute({
 
 const impRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: '/imps/$name',
+  path: '/imps/$id',
   component: ImpRouteView,
 });
 
 const consoleRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: '/imps/$name/console',
+  path: '/imps/$id/console',
   component: ConsoleRouteView,
 });
 
@@ -66,26 +67,40 @@ const tokensRoute = createRoute({
   component: TokensPage,
 });
 
+const callsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/calls',
+  component: CallsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([impsRoute, impRoute, consoleRoute, imagesRoute, ramRoute, tokensRoute]),
+  appRoute.addChildren([
+    impsRoute,
+    impRoute,
+    consoleRoute,
+    imagesRoute,
+    ramRoute,
+    callsRoute,
+    tokensRoute,
+  ]),
 ]);
 
 export function buildRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/ui', ...(history !== undefined && { history }) });
 }
 
-// keyed by name, so a page for another imp starts fresh
+// keyed by ID, so a page for another imp starts fresh
 function ImpRouteView() {
   const params = impRoute.useParams();
 
-  return <ImpPage key={params.name} name={params.name} />;
+  return <ImpPage key={params.id} id={params.id} />;
 }
 
 function ConsoleRouteView() {
   const params = consoleRoute.useParams();
 
-  return <ConsolePage key={params.name} name={params.name} />;
+  return <ConsolePage key={params.id} id={params.id} />;
 }
 
 declare module '@tanstack/react-router' {

@@ -385,6 +385,7 @@ test('it refuses a warm receive whose snapshot facts the target does not share',
 
   expect(
     ctx.targetApp.client.moves.receive({
+      from: ctx.sourceIssuer,
       name: 'dev',
       bytes: plan.bytes,
       warm: { ...plan.warm, snapshot: { ...plan.warm.snapshot, cpuModel: 'Other CPU' } },
@@ -410,10 +411,20 @@ test('it refuses a second warm receive for the slot a ticket holds', async () =>
 
   invariant(plan.warm);
 
-  await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: plan.bytes, warm: plan.warm });
+  await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+    warm: plan.warm,
+  });
 
   expect(
-    ctx.targetApp.client.moves.receive({ name: 'other', bytes: plan.bytes, warm: plan.warm }),
+    ctx.targetApp.client.moves.receive({
+      from: ctx.sourceIssuer,
+      name: 'other',
+      bytes: plan.bytes,
+      warm: plan.warm,
+    }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
@@ -434,7 +445,12 @@ test('it keeps the slot a warm ticket holds from a new imp on the target', async
 
   invariant(plan.warm);
 
-  await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: plan.bytes, warm: plan.warm });
+  await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+    warm: plan.warm,
+  });
 
   const first = await ctx.targetApp.client.imps.create({ name: 'a', image: 'ubuntu' });
   const second = await ctx.targetApp.client.imps.create({ name: 'b', image: 'ubuntu' });
@@ -653,6 +669,7 @@ test('it fails a warm send whose snapshot record went missing after the prepare'
   invariant(plan.warm);
 
   const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
     name: 'dev',
     bytes: plan.bytes,
     warm: plan.warm,
@@ -663,7 +680,12 @@ test('it fails a warm send whose snapshot record went missing after the prepare'
   invariant(sourceMemory);
   rmSync(sourceMemory.memFile);
 
-  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
+  await ctx.sourceApp.client.moves.send({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    to: ticket.peerUrl,
+    ticket: ticket.ticket,
+  });
 
   const status = await ctx.waitForMove('dev');
 
@@ -784,7 +806,7 @@ test('it refuses a system drive the target lacks whose sum is not its name', asy
   const ctx = await setupTest({
     isShared: true,
 
-    hook: async (request, forward) => {
+    hook: async (request, forward, hosts) => {
       const response = await forward();
 
       if (!request.url.endsWith('/move/offer')) {
@@ -795,7 +817,7 @@ test('it refuses a system drive the target lacks whose sum is not its name', asy
 
       const offer = MoveOfferReplySchema.parse(body);
 
-      return Response.json({ ...offer, needsSystemDrive: true });
+      return hosts.signAnswer(Response.json({ ...offer, needsSystemDrive: true }));
     },
   });
 
@@ -884,8 +906,14 @@ test('it commits a warm move whose commit was lost on resume, with a reissued ti
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
   const dropped = await ctx.runMove('dev');
-  const ticket = await ctx.targetApp.client.moves.reissue({ name: 'dev' });
-  const resumed = await ctx.sourceApp.client.moves.resume({ name: 'dev', ticket: ticket.ticket });
+  const ticket = await ctx.targetApp.client.moves.reissue({ from: ctx.sourceIssuer, name: 'dev' });
+
+  const resumed = await ctx.sourceApp.client.moves.resume({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    ticket: ticket.ticket,
+  });
+
   const moved = await readImpByName(ctx.target.db, 'dev');
   const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
 
@@ -926,8 +954,14 @@ test('it commits a warm move whose target upgraded from an older impd between th
 
   await ctx.target.restartImpd();
 
-  const ticket = await ctx.targetApp.client.moves.reissue({ name: 'dev' });
-  const resumed = await ctx.sourceApp.client.moves.resume({ name: 'dev', ticket: ticket.ticket });
+  const ticket = await ctx.targetApp.client.moves.reissue({ from: ctx.sourceIssuer, name: 'dev' });
+
+  const resumed = await ctx.sourceApp.client.moves.resume({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    ticket: ticket.ticket,
+  });
+
   const moved = await readImpByName(ctx.target.db, 'dev');
   const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
 

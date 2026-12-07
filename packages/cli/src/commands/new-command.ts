@@ -1,9 +1,11 @@
-import { EGRESS_MODE_TRAITS } from '@impz/api';
+import { EGRESS_MODE_TRAITS, formatImpRef, isManageOnAll } from '@impz/api';
 import type { ExposeResult, Imp } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import { authArgs } from '../args/auth-args';
 import { jsonArg } from '../args/name-arg';
 import { cpuLimitArg, cpuWeightArg, readCpuArgs } from '../args/read-cpu-args';
+import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
+import { requirePlacementFeature } from '../args/require-placement-feature';
 import type { CommandIO } from '../cli/command-io';
 import { defineCommand } from '../cli/define-command';
 import { formatError, runAction, toCallError } from '../cli/run-action';
@@ -32,6 +34,8 @@ export const newCommand = defineCommand({
       description: 'imp name (generated when left out)',
       required: false,
     },
+    project: projectArg,
+    label: labelArg,
     image: { type: 'string', description: 'image name' },
     cpus: { type: 'string', description: 'vCPU count' },
     memory: { type: 'string', description: 'memory: MiB, or with a unit (512m, 2g)' },
@@ -85,8 +89,12 @@ export const newCommand = defineCommand({
   },
 });
 
-type CreateInput = Readonly<Omit<Parameters<ImpClient['imps']['create']>[0], 'networks'>> & {
+// the contract's input types the labels as unknown, which the schema checks
+type CreateInput = Readonly<
+  Omit<Parameters<ImpClient['imps']['create']>[0], 'networks' | 'labels'>
+> & {
   readonly networks?: readonly string[];
+  readonly labels?: Readonly<Record<string, string>>;
 };
 
 type ExposeAuth = ReturnType<typeof parsePublicAuth>;
@@ -99,6 +107,8 @@ interface NewRequest {
 
 interface NewArgs extends Readonly<Record<string, unknown>> {
   readonly name?: string | undefined;
+  readonly project?: string | undefined;
+  readonly label?: readonly string[] | undefined;
   readonly image?: string | undefined;
   readonly cpus?: string | undefined;
   readonly memory?: string | undefined;
@@ -128,6 +138,7 @@ function readNewRequest(args: NewArgs): NewRequest {
 
   const input: CreateInput = {
     ...(args.name !== undefined && { name: args.name }),
+    ...readPlacementArgs(args),
     ...(args.image !== undefined && { image: args.image }),
     ...(args.cpus !== undefined && { vcpus: parseCount(args.cpus, 'cpus') }),
     ...(args.memory !== undefined && { memoryMib: parseSize(args.memory) }),
@@ -164,11 +175,13 @@ async function runNew(
   if (auth !== null && placed === null) {
     const identity = await client.tokens.whoami();
 
-    if (identity.scope !== 'manage' || identity.imps !== null) {
+    if (!isManageOnAll(identity)) {
       // a refusal, as impd's own would be: exit 1, not a usage error
       throw new Error('--public needs a token with manage scope on the host; this one is limited');
     }
   }
+
+  await requirePlacementFeature(client, input, 'make a plain imp without them');
 
   await requireFeatures(client, {
     ...(input.policy !== undefined &&
@@ -189,10 +202,10 @@ async function runNew(
 
   try {
     if (networks !== undefined) {
-      await printTrustWarnings(client, io, imp.name);
+      await printTrustWarnings(client, io, imp.id);
     }
 
-    exposed = auth === null ? null : await client.imps.expose({ name: imp.name, ...auth });
+    exposed = auth === null ? null : await client.imps.expose({ name: imp.id, ...auth });
   } catch (error) {
     if (placed === null) {
       throw error;
@@ -237,7 +250,7 @@ function printPlacedFailure(io: CommandIO, options: PrintPlacedFailureOptions): 
     io.print(formatJson({ host: placed.host, imp, error: message }));
   }
 
-  return new Error(`${imp.name} was created on ${placed.host}; ${message}`);
+  return new Error(`${formatImpRef(imp)} was created on ${placed.host}; ${message}`);
 }
 
 async function runPlacedNew(io: CommandIO, request: NewRequest): Promise<void> {
@@ -290,6 +303,8 @@ function toPlaceRequest(request: NewRequest): PlaceRequest {
 
   return {
     name: input.name ?? null,
+    project: input.project ?? null,
+    labels: input.labels ?? {},
     image: input.image ?? null,
 
     // impd refuses an elastic imp whose max passes its budget

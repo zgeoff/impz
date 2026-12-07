@@ -835,9 +835,18 @@ test("it removes a staged imp's leases with it when the target restarts before t
     target: facts,
   });
 
-  const ticket = await ctx.target.client.moves.receive({ name: 'dev', bytes: plan.bytes });
+  const ticket = await ctx.target.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+  });
 
-  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
+  await ctx.sourceApp.client.moves.send({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    to: ticket.peerUrl,
+    ticket: ticket.ticket,
+  });
 
   await held.promise;
 

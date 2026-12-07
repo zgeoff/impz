@@ -37,11 +37,13 @@ test('it shows the RAM and disk use of the imp', async () => {
   const harness = dashboardImpd.harness;
 
   await harness.createTestImage('base');
-  await harness.client.imps.create({ name: 'web', diskMib: 32_768 });
+
+  const web = await harness.client.imps.create({ name: 'web', diskMib: 32_768 });
+
   await harness.tickers.fire('disk-usage');
   await dashboardImpd.logIn();
 
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   await rendered.findByRole('heading', { name: 'web' });
 
@@ -53,11 +55,13 @@ test('it lists the checkpoints of the imp', async () => {
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  const web = await ctx.client.imps.create({ name: 'web' });
+
   await ctx.client.checkpoints.create({ name: 'web', label: 'before-upgrade' });
   await ctx.logIn();
 
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   const row = await rendered.findByRole('row', { name: /before-upgrade/u });
 
@@ -70,10 +74,12 @@ test('it takes a checkpoint with a label', async () => {
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  const web = await ctx.client.imps.create({ name: 'web' });
+
   await ctx.logIn();
 
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   const field = await rendered.findByLabelText('Label');
 
@@ -93,9 +99,9 @@ test('it restores the named checkpoint after a confirm', async () => {
 
   await ctx.harness.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'web' });
+  const web = await ctx.client.imps.create({ name: 'web' });
 
-  const disk = buildImpPaths(ctx.harness.dataDir, imp.id).disk;
+  const disk = buildImpPaths(ctx.harness.dataDir, web.id).disk;
 
   await Bun.write(disk, 'before the upgrade');
   await ctx.client.checkpoints.create({ name: 'web', label: 'before-upgrade' });
@@ -103,7 +109,7 @@ test('it restores the named checkpoint after a confirm', async () => {
   await ctx.client.checkpoints.create({ name: 'web', label: 'after-upgrade' });
   await ctx.logIn();
 
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   const row = await rendered.findByRole('row', { name: /before-upgrade/u });
 
@@ -127,16 +133,16 @@ test('it opens the new imp after a fork from a checkpoint', async () => {
 
   await ctx.harness.createTestImage('base');
 
-  const imp = await ctx.client.imps.create({ name: 'web' });
+  const web = await ctx.client.imps.create({ name: 'web' });
 
-  const disk = buildImpPaths(ctx.harness.dataDir, imp.id).disk;
+  const disk = buildImpPaths(ctx.harness.dataDir, web.id).disk;
 
   await Bun.write(disk, 'before the upgrade');
   await ctx.client.checkpoints.create({ name: 'web', label: 'before-upgrade' });
   await Bun.write(disk, 'after the upgrade');
   await ctx.logIn();
 
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   const row = await rendered.findByRole('row', { name: /before-upgrade/u });
 
@@ -151,7 +157,7 @@ test('it opens the new imp after a fork from a checkpoint', async () => {
   const fork = await ctx.client.imps.get({ name: 'web2' });
   const forkDisk = await Bun.file(buildImpPaths(ctx.harness.dataDir, fork.id).disk).text();
 
-  expect(rendered.router.state.location.pathname).toBe('/imps/web2');
+  expect(rendered.router.state.location.pathname).toBe(`/imps/${fork.id}`);
   expect(forkDisk).toBe('before the upgrade');
 });
 
@@ -160,11 +166,11 @@ test('it says so when the imp does not exist', async () => {
 
   await ctx.logIn();
 
-  const rendered = renderApp('/imps/gone');
+  const rendered = renderApp('/imps/no-such-imp');
 
   const alert = await rendered.findByRole('alert');
 
-  expect(alert).toHaveTextContent('imp gone not found');
+  expect(alert).toHaveTextContent('imp no-such-imp not found');
 });
 
 test('it goes back to the list without asking for the imp it destroyed', async () => {
@@ -173,11 +179,13 @@ test('it goes back to the list without asking for the imp it destroyed', async (
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web' });
+
+  const web = await ctx.client.imps.create({ name: 'web' });
+
   await ctx.logIn();
 
   const answeredBefore = ctx.answeredStatuses.length;
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   const button = await rendered.findByRole('button', { name: 'Destroy' });
 
@@ -213,7 +221,8 @@ test('it shows the network use and awake time of the running imp', async () => {
   const harness = dashboardImpd.harness;
 
   await harness.createTestImage('base');
-  await harness.client.imps.create({ name: 'web' });
+
+  const web = await harness.client.imps.create({ name: 'web' });
 
   counters.rxBytes = 2048;
   counters.txBytes = 512;
@@ -224,7 +233,7 @@ test('it shows the network use and awake time of the running imp', async () => {
   await harness.tickers.fire('resources');
   await dashboardImpd.logIn();
 
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   const network = await rendered.findByText('2.0 KiB in, 512 B out');
 
@@ -238,10 +247,12 @@ test('it sets a CPU limit on the running imp and keeps its weight', async () => 
   const ctx = await setupTest();
 
   await ctx.harness.createTestImage('base');
-  await ctx.client.imps.create({ name: 'web', cpuWeight: 200 });
+
+  const web = await ctx.client.imps.create({ name: 'web', cpuWeight: 200 });
+
   await ctx.logIn();
 
-  const rendered = renderApp('/imps/web');
+  const rendered = renderApp(`/imps/${web.id}`);
 
   const field = await rendered.findByLabelText('Limit (CPUs)');
 
@@ -253,4 +264,78 @@ test('it sets a CPU limit on the running imp and keeps its weight', async () => 
 
   expect(cpu).toBeInTheDocument();
   expect(imp.cpu).toStrictEqual({ limit: 0.5, weight: 200 });
+});
+
+test('it names an imp in a project as project/name and lists its labels', async () => {
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+
+  const shop = await ctx.client.imps.create({
+    name: 'pr-142',
+    project: 'shop',
+    labels: { tier: 'web', env: 'dev' },
+  });
+
+  await ctx.logIn();
+
+  const rendered = renderApp(`/imps/${shop.id}`);
+
+  await rendered.findByRole('heading', { name: 'shop/pr-142' });
+
+  expect(rendered.getByText('tier=web env=dev')).toBeInTheDocument();
+});
+
+test('it sets the CPU limit of the imp in the project, not the imp that shares its name', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+
+  const plain = await ctx.client.imps.create({ name: 'pr-142' });
+  const shop = await ctx.client.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await ctx.logIn();
+
+  const rendered = renderApp(`/imps/${shop.id}`);
+
+  const field = await rendered.findByLabelText('Limit (CPUs)');
+
+  await user.type(field, '0.5');
+  await user.click(rendered.getByRole('button', { name: 'Save' }));
+  await rendered.findByText(/ \/ 0\.5$/u);
+
+  const [changed, untouched] = await Promise.all([
+    ctx.client.imps.get({ name: shop.id }),
+    ctx.client.imps.get({ name: plain.id }),
+  ]);
+
+  expect([changed.cpu?.limit, untouched.cpu?.limit]).toStrictEqual([0.5, null]);
+});
+
+test('it forks the imp in the project, not the imp that shares its name', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+  await ctx.client.imps.create({ name: 'pr-142' });
+
+  const shop = await ctx.client.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await ctx.client.checkpoints.create({ name: shop.id, label: 'start' });
+  await ctx.logIn();
+
+  const rendered = renderApp(`/imps/${shop.id}`);
+
+  const row = await rendered.findByRole('row', { name: /start/u });
+
+  await user.click(within(row).getByRole('button', { name: 'Fork' }));
+
+  const dialog = await rendered.findByRole('dialog', { name: 'Fork shop/pr-142' });
+
+  await user.type(within(dialog).getByLabelText('New name'), 'pr-143');
+  await user.click(within(dialog).getByRole('button', { name: 'Fork' }));
+  await rendered.findByRole('heading', { name: 'shop/pr-143' });
 });

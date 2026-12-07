@@ -8,7 +8,10 @@ const WebSchema = z.object({
   Handlers: z.record(z.string(), HandlerSchema).nullable().optional(),
 });
 
+const ListenerSchema = z.object({ HTTP: z.boolean().optional(), HTTPS: z.boolean().optional() });
+
 const ServiceConfigSchema = z.object({
+  TCP: z.record(z.string(), ListenerSchema).nullable().optional(),
   Web: z.record(z.string(), WebSchema).nullable().optional(),
 });
 
@@ -39,10 +42,16 @@ export function parseServeStatus(json: string): ServeStatus {
         Object.entries(status.Services ?? {}).map(([name, config]) => [
           name,
           Object.entries(config.Web ?? {}).flatMap(([hostPort, web]) => {
-            const proxy = web.Handlers?.['/']?.Proxy;
             const port = hostPort.split(':').at(-1) ?? '';
+            const listener = config.TCP?.[port];
+            const listen = `${pickListenerScheme(listener)}:${port}`;
 
-            return proxy === undefined ? [] : [`${port} ${proxy}`];
+            return Object.entries(web.Handlers ?? {}).map(([mount, handler]) => {
+              const target = handler.Proxy ?? 'not a proxy';
+
+              // an entry for a mount other than / never equals a wanted entry
+              return mount === '/' ? `${listen} ${target}` : `${listen} ${mount} ${target}`;
+            });
           }),
         ]),
       ),
@@ -62,4 +71,13 @@ export async function readServePorts(run: CommandRunner = runCommand): Promise<r
   } catch {
     return [];
   }
+}
+
+// the scheme tailscale serves a port with: the flags sit in the service's TCP map, apart from its handlers
+function pickListenerScheme(listener: z.infer<typeof ListenerSchema> | undefined): string {
+  if (listener?.HTTPS === true) {
+    return 'https';
+  }
+
+  return listener?.HTTP === true ? 'http' : 'tcp';
 }

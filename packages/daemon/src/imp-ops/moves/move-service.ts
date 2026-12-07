@@ -10,7 +10,7 @@ import type { MoveSender, MoveSenderDeps } from './move-sender';
 import { readWarmHost } from './read-warm-host';
 
 export type MoveService = MoveSender &
-  Pick<MoveReceiver, 'issueTicket' | 'reissueTicket' | 'peerCalls'> & {
+  Pick<MoveReceiver, 'issueTicket' | 'reissueTicket' | 'peerCalls' | 'failIssuerSessions'> & {
     readonly recover: () => Promise<void>;
     readonly readFacts: () => WarmHost;
   };
@@ -73,6 +73,7 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     issueTicket: receiver.issueTicket,
     reissueTicket: receiver.reissueTicket,
     peerCalls: receiver.peerCalls,
+    failIssuerSessions: receiver.failIssuerSessions,
     readFacts: readWarm,
     recover: async () => {
       await receiver.recover();

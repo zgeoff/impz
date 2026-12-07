@@ -53,8 +53,10 @@ export function createImpdApp(
 
   return createApp({
     config,
+    db: deps.db,
     exposure: createExposureService({
       db: deps.db,
+      now,
       https: config.https,
       updateRecords: parts.publicRecords.update,
     }),
@@ -96,6 +98,7 @@ export function createImpdApp(
     checkDnsToken: parts.checkDnsToken,
     isReady: parts.isReady,
     hostId: parts.hostId,
+    trust: parts.access.trust,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
     audit: parts.services.audit,

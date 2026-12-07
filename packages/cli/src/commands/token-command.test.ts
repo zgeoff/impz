@@ -112,11 +112,11 @@ test('it refuses an --ssh-key file that is missing', async () => {
 test.each([
   [
     ['token', 'new', 'agent', '--scope', 'manage', '--grantable', 'gh'],
-    'impz: --grantable needs --scope manage and --imps\n',
+    'impz: --grantable needs --scope manage and --imps, or a manage grant and none on all\n',
   ],
   [
     ['token', 'new', 'agent', '--scope', 'exec', '--imps', 'agent-*', '--grantable', 'gh'],
-    'impz: --grantable needs --scope manage and --imps\n',
+    'impz: --grantable needs --scope manage and --imps, or a manage grant and none on all\n',
   ],
   [
     [
@@ -146,7 +146,7 @@ test.each([
   ],
   [
     ['token', 'new', 'tansy', '--scope', 'manage', '--image-ref-prefix', 'ghcr.io/zgeoff/tansy-'],
-    'impz: --image-ref-prefix needs --scope manage and --imps\n',
+    'impz: --image-ref-prefix needs --scope manage and --imps, or a manage grant and none on all\n',
   ],
   [
     [
@@ -202,6 +202,11 @@ test.each([
     ['token', 'set', 'tansy', '--image-ref-prefix', 'ghcr.io/zgeoff/tansy-'],
     'tokenImageAdd',
     'has no token image adds and would not change the image ref prefix',
+  ],
+  [
+    ['token', 'new', 'ci', '--grant', 'exec:project=shop', '--grant', 'read:all'],
+    'tokenGrants',
+    'has no grants on tokens and would drop --grant and make the token with --scope and --imps',
   ],
 ])(
   'it makes no call past the feature check for %p on an impd from before %s',
@@ -380,9 +385,9 @@ test('it creates a token with an image ref prefix and shows it in token ls', asy
   const lines: unknown = listed.stdout.split('\n').map((line) => line.trimEnd());
 
   expect(lines).toStrictEqual([
-    'NAME   SCOPE   IMPS     GRANTABLE  IMAGE REF PREFIX       SSH KEYS  CREATED',
+    'NAME   SCOPE   IMPS     GRANTS  GRANTABLE  IMAGE REF PREFIX       SSH KEYS  CREATED',
     expect.stringMatching(
-      /^tansy {2}manage {2}tansy-\* {2}- {10}ghcr\.io\/zgeoff\/tansy- {2}0 {9}\S+$/u,
+      /^tansy {2}manage {2}tansy-\* {2}- {7}- {10}ghcr\.io\/zgeoff\/tansy- {2}0 {9}\S+$/u,
     ),
     '',
   ]);
@@ -441,4 +446,87 @@ test('it names a token it cannot find on token key ls', async () => {
   });
 
   expect(result).toStrictEqual({ stdout: '', stderr: 'impz: no token named ci\n', code: 2 });
+});
+
+test('it sends the grants of --grant and prints them back in the same spelling in token ls and whoami', async () => {
+  const ctx = await setupTest();
+
+  const made = await runCLIInProcess({
+    args: ['token', 'new', 'ci', '--grant', 'exec:project=shop,label=tier=web'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' },
+  });
+
+  const listed = await runCLIInProcess({
+    args: ['token', 'ls'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' },
+  });
+
+  const secret = made.stdout.trim();
+
+  const stored = await ctx.client.tokens.list();
+
+  const whoami = await runCLIInProcess({
+    args: ['token', 'whoami'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: secret },
+  });
+
+  expect({
+    made: made.code,
+    sent: stored.map((token) => token.grants),
+    listed: listed.stdout.split('\n')[1]?.includes('exec:project=shop,label=tier=web'),
+    whoami: whoami.stdout.trim(),
+  }).toStrictEqual({
+    made: 0,
+    sent: [[{ scope: 'exec', on: { projects: ['shop'], labels: { tier: 'web' } } }]],
+    listed: true,
+    whoami: 'token ci: grants exec:project=shop,label=tier=web',
+  });
+});
+
+test('it sends one grant for each --grant flag', async () => {
+  const ctx = await setupTest();
+
+  const made = await runCLIInProcess({
+    args: ['token', 'new', 'ci', '--grant', 'exec:project=shop', '--grant', 'read:name=dev-*'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' },
+  });
+
+  const stored = await ctx.client.tokens.list();
+
+  expect({ code: made.code, sent: stored.map((token) => token.grants) }).toStrictEqual({
+    code: 0,
+    sent: [
+      [
+        { scope: 'exec', on: { projects: ['shop'] } },
+        { scope: 'read', on: { names: ['dev-*'] } },
+      ],
+    ],
+  });
+});
+
+test.each([
+  [
+    ['--grant', 'exec:all', '--scope', 'exec'],
+    'impz: --grant takes the place of --scope and --imps; give one form\n',
+  ],
+  [
+    ['--grant', 'exec:all', '--imps', 'dev-*'],
+    'impz: --grant takes the place of --scope and --imps; give one form\n',
+  ],
+  [[], 'impz: give --scope, or --grant once per grant\n'],
+  [
+    ['--grant', 'exec'],
+    'impz: --grant exec is not <scope>:<selector>, with scope read, exec or manage\n',
+  ],
+  [
+    ['--grant', 'manage:all', '--grantable', 'gh'],
+    'impz: --grantable needs --scope manage and --imps, or a manage grant and none on all\n',
+  ],
+])('it refuses token new with %j', async (flags, stderr) => {
+  const result = await runCLIInProcess({
+    args: ['token', 'new', 'ci', ...flags],
+    env: { IMP_URL: 'http://127.0.0.1:1' },
+  });
+
+  expect(result).toStrictEqual({ stdout: '', stderr, code: 2 });
 });

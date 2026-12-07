@@ -275,7 +275,23 @@ test('#readCompletionTree reaches the nested commands of the CLI', async () => {
 
   expect(
     tree.children.flatMap((node) => node.children.map((child) => child.path)),
-  ).toIncludeAllMembers(['impz image build', 'impz host use']);
+  ).toIncludeAllMembers([
+    'impz image build',
+    'impz host use',
+    'impz host key',
+    'impz host trust',
+    'impz host untrust',
+    'impz host trusted',
+  ]);
+});
+
+test('#readCompletionTree gives impz host trust its --key flag', async () => {
+  const tree = await readCompletionTree(mainCommand);
+
+  const host = tree.children.find((node) => node.path === 'impz host');
+  const trust = host?.children.find((node) => node.path === 'impz host trust');
+
+  expect(trust?.flags).toIncludeAllMembers(['--key', '--json']);
 });
 
 test('#readCompletionTree gives the CLI the flags main handles itself', async () => {

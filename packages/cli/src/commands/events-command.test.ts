@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { faker } from '@faker-js/faker';
-import { CLIENT_VERSION, ORPCError, createImpClient } from '@impz/client';
+import { CLIENT_VERSION, createImpClient } from '@impz/client';
+import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import {
   buildImagePaths,
   buildMockNewImage,
@@ -276,7 +277,11 @@ test('it rethrows impd’s refusal of a token it does not know, without retrying
     () => {},
   );
 
-  expect(printing).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  expect(printing).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+    cause: { response: { status: 401 } },
+  });
+
   expect(wait).not.toHaveBeenCalled();
 });
 
@@ -323,7 +328,7 @@ test('it says to upgrade an impd that has no stream procedure, without retrying'
 test('it says to upgrade an impd that answers NOT_FOUND for the stream', () => {
   const printing = printEvents(
     {
-      events: { stream: () => Promise.reject(new ORPCError('NOT_FOUND', { status: 404 })) },
+      events: { stream: () => Promise.reject(buildStubImpdError('NOT_FOUND')) },
       checkServer: () =>
         Promise.resolve({ clientVersion: '0.3.0', serverVersion: '0.2.2', compatible: false }),
       now: Date.now,

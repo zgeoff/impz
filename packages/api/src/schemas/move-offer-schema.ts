@@ -23,6 +23,11 @@ export const MoveOfferReplySchema = z.object({
 
 export type MoveOfferReply = z.infer<typeof MoveOfferReplySchema>;
 
-export const MoveCommitReplySchema = z.object({ isCommitted: z.boolean() });
+export const MoveCommitReplySchema = z.object({
+  isCommitted: z.boolean(),
+
+  // the imp the answer is about, so a source destroys its copy only of the imp it sent
+  impId: z.string().optional(),
+});
 
 export type MoveCommitReply = z.infer<typeof MoveCommitReplySchema>;

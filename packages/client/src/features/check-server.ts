@@ -1,5 +1,5 @@
 import type { ImpContract, SystemInfo } from '@impz/api';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import packageJson from '../../package.json' with { type: 'json' };
 
 // The bundler inlines it, so a published build knows its own version.
@@ -17,7 +17,7 @@ export interface CheckServerOptions {
 }
 
 export async function checkServer(
-  rpc: Readonly<ContractRouterClient<ImpContract>>,
+  rpc: Readonly<RouterContractClient<ImpContract>>,
   options: Readonly<CheckServerOptions> = {},
 ): Promise<ServerCheck> {
   const signal = options.signal;

@@ -3,6 +3,8 @@ import type { Imp } from '@impz/client';
 import { formatBytes, formatDuration } from '@impz/shared';
 import { jsonArg, nameArg } from '../args/name-arg';
 import { cpuLimitArg, cpuWeightArg, readCpuArgs } from '../args/read-cpu-args';
+import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
+import { requirePlacementFeature } from '../args/require-placement-feature';
 import { defineCommand } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { toSignalExitCode } from '../cli/to-signal-exit-code';
@@ -22,13 +24,26 @@ const ENDING_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 export const setCommand = defineCommand({
   name: 'set',
   description:
-    "Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), or its HTTP port",
+    "Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), its HTTP port, its project or its labels",
   args: {
     name: nameArg,
     'cpu-limit': cpuLimitArg,
     'cpu-weight': cpuWeightArg,
     cpus: { type: 'string', description: 'vCPU count; the imp must be stopped' },
     'http-port': { type: 'string', description: "the port the imp's URL reaches" },
+    project: {
+      ...projectArg,
+      description: 'move the imp to this project; its host label becomes name--project',
+    },
+    'no-project': {
+      type: 'boolean',
+      conflicts: 'project',
+      description: 'take the imp out of its project',
+    },
+    label: {
+      ...labelArg,
+      description: 'KEY=VALUE; give it once per label. The labels you give replace every label',
+    },
     json: jsonArg,
   },
   run: (ctx) =>
@@ -39,13 +54,24 @@ export const setCommand = defineCommand({
         ...(ctx.values['http-port'] !== undefined && {
           httpPort: parseCount(ctx.values['http-port'], 'http-port'),
         }),
+        ...readPlacementArgs(ctx.values),
+        ...(ctx.values['no-project'] === true && { project: null }),
       };
 
       if (Object.keys(change).length === 0) {
-        throw new UsageError('impz set needs --cpu-limit, --cpu-weight, --cpus or --http-port');
+        throw new UsageError(
+          'impz set needs --cpu-limit, --cpu-weight, --cpus, --http-port, --project, --no-project or --label',
+        );
       }
 
+      await requirePlacementFeature(client, change, 'ignore the project and labels');
+
       const imp = await client.imps.update({ name: ctx.values.name, ...change });
+
+      // the update holds either way, so this warns and the exit stays 0
+      if (imp.warning !== undefined) {
+        ctx.extensions.impz.io.printError(`impz: ${imp.warning}`);
+      }
 
       ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
     }),

@@ -49,6 +49,7 @@ async function setupTest() {
   };
 
   const os = createImplementer({
+    db: harness.db,
     broker: { readSecretGeneration: () => Promise.resolve(null) },
     imps,
     images: { readImage: () => Promise.resolve(undefined) },
@@ -65,11 +66,8 @@ async function setupTest() {
   });
 }
 
-test('#services.restart lets a caller whose expiry falls after the call’s check restart a service, though the clock passes the expiry before the handler runs', async () => {
+test('#services.restart hands the service the caller whose credential its write checks', async () => {
   const ctx = await setupTest();
-
-  ctx.clock.nextMs = Date.UTC(2026, 0, 1);
-  ctx.clock.stepMs = 1000;
 
   const record = buildMockImpRecord({ name: 'dev-a', project: null });
 
@@ -77,7 +75,6 @@ test('#services.restart lets a caller whose expiry falls after the call’s chec
 
   const authenticated = buildMockPrincipal({
     grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
-    expiresAt: Date.UTC(2026, 0, 1) + 500,
   });
 
   const restarted = await call(
@@ -88,9 +85,11 @@ test('#services.restart lets a caller whose expiry falls after the call’s chec
 
   expect(restarted).toStrictEqual({});
 
-  expect(ctx.restartService).toHaveBeenCalledWith({ kind: 'resolved', imp: record }, 'db', {
-    canManage: true,
-  });
+  expect(ctx.restartService).toHaveBeenCalledWith(
+    { kind: 'resolved', imp: record, caller: authenticated },
+    'db',
+    { canManage: true },
+  );
 });
 
 test('#services.restart lets a manage token limited to some imps restart a service that runs as root on an imp it reaches', async () => {

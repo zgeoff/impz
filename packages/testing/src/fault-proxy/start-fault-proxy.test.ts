@@ -95,7 +95,7 @@ test('it refuses one call with a defined error and lets the next reach impd', as
 
   expect(refused).rejects.toMatchObject({
     code: 'CONFLICT',
-    status: 409,
+    cause: { response: { status: 409 } },
     message: 'busy',
     defined: true,
   });
@@ -133,7 +133,10 @@ test('it answers a raw body that is no oRPC error', async () => {
 
   ctx.impd.fail('imps/list', { status: 500, body: { message: 'boom' } });
 
-  expect(ctx.impd.client.imps.list()).rejects.toMatchObject({ defined: false, status: 500 });
+  expect(ctx.impd.client.imps.list()).rejects.toMatchObject({
+    defined: false,
+    cause: { response: { status: 500 } },
+  });
 });
 
 test('it stops answering a call once the fault is cleared', async () => {

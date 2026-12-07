@@ -119,6 +119,21 @@ const SystemFeaturesSchema = z.object({
   // unread, and rejects `filter: null` on `grants.add`.
   secretGenerations: z.boolean().optional(),
 
+  // An impd without this drops `grants` on `tokens.create` unread, and sends none on a token.
+  tokenGrants: z.boolean().optional(),
+
+  // An impd without this has no `hosts` calls.
+  hostTrust: z.boolean().optional(),
+
+  // An impd without this signs no move request, checks none, and takes a move ticket with no
+  // issuer. `moves.receive` and `moves.reissue` take `from`, and `moves.send` and `moves.resume`
+  // take `peer`.
+  signedMoves: z.boolean().optional(),
+
+  // An impd without this drops `project` and `labels` on `imps.create` and `imps.fork`, and on
+  // `imps.update`, unread, so the call makes or changes an imp with no project or labels.
+  projects: z.boolean().optional(),
+
   // An impd without this refuses the `github-app` secret kind.
   githubAppSecrets: z.boolean().optional(),
 });

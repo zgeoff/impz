@@ -3,7 +3,6 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
-import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
@@ -25,6 +24,7 @@ import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -68,7 +68,9 @@ export interface GovernedParts {
   readonly broker: Pick<BrokerService, 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
-  readonly readServiceUrl: (impId: string) => string | null;
+  readonly readServiceUrl: (
+    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
+  ) => string | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
   // wakes the seal reconciler, which starts after the imps are built
@@ -219,7 +221,6 @@ export function createImpdImps(
 
   const vms = createVmRuntime({
     wake: {
-      prepareNetwork: (impId, slot, jailUid) => requireWake().prepareNetwork(impId, slot, jailUid),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
@@ -255,11 +256,7 @@ export function createImpdImps(
     storage: deps.storage,
     artifacts,
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
-    readNic: async (slot) => {
-      const lease = await readSlotLease(deps.db, { slot });
-
-      return pickGuestNic(lease, deriveSlotAddress(slot, slotPlan).tap);
-    },
+    readLease: (by) => readSlotLease(deps.db, by),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 

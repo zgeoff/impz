@@ -3,10 +3,12 @@ import { createORPCClient } from '@orpc/client';
 import type { ClientContext } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RPCLinkOptions } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
-import { resolveImpdUrl } from './connection/resolve-impd-url';
+import type { RouterContractClient } from '@orpc/contract';
+import { buildLinkTarget } from './connection/build-link-target';
+import { nameRefusals } from './connection/name-refusals';
+import { requireNoRedirect } from './connection/require-no-redirect';
 import { LONG_CALL_DEADLINES_MS, sendLongCall } from './connection/send-long-call';
-import type { CallInit, StartTimer } from './connection/send-long-call';
+import type { StartTimer } from './connection/send-long-call';
 import { UnknownProcedureError } from './connection/unknown-procedure-error';
 import { openAttach, openConsole, openExec, runCommand } from './exec/open-exec';
 import type {
@@ -26,7 +28,7 @@ import type { BuildContext, CreateImageOptions } from './images/run-image-build'
 import { requireAwake } from './require-awake';
 import type { RequireAwakeOptions } from './require-awake';
 
-type RpcClient = ContractRouterClient<ImpContract>;
+type RpcClient = RouterContractClient<ImpContract>;
 
 type LinkFetch = NonNullable<RPCLinkOptions<ClientContext>['fetch']>;
 
@@ -65,17 +67,20 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
   const customFetch = options.fetch;
   const startTimer = options.startTimer ?? startRealTimer;
 
-  const sendCall = (request: Request, init: Readonly<CallInit>): Promise<Response> =>
-    customFetch === undefined ? fetch(request, init) : customFetch(request);
+  const sendCall = (request: Request): Promise<Response> =>
+    customFetch === undefined ? fetch(request) : customFetch(request);
 
-  const sendLinkRequest: LinkFetch = async (request, init, _options, path) => {
+  const sendLinkRequest: LinkFetch = async (url, init, _options, path) => {
+    // A followed redirect could send the token to another host.
+    const request = new Request(url, { ...init, redirect: 'manual' });
+
     const procedure = path.join('.');
     const deadlineMs = LONG_CALL_DEADLINES_MS.get(procedure);
 
     const sent =
       deadlineMs === undefined
-        ? sendCall(request, init)
-        : sendLongCall(request, init, {
+        ? sendCall(request)
+        : sendLongCall(request, {
             procedure,
             deadlineMs,
             startTimer,
@@ -83,6 +88,8 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
           });
 
     const response = await sent;
+
+    await requireNoRedirect(response);
 
     if (isUnknownProcedure(response.status, response.headers.get('content-type'))) {
       await response.body?.cancel();
@@ -94,7 +101,8 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
   };
 
   const link = new RPCLink({
-    url: resolveImpdUrl(options.url, '/rpc').href,
+    ...buildLinkTarget(options.url),
+    interceptors: [nameRefusals],
     headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
     fetch: sendLinkRequest,
   });
@@ -121,6 +129,7 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
     system: rpc.system,
     identity: rpc.identity,
     tokens: rpc.tokens,
+    hosts: rpc.hosts,
     oauth: rpc.oauth,
     auth: rpc.auth,
   } satisfies RpcClient;
