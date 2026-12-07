@@ -134,7 +134,12 @@ test('it rejects a redirect with its status, and sends the token to no other hos
 
   const rpc = createRpcClient({ url: 'http://impd.test', token: 'root-token' });
 
-  await expect(rpc.system.features()).rejects.toMatchObject({
+  const failure: unknown = await rpc.system.features().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
     code: 'UNEXPECTED_ANSWER',
     message: 'impd answered with 307',
     cause: { response: { status: 307 } },

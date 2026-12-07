@@ -37,8 +37,14 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
       });
     };
 
+    // The link joins the origin and a route as text, so a query string would take the route in.
+    const base = new URL(target.peer);
+
+    base.search = '';
+    base.hash = '';
+
     const link = new OpenAPILink(movePeerContract, {
-      origin: target.peer,
+      origin: base.href,
       fetch: async (url, init) => {
         const answer = await sendLinkRequest(new Request(url, init));
 
@@ -82,7 +88,7 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
 
 // The link reads an answer below 400 as the call's reply, so a redirect that impd did not follow
 // would pass for one. It reads an error body by its content type: text that is no JSON reaches
-// the decoder as a file, and JSON that does not parse fails before the decoder runs.
+// the decoder as a file or a stream, and JSON that does not parse fails before the decoder runs.
 async function readPeerAnswer(answer: Response): Promise<Response> {
   if (answer.status < 300) {
     return answer;
@@ -91,7 +97,10 @@ async function readPeerAnswer(answer: Response): Promise<Response> {
   if (answer.status < 400) {
     await answer.body?.cancel();
 
-    throw buildPeerError(answer.status, { message: 'with a redirect that impd does not follow' });
+    throw buildPeerError(
+      { status: answer.status, body: undefined },
+      { message: 'with a redirect that impd does not follow' },
+    );
   }
 
   const text = await answer.text();
@@ -99,13 +108,18 @@ async function readPeerAnswer(answer: Response): Promise<Response> {
   return Response.json(parseErrorBody(text), { status: answer.status });
 }
 
+interface PeerAnswer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
 interface PeerErrorDetail {
   readonly message: string;
   readonly data?: unknown;
 }
 
-function buildPeerError(status: number, detail: Readonly<PeerErrorDetail>): Error {
-  const response = { status, headers: {}, body: undefined };
+function buildPeerError(answer: Readonly<PeerAnswer>, detail: Readonly<PeerErrorDetail>): Error {
+  const response = { status: answer.status, headers: {}, body: answer.body };
 
   return new ORPCError('MOVE_PEER_ERROR', {
     message: detail.message,
@@ -134,7 +148,7 @@ function decodePeerError(body: unknown, answer: Readonly<{ status: number }>): E
   if (!parsed.success) {
     const text = typeof body === 'string' && body !== '' ? body : 'with no error text';
 
-    return buildPeerError(answer.status, { message: text });
+    return buildPeerError({ status: answer.status, body }, { message: text });
   }
 
   const { error: text, ...rest } = parsed.data;
@@ -145,7 +159,10 @@ function decodePeerError(body: unknown, answer: Readonly<{ status: number }>): E
     return createORPCErrorFromJson(rest, { cause: new ResponseError({ response }) });
   }
 
-  return buildPeerError(answer.status, { message: text ?? 'with no error text', data: rest });
+  return buildPeerError(
+    { status: answer.status, body },
+    { message: text ?? 'with no error text', data: rest },
+  );
 }
 
 async function withPeerError<T>(procedure: string, call: () => Promise<T>): Promise<T> {

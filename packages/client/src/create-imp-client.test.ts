@@ -150,7 +150,12 @@ test('#createImpClient rejects a redirect with its status, and sends the token t
 
   const client = createImpClient({ url: 'http://impd.test/', token: 'root-token' });
 
-  await expect(client.imps.list()).rejects.toMatchObject({
+  const failure: unknown = await client.imps.list().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
     code: 'UNEXPECTED_ANSWER',
     message: 'impd answered with 307',
     cause: { response: { status: 307 } },

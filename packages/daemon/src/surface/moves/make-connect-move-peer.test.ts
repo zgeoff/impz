@@ -78,6 +78,19 @@ test('it posts the offer as JSON to the offer route with the ticket', async () =
   ]);
 });
 
+test('it posts to the route of a target whose url ends in a query string', async () => {
+  const stub = startStubMovePeer({ '/move/commit': { body: { isCommitted: true } } });
+
+  const peer = makeConnectMovePeer({})({
+    peer: `${stub.url}/?route=blue`,
+    ticket: 'ticket-id.ticket-secret',
+  });
+
+  await peer.commit();
+
+  expect(stub.received.map((request) => request.path)).toStrictEqual(['/move/commit']);
+});
+
 test('it reads the offer reply of a target on the contract', async () => {
   const stub = startStubMovePeer({
     '/move/offer': {
@@ -246,10 +259,14 @@ test('it rejects a redirect with its status, and sends the ticket to no other ho
 
   const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
 
-  await expect(peer.commit()).rejects.toThrowWithMessage(
-    Error,
-    'commit: the target answered 307 with a redirect that impd does not follow',
+  const failure: unknown = await peer.commit().then(
+    () => null,
+    (error: unknown) => error,
   );
+
+  expect(failure).toMatchObject({
+    message: 'commit: the target answered 307 with a redirect that impd does not follow',
+  });
 
   expect(other.received).toStrictEqual([]);
 });

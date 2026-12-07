@@ -691,11 +691,11 @@ test('it sends a watch that reconnects after its stream drops every event it mis
 
   await watching;
 
-  expect(received.map((event) => ('name' in event ? event.name : event.ev))).toStrictEqual([
-    'ImpAdded',
-    'read',
-    'missed-first',
-    'missed-second',
+  expect(received).toMatchObject([
+    { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'dev' } },
+    { ev: 'GovernorDecision', name: 'read' },
+    { ev: 'GovernorDecision', name: 'missed-first' },
+    { ev: 'GovernorDecision', name: 'missed-second' },
   ]);
 
   expect(cursors).toStrictEqual([{}, { after: read.seq, logId: read.logId }]);
