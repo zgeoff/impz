@@ -374,6 +374,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
               });
             }
 
+            // A restart after the start recorded skips start, so the run checks the lease again.
+            await readStepLease(deps.readLease, params);
             await runStep(params, () => deps.steps.resume(buildFirecrackerHandle(params.vmId)));
             await applyLimit(ctx.operationId, params);
 

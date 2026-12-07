@@ -51,12 +51,23 @@ async function restoreWakeTaps(context: ImpHost & ImpVms): Promise<void> {
   const leases = await listSlotLeases(context.db);
 
   for (const lease of collectWakeLeases(wakes, leases)) {
-    await context.guestNetwork.setupSlot({
-      slot: lease.slot,
-      impId: lease.impId,
-      link: lease.link,
-      state: 'open',
-    });
+    // a tap that cannot be made fails only that wake, at its load; the other operations still resume
+    try {
+      await context.guestNetwork.setupSlot({
+        slot: lease.slot,
+        impId: lease.impId,
+        link: lease.link,
+        state: 'open',
+      });
+    } catch (error) {
+      getImpdLogger('imps').warning(
+        'the tap of slot {slot} could not be made for its cut wake: {error}',
+        {
+          slot: String(lease.slot),
+          error: error instanceof Error ? error.message : String(error),
+        },
+      );
+    }
   }
 }
 

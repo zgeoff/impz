@@ -22,6 +22,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
+import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { ARTIFACT_PUBLISH_KIND } from '../imp-ops/artifact-sets/constants';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
@@ -1408,8 +1409,7 @@ test.each([
       outcome.state === 'running' ? outcome.vms === 2 : outcome.vms === 1,
     );
 
-    // each VM attached to the namespace and the tap that its own lease names, and the leases differ; a
-    // wake on a host tap names no tap, because its snapshot holds it
+    // each VM attached to the namespace and the tap that its own lease names, and the leases differ
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
       outcome.nics.every(
         (nic) =>
@@ -1417,8 +1417,7 @@ test.each([
           nic.leased !== null &&
           (nic.observed.netns !== null) === (row.netns === 'true') &&
           nic.observed.netns === nic.leased.netns &&
-          (nic.observed.tap === nic.leased.tap ||
-            (nic.leased.netns === null && nic.observed.tap === null)),
+          nic.observed.tap === nic.leased.tap,
       ),
     );
 
@@ -1515,6 +1514,15 @@ test.each([
     change: 'clear-taps',
     expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false },
   },
+  {
+    name: 'starts impd and fails a cut wake whose host tap cannot be made again, and keeps its memory asleep',
+    netns: 'false',
+    moment: 'after-commit',
+    isCut: (steps: ReadonlyMap<string, string>) =>
+      steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
+    change: 'fail-taps',
+    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true },
+  },
 ] as const)('it $name', async (row) => {
   const outcome: {
     operation: string;
@@ -1606,6 +1614,16 @@ test.each([
 
         return Promise.resolve();
       },
+
+      // the imp's own tap cannot be made, and the other imp's can
+      'fail-taps': async () => {
+        const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
+
+        invariant(lease);
+
+        ctx.taps.length = 0;
+        ctx.tapFailure.only = pickGuestNic(lease).tap;
+      },
     };
 
     await changes[row.change]();
@@ -1637,8 +1655,7 @@ test.each([
           nic.leased !== null &&
           (nic.observed.netns !== null) === (row.netns === 'true') &&
           nic.observed.netns === nic.leased.netns &&
-          (nic.observed.tap === nic.leased.tap ||
-            (nic.leased.netns === null && nic.observed.tap === null)),
+          nic.observed.tap === nic.leased.tap,
       ),
     });
   }

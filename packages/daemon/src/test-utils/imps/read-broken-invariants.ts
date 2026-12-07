@@ -120,11 +120,7 @@ export async function readBrokenInvariants(
       if (attached !== undefined && held !== undefined) {
         const nic = pickGuestNic(held);
 
-        // a wake on a host tap names no tap, because its snapshot holds it
-        const isTapRight =
-          attached.tap === nic.tap || (nic.netns === null && attached.tap === null);
-
-        if (attached.netns !== nic.netns || !isTapRight) {
+        if (attached.netns !== nic.netns || attached.tap !== nic.tap) {
           broken.push(`${where}: its VM is not attached to the tap and namespace of its lease`);
         }
 

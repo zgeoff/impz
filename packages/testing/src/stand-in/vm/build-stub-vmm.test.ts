@@ -1915,7 +1915,7 @@ test('#attachments keeps the namespace of a launch and the tap that its load nam
   expect(ctx.fake.attachments.get('v_woken')).toStrictEqual({ netns: 'imp-dev-3', tap: 'tap0' });
 });
 
-test('#attachments keeps no tap for a load that names none, because the snapshot holds it', async () => {
+test('#attachments keeps no tap for a load that names none, when no boot of its imp configured one', async () => {
   const ctx = await setupTest();
 
   const launched = await ctx.runner.launch({
@@ -2039,4 +2039,53 @@ test('#tapCheck fails the load of a snapshot into the host tap of its boot once 
   });
 
   expect(loading).rejects.toThrowWithMessage(StubVmError, 'load failed: tap imp1 does not exist');
+});
+
+test("#attachments keeps the tap of the imp's boot for a load that names none, because the snapshot holds it", async () => {
+  const ctx = await setupTest();
+
+  const booted = await ctx.runner.launch({
+    vmId: 'v_booted',
+    paths: ctx.paths,
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: [],
+    hasPageHandler: false,
+    purpose: 'boot',
+  });
+
+  await ctx.runner.configureBoot(booted.group, ctx.paths, {
+    arch: 'x86_64',
+    kernelPath: '/images/vmlinux',
+    systemDrivePath: '/images/system.ext4',
+    address: deriveSlotAddress(1, { subnet: parseSubnet('10.100.0.0/16'), portBase: 20_000 }),
+    tap: 'imp1',
+    impId: 'imp-1',
+    hostname: 'alpha',
+    vcpus: 1,
+    memoryMib: 512,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    isIdentityReset: false,
+    link: buildMockGuestLink(),
+  });
+
+  const woken = await ctx.runner.launch({
+    vmId: 'v_woken',
+    paths: ctx.paths,
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: [],
+    hasPageHandler: false,
+    purpose: 'wake',
+  });
+
+  await ctx.runner.loadMemory(woken.group, ctx.paths, {
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
+  });
+
+  expect(ctx.fake.attachments.get('v_woken')).toStrictEqual({ netns: null, tap: 'imp1' });
 });

@@ -127,3 +127,26 @@ test('#readBrokenInvariants reports a VM attached to the tap of another imp', as
     `first (running): its VM is attached to the lease of imp ${second.id}`,
   ]);
 });
+
+test('#readBrokenInvariants reports a VM on a host tap whose tap nothing observed', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack);
+
+  await harness.createTestImage('ubuntu');
+  await harness.imps.createImp({ name: 'dev' });
+
+  const [imp] = await listImps(harness.db);
+
+  invariant(typeof imp?.vmId === 'string');
+
+  harness.fake.attachments.set(imp.vmId, { netns: null, tap: null });
+
+  const broken = await readBrokenInvariants(harness, true);
+
+  expect(broken).toStrictEqual([
+    'dev (running): its VM is not attached to the tap and namespace of its lease',
+  ]);
+});

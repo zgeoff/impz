@@ -24,8 +24,7 @@ interface AttachedNic {
 }
 
 // The tap and the namespace that each imp's VM attached to, beside those of the lease that the imp
-// holds, by imp name. A VM that a wake on a host tap loaded has no tap, because its snapshot holds
-// it.
+// holds, by imp name.
 export async function readAttachedNics(ctx: Readonly<AttachedNicParts>): Promise<AttachedNic[]> {
   const imps = await listImps(ctx.db);
   const leases = await listSlotLeases(ctx.db);

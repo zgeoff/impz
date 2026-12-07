@@ -180,7 +180,7 @@ export function buildStubVmm() {
   const launchPlans = new Map<string, LaunchPlan>();
 
   // what each VM's NIC attached to: the namespace it launched in, and the tap that its boot
-  // configured or its load named, which a wake on a host tap leaves to the snapshot
+  // configured, its load named, or its snapshot holds
   const attachments = new Map<string, { netns: string | null; tap: string | null }>();
   const recordedBoots = new Set<string>();
 
@@ -518,12 +518,15 @@ export function buildStubVmm() {
         runCall('loadMemory', async () => {
           const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
           const launched = attachments.get(group.vmId);
-
-          if (launched !== undefined) {
-            attachments.set(group.vmId, { netns: launched.netns, tap: plan.tap ?? null });
-          }
-
           const snapshotTap = plan.tap === undefined ? snapshotTaps.get(paths.impId) : undefined;
+
+          // a load that names no tap attaches to the tap its snapshot holds
+          if (launched !== undefined) {
+            attachments.set(group.vmId, {
+              netns: launched.netns,
+              tap: plan.tap ?? snapshotTap ?? null,
+            });
+          }
 
           if (snapshotTap !== undefined && tapCheck.isPresent?.(snapshotTap) === false) {
             throw new StubVmError(`load failed: tap ${snapshotTap} does not exist`);
