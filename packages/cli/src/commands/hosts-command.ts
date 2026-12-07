@@ -1,13 +1,17 @@
-import { ORPCError } from '@impz/client';
+import { readFileSync } from 'node:fs';
+import { HostKeySchema, TrustedHostNameSchema, readHostKeyThumbprint } from '@impz/api';
+import type { HostKey } from '@impz/api';
+import { ORPCError, requireFeatures } from '@impz/client';
 import { jsonArg } from '../args/name-arg';
 import type { CommandIO } from '../cli/command-io';
 import { defineCommand, defineGroup } from '../cli/define-command';
+import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { isHttpUrl } from '../config/cli-config';
 import { createImpClient } from '../config/create-imp-client';
 import { checkHostName, readHostConfig, writeHostConfig } from '../config/read-host-config';
 import type { HostConfig } from '../config/read-host-config';
-import { formatJson, formatTable } from '../output/format-output';
+import { formatJson, formatOutput, formatTable, formatTrustedHosts } from '../output/format-output';
 import { buildTokenTerminal, readToken } from '../prompts/read-token';
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -95,10 +99,117 @@ const rmCommand = defineCommand({
   },
 });
 
+const keyCommand = defineCommand({
+  name: 'key',
+  description: "Print this host's public key document, for another host to trust (impz host trust)",
+  args: { json: jsonArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await requireFeatures(client, { hostTrust: 'print no key' });
+
+      const answer = await client.hosts.readKey();
+
+      ctx.extensions.impz.io.printError(
+        `impz: issuer ${answer.issuer}, thumbprint ${answer.thumbprint}`,
+      );
+
+      const shown = ctx.values.json === true ? answer : answer.key;
+
+      ctx.extensions.impz.io.print(formatJson(shown));
+    }),
+});
+
+const trustCommand = defineCommand({
+  name: 'trust',
+  description:
+    'Trust a host by its key document; compare the thumbprint it prints with the one on that host',
+  args: {
+    name: {
+      type: 'positional',
+      description: 'a name for the host, such as cobalt',
+      required: true,
+    },
+    key: {
+      type: 'string',
+      description: "the host's key document from impz host key: a file, or - for stdin",
+      required: true,
+    },
+    json: jsonArg,
+  },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await requireFeatures(client, { hostTrust: 'trust no host' });
+
+      const io = ctx.extensions.impz.io;
+      const name = parseTrustedHostName(ctx.values.name);
+      const text = ctx.values.key === '-' ? await io.readStdin() : readKeyFile(ctx.values.key);
+      const source = ctx.values.key === '-' ? 'stdin' : ctx.values.key;
+      const key = parseKeyDocument(text, source);
+
+      const thumbprint = await readHostKeyThumbprint(key);
+
+      io.printError(
+        [
+          `impz: trusting ${name}`,
+          `  issuer      ${key.kid}`,
+          `  thumbprint  ${thumbprint}`,
+          '  compare both with impz host key on that host',
+        ].join('\n'),
+      );
+
+      const trusted = await client.hosts.trust({ name, key });
+
+      io.print(formatOutput([trusted], ctx.values.json, formatTrustedHosts));
+    }),
+});
+
+const untrustCommand = defineCommand({
+  name: 'untrust',
+  description: 'Stop trusting a host',
+  args: {
+    name: { type: 'positional', description: 'the name of the host', required: true },
+    json: jsonArg,
+  },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await requireFeatures(client, { hostTrust: 'untrust no host' });
+
+      const name = parseTrustedHostName(ctx.values.name);
+
+      await client.hosts.untrust({ name });
+
+      if (ctx.values.json === true) {
+        ctx.extensions.impz.io.print(formatJson({ untrusted: name }));
+      }
+    }),
+});
+
+const trustedCommand = defineCommand({
+  name: 'trusted',
+  description: 'List the hosts this host trusts, with the thumbprint of each key',
+  args: { json: jsonArg },
+  run: (ctx) =>
+    runAction(ctx.extensions.impz, async (client) => {
+      await requireFeatures(client, { hostTrust: 'list no trusted host' });
+
+      const hosts = await client.hosts.list();
+
+      ctx.extensions.impz.io.print(formatOutput(hosts, ctx.values.json, formatTrustedHosts));
+    }),
+});
+
 export const hostCommand = defineGroup({
   name: 'host',
   description: 'Manage saved impd hosts (see also impz login)',
-  subCommands: { ls: lsCommand, use: useCommand, rm: rmCommand },
+  subCommands: {
+    ls: lsCommand,
+    use: useCommand,
+    rm: rmCommand,
+    key: keyCommand,
+    trust: trustCommand,
+    untrust: untrustCommand,
+    trusted: trustedCommand,
+  },
 });
 
 export const hostsCommand = defineCommand({
@@ -202,4 +313,48 @@ function requireHost(config: HostConfig, name: string): string {
   }
 
   return name;
+}
+
+function parseTrustedHostName(name: string): string {
+  const parsed = TrustedHostNameSchema.safeParse(name);
+
+  if (!parsed.success) {
+    throw new UsageError(`host name ${name}: ${parsed.error.issues[0]?.message ?? 'not valid'}`);
+  }
+
+  return parsed.data;
+}
+
+function readKeyFile(path: string): string {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+
+    throw new UsageError(`cannot read the key document ${path}: ${reason}`, { cause: error });
+  }
+}
+
+// the document is checked here, as impd checks it, so the thumbprint on stderr is the one of the
+// exact key that impd is sent
+function parseKeyDocument(text: string, source: string): HostKey {
+  let document: unknown;
+
+  try {
+    document = JSON.parse(text);
+  } catch {
+    throw new UsageError(`${source} is not a JSON key document`);
+  }
+
+  const parsed = HostKeySchema.safeParse(document);
+
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((issue) =>
+      issue.path.length === 0 ? issue.message : `${issue.path.join('.')}: ${issue.message}`,
+    );
+
+    throw new UsageError(`${source} is not a host key document (${issues.join('; ')})`);
+  }
+
+  return parsed.data;
 }

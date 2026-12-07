@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
+import { readHostKeyThumbprint } from '@impz/api';
+import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient } from '@impz/client';
 import {
   buildImagePaths,
@@ -11,6 +13,7 @@ import {
   createImage,
   readVmIdentity,
   startStubExecAgent,
+  startStubImpdRelease,
   writeVmIdentity,
 } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
@@ -35,13 +38,18 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { rootToken });
 
+  const sendRequest = (request: Request) => harness.impd.api.app.handle(request);
+
   return {
     env,
+    directory,
     rootToken,
     db: harness.db,
     dataDir: harness.dataDir,
     stack,
     url: harness.url,
+    sendRequest,
+    client: createImpClient({ url: 'http://impd.test', token: rootToken, fetch: sendRequest }),
   };
 }
 
@@ -444,3 +452,243 @@ test('#exec prints one line, not a stack, when it cannot read config.json', asyn
     code: 255,
   });
 });
+
+test('#host trust sends the key in the file, and prints its issuer and thumbprint', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  const thumbprint = await readHostKeyThumbprint(key);
+
+  await writeFile(join(ctx.directory, 'cobalt.jwk'), JSON.stringify(key));
+
+  const result = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', join(ctx.directory, 'cobalt.jwk')],
+    env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const rows = await ctx.client.hosts.list();
+
+  expect({ result, keys: rows.map((row) => row.keys) }).toStrictEqual({
+    result: {
+      stdout: expect.stringContaining(`cobalt  ${key.kid}  ${thumbprint}`),
+      stderr: `impz: trusting cobalt\n  issuer      ${key.kid}\n  thumbprint  ${thumbprint}\n  compare both with impz host key on that host\n`,
+      code: 0,
+    },
+    keys: [[key]],
+  });
+});
+
+test('#host trust reads the key from stdin for -', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  const result = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-'],
+    env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: JSON.stringify(key),
+  });
+
+  const rows = await ctx.client.hosts.list();
+
+  expect({ code: result.code, issuers: rows.map((row) => row.issuer) }).toStrictEqual({
+    code: 0,
+    issuers: [key.kid],
+  });
+});
+
+test('#host trust prints the issuer and thumbprint before the call, with --json too', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  const thumbprint = await readHostKeyThumbprint(key);
+
+  const failing = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
+    withoutProcedures: ['hosts/trust'],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-', '--json'],
+    env: { ...ctx.env, IMP_URL: failing.url, IMP_TOKEN: ctx.rootToken },
+    stdin: JSON.stringify(key),
+  });
+
+  expect({ result, calls: failing.calls }).toStrictEqual({
+    result: {
+      stdout: '',
+      stderr: expect.stringContaining(`issuer      ${key.kid}\n  thumbprint  ${thumbprint}\n`),
+      code: 1,
+    },
+    calls: ['system/features', 'hosts/trust'],
+  });
+});
+
+test('#host trust is a usage error without --key', async () => {
+  const ctx = await setupTest();
+
+  const result = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt'],
+    env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect({ stdout: result.stdout, code: result.code }).toStrictEqual({ stdout: '', code: 2 });
+});
+
+test.each([
+  ['text that is not JSON', 'not json', 'stdin is not a JSON key document'],
+  [
+    'a document with the private d',
+    JSON.stringify({ ...buildMockHostKey(), ...Object.fromEntries([['d', 'AAAA']]) }),
+    'stdin is not a host key document (',
+  ],
+])('#host trust refuses %s and sends nothing', async (_label, stdin, message) => {
+  const ctx = await setupTest();
+
+  const recording = startStubImpdRelease(ctx.stack, ctx.sendRequest);
+
+  const result = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-'],
+    env: { ...ctx.env, IMP_URL: recording.url, IMP_TOKEN: ctx.rootToken },
+    stdin,
+  });
+
+  expect({ result, calls: recording.calls }).toStrictEqual({
+    result: { stdout: '', stderr: expect.stringContaining(`impz: ${message}`), code: 2 },
+    calls: ['system/features'],
+  });
+});
+
+test('#host trust refuses a key file it cannot read', async () => {
+  const ctx = await setupTest();
+
+  const result = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', join(ctx.directory, 'missing.jwk')],
+    env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: expect.stringContaining('impz: cannot read the key document'),
+    code: 2,
+  });
+});
+
+test('#host trusted prints the rows, and the rows as JSON with --json', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key });
+
+  const env = { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const text = await runCLIInProcess({ args: ['host', 'trusted'], env });
+  const json = await runCLIInProcess({ args: ['host', 'trusted', '--json'], env });
+  const rows = await ctx.client.hosts.list();
+
+  expect({ text, json: JSON.parse(json.stdout) }).toStrictEqual({
+    text: {
+      stdout: expect.stringContaining(`cobalt  ${key.kid}  ${rows[0]?.thumbprints[0]}`),
+      stderr: '',
+      code: 0,
+    },
+    json: [
+      {
+        name: 'cobalt',
+        issuer: key.kid,
+        kind: 'host',
+        keys: [key],
+        thumbprints: rows[0]?.thumbprints,
+        createdAt: rows[0]?.createdAt.toISOString(),
+      },
+    ],
+  });
+});
+
+test('#host key prints this host’s key document, and its issuer and thumbprint on stderr', async () => {
+  const ctx = await setupTest();
+  const own = await ctx.client.hosts.readKey();
+
+  const result = await runCLIInProcess({
+    args: ['host', 'key'],
+    env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect({ result, document: JSON.parse(result.stdout) }).toStrictEqual({
+    result: {
+      stdout: expect.any(String),
+      stderr: `impz: issuer ${own.issuer}, thumbprint ${own.thumbprint}\n`,
+      code: 0,
+    },
+    document: own.key,
+  });
+});
+
+test('#host key prints the whole answer with --json', async () => {
+  const ctx = await setupTest();
+  const own = await ctx.client.hosts.readKey();
+
+  const result = await runCLIInProcess({
+    args: ['host', 'key', '--json'],
+    env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(JSON.parse(result.stdout)).toStrictEqual(own);
+});
+
+test('#host untrust removes the host, and answers an unknown name with NOT_FOUND', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
+
+  const env = { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const removed = await runCLIInProcess({ args: ['host', 'untrust', 'cobalt'], env });
+  const again = await runCLIInProcess({ args: ['host', 'untrust', 'cobalt'], env });
+  const rows = await ctx.client.hosts.list();
+
+  expect({ removed, again, rows }).toStrictEqual({
+    removed: { stdout: '', stderr: '', code: 0 },
+    again: {
+      stdout: '',
+      stderr: 'impz: NOT_FOUND: trusted host cobalt not found\n',
+      code: 1,
+    },
+    rows: [],
+  });
+});
+
+test.each([
+  ['host key', ['host', 'key']],
+  ['host trust', ['host', 'trust', 'cobalt', '--key', '-']],
+  ['host untrust', ['host', 'untrust', 'cobalt']],
+  ['host trusted', ['host', 'trusted']],
+])(
+  'it makes no call of %s past the feature check on an impd without hostTrust',
+  async (_label, args) => {
+    const ctx = await setupTest();
+
+    const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
+      withoutFeatures: ['hostTrust'],
+    });
+
+    const result = await runCLIInProcess({
+      args,
+      env: { ...ctx.env, IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
+      stdin: JSON.stringify(buildMockHostKey()),
+    });
+
+    expect({ result, calls: older.calls }).toStrictEqual({
+      result: {
+        stdout: '',
+        stderr: expect.stringMatching(
+          /^impz: this impd has no host trust and would [^;]+; nothing was changed\. Upgrade impd/v,
+        ),
+        code: 1,
+      },
+      calls: ['system/features'],
+    });
+  },
+);

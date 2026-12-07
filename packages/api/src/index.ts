@@ -276,7 +276,7 @@ export type {
 } from './schemas/oauth-client-schema';
 
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
-export { HostKeySchema } from './schemas/host-key-schema';
+export { HostKeySchema, TrustedHostNameSchema } from './schemas/host-key-schema';
 export type { HostKey, TrustedHost } from './schemas/host-key-schema';
 export { readHostKeyThumbprint } from './rules/read-host-key-thumbprint';
 export { hasScope } from './rules/has-scope';

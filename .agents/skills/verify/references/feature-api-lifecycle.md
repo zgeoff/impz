@@ -19,6 +19,7 @@ bun verify use --feature api-lifecycle
 bun verify action create-imp --name wv-api
 bun verify action create-imp --name wv-grant-out
 bun verify action try-token-grants --covered wv-api --outside wv-grant-out
+bun verify action try-host-trust
 bun verify action destroy-imp --name wv-grant-out
 bun verify imps list
 bun verify images list
@@ -39,6 +40,9 @@ bun verify imps list
 - `try-token-grants` makes a token with `grants` of one `exec` grant on the names selector `wv-api`,
   and returns `data.grants` of that one grant, `data.listed` of `["wv-api"]` and no other imp,
   `data.outside` of `"NOT_FOUND"` for `wv-grant-out`, and `data.deleted: true`.
+- `try-host-trust` returns `data.issuer` of `host:` and 32 hex digits, a `data.thumbprint`,
+  `data.listed` of `["wv-peer"]`, `data.refused` of `"CONFLICT"` for a second key under that name,
+  and `data.remaining` of `[]`.
 - `images list` holds the image `tiny`, and every image has `arch: "x86_64"` or `arch: "arm64"`.
 - `system guest-arch` returns `data.guestArch` of `"x86_64"` or `"arm64"`, the same as the `arch` of
   `tiny`.
