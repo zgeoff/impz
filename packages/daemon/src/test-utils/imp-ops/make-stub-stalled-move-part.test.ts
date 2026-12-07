@@ -21,7 +21,7 @@ test('it holds the first part unanswered until the source aborts its request', a
       signal: controller.signal,
     }),
     () => Promise.resolve(new Response(null, { status: 204 })),
-    ctx,
+    ctx.hookHosts,
   );
 
   controller.abort(new Error('the source gave up on the part'));
@@ -41,7 +41,7 @@ test('it forwards a later part as sent', async () => {
       headers: { [MOVE_PART_HEADER]: '1' },
     }),
     () => Promise.resolve(new Response(null, { status: 204 })),
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(response.status).toBe(204);

@@ -47,6 +47,7 @@ export async function loadImpdAccess(
   const trust = createTrustBundle({
     db: deps.db,
     self: { issuer: host.key.kid, key: host.key },
+    sign: host.sign,
     now,
   });
 

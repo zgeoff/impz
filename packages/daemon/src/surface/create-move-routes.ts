@@ -25,16 +25,14 @@ export function createMoveRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.name,
         context.input.project ?? null,
         context.input.bytes,
-        { warm: context.input.warm, guard: context.context.requireLive },
+        { from: context.input.from, warm: context.input.warm, guard: context.context.requireLive },
       ),
     ),
     send: os.moves.send.handler((context) =>
-      deps.moves.send(
-        readTarget(context),
-        context.input.to,
-        context.input.ticket,
-        context.context.requireLive,
-      ),
+      deps.moves.send(readTarget(context), context.input.to, context.input.ticket, {
+        peer: context.input.peer,
+        guard: context.context.requireLive,
+      }),
     ),
 
     // a status of a reference to no imp reads as no move, as a status of a moved-away imp does
@@ -47,10 +45,15 @@ export function createMoveRoutes(os: RpcImplementer, deps: RouterDeps) {
       return deps.moves.readStatus(target);
     }),
     reissue: os.moves.reissue.handler((context) =>
-      deps.moves.reissueTicket(context.input.name, context.context.requireLive),
+      deps.moves.reissueTicket(context.input.name, context.input.from, context.context.requireLive),
     ),
     resume: os.moves.resume.handler((context) =>
-      deps.moves.resume(readTarget(context), context.input.ticket, context.context.requireLive),
+      deps.moves.resume(
+        readTarget(context),
+        context.input.ticket,
+        context.input.peer,
+        context.context.requireLive,
+      ),
     ),
     abort: os.moves.abort.handler((context) =>
       deps.moves.abort(readTarget(context), context.context.requireLive),

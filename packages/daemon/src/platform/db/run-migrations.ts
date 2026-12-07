@@ -63,6 +63,7 @@ import { MIGRATION_057_ADD_IMP_OWNER_PROJECT_LABELS } from './migrations/migrati
 import { MIGRATION_058_ADD_BROKER_AUDIT_IMP_PROJECT } from './migrations/migration-058-add-broker-audit-imp-project';
 import { MIGRATION_059_ADD_TOKEN_GRANTS } from './migrations/migration-059-add-token-grants';
 import { MIGRATION_060_ADD_TRUSTED_ISSUERS } from './migrations/migration-060-add-trusted-issuers';
+import { MIGRATION_061_ADD_SIGNED_MOVES } from './migrations/migration-061-add-signed-moves';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -127,6 +128,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '058_add_broker_audit_imp_project': MIGRATION_058_ADD_BROKER_AUDIT_IMP_PROJECT,
   '059_add_token_grants': MIGRATION_059_ADD_TOKEN_GRANTS,
   '060_add_trusted_issuers': MIGRATION_060_ADD_TRUSTED_ISSUERS,
+  '061_add_signed_moves': MIGRATION_061_ADD_SIGNED_MOVES,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

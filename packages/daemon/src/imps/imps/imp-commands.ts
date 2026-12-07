@@ -115,6 +115,10 @@ export interface ImpCommands {
   readonly destroyImp: (name: ImpTarget, options?: DestroyOptions) => Promise<void>;
 
   readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
+
+  // Destroys the imp only if, under its lock, it is still a move's staged copy; a commit that
+  // landed first leaves it.
+  readonly destroyStagedImp: (id: string) => Promise<void>;
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
   readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
@@ -467,6 +471,18 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           await removeLockedImp(imp);
         }
       });
+    },
+
+    destroyStagedImp: async (id) => {
+      await lock.withImpId(
+        id,
+        async (imp) => {
+          if (imp?.moveState === 'receiving') {
+            await removeLockedImp(imp);
+          }
+        },
+        { isMove: true },
+      );
     },
 
     readUrls: async (name) => {

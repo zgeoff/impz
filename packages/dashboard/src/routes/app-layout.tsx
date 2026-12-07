@@ -43,6 +43,9 @@ export function AppLayout() {
         <Link to="/ram" activeProps={{ className: styles['active'] }}>
           RAM
         </Link>
+        <Link to="/calls" activeProps={{ className: styles['active'] }}>
+          Calls
+        </Link>
         {managesHost && (
           <Link to="/tokens" activeProps={{ className: styles['active'] }}>
             Tokens

@@ -53,6 +53,11 @@ async function setupTest() {
 
       return Promise.resolve();
     },
+    trustEachOther: (host) => {
+      steps.push(`trust ${host.container}`);
+
+      return Promise.resolve();
+    },
     resetHost: (host, prefix) => {
       steps.push(`reset ${host.container} ${prefix}`);
 
@@ -215,6 +220,7 @@ test('#createHostBFixture connects Headscale to the move network before B starts
     `headscale ${instance.container}-mv`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
+    `trust ${instance.container}-mv-b`,
     `reset ${instance.container}-mv-b e2e-mvt-`,
   ]);
 });
@@ -233,6 +239,7 @@ test('#createHostBFixture starts B on the move network once leftovers are gone, 
     `network ${instance.container}-mv 10.105.120.0/24 10.105.120.1`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
+    `trust ${instance.container}-mv-b`,
     `reset ${instance.container}-mv-b e2e-mv-`,
   ]);
 });
@@ -261,11 +268,13 @@ test('#createHostBFixture makes B from nothing and resets it again when its rese
     `network ${instance.container}-mv 10.105.120.0/24 10.105.120.1`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
+    `trust ${instance.container}-mv-b`,
     `reset ${instance.container}-mv-b e2e-mv-`,
     `log ${instance.container}-mv-b could not be reset, so it starts from nothing: e2e-mv-cold is moving`,
     `remove ${instance.container}-mv-b ${instance.dataDir}-mv-b`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
+    `trust ${instance.container}-mv-b`,
     `reset ${instance.container}-mv-b e2e-mv-`,
   ]);
 });
@@ -301,6 +310,7 @@ test('#createHostBFixture keeps B’s data under --keep and rejects the start wh
     `network ${instance.container}-mv 10.100.0.0/24 10.100.0.1`,
     `up ${instance.container}-mv-b 10.100.0.11`,
     `login http://10.100.0.11:7070 ${ctx.cliDir} stale=false`,
+    `trust ${instance.container}-mv-b`,
     `reset ${instance.container}-mv-b e2e-mv-`,
   ]);
 });

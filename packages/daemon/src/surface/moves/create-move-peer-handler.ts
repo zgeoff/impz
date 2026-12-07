@@ -1,16 +1,34 @@
-import { MOVE_RECEIVE_PATH, movePeerContract } from '@impz/api';
+import { movePeerContract } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
-import { ORPCError, implement, onError } from '@orpc/server';
+import { implement } from '@orpc/server';
 import { match } from 'ts-pattern';
+import { findSigningKey } from '../../identity/trust/find-signing-key';
+import { MOVE_FINISH_HEADER, MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
+import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
 import type { CheckedTicket } from '../../imp-ops/moves/require-move-ticket';
-import type { ApiAudit, AuditedImp } from '../../platform/audit/api-audit';
+import { signPeerAnswer } from '../../imp-ops/moves/sign-peer-answer';
+import type { PartRequest, PeerCaller, PeerStep } from '../../imp-ops/moves/types';
+import type { ApiAudit } from '../../platform/audit/api-audit';
+import { buildHostPrincipal } from '../../platform/principal/build-host-principal';
+import { decide } from '../../platform/principal/decide';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
 import { withInternalErrors } from '../with-internal-errors';
+import { describeExpiry } from './describe-expiry';
+import { describeNonceRefusal } from './describe-nonce-refusal';
+import { encodePeerError } from './encode-peer-error';
+import { isBodyMatching } from './is-body-matching';
+import { parsePeerClaim } from './parse-peer-claim';
+import type { PeerClaim } from './parse-peer-claim';
+import { readBoundedBody } from './read-bounded-body';
+import { readRoutedFailure } from './read-routed-failure';
+import { requireTicketHost } from './require-ticket-host';
+import { toPeerError } from './to-peer-error';
+import { toTicketImp } from './to-ticket-imp';
 
 export interface MovePeerHandler {
   readonly respond: (request: Request, peer: string | null) => Promise<Response>;
@@ -19,60 +37,151 @@ export interface MovePeerHandler {
 interface MovePeerHandlerDeps {
   readonly calls: MovePeerCalls;
   readonly audit: Pick<ApiAudit, 'record'>;
+  readonly signer: PeerSigner;
   readonly now: () => number;
 }
 
-interface MovePeerContext {
+// A request that a trusted key signed, which nothing else has checked yet
+interface Verified {
   readonly request: Request;
-  readonly peer: string | null;
+  readonly caller: PeerCaller;
+  readonly claim: PeerClaim;
+
+  // the URL the request was signed for: this host's own peer URL, with the request's path and query
+  readonly targetUri: string;
+
+  // the name this host trusts the issuer under
+  readonly name: string;
 }
 
+interface StepContext {
+  readonly verified: Verified;
+  readonly checked: CheckedTicket;
+  readonly body: Uint8Array<ArrayBuffer> | null;
+  readonly isBodyValid: boolean;
+}
+
+type Step = 'offer' | 'receive' | 'commit' | 'abort';
+
 export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandler {
+  const record = (
+    audited: Readonly<{
+      step: string;
+      auth: Verified;
+      checked: CheckedTicket | null;
+      startedAt: number;
+    }>,
+    failure: unknown,
+  ) => {
+    deps.audit.record(
+      {
+        procedure: `move.${audited.step}`,
+        actor: { kind: 'host', display: audited.auth.name },
+        imp: toTicketImp(audited.checked),
+        startedAt: audited.startedAt,
+      },
+      failure,
+    );
+  };
+
+  // Runs the step for a ticket, checking in this order: the ticket's secret matches, the ticket was
+  // made for this caller, the request's nonce is new, its body matches its digest, and the move's
+  // own state allows the call. A request that fails an earlier check writes no nonce.
   const withTicket = async <T>(
-    step: string,
-    context: MovePeerContext,
-    call: (checked: CheckedTicket) => T | PromiseLike<T>,
+    auth: Verified,
+    step: Readonly<{
+      name: Step;
+      peerStep: PeerStep;
+
+      // the failure an answer holds, for a step whose refusals come back as responses
+      readFailure?: (result: T) => Promise<unknown>;
+    }>,
+    call: (context: StepContext) => T | PromiseLike<T>,
   ): Promise<T> => {
     const startedAt = deps.now();
     const found: { checked: CheckedTicket | null } = { checked: null };
 
-    const record = (failure: unknown) => {
-      deps.audit.record(
-        {
-          procedure: `move.${step}`,
-          actor: { kind: 'tailnet', display: `move from ${context.peer ?? 'unknown'}` },
-          imp: toTicketImp(found.checked),
-          startedAt,
-        },
-        failure,
-      );
-    };
-
     try {
-      if (context.peer === null || !deps.calls.ranges.isAllowed(context.peer)) {
-        throw new MoveRequestError('FORBIDDEN', 'moves come only over the tailnet');
-      }
+      found.checked = await deps.calls.requireTicket(auth.request);
 
-      found.checked = await deps.calls.requireTicket(context.request);
+      requireTicketHost(found.checked, auth.caller);
 
-      const result = await call(found.checked);
+      await requireNewNonce(auth.claim);
 
-      record(null);
+      const body = await readBoundedBody(auth.request);
+
+      await requireAllowed(found.checked, step.peerStep, auth.caller, auth.name);
+
+      const result = await call({
+        verified: auth,
+        checked: found.checked,
+        body,
+        isBodyValid: isBodyMatching(auth.request, body),
+      });
+
+      const failure = await step.readFailure?.(result);
+
+      record({ step: step.name, auth, checked: found.checked, startedAt }, failure ?? null);
 
       return result;
     } catch (error) {
-      record(error);
+      record({ step: step.name, auth, checked: found.checked, startedAt }, error);
       throw error;
     }
   };
 
-  const base = implement(movePeerContract).$context<MovePeerContext>();
+  const requireNewNonce = async (claim: PeerClaim): Promise<void> => {
+    const nonce = await deps.calls.claimNonce(claim.issuer, claim.nonce, claim.createdAtMs);
+
+    if (nonce !== 'written') {
+      const code = match(nonce)
+        .with('replayed', () => 'CONFLICT' as const)
+        .with('full', () => 'TOO_MANY_REQUESTS' as const)
+        .with('stale', 'ahead', () => 'UNAUTHORIZED' as const)
+        .exhaustive();
+
+      throw new MoveRequestError(code, describeNonceRefusal(nonce));
+    }
+  };
+
+  const requireAllowed = async (
+    checked: CheckedTicket,
+    peerStep: PeerStep,
+    caller: PeerCaller,
+    name: string,
+  ): Promise<void> => {
+    const deadline = await deps.calls.readDeadline(checked, peerStep);
+
+    const ticketIssuer = checked.row.peer_issuer;
+
+    if (deps.now() >= deadline.expiresAt && !deadline.survivesExpiry) {
+      throw new MoveRequestError('GONE', describeExpiry(peerStep));
+    }
+
+    const decision = decide({
+      principal: buildHostPrincipal(caller.issuer, name),
+      scope: 'manage',
+      now: deps.now(),
+      target: {
+        on: 'move',
+        peer: { iss: caller.issuer, sub: 'host' },
+        ticketPeer: { iss: ticketIssuer ?? '', sub: 'host' },
+        expiresAt: deadline.expiresAt,
+        isAllowedNow: true,
+        survivesExpiry: deadline.survivesExpiry,
+      },
+    });
+
+    if (!decision.allowed) {
+      throw new MoveRequestError('FORBIDDEN', decision.message);
+    }
+  };
+
+  const base = implement(movePeerContract).$context<StepContext>();
 
   const peer = base.use(async (options) => {
     try {
-      return await withTicket(options.path.join('.'), options.context, (checked) =>
-        options.next({ context: { checked } }),
-      );
+      return await options.next();
     } catch (error) {
       throw toORPCError(error);
     }
@@ -80,21 +189,20 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
   // the middleware is on each procedure already, and a router of `peer` would add it again
   const router = base.router({
-    offer: peer.offer.handler((options) => deps.calls.offer(options.input)),
-    commit: peer.commit.handler((options) => deps.calls.commit(options.context.checked)),
-    abort: peer.abort.handler((options) => deps.calls.abort(options.context.checked)),
+    offer: peer.offer.handler((options) =>
+      deps.calls.offer(options.context.verified.caller, options.input),
+    ),
+    commit: peer.commit.handler((options) =>
+      deps.calls.commit(options.context.verified.caller, options.context.checked),
+    ),
+    abort: peer.abort.handler((options) =>
+      deps.calls.abort(options.context.verified.caller, options.context.checked),
+    ),
   });
 
   const handler = new OpenAPIHandler(router, {
     errorStatusMap: { ...ERROR_STATUS_MAP },
     errorResponseBodyEncoder: encodePeerError,
-    interceptors: [
-      onError((failure) => {
-        if (!(failure instanceof ORPCError)) {
-          getImpdLogger('move').error('{error}', { error: getErrorMessage(failure) });
-        }
-      }),
-    ],
     clientInterceptors: [
       (call) =>
         withInternalErrors(
@@ -106,16 +214,170 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     ],
   });
 
-  const respondReceive = async (context: MovePeerContext): Promise<Response> => {
-    try {
-      const received = await withTicket('receive', context, (checked) =>
-        deps.calls.receive(checked, context.request),
+  const respondRouted = (step: 'offer' | 'commit' | 'abort', auth: Verified): Promise<Response> => {
+    const routed = async (context: StepContext): Promise<Response> => {
+      if (!context.isBodyValid) {
+        throw new MoveRequestError('BAD_REQUEST', 'the body does not match its Content-Digest');
+      }
+
+      // oRPC reads the body once, so it gets a request that holds the bytes that were checked
+      const handled = await handler.handle(
+        new Request(auth.request.url, {
+          method: auth.request.method,
+          headers: auth.request.headers,
+          ...(context.body !== null && context.body.length > 0 && { body: context.body }),
+        }),
+        { context },
       );
 
-      return match(received)
-        .with({ kind: 'part' }, (sent) => Response.json({ part: sent.part }, { status: 202 }))
-        .with({ kind: 'receipt' }, (sent) => Response.json(sent.receipt))
-        .exhaustive();
+      if (!handled.matched) {
+        throw new MoveRequestError('NOT_FOUND', 'no such move step');
+      }
+
+      return handled.response;
+    };
+
+    // the router answers a refusal as a response, so the audit reads the failure from it
+    return withTicket(
+      auth,
+      {
+        name: step,
+        peerStep: step,
+        readFailure: (response) => readRoutedFailure(response.clone()),
+      },
+      routed,
+    );
+  };
+
+  const respondReceive = async (auth: Verified): Promise<Response> => {
+    const headers = auth.request.headers;
+    const isFinish = headers.get(MOVE_FINISH_HEADER) === '1';
+    const part = Number(headers.get(MOVE_PART_HEADER) ?? '0');
+
+    if (!Number.isSafeInteger(part) || part < 0) {
+      throw new MoveRequestError('BAD_REQUEST', `bad part number ${headers.get(MOVE_PART_HEADER)}`);
+    }
+
+    const peerStep: PeerStep = match({ isFinish, part })
+      .with({ isFinish: true }, () => 'finish' as const)
+      .with({ part: 0 }, () => 'first-part' as const)
+      .otherwise(() => 'part' as const);
+
+    const received = await withTicket(auth, { name: 'receive', peerStep }, (context) => {
+      const partRequest: PartRequest = {
+        part,
+        isFinish,
+        body: context.body,
+        isBodyValid: context.isBodyValid,
+      };
+
+      return deps.calls.receive(auth.caller, context.checked, partRequest);
+    });
+
+    return match(received)
+      .with({ kind: 'part' }, (sent) => Response.json({ part: sent.part }, { status: 202 }))
+      .with({ kind: 'receipt' }, (sent) => Response.json(sent.receipt))
+      .exhaustive();
+  };
+
+  const answer = (auth: Verified): Promise<Response> => {
+    const step = new URL(auth.request.url).pathname.slice('/move/'.length);
+
+    return match(step)
+      .with('receive', () => respondReceive(auth))
+      .with('offer', 'commit', 'abort', (routed) => respondRouted(routed, auth))
+      .otherwise(() => {
+        throw new MoveRequestError('NOT_FOUND', 'no such move step');
+      });
+  };
+
+  const signAnswer = (auth: Verified, response: Response): Promise<Response> =>
+    signPeerAnswer(
+      deps.signer,
+      {
+        method: auth.request.method,
+        targetUri: auth.targetUri,
+        headers: auth.request.headers,
+      },
+      response,
+    );
+
+  const requireSigner = async (
+    request: Request,
+  ): Promise<{
+    claim: PeerClaim;
+    keyX: string;
+    name: string;
+    targetUri: string;
+  }> => {
+    const parsed = parsePeerClaim(request.headers);
+
+    if (parsed.kind === 'refused') {
+      throw new MoveRequestError('UNAUTHORIZED', parsed.message);
+    }
+
+    const claim = parsed.claim;
+
+    // never the URL the server saw, which a proxy in front of it can rewrite
+    const requested = new URL(request.url);
+
+    const peerUrl = await deps.calls.readPeerUrl();
+
+    // the href keeps an empty query, a bare "?", which the search of a URL drops
+    const targetUri = new URL(requested.href.slice(requested.origin.length), peerUrl).toString();
+
+    const issuer = await deps.signer.readIssuer(claim.issuer);
+
+    const key =
+      issuer === null
+        ? null
+        : findSigningKey(
+            {
+              message: {
+                method: request.method,
+                targetUri,
+                headers: request.headers,
+              },
+              request: null,
+              input: claim.input,
+              signature: claim.signature,
+            },
+            issuer.keys,
+          );
+
+    if (key === null) {
+      throw new MoveRequestError('UNAUTHORIZED', 'no trusted key signed this request');
+    }
+
+    return {
+      claim,
+      keyX: key.x,
+      name: issuer?.name ?? claim.issuer,
+      targetUri,
+    };
+  };
+
+  // Refuses, with an unsigned answer, a request from outside the tailnet or one that no trusted
+  // key signed. Every later refusal is signed, for it answers a request that is known to be a
+  // host's own.
+  const authenticate = async (
+    request: Request,
+    peerAddress: string | null,
+  ): Promise<Verified | Response> => {
+    try {
+      if (peerAddress === null || !deps.calls.ranges.isAllowed(peerAddress)) {
+        throw new MoveRequestError('FORBIDDEN', 'moves come only over the tailnet');
+      }
+
+      const signer = await requireSigner(request);
+
+      return {
+        request,
+        caller: { issuer: signer.claim.issuer, keyX: signer.keyX },
+        claim: signer.claim,
+        targetUri: signer.targetUri,
+        name: signer.name,
+      };
     } catch (error) {
       const failure = toPeerError(error);
 
@@ -127,45 +389,30 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
   return {
     respond: async (request, peerAddress) => {
-      const context = { request, peer: peerAddress };
-
-      if (request.method === 'POST' && new URL(request.url).pathname === MOVE_RECEIVE_PATH) {
-        return respondReceive(context);
+      if (request.method !== 'POST') {
+        return Response.json({ error: 'not found' }, { status: 404 });
       }
 
-      const handled = await handler.handle(request, { context });
+      const authenticated = await authenticate(request, peerAddress);
 
-      return handled.matched
-        ? handled.response
-        : Response.json({ error: 'not found' }, { status: 404 });
+      if (authenticated instanceof Response) {
+        return authenticated;
+      }
+
+      try {
+        const answered = await answer(authenticated);
+
+        return await signAnswer(authenticated, answered);
+      } catch (error) {
+        const failure = toPeerError(error);
+
+        return signAnswer(
+          authenticated,
+          Response.json(encodePeerError(failure), {
+            status: ERROR_STATUS_MAP[failure.code] ?? 500,
+          }),
+        );
+      }
     },
   };
-}
-
-// An older source reads only the text under `error`.
-// the imp the ticket names, read before the step ran; a move carries no project
-function toTicketImp(checked: Readonly<CheckedTicket> | null): AuditedImp | null {
-  return checked === null
-    ? null
-    : { id: checked.row.imp_id, project: null, name: checked.row.name };
-}
-
-function encodePeerError(error: ORPCError<string, unknown>): unknown {
-  return { ...error.toJSON(), error: error.message };
-}
-
-function toPeerError(error: unknown): ORPCError<string, unknown> {
-  const converted = toORPCError(error);
-
-  if (converted instanceof ORPCError) {
-    return new ORPCError(String(converted.code), {
-      message: converted.message,
-      data: converted.data,
-      cause: converted.cause,
-    });
-  }
-
-  getImpdLogger('move').error('{error}', { error: getErrorMessage(error) });
-
-  return new ORPCError('INTERNAL_SERVER_ERROR', { message: getErrorMessage(error) });
 }

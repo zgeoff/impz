@@ -19,7 +19,7 @@ test('it forwards a stream part with no other move until it is armed', async () 
 
       return Promise.resolve(new Response(null));
     },
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(steps).toStrictEqual(['forward']);
@@ -44,7 +44,7 @@ test('it runs the other move it was armed with before it forwards the next strea
 
       return Promise.resolve(new Response(null));
     },
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(steps).toStrictEqual(['other move', 'forward']);
@@ -69,7 +69,7 @@ test('it forwards an offer without the other move it was armed with', async () =
 
       return Promise.resolve(new Response(null));
     },
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(steps).toStrictEqual(['forward']);
@@ -93,8 +93,17 @@ test('it runs the other move once, for the first stream part after it is armed',
     return Promise.resolve();
   });
 
-  await stub.hook(new Request(`${TARGET_URL}/move/receive`, { method: 'POST' }), forward, ctx);
-  await stub.hook(new Request(`${TARGET_URL}/move/receive`, { method: 'POST' }), forward, ctx);
+  await stub.hook(
+    new Request(`${TARGET_URL}/move/receive`, { method: 'POST' }),
+    forward,
+    ctx.hookHosts,
+  );
+
+  await stub.hook(
+    new Request(`${TARGET_URL}/move/receive`, { method: 'POST' }),
+    forward,
+    ctx.hookHosts,
+  );
 
   expect(steps).toStrictEqual(['other move', 'forward', 'forward']);
 });

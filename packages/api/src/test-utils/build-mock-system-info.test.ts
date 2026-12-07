@@ -49,6 +49,7 @@ test('it builds a default system info', () => {
     https: null,
     features: {
       sessionOffsets: true,
+      signedMoves: true,
       leases: true,
       grantableTokens: true,
       secretRebind: true,
@@ -143,6 +144,7 @@ test('it applies overrides on top of the defaults', () => {
     https: null,
     features: {
       sessionOffsets: true,
+      signedMoves: true,
       leases: true,
       grantableTokens: true,
       secretRebind: true,

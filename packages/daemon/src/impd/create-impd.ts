@@ -406,6 +406,7 @@ async function startImpdParts(
       egress,
       audit: services.audit,
       readIdentity: () => identity,
+      trust: access.trust,
     },
     {
       readTailnetIp: async () => {

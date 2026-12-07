@@ -43,6 +43,7 @@ export interface ImpCheckpointHooks {
   readonly createImp: ImpCommands['createImp'];
 
   readonly destroyImpId: ImpCommands['destroyImpId'];
+  readonly destroyStagedImp: ImpCommands['destroyStagedImp'];
   readonly lockImp: <T>(name: ImpTarget, action: (imp: LockedImp) => Promise<T>) => Promise<T>;
 
   readonly lockImpId: <T>(

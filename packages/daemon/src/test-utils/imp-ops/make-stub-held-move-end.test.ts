@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { MOVE_FRAMES, encodeJsonFrame } from '../../imp-ops/moves/move-frames';
-import { MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
+import { MOVE_FINISH_HEADER, MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
 import { TARGET_URL, setupMoveHosts } from './create-move-hosts';
 import { makeStubHeldMoveEnd } from './make-stub-held-move-end';
 
@@ -8,44 +8,56 @@ function setupTest() {
   return setupMoveHosts();
 }
 
-test('it forwards the first part without its END frame and holds the stream open', async () => {
+test('it forwards the first part without its END frame', async () => {
+  const ctx = await setupTest();
+
+  const onHeld = mock(() => {});
+  const frames = encodeJsonFrame(MOVE_FRAMES.header, { name: 'dev' });
+  const endFrame = encodeJsonFrame(MOVE_FRAMES.end, {});
+  const forwarded = Promise.withResolvers<Request | undefined>();
+
+  await makeStubHeldMoveEnd(onHeld)(
+    new Request(`${TARGET_URL}/move/receive`, {
+      method: 'POST',
+      headers: { [MOVE_PART_HEADER]: '0' },
+      body: new Blob([frames, endFrame]),
+    }),
+    (replacement) => {
+      forwarded.resolve(replacement);
+
+      return Promise.resolve(new Response(null, { status: 202 }));
+    },
+    ctx.hookHosts,
+  );
+
+  const replacement = await forwarded.promise;
+  const body = await replacement?.bytes();
+
+  expect(body).toStrictEqual(frames);
+  expect(onHeld).not.toHaveBeenCalled();
+});
+
+test('it holds the finish request until the source gives up on it', async () => {
   const ctx = await setupTest();
 
   const onHeld = mock(() => {});
 
   const controller = new AbortController();
 
-  const frames = encodeJsonFrame(MOVE_FRAMES.header, { name: 'dev' });
-  const endFrame = encodeJsonFrame(MOVE_FRAMES.end, {});
-  const forwarded = Promise.withResolvers<Request | undefined>();
-
-  const sent = makeStubHeldMoveEnd(onHeld)(
+  const held = makeStubHeldMoveEnd(onHeld)(
     new Request(`${TARGET_URL}/move/receive`, {
       method: 'POST',
-      headers: { [MOVE_PART_HEADER]: '0' },
-      body: new Blob([frames, endFrame]),
+      headers: { [MOVE_FINISH_HEADER]: '1' },
       signal: controller.signal,
     }),
-    (replacement) => {
-      forwarded.resolve(replacement);
-
-      return new Promise<Response>(() => {});
-    },
-    ctx,
+    () => Promise.resolve(new Response(null, { status: 204 })),
+    ctx.hookHosts,
   );
 
-  const replacement = await forwarded.promise;
+  controller.abort(new Error('the source gave up on the finish'));
 
-  const reader = replacement?.body?.getReader();
-
-  const first = await reader?.read();
-
-  controller.abort(new Error('the source gave up on the part'));
-
-  expect(first?.value).toStrictEqual(frames);
+  expect(held).rejects.toThrowWithMessage(Error, 'the source gave up on the finish');
   expect(onHeld).toHaveBeenCalledOnce();
-  expect(reader?.read()).rejects.toThrowWithMessage(Error, 'the source gave up on the part');
-  expect(Bun.peek.status(sent)).toBe('pending');
 });
 
 test('it forwards any other request as sent', async () => {
@@ -56,7 +68,7 @@ test('it forwards any other request as sent', async () => {
   const response = await makeStubHeldMoveEnd(onHeld)(
     new Request(`${TARGET_URL}/move/commit`, { method: 'POST' }),
     () => Promise.resolve(new Response(null, { status: 204 })),
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(response.status).toBe(204);

@@ -123,10 +123,13 @@ export async function runSuites(deps: Readonly<RunSuitesDeps>): Promise<RunSuite
         reboot: ownSettings === null ? deps.reboot : () => deps.rebootOnto(ownSettings),
       });
 
+      let isRecreated = false;
+
       if (!isRestored && !deps.isInterrupted()) {
         try {
           await deps.recreate();
 
+          isRecreated = true;
           isOnSettings = false;
           isOffRunSettings = false;
         } catch (error) {
@@ -134,8 +137,18 @@ export async function runSuites(deps: Readonly<RunSuitesDeps>): Promise<RunSuite
         }
       }
 
-      const fixtureReset =
-        deps.keep || deps.isInterrupted() ? 'reset' : await resetFixtures(deps, journey, fixtures);
+      // An instance made anew has a key that its fixtures never trusted, and a signed move checks
+      // it, so the fixtures stop here and start again before the next journey.
+      const fixtureReset = await resetOrRestartFixtures(deps, {
+        journey,
+        fixtures,
+        isRecreated: isRecreated && isFixtureStarted,
+      });
+
+      // a fixture that would not stop stays marked started, so the suite's last stop tries again
+      if (isRecreated && isFixtureStarted && fixtureReset !== 'lost') {
+        isFixtureStarted = false;
+      }
 
       // A fixture made anew may reboot the instance off the suite's settings, as
       // host B's stop takes A off its network, so the next journey reboots onto
@@ -336,6 +349,23 @@ async function resetAfterJourney(
 
     return false;
   }
+}
+
+async function resetOrRestartFixtures(
+  deps: Readonly<RunSuitesDeps>,
+  options: Readonly<{ journey: string; fixtures: readonly string[]; isRecreated: boolean }>,
+): Promise<'reset' | 'anew' | 'lost'> {
+  if (deps.keep || deps.isInterrupted()) {
+    return 'reset';
+  }
+
+  if (!options.isRecreated) {
+    return resetFixtures(deps, options.journey, options.fixtures);
+  }
+
+  const isStopped = await stopFixtures(deps, options.journey, options.fixtures);
+
+  return isStopped ? 'anew' : 'lost';
 }
 
 async function resetFixtures(

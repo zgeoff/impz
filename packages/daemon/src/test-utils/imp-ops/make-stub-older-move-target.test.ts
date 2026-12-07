@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
-import { SOURCE_PEER, TARGET_URL, setupMoveHosts } from './create-move-hosts';
+import { buildSignedPeerRequest } from './build-signed-peer-request';
+import { TARGET_URL, setupMoveHosts } from './create-move-hosts';
 import { makeStubOlderMoveTarget } from './make-stub-older-move-target';
 
 function setupTest() {
@@ -9,18 +10,22 @@ function setupTest() {
 
 test('it leaves the named field out of the real target offer reply', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1 });
 
-  const request = new Request(`${TARGET_URL}/move/offer`, {
-    method: 'POST',
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1,
+  });
+
+  const request = buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/offer`, {
     headers: { ...buildTicketHeader(ticket.ticket), 'content-type': 'application/json' },
     body: JSON.stringify({ imageDigest: 'sha256:ubuntu' }),
   });
 
   const response = await makeStubOlderMoveTarget('keepsMaxMemory')(
     request,
-    (replacement) => ctx.target.moves.respond(replacement ?? request, SOURCE_PEER),
-    ctx,
+    (replacement) => ctx.forwardToTarget(request, replacement),
+    ctx.hookHosts,
   );
 
   const body: unknown = await response.json();
@@ -39,17 +44,21 @@ test('it leaves the named field out of the real target offer reply', async () =>
 
 test('it passes the answer of another route through unchanged', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1 });
 
-  const request = new Request(`${TARGET_URL}/move/commit`, {
-    method: 'POST',
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1,
+  });
+
+  const request = buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/commit`, {
     headers: buildTicketHeader(ticket.ticket),
   });
 
   const response = await makeStubOlderMoveTarget('keepsLeases')(
     request,
-    (replacement) => ctx.target.moves.respond(replacement ?? request, SOURCE_PEER),
-    ctx,
+    (replacement) => ctx.forwardToTarget(request, replacement),
+    ctx.hookHosts,
   );
 
   const body: unknown = await response.json();

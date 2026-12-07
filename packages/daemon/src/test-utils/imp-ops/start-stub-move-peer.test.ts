@@ -58,7 +58,7 @@ test('it records the method, path, ticket, content type and body of each request
 
   await fetch(`${stub.url}/move/offer`, {
     method: 'POST',
-    headers: { authorization: 'ImpMove ticket-id.secret', 'content-type': 'application/json' },
+    headers: { 'imp-move-ticket': 'ticket-id.secret', 'content-type': 'application/json' },
     body: '{"imageDigest":"sha256:abc"}',
   });
 
@@ -66,7 +66,7 @@ test('it records the method, path, ticket, content type and body of each request
     {
       method: 'POST',
       path: '/move/offer',
-      authorization: 'ImpMove ticket-id.secret',
+      ticket: 'ticket-id.secret',
       contentType: 'application/json',
       body: '{"imageDigest":"sha256:abc"}',
     },

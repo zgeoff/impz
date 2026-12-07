@@ -29,6 +29,7 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
         peer: target.peer,
         path: new URL(request.url).pathname,
         ticket: target.ticket,
+        issuer: target.issuer,
         init: {
           ...(body !== '' && { body }),
           signal: request.signal,

@@ -18,7 +18,7 @@ test('it rejects the first commit before it reaches the target', async () => {
 
       return Promise.resolve(Response.json({ isCommitted: true }));
     },
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(sent).rejects.toThrowWithMessage(Error, 'the network dropped the commit');
@@ -33,13 +33,13 @@ test('it lets a commit through once it dropped as many as it was told', async ()
   const first = hook(
     new Request(`${TARGET_URL}/move/commit`),
     () => Promise.resolve(new Response(null)),
-    ctx,
+    ctx.hookHosts,
   );
 
   const second = hook(
     new Request(`${TARGET_URL}/move/commit`),
     () => Promise.resolve(new Response(null)),
-    ctx,
+    ctx.hookHosts,
   );
 
   await Promise.allSettled([first, second]);
@@ -47,7 +47,7 @@ test('it lets a commit through once it dropped as many as it was told', async ()
   const third = await hook(
     new Request(`${TARGET_URL}/move/commit`),
     () => Promise.resolve(Response.json({ isCommitted: true })),
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(third.status).toBe(200);
@@ -65,7 +65,7 @@ test('it lets the commit reach the target and drops its answer when told to', as
 
       return Promise.resolve(Response.json({ isCommitted: true }));
     },
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(sent).rejects.toThrowWithMessage(Error, 'the network dropped the answer');
@@ -78,7 +78,7 @@ test('it forwards a request to another route as sent', async () => {
   const response = await makeStubDroppedCommit()(
     new Request(`${TARGET_URL}/move/offer`, { method: 'POST' }),
     () => Promise.resolve(new Response(null, { status: 204 })),
-    ctx,
+    ctx.hookHosts,
   );
 
   expect(response.status).toBe(204);

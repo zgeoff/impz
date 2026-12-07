@@ -30,6 +30,7 @@ import { buildCredentialGoneError } from '../../platform/errors/build-credential
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
 import { buildStubOverlappingMove } from '../../test-utils/imp-ops/build-stub-overlapping-move';
 import {
   SOURCE_PEER,
@@ -278,12 +279,15 @@ test('it refuses to move an imp of a project to a host where another imp holds i
 
   await ctx.sourceApp.client.imps.stop({ name: 'forge/web' });
 
-  const status = await ctx.runMove('forge/web');
-  const held = await listImps(ctx.target.db);
+  const moving = ctx.runMove('forge/web');
 
-  expect(status.error).toContain(
+  expect(moving).rejects.toThrow(
     'this host has imp web--forge, which holds the host label of forge/web',
   );
+
+  await Promise.allSettled([moving]);
+
+  const held = await listImps(ctx.target.db);
 
   expect(held.map((imp) => imp.name)).toStrictEqual(['web--forge']);
 });
@@ -602,7 +606,7 @@ test('it stops a running imp that a prepare with stop marks', async () => {
 
 test('it leaves the source unmarked and the target empty when the receipt is not signed with the ticket', async () => {
   const ctx = await setupTest({
-    hook: async (request, forward) => {
+    hook: async (request, forward, hosts) => {
       const response = await forward();
 
       if (request.headers.get(MOVE_FINISH_HEADER) !== '1') {
@@ -613,7 +617,7 @@ test('it leaves the source unmarked and the target empty when the receipt is not
 
       const receipt = ReceiptSchema.parse(answer);
 
-      return Response.json({ ...receipt, mac: '00'.repeat(32) });
+      return hosts.signAnswer(Response.json({ ...receipt, mac: '00'.repeat(32) }));
     },
   });
 
@@ -637,7 +641,7 @@ test('it leaves the source unmarked and the target empty when the receipt is not
 
 test('it logs a staged imp on the target that the abort of a failed receive cannot remove', async () => {
   const ctx = await setupTest({
-    hook: async (request, forward) => {
+    hook: async (request, forward, hosts) => {
       const response = await forward();
 
       if (request.headers.get(MOVE_FINISH_HEADER) !== '1') {
@@ -648,7 +652,7 @@ test('it logs a staged imp on the target that the abort of a failed receive cann
 
       const receipt = ReceiptSchema.parse(answer);
 
-      return Response.json({ ...receipt, mac: '00'.repeat(32) });
+      return hosts.signAnswer(Response.json({ ...receipt, mac: '00'.repeat(32) }));
     },
   });
 
@@ -673,7 +677,7 @@ test('it logs a staged imp on the target that the abort of a failed receive cann
 
 test('it leaves the source unmarked when a signed receipt does not match what was sent', async () => {
   const ctx = await setupTest({
-    hook: async (request, forward) => {
+    hook: async (request, forward, hosts) => {
       const response = await forward();
 
       const secret = readTicketHeader(request)?.secret;
@@ -690,7 +694,7 @@ test('it leaves the source unmarked when a signed receipt does not match what wa
 
       const files = body.files.map((file) => ({ ...file, sha256: '0'.repeat(64) }));
 
-      return Response.json(buildReceipt({ ...body, files }, secret));
+      return hosts.signAnswer(Response.json(buildReceipt({ ...body, files }, secret)));
     },
   });
 
@@ -709,7 +713,7 @@ test('it leaves the source unmarked when a signed receipt does not match what wa
 
 test('it records no received digest for a sent image when the receipt does not match what was sent', async () => {
   const ctx = await setupTest({
-    hook: async (request, forward) => {
+    hook: async (request, forward, hosts) => {
       const response = await forward();
 
       const secret = readTicketHeader(request)?.secret;
@@ -726,7 +730,7 @@ test('it records no received digest for a sent image when the receipt does not m
 
       const files = body.files.map((file) => ({ ...file, sha256: '0'.repeat(64) }));
 
-      return Response.json(buildReceipt({ ...body, files }, secret));
+      return hosts.signAnswer(Response.json(buildReceipt({ ...body, files }, secret)));
     },
   });
 
@@ -1045,9 +1049,18 @@ test('it reports no error for a failed send while its abort still goes', async (
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
 
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 * 1024 });
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024 * 1024,
+  });
 
-  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
+  await ctx.sourceApp.client.moves.send({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    to: ticket.peerUrl,
+    ticket: ticket.ticket,
+  });
 
   sendEnded.wait = () => ctx.waitForMove('dev');
 
@@ -1101,7 +1114,7 @@ test('it commits on resume after a lost commit, and the source copy goes', async
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
   const failed = await ctx.runMove('dev');
-  const resumed = await ctx.sourceApp.client.moves.resume({ name: 'dev' });
+  const resumed = await ctx.sourceApp.client.moves.resume({ peer: ctx.targetIssuer, name: 'dev' });
   const source = await readImpByName(ctx.source.db, 'dev');
   const target = await readImpByName(ctx.target.db, 'dev');
 
@@ -1155,7 +1168,7 @@ test('it reports the commit on the target once when a commit whose answer was lo
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
   const failed = await ctx.runMove('dev');
-  const resumed = await ctx.sourceApp.client.moves.resume({ name: 'dev' });
+  const resumed = await ctx.sourceApp.client.moves.resume({ peer: ctx.targetIssuer, name: 'dev' });
 
   expect(failed.error).toContain('dropped the answer');
   expect(resumed.isDone).toBe(true);
@@ -1185,7 +1198,12 @@ test('it destroys the source copy on an abort after the target committed', async
 
 test('it refuses a ticket in the URL in place of the header', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   const response = await ctx.target.moves.respond(
     new Request(`${TARGET_URL}/move/receive?ticket=${ticket.ticket}`, {
@@ -1202,28 +1220,32 @@ test('it refuses a ticket in the URL in place of the header', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'UNAUTHORIZED',
-    message: 'no move ticket in the Authorization header',
-    error: 'no move ticket in the Authorization header',
+    message: 'the request carries no signature',
+    error: 'the request carries no signature',
   });
 });
 
 test.each([
   ['{id}.not-the-secret', 'unknown move ticket'],
   ['not-the-id.{secret}', 'unknown move ticket'],
-  ['{id}.{secret}.more', 'no move ticket in the Authorization header'],
-  ['{id}', 'no move ticket in the Authorization header'],
-  ['{id}.', 'no move ticket in the Authorization header'],
-  ['.{secret}', 'no move ticket in the Authorization header'],
+  ['{id}.{secret}.more', 'no move ticket in the Imp-Move-Ticket header'],
+  ['{id}', 'no move ticket in the Imp-Move-Ticket header'],
+  ['{id}.', 'no move ticket in the Imp-Move-Ticket header'],
+  ['.{secret}', 'no move ticket in the Imp-Move-Ticket header'],
 ])('it refuses the forged ticket %s with %p', async (template, error) => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   const [id = '', secret = ''] = ticket.ticket.split('.');
   const forged = template.replace('{id}', id).replace('{secret}', secret);
 
   const response = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: buildTicketHeader(forged),
       body: new Uint8Array([9, 0, 0, 0, 0]),
     }),
@@ -1244,11 +1266,15 @@ test.each([
 
 test('it refuses a stream from off the tailnet', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   const response = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: buildTicketHeader(ticket.ticket),
       body: new Uint8Array([9, 0, 0, 0, 0]),
     }),
@@ -1260,11 +1286,15 @@ test('it refuses a stream from off the tailnet', async () => {
 
 test('it takes the first part of a stream from the tailnet', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   const response = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: buildTicketHeader(ticket.ticket),
       body: new Uint8Array([9, 0, 0, 0, 0]),
     }),
@@ -1276,11 +1306,15 @@ test('it takes the first part of a stream from the tailnet', async () => {
 
 test('it refuses a second stream on a ticket', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: buildTicketHeader(ticket.ticket),
       body: new Uint8Array([9, 0, 0, 0, 0]),
     }),
@@ -1288,8 +1322,7 @@ test('it refuses a second stream on a ticket', async () => {
   );
 
   const second = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: buildTicketHeader(ticket.ticket),
       body: new Uint8Array([9, 0, 0, 0, 0]),
     }),
@@ -1310,11 +1343,15 @@ test('it refuses a second stream on a ticket', async () => {
 
 test('it refuses a part that comes before the first', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   const response = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: { ...buildTicketHeader(ticket.ticket), [MOVE_PART_HEADER]: '1' },
       body: new Uint8Array([9, 0, 0, 0, 0]),
     }),
@@ -1335,11 +1372,15 @@ test('it refuses a part that comes before the first', async () => {
 
 test('it refuses a finish for a ticket with no stream', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   const response = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: { ...buildTicketHeader(ticket.ticket), [MOVE_FINISH_HEADER]: '1' },
     }),
     SOURCE_PEER,
@@ -1359,11 +1400,15 @@ test('it refuses a finish for a ticket with no stream', async () => {
 
 test('it refuses a commit for a ticket with no receipt', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1024 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1024,
+  });
 
   const response = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/commit`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/commit`, {
       headers: buildTicketHeader(ticket.ticket),
     }),
     SOURCE_PEER,
@@ -1388,14 +1433,21 @@ test('it refuses a ticket for a name the target has', async () => {
 
   await ctx.targetApp.client.imps.create({ name: 'taken', image: 'ubuntu' });
 
-  expect(ctx.targetApp.client.moves.receive({ name: 'taken', bytes: 1 })).rejects.toMatchObject({
+  expect(
+    ctx.targetApp.client.moves.receive({ from: ctx.sourceIssuer, name: 'taken', bytes: 1 }),
+  ).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
 
 test('it keeps the retry session of a ticket when the timer of a refused stream fires', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1,
+  });
 
   jest.useFakeTimers();
 
@@ -1436,15 +1488,20 @@ test('it keeps the retry session of a ticket when the timer of a refused stream 
 
 test('it refuses a stream that starts past its ticket window', async () => {
   const ctx = await setupTest();
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1 });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 1,
+  });
 
   ctx.target.advance(11 * 60 * 1000);
 
   const late = await ctx.target.moves.respond(
-    new Request(`${TARGET_URL}/move/receive`, {
-      method: 'POST',
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/receive`, {
       headers: buildTicketHeader(ticket.ticket),
       body: new Uint8Array([1]),
+      now: ctx.target.now,
     }),
     SOURCE_PEER,
   );
@@ -1471,9 +1528,18 @@ test('it cuts off a stream longer than its ticket and leaves nothing on the targ
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
 
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 3 });
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: 3,
+  });
 
-  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
+  await ctx.sourceApp.client.moves.send({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    to: ticket.peerUrl,
+    ticket: ticket.ticket,
+  });
 
   const status = await ctx.waitForMove('dev');
   const target = await readImpByName(ctx.target.db, 'dev');
@@ -1494,7 +1560,12 @@ test('it refuses a peer URL off the tailnet before any byte goes', async () => {
   await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
 
   expect(
-    ctx.sourceApp.client.moves.send({ name: 'dev', to: 'http://192.168.1.5:7070', ticket: 'a.b' }),
+    ctx.sourceApp.client.moves.send({
+      peer: ctx.targetIssuer,
+      name: 'dev',
+      to: 'http://192.168.1.5:7070',
+      ticket: 'a.b',
+    }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
@@ -1508,7 +1579,12 @@ test('it refuses a peer URL that names a host before any byte goes', async () =>
   await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
 
   expect(
-    ctx.sourceApp.client.moves.send({ name: 'dev', to: 'http://imp-b:7070', ticket: 'a.b' }),
+    ctx.sourceApp.client.moves.send({
+      peer: ctx.targetIssuer,
+      name: 'dev',
+      to: 'http://imp-b:7070',
+      ticket: 'a.b',
+    }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
@@ -2442,9 +2518,19 @@ test('it keeps a prepared send through a restart, and the send after it moves th
   await ctx.source.moves.waitForRecovery();
 
   const kept = await readImpByName(ctx.source.db, 'dev');
-  const ticket = await ctx.target.client.moves.receive({ name: 'dev', bytes: plan.bytes });
 
-  await ctx.source.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
+  const ticket = await ctx.target.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+  });
+
+  await ctx.source.client.moves.send({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    to: ticket.peerUrl,
+    ticket: ticket.ticket,
+  });
 
   const status = await ctx.waitForMove('dev');
   const landed = await readImpByName(ctx.target.db, 'dev');
@@ -2474,9 +2560,18 @@ test('it starts a halted imp again when the target refuses the send that comes a
   await ctx.source.restartImpd();
   await ctx.source.moves.waitForRecovery();
 
-  const ticket = await ctx.target.client.moves.receive({ name: 'dev', bytes: plan.bytes });
+  const ticket = await ctx.target.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+  });
 
-  await ctx.source.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
+  await ctx.source.client.moves.send({
+    peer: ctx.targetIssuer,
+    name: 'dev',
+    to: ticket.peerUrl,
+    ticket: ticket.ticket,
+  });
 
   const status = await ctx.waitForMove('dev');
   const source = await readImpByName(ctx.source.db, 'dev');
@@ -2495,11 +2590,17 @@ test('it undoes on restart a send cut short in its stream', async () => {
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
   const plan = await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: plan.bytes });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+  });
 
   await updateMoveSendStep(ctx.source.db, created.id, 'streaming', {
     peer_url: ticket.peerUrl,
     ticket: ticket.ticket,
+    peer_issuer: ctx.targetIssuer,
   });
 
   const lines = captureImpdLogs();
@@ -2523,11 +2624,17 @@ test('it logs a recovery after a restart that cannot undo a send cut short', asy
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
   const plan = await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: plan.bytes });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+  });
 
   await updateMoveSendStep(ctx.source.db, created.id, 'streaming', {
     peer_url: ticket.peerUrl,
     ticket: ticket.ticket,
+    peer_issuer: ctx.targetIssuer,
   });
 
   await runSql(
@@ -2578,7 +2685,7 @@ test('it commits a move whose tailnet name release fails, and logs the release',
   const ctx = await setupTest({
     hook: (request, forward) => {
       if (request.headers.get(MOVE_FINISH_HEADER) === '1') {
-        tailscale.failNextStatus(new Error('tailscaled is down'));
+        tailscale.failStatus(new Error('tailscaled is down'));
       }
 
       return forward();
@@ -2657,7 +2764,7 @@ test('it removes on a target restart a stream cut short and tickets never used',
     }),
   );
 
-  await ctx.targetApp.client.moves.receive({ name: 'later', bytes: 1 });
+  await ctx.targetApp.client.moves.receive({ from: ctx.sourceIssuer, name: 'later', bytes: 1 });
 
   ctx.target.advance(11 * 60 * 1000);
 
@@ -2737,7 +2844,9 @@ test('it refuses a resume whose received copy is gone, and the source keeps its 
   await ctx.runMove('dev');
   await ctx.target.imps.destroyImp({ kind: 'name', name: 'dev' }, { isMove: true });
 
-  expect(ctx.sourceApp.client.moves.resume({ name: 'dev' })).rejects.toMatchObject({
+  expect(
+    ctx.sourceApp.client.moves.resume({ peer: ctx.targetIssuer, name: 'dev' }),
+  ).rejects.toMatchObject({
     code: 'BAD_GATEWAY',
     message: 'commit: the target answered 409 nothing to commit: the received copy is gone',
   });
@@ -2759,7 +2868,9 @@ test('it refuses a resume past the commit window, and the source keeps its copy'
 
   ctx.target.advance(24 * 60 * 60 * 1000 + 60_000);
 
-  expect(ctx.sourceApp.client.moves.resume({ name: 'dev' })).rejects.toMatchObject({
+  expect(
+    ctx.sourceApp.client.moves.resume({ peer: ctx.targetIssuer, name: 'dev' }),
+  ).rejects.toMatchObject({
     code: 'BAD_GATEWAY',
     message: 'commit: the target answered 410 the commit window ended; reissue the ticket',
   });
@@ -2771,9 +2882,9 @@ test('it refuses a resume past the commit window, and the source keeps its copy'
 
 test('it fails a send whose target answers the commit as not committed', async () => {
   const ctx = await setupTest({
-    hook: (request, forward) =>
+    hook: (request, forward, hosts) =>
       request.url.endsWith('/move/commit')
-        ? Promise.resolve(Response.json({ isCommitted: false }))
+        ? hosts.signAnswer(Response.json({ isCommitted: false }))
         : forward(),
   });
 
@@ -2819,7 +2930,7 @@ test('it moves the imp to the target when its commit lands before a racing abort
 
   const settled = await Promise.allSettled([
     ctx.sourceApp.client.moves.abort({ name: 'dev' }),
-    ctx.sourceApp.client.moves.resume({ name: 'dev' }),
+    ctx.sourceApp.client.moves.resume({ peer: ctx.targetIssuer, name: 'dev' }),
   ]);
 
   const source = await readImpByName(ctx.source.db, 'dev');
@@ -2863,7 +2974,7 @@ test('it keeps the imp on the source when a racing abort reaches the target befo
   await ctx.runMove('dev');
 
   const settled = await Promise.allSettled([
-    ctx.sourceApp.client.moves.resume({ name: 'dev' }),
+    ctx.sourceApp.client.moves.resume({ peer: ctx.targetIssuer, name: 'dev' }),
     ctx.sourceApp.client.moves.abort({ name: 'dev' }),
   ]);
 
@@ -2881,7 +2992,7 @@ test('it takes a receive with a token that manages the whole host', async () => 
 
   const client = ctx.target.buildClient(made.secret);
 
-  const ticket = await client.moves.receive({ name: 'dev', bytes: 1 });
+  const ticket = await client.moves.receive({ from: ctx.sourceIssuer, name: 'dev', bytes: 1 });
 
   expect(ticket.peerUrl).toBe(TARGET_URL);
 });
@@ -2897,7 +3008,9 @@ test('it refuses a receive with a token scoped to imps', async () => {
 
   const client = ctx.target.buildClient(made.secret);
 
-  expect(client.moves.receive({ name: 'dev', bytes: 1 })).rejects.toMatchObject({
+  expect(
+    client.moves.receive({ from: ctx.sourceIssuer, name: 'dev', bytes: 1 }),
+  ).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 });
@@ -2913,7 +3026,9 @@ test('it refuses a reissue with a token scoped to imps', async () => {
 
   const client = ctx.target.buildClient(made.secret);
 
-  expect(client.moves.reissue({ name: 'dev' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(client.moves.reissue({ from: ctx.sourceIssuer, name: 'dev' })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
 });
 
 test('it refuses an exec in a marked imp', async () => {
@@ -2930,7 +3045,7 @@ test('it refuses an exec in a marked imp', async () => {
   });
 });
 
-test('it writes each /move step of the target to its audit log as the tailnet', async () => {
+test('it writes each /move step of the target to its audit log as the host that signed it', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.source);
@@ -2945,8 +3060,8 @@ test('it writes each /move step of the target to its audit log as the tailnet', 
   const steps = calls.filter((call) => call.procedure.startsWith('move.'));
 
   expect(steps.map((call) => call.procedure)).toContain('move.commit');
-  expect(steps).toIncludeAllPartialMembers([{ imp: 'dev', actor: 'tailnet' }]);
-  expect(steps.filter((call) => call.imp !== 'dev' || call.actor !== 'tailnet')).toStrictEqual([]);
+  expect(steps).toIncludeAllPartialMembers([{ imp: 'dev', actor: 'host', actorName: 'source' }]);
+  expect(steps.filter((call) => call.imp !== 'dev' || call.actor !== 'host')).toStrictEqual([]);
 });
 
 test('it goes on with a stream longer than 10 minutes while its parts keep coming', async () => {
@@ -3953,13 +4068,18 @@ test('#send refuses a caller whose guard fails, and starts no send', async () =>
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
   const plan = await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
-  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: plan.bytes });
+
+  const ticket = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'dev',
+    bytes: plan.bytes,
+  });
 
   const sending = ctx.source.impd.moves.send(
     { kind: 'name', name: 'dev' },
     ticket.peerUrl,
     ticket.ticket,
-    () => Promise.reject(buildCredentialGoneError()),
+    { peer: ctx.targetIssuer, guard: () => Promise.reject(buildCredentialGoneError()) },
   );
 
   expect(sending).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -3981,8 +4101,11 @@ test('#resume refuses a caller whose guard fails, and leaves the commit undone',
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.runMove('dev');
 
-  const resuming = ctx.source.impd.moves.resume({ kind: 'name', name: 'dev' }, undefined, () =>
-    Promise.reject(buildCredentialGoneError()),
+  const resuming = ctx.source.impd.moves.resume(
+    { kind: 'name', name: 'dev' },
+    undefined,
+    ctx.targetIssuer,
+    () => Promise.reject(buildCredentialGoneError()),
   );
 
   expect(resuming).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -3999,6 +4122,7 @@ test('#issueTicket refuses a caller whose guard fails, and writes no ticket', as
   const ctx = await setupTest();
 
   const issuing = ctx.target.impd.moves.issueTicket('dev', null, 1, {
+    from: ctx.sourceIssuer,
     guard: () => Promise.reject(buildCredentialGoneError()),
   });
 
@@ -4023,7 +4147,7 @@ test('#reissueTicket refuses a caller whose guard fails, and writes no ticket', 
 
   const before = await ctx.target.db.selectFrom('move_tickets').select('id').execute();
 
-  const reissuing = ctx.target.impd.moves.reissueTicket('dev', () =>
+  const reissuing = ctx.target.impd.moves.reissueTicket('dev', ctx.sourceIssuer, () =>
     Promise.reject(buildCredentialGoneError()),
   );
 
@@ -4068,6 +4192,7 @@ test('#issueTicket refuses a caller whose token row is gone, and writes no ticke
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
   const issuing = ctx.target.impd.moves.issueTicket('dev', null, 1, {
+    from: ctx.sourceIssuer,
     guard: (queries = ctx.target.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
@@ -4091,6 +4216,7 @@ test('#issueTicket reads the caller first in the transaction that writes the tic
   const log = buildStatementLog(ctx.target.db);
 
   await ctx.target.impd.moves.issueTicket('dev', null, 1, {
+    from: ctx.sourceIssuer,
     guard: (queries = ctx.target.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 

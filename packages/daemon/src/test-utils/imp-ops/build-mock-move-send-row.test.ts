@@ -5,6 +5,7 @@ test('it builds a default move send row', () => {
   expect(buildMockMoveSendRow()).toStrictEqual({
     imp_id: expect.toBeString(),
     peer_url: null,
+    peer_issuer: null,
     ticket: null,
     total_bytes: expect.toBeWithin(1, 64 * 1024 ** 3 + 1),
     mode: 'files',
@@ -21,6 +22,7 @@ test('it applies overrides on top of the defaults', () => {
   const row = buildMockMoveSendRow({
     imp_id: 'imp-1',
     peer_url: 'https://target.test:7071',
+    peer_issuer: 'host:abc',
     ticket: 'ticket',
     total_bytes: 1,
     mode: 'zfs',
@@ -35,6 +37,7 @@ test('it applies overrides on top of the defaults', () => {
   expect(row).toStrictEqual({
     imp_id: 'imp-1',
     peer_url: 'https://target.test:7071',
+    peer_issuer: 'host:abc',
     ticket: 'ticket',
     total_bytes: 1,
     mode: 'zfs',

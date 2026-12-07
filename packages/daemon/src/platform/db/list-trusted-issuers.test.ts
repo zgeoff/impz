@@ -8,6 +8,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { writeTokenRecord } from './list-token-records';
 import {
   listTrustedIssuers,
+  readTrustedIssuer,
   removeTrustedIssuer,
   writeTrustedIssuer,
 } from './list-trusted-issuers';
@@ -140,24 +141,24 @@ test('#writeTrustedIssuer reads the caller first in the transaction that writes 
   ]);
 });
 
-test('#removeTrustedIssuer removes the named row only, and answers whether it did', async () => {
+test('#removeTrustedIssuer removes the named row only, and answers its issuer', async () => {
   const ctx = await setupTest();
 
   const kept = buildMockTrustedIssuerRecord({ name: 'amber' });
+  const removedRecord = buildMockTrustedIssuerRecord({ name: 'cobalt' });
 
-  await writeTrustedIssuer(
-    ctx.db,
-    buildMockTrustedIssuerRecord({ name: 'cobalt' }),
-    ctx.pickInsert,
-  );
-
+  await writeTrustedIssuer(ctx.db, removedRecord, ctx.pickInsert);
   await writeTrustedIssuer(ctx.db, kept, ctx.pickInsert);
 
   const removed = await removeTrustedIssuer(ctx.db, 'cobalt');
   const again = await removeTrustedIssuer(ctx.db, 'cobalt');
   const rows = await listTrustedIssuers(ctx.db);
 
-  expect({ removed, again, rows }).toStrictEqual({ removed: true, again: false, rows: [kept] });
+  expect({ removed, again, rows }).toStrictEqual({
+    removed: removedRecord.issuer,
+    again: null,
+    rows: [kept],
+  });
 });
 
 test('#removeTrustedIssuer refuses a caller whose token row is gone, and removes nothing', async () => {
@@ -206,4 +207,17 @@ test('#removeTrustedIssuer reads the caller first in the transaction that remove
     'begin',
     expect.stringMatching(/^select \* from "tokens" where "id" in/v),
   ]);
+});
+
+test('#readTrustedIssuer reads the row of an issuer, and null for an issuer with none', async () => {
+  const ctx = await setupTest();
+
+  const cobalt = buildMockTrustedIssuerRecord({ name: 'cobalt' });
+
+  await writeTrustedIssuer(ctx.db, cobalt, ctx.pickInsert);
+
+  const found = await readTrustedIssuer(ctx.db, cobalt.issuer);
+  const missing = await readTrustedIssuer(ctx.db, 'host:ffffffffffffffffffffffffffffffff');
+
+  expect({ found, missing }).toStrictEqual({ found: cobalt, missing: null });
 });

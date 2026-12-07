@@ -1,10 +1,18 @@
 import * as z from 'zod';
 import { ImpRefSchema } from './imp-ref-schema';
 
-// `oauth` is a caller that signed in to impd through its own OAuth server. An
-// `oauth` secret kind is another thing: a refresh token for another service.
-// `service` signs in with the client_credentials grant, with no person present.
-export const ApiActorSchema = z.enum(['token', 'dashboard', 'ssh', 'tailnet', 'oauth', 'service']);
+// `oauth` is a caller that signed in to impd's OAuth server, not an `oauth` secret kind (another
+// service's refresh token). `service` signs in with client_credentials, with no person present.
+// `host` is another impd that signed a move request.
+export const ApiActorSchema = z.enum([
+  'token',
+  'dashboard',
+  'ssh',
+  'tailnet',
+  'oauth',
+  'service',
+  'host',
+]);
 
 export type ApiActor = z.infer<typeof ApiActorSchema>;
 

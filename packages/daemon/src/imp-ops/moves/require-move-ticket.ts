@@ -15,7 +15,7 @@ export async function requireMoveTicket(db: ImpQueries, request: Request): Promi
   const ticket = readTicketHeader(request);
 
   if (ticket === null) {
-    throw new MoveRequestError('UNAUTHORIZED', 'no move ticket in the Authorization header');
+    throw new MoveRequestError('UNAUTHORIZED', 'no move ticket in the Imp-Move-Ticket header');
   }
 
   const row = await readMoveTicket(db, ticket.id);

@@ -7865,6 +7865,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "from": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
           "project": {
             "anyOf": [
               {
@@ -7996,6 +8000,10 @@
           "peerUrl": {
             "type": "string",
             "format": "uri"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
           }
         },
         "required": [
@@ -8020,6 +8028,10 @@
           },
           "ticket": {
             "type": "string"
+          },
+          "peer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
           }
         },
         "required": [
@@ -8158,6 +8170,10 @@
         "properties": {
           "name": {
             "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
           }
         },
         "required": [
@@ -8177,6 +8193,10 @@
           "peerUrl": {
             "type": "string",
             "format": "uri"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
           }
         },
         "required": [
@@ -8197,6 +8217,10 @@
           },
           "ticket": {
             "type": "string"
+          },
+          "peer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
           }
         },
         "required": [
@@ -13525,7 +13549,8 @@
                 "ssh",
                 "tailnet",
                 "oauth",
-                "service"
+                "service",
+                "host"
               ]
             },
             "actorName": {
@@ -15814,7 +15839,8 @@
                   "ssh",
                   "tailnet",
                   "oauth",
-                  "service"
+                  "service",
+                  "host"
                 ]
               },
               "actorName": {
@@ -18179,7 +18205,8 @@
                         "ssh",
                         "tailnet",
                         "oauth",
-                        "service"
+                        "service",
+                        "host"
                       ]
                     },
                     "actorName": {
@@ -18909,6 +18936,9 @@
               "hostTrust": {
                 "type": "boolean"
               },
+              "signedMoves": {
+                "type": "boolean"
+              },
               "projects": {
                 "type": "boolean"
               }
@@ -19202,6 +19232,9 @@
                 "type": "boolean"
               },
               "hostTrust": {
+                "type": "boolean"
+              },
+              "signedMoves": {
                 "type": "boolean"
               },
               "projects": {
@@ -20829,7 +20862,8 @@
               "ssh",
               "tailnet",
               "oauth",
-              "service"
+              "service",
+              "host"
             ]
           },
           "name": {
@@ -21047,6 +21081,43 @@
           "issuer",
           "key",
           "thumbprint"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "hosts.checkTrust": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
+          "thumbprint": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "issuer",
+          "thumbprint"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "unknown",
+              "other-key"
+            ]
+          }
+        },
+        "required": [
+          "trust"
         ],
         "additionalProperties": false
       },

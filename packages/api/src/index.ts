@@ -145,7 +145,14 @@ export type { MessageDirection, ProtocolSchema } from './protocols/build-protoco
 export { CONSOLE_SHELL } from './protocols/console-shell';
 export { MCP_PATH } from './protocols/mcp-path';
 export { MOVE_RECEIVE_PATH } from './protocols/move-receive-path';
-export { MoveStateSchema, WarmHostSchema, WarmMoveSchema } from './schemas/move-status-schema';
+
+export {
+  MoveIssuerSchema,
+  MoveStateSchema,
+  WarmHostSchema,
+  WarmMoveSchema,
+} from './schemas/move-status-schema';
+
 export { movePeerContract } from './contract/move-peer-contract';
 
 export {

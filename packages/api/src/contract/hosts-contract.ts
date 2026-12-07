@@ -3,6 +3,7 @@ import { EmptySchema } from '../schemas/empty-schema';
 import {
   HostKeyInfoSchema,
   HostKeySchema,
+  ThumbprintSchema,
   TrustedHostNameSchema,
   TrustedHostSchema,
 } from '../schemas/host-key-schema';
@@ -12,6 +13,13 @@ import { contractBase as base } from './contract-base';
 export const hostsContract = {
   // a public key is public, as the identity keys are
   readKey: base.meta(ACCESS.readAny).output(HostKeyInfoSchema),
+
+  // Whether this host trusts a key, asked by the thumbprint of the key, so a caller that may move
+  // one imp, and not read the host, can still check that its host trusts the other host of a move.
+  checkTrust: base
+    .meta(ACCESS.readAny)
+    .input(z.object({ issuer: HostKeySchema.shape.kid, thumbprint: ThumbprintSchema }))
+    .output(z.object({ trust: z.enum(['trusted', 'unknown', 'other-key']) })),
 
   list: base.meta(ACCESS.readHost).output(z.array(TrustedHostSchema)),
 
