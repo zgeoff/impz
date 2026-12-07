@@ -188,8 +188,11 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     try {
       jwt = signAppJwt(privateKey, config.clientId, now());
-    } catch {
-      return { kind: 'transient', error: 'could not sign with the private key' };
+    } catch (error) {
+      return {
+        kind: 'transient',
+        error: `could not sign with the private key: ${getErrorMessage(error)}`.slice(0, 200),
+      };
     }
 
     const headers = new Headers({
@@ -295,6 +298,8 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     if (tokens.accessToken === null) {
       expiresAt = state.expiresAt;
+    } else if (tokens.expiresAt !== undefined) {
+      expiresAt = tokens.expiresAt;
     } else if (tokens.expiresInMs === null) {
       expiresAt = readJwtExpiry(accessToken);
     } else {
@@ -491,11 +496,23 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     }
   };
 
+  const refreshQuietly = async (name: string): Promise<void> => {
+    try {
+      await startRefresh(name, false);
+    } catch (error) {
+      getImpdLogger('broker').warning('oauth secret {name}: {error}', {
+        name,
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
+  // A slow mint for one secret must not hold up another's, so the due ones refresh together.
   const runDueRefreshes = async (): Promise<void> => {
     try {
-      const at = now();
-
       const listed = await listSecrets(deps.db);
+
+      const due: string[] = [];
 
       for (const entry of listed) {
         const secret = entry.secret;
@@ -510,6 +527,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
         await writeUnsaved(secret.name);
 
+        const at = now();
         const wait = backoff.get(secret.name);
 
         if (wait !== undefined && wait.nextAt > at) {
@@ -518,19 +536,12 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
         const state = loadState(secret.name, secret);
 
-        if (state === null || !(secret.kind === 'github-app' ? isGithubAppDue : isDue)(state, at)) {
-          continue;
-        }
-
-        try {
-          await startRefresh(secret.name, false);
-        } catch (error) {
-          getImpdLogger('broker').warning('oauth secret {name}: {error}', {
-            name: secret.name,
-            error: getErrorMessage(error),
-          });
+        if (state !== null && (secret.kind === 'github-app' ? isGithubAppDue : isDue)(state, at)) {
+          due.push(secret.name);
         }
       }
+
+      await Promise.all(due.map((name) => refreshQuietly(name)));
     } catch (error) {
       getImpdLogger('broker').warning('oauth refresh check failed: {error}', {
         error: getErrorMessage(error),

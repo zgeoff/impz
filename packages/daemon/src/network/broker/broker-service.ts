@@ -298,6 +298,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     refresher,
     applyGrants,
     isIdentityOn: identity !== null,
+    now,
   });
 
   return {

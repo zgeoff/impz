@@ -820,3 +820,18 @@ test('it accepts a PEM as the value of a github-app binding and refuses it on an
   expect(refused.failures?.map((failure) => failure.property)).toStrictEqual(['value']);
   expect(JSON.stringify(refused.failures)).not.toContain('PRIVATE KEY');
 });
+
+test('it refuses a github-app value that is not a PEM private key, before any apply', async () => {
+  const ctx = await setupTest();
+
+  const refused = await ctx.provider.check(
+    buildUrn('Secret', 'relay-key'),
+    {},
+    buildSecretInputs('plain-string', {
+      kind: 'github-app',
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    }),
+  );
+
+  expect(refused.failures?.map((failure) => failure.property)).toStrictEqual(['value']);
+});

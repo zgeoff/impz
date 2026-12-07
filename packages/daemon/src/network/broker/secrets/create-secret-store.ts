@@ -17,9 +17,15 @@ import {
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildStoredBinding } from './build-stored-binding';
+import type { StoredBinding } from './build-stored-binding';
 import { isRefreshedSecret } from './is-refreshed-secret';
 import type { OAuthRefresher } from './oauth-refresher';
-import { findIdClaims, parseOAuthState } from './parse-oauth-state';
+import {
+  buildPendingState,
+  findIdClaims,
+  formatOAuthState,
+  parseOAuthState,
+} from './parse-oauth-state';
 import { buildValueFile } from './secret-files';
 import type { SecretFiles } from './secret-files';
 import { SECRET_KINDS } from './secret-kinds';
@@ -41,12 +47,14 @@ interface SecretStoreDeps {
 
   readonly applyGrants: () => Promise<void>;
   readonly isIdentityOn: boolean;
+  readonly now: () => number;
 }
 
 export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const db = deps.db;
   const files = deps.files;
   const refresher = deps.refresher;
+  const now = deps.now;
 
   const readApiSecret = async (secret: SecretRecord): Promise<Secret> => {
     const listed = await listSecrets(db);
@@ -78,11 +86,13 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     const stored = text === null ? null : parseOAuthState(text);
 
     if (secret.githubApp !== null) {
+      const isLive = stored?.expiresAt === null || (stored?.expiresAt ?? 0) > now();
+
       return {
         ...shown,
         githubApp: {
           ...secret.githubApp,
-          status: stored?.status === 'ready' ? 'ready' : 'pending',
+          status: stored?.status === 'ready' && isLive ? 'ready' : 'pending',
           expiresAt: toDate(stored?.expiresAt),
           refreshedAt: toDate(stored?.refreshedAt),
           error: stored === null ? 'value file missing or unreadable' : stored.error,
@@ -139,6 +149,48 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     }
   };
 
+  // A new key for the same App and installation keeps the token that still works, so a mint that
+  // fails on the new key leaves every grant its access until the token expires.
+  const readValueText = async (
+    input: Readonly<SecretAdd>,
+    binding: Readonly<StoredBinding>,
+  ): Promise<string> => {
+    const fresh = SECRET_KINDS[binding.kind].formatValueFile(input.value);
+
+    if (input.replace !== true || binding.githubApp === undefined) {
+      return fresh;
+    }
+
+    const old = await readSecret(db, input.name);
+
+    const oldApp = old?.githubApp;
+
+    if (
+      old === undefined ||
+      oldApp === null ||
+      oldApp === undefined ||
+      oldApp.clientId !== binding.githubApp.clientId ||
+      oldApp.installationId !== binding.githubApp.installationId
+    ) {
+      return fresh;
+    }
+
+    const text = files.read(old.valueFile);
+    const stored = text === null ? null : parseOAuthState(text);
+
+    if (stored === null || stored.accessToken === null || (stored.expiresAt ?? 0) <= now()) {
+      return fresh;
+    }
+
+    return formatOAuthState({
+      ...buildPendingState(input.value),
+      accessToken: stored.accessToken,
+      expiresAt: stored.expiresAt,
+      refreshedAt: stored.refreshedAt,
+      status: 'ready',
+    });
+  };
+
   const removeDisplacedFile = async (file: string): Promise<void> => {
     try {
       files.remove(file);
@@ -167,7 +219,9 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       const saved = await refresher.withLock(input.name, async () => {
         const valueFile = buildValueFile(input.name);
 
-        files.write(valueFile, kind.formatValueFile(input.value));
+        const valueText = await readValueText(input, binding);
+
+        files.write(valueFile, valueText);
 
         const written = await writeSecretRow({ name: input.name, ...binding, valueFile }, input);
 

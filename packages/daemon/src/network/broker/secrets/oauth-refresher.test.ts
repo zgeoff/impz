@@ -2971,7 +2971,7 @@ test('it answers a key it cannot sign with as a failed mint and sends nothing', 
 
   expect(outcome).toStrictEqual({
     kind: 'transient',
-    error: 'could not sign with the private key',
+    error: expect.stringContaining('could not sign with the private key'),
   });
 
   expect(app.endpoint.requests).toStrictEqual([]);

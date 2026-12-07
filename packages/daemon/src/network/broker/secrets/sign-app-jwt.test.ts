@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { verify } from 'node:crypto';
+import { generateKeyPairSync, verify } from 'node:crypto';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { signAppJwt } from './sign-app-jwt';
 
@@ -32,4 +32,11 @@ test('it signs a JWT that the App’s public key verifies, with RS256 and the cl
 
 test('it throws on a key that is not a private key', () => {
   expect(() => signAppJwt('not a key', 'Iv1.fakeclient', 0)).toThrow();
+});
+
+test('it refuses to sign with a key that is not an RSA key, rather than label it RS256', () => {
+  const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const pem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+
+  expect(() => signAppJwt(pem, 'Iv1.fakeclient', 0)).toThrow('the private key is not an RSA key');
 });

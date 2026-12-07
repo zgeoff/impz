@@ -884,6 +884,67 @@ test('it keeps a github-app secret’s key out of the error of a refused add and
   expect(listed).not.toInclude(key.privateKeyPem.split('\n')[1] ?? 'missing');
 });
 
+test('it keeps a github-app secret’s working token when a replace with a new key fails to mint', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_first', () => Date.now() + 3_600_000);
+  app.refuse(503);
+
+  const githubApp = { clientId: 'Iv1.fakeclient', installationId: '4242' };
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp,
+  });
+
+  const replaced = await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp,
+    replace: true,
+  });
+
+  expect(replaced.githubApp).toMatchObject({
+    status: 'ready',
+    expiresAt: expect.any(Date),
+    error: 'HTTP 503',
+  });
+});
+
+test('it reports a github-app secret as pending once its token has expired and the mint fails', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_first', () => Date.now() + 1000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await waitFor(async () => {
+    const listed = await ctx.client.secrets.list();
+
+    expect(listed[0]?.githubApp?.status).toBe('pending');
+  });
+
+  app.refuse(503);
+
+  expect(ctx.client.secrets.refresh({ name: 'app' })).resolves.toMatchObject({
+    githubApp: { status: 'pending', error: 'HTTP 503' },
+  });
+});
+
 test('it gives an imp granted an oauth secret the variables the secret names', async () => {
   const ctx = await setupTest();
 

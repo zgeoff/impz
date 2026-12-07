@@ -22,7 +22,12 @@ export function parseInstallationTokenAnswer(status: number, text: string, at: n
   const parsed = AnswerSchema.safeParse(body);
   const expiresAt = parsed.success ? Date.parse(parsed.data.expires_at) : Number.NaN;
 
-  if (!parsed.success || !isHeaderSafeToken(parsed.data.token) || Number.isNaN(expiresAt)) {
+  if (
+    !parsed.success ||
+    !isHeaderSafeToken(parsed.data.token) ||
+    Number.isNaN(expiresAt) ||
+    expiresAt <= at
+  ) {
     return { kind: 'transient', error: 'invalid response' };
   }
 
@@ -32,7 +37,8 @@ export function parseInstallationTokenAnswer(status: number, text: string, at: n
       accessToken: parsed.data.token,
       refreshToken: null,
       idToken: null,
-      expiresInMs: Math.max(0, expiresAt - at),
+      expiresInMs: null,
+      expiresAt,
     },
   };
 }

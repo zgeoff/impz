@@ -1,3 +1,4 @@
+import { GithubAppKeySchema } from '@impz/api';
 import type * as z from 'zod';
 import type { CheckOutcome } from '../types';
 import { buildSecretValue, collectFailures, splitUnknown } from '../values';
@@ -31,15 +32,23 @@ export function checkSecret(olds: Props, news: Props): CheckOutcome {
   };
 }
 
-// Only a github-app secret holds a PEM, which spans lines.
+// Only a github-app secret holds a PEM, which spans lines, and impd refuses any other value for it.
 function collectValueFailures(next: z.infer<typeof CheckInputsSchema>): CheckFailure[] {
-  const isGithubApp = !('preset' in next.binding) && next.binding.kind === 'github-app';
-
-  if (isGithubApp || next.value === undefined || /^[!-~]+$/u.test(next.value)) {
+  if (next.value === undefined) {
     return [];
   }
 
-  return [{ property: 'value', reason: 'must be printable ASCII without spaces' }];
+  const isGithubApp = !('preset' in next.binding) && next.binding.kind === 'github-app';
+
+  if (isGithubApp) {
+    return GithubAppKeySchema.safeParse(next.value).success
+      ? []
+      : [{ property: 'value', reason: 'must be the App’s PEM private key' }];
+  }
+
+  return /^[!-~]+$/u.test(next.value)
+    ? []
+    : [{ property: 'value', reason: 'must be printable ASCII without spaces' }];
 }
 
 // A value only means what its binding pairs it with. When the binding moves between static and

@@ -15,8 +15,14 @@ export function signAppJwt(privateKey: string, clientId: string, at: number): st
     iss: clientId,
   });
 
+  const key = createPrivateKey(privateKey);
+
+  if (key.asymmetricKeyType !== 'rsa') {
+    throw new Error('the private key is not an RSA key');
+  }
+
   const signed = `${header}.${claims}`;
-  const signature = sign('RSA-SHA256', Buffer.from(signed), createPrivateKey(privateKey));
+  const signature = sign('RSA-SHA256', Buffer.from(signed), key);
 
   return `${signed}.${signature.toString('base64url')}`;
 }
