@@ -8,6 +8,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { HttpResponse, http } from 'msw';
 import { UsageError } from '../cli/usage-error';
+import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startWarmMoveHosts } from '../test-utils/start-warm-move-hosts';
 import { runMove } from './move-command';
@@ -57,6 +58,9 @@ async function setupTest() {
 
   const source = await startImpd('a');
   const target = await startImpd('b');
+  const configHome = await mkdtemp(join(tmpdir(), 'cli-move-config-'));
+
+  stack.defer(() => rm(configHome, { recursive: true, force: true }));
 
   // each host trusts the other, as a move needs
   const sourceKey = await source.client.hosts.readKey();
@@ -67,6 +71,9 @@ async function setupTest() {
 
   return {
     calls,
+
+    // where the CLI that a test runs reads its saved hosts
+    configEnv: { XDG_CONFIG_HOME: configHome },
     sourceHost: source.harness,
     targetHost: target.harness,
     from: source.client,
@@ -789,6 +796,52 @@ test('it refuses --resume together with --abort', async () => {
   expect(result).toStrictEqual({
     stdout: '',
     stderr: 'impz: --resume and --abort do not go together\n',
+    code: 2,
+  });
+});
+
+test('it prints trust commands that name the saved current host when no --host names the source', async () => {
+  const ctx = await setupTest();
+
+  await ctx.to.hosts.untrust({ name: 'a' });
+
+  writeHostConfig(ctx.configEnv, {
+    current: 'box',
+    hosts: {
+      box: { url: ctx.sourceHost.url, token: 'root-token' },
+      laptop: { url: ctx.targetHost.url, token: 'root-token' },
+    },
+  });
+
+  const result = await runCLIInProcess({ args: ['move', 'dev', 'laptop'], env: ctx.configEnv });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz --host box host key | impz --host laptop host trust box --key -\n',
+    code: 2,
+  });
+});
+
+test('it prints trust commands with no --host for a source reached through IMP_URL', async () => {
+  const ctx = await setupTest();
+
+  await ctx.to.hosts.untrust({ name: 'a' });
+
+  writeHostConfig(ctx.configEnv, {
+    current: null,
+    hosts: { laptop: { url: ctx.targetHost.url, token: 'root-token' } },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['move', 'dev', 'laptop'],
+    env: { ...ctx.configEnv, IMP_URL: ctx.sourceHost.url, IMP_TOKEN: 'root-token' },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: note: IMP_TOKEN is ignored; laptop uses its saved token\nimpz: this host and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz host key | impz --host laptop host trust <a name for this host> --key -\n',
     code: 2,
   });
 });

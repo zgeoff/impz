@@ -84,7 +84,7 @@ export const moveCommand = defineCommand({
     abort: { type: 'boolean', description: 'end a move; the imp stays here' },
   },
   run: async (ctx) => {
-    await runAction(ctx.extensions.impz, async (client) => {
+    await runAction(ctx.extensions.impz, async (client, source) => {
       if (ctx.values.resume === true && ctx.values.abort === true) {
         throw new UsageError('--resume and --abort do not go together');
       }
@@ -101,7 +101,7 @@ export const moveCommand = defineCommand({
         name: ctx.values.name,
         from: client,
         to: createImpClient(target),
-        fromHost: readFromHost(ctx.extensions.impz.host),
+        fromHost: source.host,
         toHost: ctx.values.to,
         mode,
         stop: ctx.values.stop === true,
@@ -122,7 +122,7 @@ export interface MoveRun {
   readonly name: string;
   readonly from: MoveClient;
   readonly to: MoveClient;
-  readonly fromHost: string;
+  readonly fromHost: string | null;
   readonly toHost: string;
   readonly mode: 'move' | 'resume' | 'abort';
   readonly stop: boolean;
@@ -138,11 +138,6 @@ function readMode(isResume: boolean, isAbort: boolean): MoveRun['mode'] {
   }
 
   return isAbort ? 'abort' : 'move';
-}
-
-// what the commands an error prints call the host the move starts on, when no --host names it
-function readFromHost(named: string | null): string {
-  return named ?? '<this-host>';
 }
 
 // an older target has no facts to give, and takes cold moves only
