@@ -410,7 +410,7 @@ test('it replaces every handler of a service in one set-config, and keeps them w
       { stdin: JSON.stringify({ version: '0.0.1', endpoints }) },
     );
 
-  await setConfig({
+  const seeded = await setConfig({
     'tcp:80': 'http://127.0.0.1:9',
     'tcp:443': 'https://127.0.0.1:9',
     'tcp:8443': 'https://127.0.0.1:9',
@@ -433,7 +433,7 @@ test('it replaces every handler of a service in one set-config, and keeps them w
     '--json',
   ]);
 
-  expect([written.exitCode, refused.exitCode]).toStrictEqual([0, 1]);
+  expect([seeded.exitCode, written.exitCode, refused.exitCode]).toStrictEqual([0, 0, 1]);
 
   expect(JSON.parse(status)).toStrictEqual({
     Services: {
