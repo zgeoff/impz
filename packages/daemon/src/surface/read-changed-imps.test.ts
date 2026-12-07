@@ -29,6 +29,8 @@ test('it reports the imp of every call that changes an imp it names', () => {
     'oauth.clients.add',
     'oauth.clients.update',
     'oauth.clients.delete',
+    'hosts.trust',
+    'hosts.untrust',
     'system.copyDatabase',
   ]);
 

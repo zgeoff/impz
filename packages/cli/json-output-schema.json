@@ -605,6 +605,9 @@
               },
               "tokenGrants": {
                 "type": "boolean"
+              },
+              "hostTrust": {
+                "type": "boolean"
               }
             },
             "required": [

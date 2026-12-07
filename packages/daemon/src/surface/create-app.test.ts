@@ -156,6 +156,7 @@ test('it serves system.info from config and the database', async () => {
       secretGenerations: true,
       secretIdentity: false,
       tokenGrants: true,
+      hostTrust: true,
     },
     ksm: null,
   });

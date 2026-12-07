@@ -121,6 +121,9 @@ const SystemFeaturesSchema = z.object({
 
   // An impd without this drops `grants` on `tokens.create` unread, and sends none on a token.
   tokenGrants: z.boolean().optional(),
+
+  // An impd without this has no `hosts` calls.
+  hostTrust: z.boolean().optional(),
 });
 
 const GuestInfoSchema = z.object({

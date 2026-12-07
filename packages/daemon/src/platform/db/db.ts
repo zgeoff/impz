@@ -492,6 +492,14 @@ export interface TokenSshKeys {
   token_id: string;
 }
 
+export interface TrustedIssuers {
+  created_at: number;
+  issuer: string;
+  keys: string;
+  kind: string;
+  name: string;
+}
+
 export interface User {
   approvedBy: string | null;
   clientId: string | null;
@@ -556,6 +564,7 @@ export interface DB {
   slot_leases: SlotLeases;
   token_ssh_keys: TokenSshKeys;
   tokens: Tokens;
+  trusted_issuers: TrustedIssuers;
   user: User;
   verification: Verification;
 }

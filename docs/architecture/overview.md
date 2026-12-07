@@ -114,9 +114,9 @@ All of impd's state lives in one data directory.
 - **Images and templates.** Each OCI image as one ext4 file, the shared parent of every disk made
   from it ([images](./storage/images.md)), and the snapshots of parked guests that cold boots
   restore ([boot templates](./lifecycle/boot-templates.md)).
-- **Secrets and keys.** The root token, the credential broker's values, CA and identity key, the SSH
-  host key and the TLS certificate, each a file only root reads. No backup holds them
-  ([backups](./storage/backups.md)).
+- **Secrets and keys.** The root token, the credential broker's values, CA and identity key, impd's
+  host key, the SSH host key and the TLS certificate, each a file only root reads. No backup holds
+  them ([backups](./storage/backups.md)).
 
 The disk is the truth about an imp, and an imp's memory snapshot only ever wakes on the disk it was
 made with. Anything that changes the disk behind a snapshot, such as a restore, drops the snapshot

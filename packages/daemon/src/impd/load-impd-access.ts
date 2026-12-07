@@ -2,6 +2,8 @@ import type { Config } from '../config';
 import { createRevocations } from '../identity/auth/revocations';
 import { loadTokenStore } from '../identity/auth/token-store';
 import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
+import { createTrustBundle } from '../identity/trust/create-trust-bundle';
+import { loadOrCreateHostKey } from '../identity/trust/load-or-create-host-key';
 import type { ImpdDeps } from './impd-deps';
 
 interface GrantRemoval {
@@ -42,7 +44,15 @@ export async function loadImpdAccess(
 
   grants.remove = oauth.removeTokenGrants;
 
-  return { revocations, tokens, oauth };
+  const hostKey = loadOrCreateHostKey(config.dataDir, hostId);
+
+  const trust = createTrustBundle({
+    db: deps.db,
+    self: { issuer: hostKey.kid, key: hostKey },
+    now,
+  });
+
+  return { revocations, tokens, oauth, trust };
 }
 
 export type ImpdAccess = Readonly<Awaited<ReturnType<typeof loadImpdAccess>>>;

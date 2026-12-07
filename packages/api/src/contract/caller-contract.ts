@@ -78,6 +78,7 @@ import { DatabaseCopySchema, StorageGcSchema } from '../schemas/storage-gc-schem
 import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-info-schema';
 import { ACCESS } from './access';
 import { contractBase as base } from './contract-base';
+import { hostsContract } from './hosts-contract';
 import { impsContract } from './imps-contract';
 import { tokensContract } from './tokens-contract';
 
@@ -578,6 +579,8 @@ export const callerContract = {
   },
 
   tokens: tokensContract,
+
+  hosts: hostsContract,
 };
 
 export type CallerContract = typeof callerContract;

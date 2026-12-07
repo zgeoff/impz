@@ -3409,7 +3409,7 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
   ]);
 });
 
-test('#runBackup keeps the identity key out of a snapshot, a staged key as well', async () => {
+test('#runBackup keeps the identity key and the host key out of a snapshot, a staged key as well', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -3428,7 +3428,7 @@ test('#runBackup keeps the identity key out of a snapshot, a staged key as well'
     encoding: 'utf8',
   });
 
-  expect(files.filter((file) => /\.pem$|identity/u.test(file))).toStrictEqual([]);
+  expect(files.filter((file) => /\.pem$|identity|host-key/u.test(file))).toStrictEqual([]);
 });
 
 test('#runBackup refuses a caller whose guard fails once it holds the backup lock, and freezes nothing', async () => {
