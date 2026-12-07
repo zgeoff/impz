@@ -168,6 +168,17 @@ test.each(['forge/pr-52', '01a24e1d-26dc-7388-b044-3b6233dd22e2'])(
   },
 );
 
+test('it delivers to a watch of a plain name the events of its imp that an older impd names by plain name alone', () => {
+  const ctx = setupTest();
+  const isDelivered = createEventFilter('pr-52');
+
+  const answers = [ctx.added, ctx.olderCheckpoint, ctx.olderOtherCheckpoint].map((event) =>
+    isDelivered(event),
+  );
+
+  expect(answers).toStrictEqual([true, true, false]);
+});
+
 test('it delivers a reset to a watch of one imp', () => {
   const ctx = setupTest();
 

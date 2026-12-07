@@ -2,8 +2,8 @@ import { parseImpRef } from '@impz/api';
 import type { Imp, ImpEvent, ImpRef } from '@impz/api';
 import { P, match } from 'ts-pattern';
 
-// A watch by name or project/name learns the imp's ID from the snapshot at the start of a stream,
-// and holds back the events that name an imp by ID until then.
+// A watch learns the imp's ID and name from the snapshot at the start of a stream, and holds back
+// the checkpoint, governor and exec events until then.
 export function createEventFilter(reference: string | undefined): (event: ImpEvent) => boolean {
   const ref = reference === undefined ? undefined : parseImpRef(reference);
 
