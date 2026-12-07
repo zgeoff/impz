@@ -406,7 +406,7 @@ test('it refuses a kill on an agent from before sessions as AGENT_OUTDATED', asy
 
   expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
-    status: 409,
+    cause: { response: { status: 409 } },
   });
 });
 

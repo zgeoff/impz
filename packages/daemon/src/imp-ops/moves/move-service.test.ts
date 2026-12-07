@@ -398,7 +398,7 @@ test('it refuses a start of a marked imp with MOVING and a retry after 30 s', as
 
   expect(ctx.sourceApp.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
-    status: 409,
+    cause: { response: { status: 409 } },
     data: { retryAfterS: 30 },
   });
 });
@@ -414,7 +414,7 @@ test('it refuses a destroy of a marked imp with MOVING', async () => {
 
   expect(ctx.sourceApp.client.imps.destroy({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
-    status: 409,
+    cause: { response: { status: 409 } },
     data: { retryAfterS: 30 },
   });
 });
@@ -430,7 +430,11 @@ test('it refuses a disk resize of a marked imp with MOVING', async () => {
 
   expect(
     ctx.sourceApp.client.imps.resizeDisk({ name: 'dev', diskMib: 2048 }),
-  ).rejects.toMatchObject({ code: 'MOVING', status: 409, data: { retryAfterS: 30 } });
+  ).rejects.toMatchObject({
+    code: 'MOVING',
+    cause: { response: { status: 409 } },
+    data: { retryAfterS: 30 },
+  });
 });
 
 test('it refuses a checkpoint of a marked imp with MOVING', async () => {
@@ -444,7 +448,7 @@ test('it refuses a checkpoint of a marked imp with MOVING', async () => {
 
   expect(ctx.sourceApp.client.checkpoints.create({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
-    status: 409,
+    cause: { response: { status: 409 } },
     data: { retryAfterS: 30 },
   });
 });
@@ -1198,7 +1202,6 @@ test('it refuses a ticket in the URL in place of the header', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'UNAUTHORIZED',
-    status: 401,
     message: 'no move ticket in the Authorization header',
     error: 'no move ticket in the Authorization header',
   });
@@ -1234,7 +1237,6 @@ test.each([
   expect(body).toStrictEqual({
     defined: false,
     code: 'UNAUTHORIZED',
-    status: 401,
     message: error,
     error,
   });
@@ -1301,7 +1303,6 @@ test('it refuses a second stream on a ticket', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'CONFLICT',
-    status: 409,
     message: 'the move ticket was used for a stream already',
     error: 'the move ticket was used for a stream already',
   });
@@ -1327,7 +1328,6 @@ test('it refuses a part that comes before the first', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'CONFLICT',
-    status: 409,
     message: 'part 1 is out of order',
     error: 'part 1 is out of order',
   });
@@ -1352,7 +1352,6 @@ test('it refuses a finish for a ticket with no stream', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'CONFLICT',
-    status: 409,
     message: 'no stream to finish for this ticket',
     error: 'no stream to finish for this ticket',
   });
@@ -1377,7 +1376,6 @@ test('it refuses a commit for a ticket with no receipt', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'CONFLICT',
-    status: 409,
     message: 'nothing to commit: no receipt for this ticket',
     error: 'nothing to commit: no receipt for this ticket',
   });
@@ -1458,7 +1456,6 @@ test('it refuses a stream that starts past its ticket window', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'GONE',
-    status: 410,
     message: 'the move ticket expired before its stream started',
     error: 'the move ticket expired before its stream started',
   });

@@ -126,7 +126,6 @@ test('#expose refuses an imp that is moving', async () => {
     exposure.expose({ name: { kind: 'name', name: 'web' }, auth: 'none' }),
   ).rejects.toMatchObject({
     code: 'MOVING',
-    status: 409,
   });
 });
 

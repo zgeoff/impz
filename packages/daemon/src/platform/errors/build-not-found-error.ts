@@ -66,21 +66,19 @@ export function buildInvalidStateError(
   action: string,
 ) {
   return new ImpdError('INVALID_STATE', {
-    status: 409,
     message: `cannot ${action} an imp that is ${state} (allowed: ${allowed.join(', ')})`,
     data: { state, allowed: [...allowed] },
   });
 }
 
 export function buildAgentOutdatedApiError(message: string) {
-  return new ImpdError('AGENT_OUTDATED', { status: 409, message });
+  return new ImpdError('AGENT_OUTDATED', { message });
 }
 
 export const MOVING_RETRY_AFTER_S = 30;
 
 export function buildMovingError(name: string) {
   return new ImpdError('MOVING', {
-    status: 409,
     message: `${name} is moving between hosts; try again in ${String(MOVING_RETRY_AFTER_S)} s`,
     data: { retryAfterS: MOVING_RETRY_AFTER_S },
   });
@@ -108,7 +106,6 @@ export function buildStoppingError() {
 
 export function buildLeaseNotHeldError(name: string, label: string) {
   return new ImpdError('LEASE_NOT_HELD', {
-    status: 409,
     message: `the caller holds no live lease ${label} on imp ${name}`,
   });
 }

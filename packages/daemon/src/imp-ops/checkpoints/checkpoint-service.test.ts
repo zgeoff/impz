@@ -1109,7 +1109,6 @@ test('it refuses the checkpoint one past the count budget and leaves the others'
 
   expect(refused).rejects.toMatchObject({
     code: 'CHECKPOINT_BUDGET_EXCEEDED',
-    status: 409,
     data: { budget: 'count', limit: 2, used: 2, requested: 1 },
   });
 

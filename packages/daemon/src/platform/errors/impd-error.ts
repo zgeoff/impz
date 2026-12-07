@@ -1,6 +1,5 @@
 export interface ImpdErrorOptions {
   readonly message: string;
-  readonly status?: number | undefined;
   readonly data?: unknown;
   readonly cause?: unknown;
 }
@@ -10,15 +9,12 @@ export class ImpdError<TCode extends string = string> extends Error {
 
   readonly code: TCode;
 
-  readonly status: number | undefined;
-
   readonly data: unknown;
 
   constructor(code: TCode, options: ImpdErrorOptions) {
     super(options.message, buildErrorOptions(options.cause));
 
     this.code = code;
-    this.status = options.status;
     this.data = options.data;
   }
 }

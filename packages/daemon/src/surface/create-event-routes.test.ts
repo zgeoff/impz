@@ -4,7 +4,7 @@ import { appendEvent, pruneEvents } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
@@ -321,14 +321,15 @@ test('it ends a dashboard stream at the session’s expiry', async () => {
   const expiresAt = ctx.now() + 1;
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const dashboard: ContractRouterClient<ImpContract> = createORPCClient(
+  const dashboard: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendDashboardRequest,
+      fetch: (url, init) => sendDashboardRequest(new Request(url, init)),
     }),
   );
 
@@ -355,14 +356,15 @@ test('it ends a dashboard stream at any logout, and leaves a token’s stream op
   const expiresAt = ctx.now() + 60_000;
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const dashboard: ContractRouterClient<ImpContract> = createORPCClient(
+  const dashboard: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendDashboardRequest,
+      fetch: (url, init) => sendDashboardRequest(new Request(url, init)),
     }),
   );
 

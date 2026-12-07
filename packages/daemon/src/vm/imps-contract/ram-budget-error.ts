@@ -34,7 +34,6 @@ export class RamBudgetError extends ImpdError<'RAM_BUDGET_EXCEEDED'> {
 
   constructor(message: string, shortfall: Readonly<RamShortfall>, budget: RamBudgetName) {
     super('RAM_BUDGET_EXCEEDED', {
-      status: 503,
       message,
       data: {
         budgetMib: shortfall.budgetMib,

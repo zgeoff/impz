@@ -240,7 +240,7 @@ test('#login refuses a body that is not JSON', async () => {
   expect(response.headers.get('set-cookie')).toBeNull();
 });
 
-test('#login refuses a GET, which a link on any page can send', async () => {
+test('#login answers no GET, which a link on any page can send', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
@@ -253,10 +253,7 @@ test('#login refuses a GET, which a link on any page can send', async () => {
     }),
   );
 
-  invariant(response);
-
-  expect(response.status).toBe(405);
-  expect(response.headers.get('set-cookie')).toBeNull();
+  expect(response).toBeNull();
 });
 
 test('#logout clears the plain cookie over plain HTTP and reports the logout', async () => {

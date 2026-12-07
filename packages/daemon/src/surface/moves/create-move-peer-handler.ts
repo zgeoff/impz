@@ -8,7 +8,9 @@ import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { CheckedTicket } from '../../imp-ops/moves/require-move-ticket';
 import type { ApiAudit, AuditedImp } from '../../platform/audit/api-audit';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
+import { withInternalErrors } from '../with-internal-errors';
 
 export interface MovePeerHandler {
   readonly respond: (request: Request, peer: string | null) => Promise<Response>;
@@ -64,32 +66,43 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     }
   };
 
-  const peer = implement(movePeerContract)
-    .$context<MovePeerContext>()
-    .use(async (options) => {
-      try {
-        return await withTicket(options.path.join('.'), options.context, (checked) =>
-          options.next({ context: { checked } }),
-        );
-      } catch (error) {
-        throw toORPCError(error);
-      }
-    });
+  const base = implement(movePeerContract).$context<MovePeerContext>();
 
-  const router = peer.router({
+  const peer = base.use(async (options) => {
+    try {
+      return await withTicket(options.path.join('.'), options.context, (checked) =>
+        options.next({ context: { checked } }),
+      );
+    } catch (error) {
+      throw toORPCError(error);
+    }
+  });
+
+  // the middleware is on each procedure already, and a router of `peer` would add it again
+  const router = base.router({
     offer: peer.offer.handler((options) => deps.calls.offer(options.input)),
     commit: peer.commit.handler((options) => deps.calls.commit(options.context.checked)),
     abort: peer.abort.handler((options) => deps.calls.abort(options.context.checked)),
   });
 
   const handler = new OpenAPIHandler(router, {
-    customErrorResponseBodyEncoder: encodePeerError,
+    errorStatusMap: { ...ERROR_STATUS_MAP },
+    errorResponseBodyEncoder: encodePeerError,
     interceptors: [
       onError((failure) => {
         if (!(failure instanceof ORPCError)) {
           getImpdLogger('move').error('{error}', { error: getErrorMessage(failure) });
         }
       }),
+    ],
+    clientInterceptors: [
+      (call) =>
+        withInternalErrors(
+          () => call.next(),
+          (failure) => {
+            getImpdLogger('move').error('{error}', { error: getErrorMessage(failure) });
+          },
+        ),
     ],
   });
 
@@ -106,7 +119,9 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     } catch (error) {
       const failure = toPeerError(error);
 
-      return Response.json(encodePeerError(failure), { status: failure.status });
+      return Response.json(encodePeerError(failure), {
+        status: ERROR_STATUS_MAP[failure.code] ?? 500,
+      });
     }
   };
 
@@ -143,14 +158,7 @@ function toPeerError(error: unknown): ORPCError<string, unknown> {
   const converted = toORPCError(error);
 
   if (converted instanceof ORPCError) {
-    const data: unknown = converted.data;
-
-    return new ORPCError(String(converted.code), {
-      status: converted.status,
-      message: converted.message,
-      data,
-      cause: converted.cause,
-    });
+    return converted;
   }
 
   getImpdLogger('move').error('{error}', { error: getErrorMessage(error) });

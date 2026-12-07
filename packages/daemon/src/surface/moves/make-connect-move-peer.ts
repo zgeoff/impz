@@ -1,20 +1,22 @@
 import { MoveCommitReplySchema, movePeerContract } from '@impz/api';
+import { readErrorStatus } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import {
   ORPCError,
+  ResponseError,
   createORPCClient,
   createORPCErrorFromJson,
   isORPCErrorJson,
 } from '@orpc/client';
-import type { ContractRouterClient } from '@orpc/contract';
-import { ResponseValidationPlugin } from '@orpc/contract/plugins';
-import { OpenAPILink } from '@orpc/openapi-client/fetch';
+import type { RouterContractClient } from '@orpc/contract';
+import { ResponseValidationLinkPlugin } from '@orpc/contract/plugins';
+import { OpenAPILink } from '@orpc/openapi/fetch';
 import * as z from 'zod';
 import type { ConnectMovePeer } from '../../imp-ops/moves/move-peer';
 import { sendToPeer } from '../../imp-ops/moves/send-to-peer';
 import type { PeerDeps } from '../../imp-ops/moves/send-to-peer';
 
-type MovePeerClient = ContractRouterClient<typeof movePeerContract>;
+type MovePeerClient = RouterContractClient<typeof movePeerContract>;
 
 export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
   return (target) => {
@@ -36,12 +38,12 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
     };
 
     const link = new OpenAPILink(movePeerContract, {
-      url: target.peer,
-      fetch: sendLinkRequest,
-      customErrorResponseBodyDecoder: decodePeerError,
+      origin: target.peer,
+      fetch: (url, init) => sendLinkRequest(new Request(url, init)),
+      errorResponseBodyDecoder: decodePeerError,
 
       // The output schemas default each field an older target leaves out.
-      plugins: [new ResponseValidationPlugin(movePeerContract)],
+      plugins: [new ResponseValidationLinkPlugin(movePeerContract)],
     });
 
     const client: MovePeerClient = createORPCClient(link);
@@ -55,7 +57,7 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
 
           return reply.isCommitted ? 'committed' : 'aborted';
         } catch (error) {
-          if (error instanceof ORPCError && error.status === 401) {
+          if (error instanceof ORPCError && readErrorStatus(error) === 401) {
             return 'unknown-ticket';
           }
 
@@ -76,27 +78,31 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
 
 const PeerErrorBodySchema = z.looseObject({ error: z.string().optional() });
 
-// An older impd's error body holds only its text, under `error`.
-function decodePeerError(
-  body: unknown,
-  response: Readonly<{ status: number }>,
-): ORPCError<string, unknown> | null {
+// impd's error body holds the oRPC error and, under `error`, its text. Any other error body, such
+// as one a proxy wrote, becomes an error that keeps the answer's status and text.
+function decodePeerError(body: unknown, answer: Readonly<{ status: number }>): Error {
+  const response = { status: answer.status, headers: {}, body };
+
+  const cause = new ResponseError({ response });
+
   const parsed = PeerErrorBodySchema.safeParse(body);
 
   if (!parsed.success) {
-    return null;
+    const text = typeof body === 'string' && body !== '' ? body : 'with no error text';
+
+    return new ORPCError('MOVE_PEER_ERROR', { message: text, cause });
   }
 
   const { error: text, ...rest } = parsed.data;
 
   if (isORPCErrorJson(rest)) {
-    return createORPCErrorFromJson(rest);
+    return createORPCErrorFromJson(rest, { cause });
   }
 
   return new ORPCError('MOVE_PEER_ERROR', {
-    status: response.status,
     message: text ?? 'with no error text',
     data: rest,
+    cause,
   });
 }
 
@@ -113,7 +119,9 @@ function toPeerError(procedure: string, error: unknown): Error {
     return error instanceof Error ? error : new Error(getErrorMessage(error));
   }
 
-  return new Error(`${procedure}: the target answered ${String(error.status)} ${error.message}`, {
+  const status = readErrorStatus(error);
+
+  return new Error(`${procedure}: the target answered ${String(status)} ${error.message}`, {
     cause: error,
   });
 }

@@ -3,10 +3,9 @@ import { ORPCError } from '@orpc/server';
 import { ImpdError } from '../platform/errors/impd-error';
 import { toORPCError } from './to-orpc-error';
 
-test('it sends a domain error with its code, status, message and data', () => {
+test('it sends a domain error with its code, message and data', () => {
   const error = toORPCError(
     new ImpdError('MOVING', {
-      status: 409,
       message: 'dev is moving between hosts',
       data: { retryAfterS: 30 },
     }),
@@ -16,17 +15,15 @@ test('it sends a domain error with its code, status, message and data', () => {
 
   expect(error).toMatchObject({
     code: 'MOVING',
-    status: 409,
     message: 'dev is moving between hosts',
     data: { retryAfterS: 30 },
   });
 });
 
-test("it gives a domain error with no status its code's own status", () => {
-  expect(toORPCError(new ImpdError('NOT_FOUND', { message: 'imp dev not found' }))).toMatchObject({
-    code: 'NOT_FOUND',
-    status: 404,
-  });
+test('it passes a domain error whose code has no HTTP status as it is', () => {
+  const error = new ImpdError('TUNNEL_LIMIT', { message: 'dev has 4 tunnels open already' });
+
+  expect(toORPCError(error)).toBe(error);
 });
 
 test('it keeps the cause of a domain error', () => {

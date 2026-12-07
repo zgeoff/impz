@@ -1,7 +1,7 @@
 import { BUILD_CONTEXT_PATH, BuildContextErrorSchema, BuildContextUploadSchema } from '@impz/api';
 import type { ImageOpEvent } from '@impz/api';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ORPCError } from '@orpc/client';
+import { ORPCError, ResponseError } from '@orpc/client';
 
 export interface UploadedBuild {
   readonly token: string;
@@ -31,7 +31,12 @@ export async function runUploadedBuild(
   if (!response.ok) {
     const failure = BuildContextErrorSchema.parse(answer);
 
-    throw new ORPCError(failure.code, { status: response.status, message: failure.message });
+    throw new ORPCError(failure.code, {
+      message: failure.message,
+      cause: new ResponseError({
+        response: { status: response.status, headers: {}, body: undefined },
+      }),
+    });
   }
 
   const upload = BuildContextUploadSchema.parse(answer);

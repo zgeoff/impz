@@ -103,7 +103,6 @@ test.each([
   expect(body).toStrictEqual({
     defined: false,
     code: 'FORBIDDEN',
-    status: 403,
     message: 'moves come only over the tailnet',
     error: 'moves come only over the tailnet',
   });
@@ -277,7 +276,6 @@ test('it answers a stream that fails inside the target with 500 and the failure'
   expect(body).toStrictEqual({
     defined: false,
     code: 'INTERNAL_SERVER_ERROR',
-    status: 500,
     message: 'the disk went away',
     error: 'the disk went away',
   });

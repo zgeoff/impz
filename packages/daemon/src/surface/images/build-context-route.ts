@@ -16,6 +16,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
+import { ERROR_STATUS_MAP } from '../error-status-map';
 import { findDeclaredAccess } from '../procedure-access';
 import { requireCallAccess } from '../require-call-access';
 import type { SurfaceConfig } from '../surface-config';
@@ -249,7 +250,7 @@ function toFailure(error: unknown): BuildFailure {
   return {
     code: String(known.code),
     message: known.message,
-    status: known.status,
+    status: ERROR_STATUS_MAP[known.code] ?? 500,
     data: known.data,
   };
 }

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { callerContract } from '@impz/api';
-import { traverseContractProcedures } from '@orpc/server';
+import { callerContract, findOnlySchema } from '@impz/api';
+import { walkProcedureContractsSync } from '@orpc/server';
 import * as z from 'zod';
 import { findAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
@@ -36,10 +36,12 @@ test('it reports the imp of every call that changes an imp it names', () => {
 
   const procedures: { readonly procedure: string; readonly schema: unknown }[] = [];
 
-  traverseContractProcedures({ router: callerContract, path: [] }, (found) => {
+  walkProcedureContractsSync(callerContract, (contract, path) => {
+    const procedure = path.join('.');
+
     procedures.push({
-      procedure: found.path.join('.'),
-      schema: found.contract['~orpc'].inputSchema,
+      procedure,
+      schema: findOnlySchema(contract['~orpc'].inputSchemas, procedure),
     });
   });
 

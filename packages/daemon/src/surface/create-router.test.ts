@@ -5,7 +5,7 @@ import { createImpClient } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { call as callProcedure, isProcedure } from '@orpc/server';
+import { Procedure, call as callProcedure } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -1578,7 +1578,7 @@ test('it refuses every procedure above read scope for a token removed after the 
         ctx.impd.api.router,
       );
 
-    invariant(isProcedure(node), `${procedure} is no procedure`);
+    invariant(node instanceof Procedure, `${procedure} is no procedure`);
 
     const callerName = `caller-${String(index)}`;
 

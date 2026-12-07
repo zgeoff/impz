@@ -59,7 +59,6 @@ test('it passes the answer of another route through unchanged', async () => {
   expect(body).toStrictEqual({
     defined: false,
     code: 'CONFLICT',
-    status: 409,
     message: 'nothing to commit: no receipt for this ticket',
     error: 'nothing to commit: no receipt for this ticket',
   });
