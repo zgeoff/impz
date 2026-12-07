@@ -602,6 +602,9 @@
               },
               "secretGenerations": {
                 "type": "boolean"
+              },
+              "githubAppSecrets": {
+                "type": "boolean"
               }
             },
             "required": [
