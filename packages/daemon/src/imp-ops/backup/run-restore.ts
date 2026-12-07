@@ -67,26 +67,30 @@ export interface RestoreDeps {
 type SkippedGrant = BackupRestore['skippedGrants'][number];
 
 export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promise<BackupRestore> {
-  if ((input.all === true) === (input.name !== undefined)) {
+  // read once: the restore awaits below, and a caller must not change what it decided on
+  const requested = input.name;
+  const all = input.all;
+
+  if ((all === true) === (requested !== undefined)) {
     throw new ImpdError('BAD_REQUEST', { message: 'restore one imp by name, or all of them' });
   }
 
-  if (input.all === true && input.as !== undefined) {
+  if (all === true && input.as !== undefined) {
     throw new ImpdError('BAD_REQUEST', { message: '`as` renames one imp, not all of them' });
+  }
+
+  // an ID, a name or project/name; the snapshots are tagged by plain name
+  const ref = requested === undefined ? null : parseImpRef(requested);
+
+  // a name that is no reference must not read as a restore of every imp
+  if (requested !== undefined && ref === null) {
+    throw new ImpdError('BAD_REQUEST', { message: `${requested} is not an imp name or ID` });
   }
 
   // A stale lock from a crashed run would block even reading the repository.
   await deps.restic.unlock();
 
-  // an ID, a name or project/name; the snapshots are tagged by plain name
-  const ref = input.name === undefined ? null : parseImpRef(input.name);
-
-  // a name that is no reference must not read as a restore of every imp
-  if (input.name !== undefined && ref === null) {
-    throw new ImpdError('BAD_REQUEST', { message: `${input.name} is not an imp name or ID` });
-  }
-
-  const label = input.name ?? 'any imp';
+  const label = requested ?? 'any imp';
   const tagged = ref === null ? undefined : await readTaggedName(deps, ref);
 
   const found = await readPoint(deps, {
@@ -118,7 +122,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   const present = await listImps(deps.db);
 
-  if (input.all === true && present.length > 0 && input.merge !== true) {
+  if (all === true && present.length > 0 && input.merge !== true) {
     throw new ImpdError('PRECONDITION_FAILED', {
       message: `impd has ${String(present.length)} imps already; restore --all --merge adds the backup's imps to them`,
     });
@@ -147,7 +151,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   try {
     const database =
-      input.all === true && manifest.database !== null
+      all === true && manifest.database !== null
         ? await createRestoredDatabase(deps, {
             point,
             base,
@@ -162,7 +166,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
     const digests = new Set([
       ...chosen.map((imp) => imp.imageDigest),
-      ...(input.all === true ? templates.map((image) => image.digest) : []),
+      ...(all === true ? templates.map((image) => image.digest) : []),
     ]);
 
     for (const digest of digests) {

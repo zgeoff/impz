@@ -912,6 +912,30 @@ test('#restoreBackup rejects a restore of a malformed imp name as BAD_REQUEST, w
   });
 });
 
+test('#restoreBackup refuses a malformed imp name even when the caller clears it during the restic unlock', async () => {
+  const ctx = await setupTest();
+
+  const input: { name?: string | undefined } = { name: 'bad/ref/value' };
+
+  const backups = createBackupService({
+    ...ctx.deps,
+    restic: {
+      ...ctx.deps.restic,
+      unlock: async () => {
+        input.name = undefined;
+
+        await ctx.deps.restic.unlock();
+      },
+    },
+    backup: buildMockBackupConfig(),
+  });
+
+  await expect(backups.restoreBackup(input)).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'bad/ref/value is not an imp name or ID',
+  });
+});
+
 test('#restoreBackup rejects a restore that names an imp and all of them as BAD_REQUEST', async () => {
   const ctx = await setupTest();
 
