@@ -263,8 +263,8 @@ declare function decide(request: AccessRequest): Decision;
   The root token, a tailnet caller, a service client and an `authorized_keys` key have no row to
   remove, so they stay live. Every kind fails once its `expiresAt` has passed, by the clock read at
   the check, not the one the middleware read. A removed credential fails with `UNAUTHORIZED` and an
-  expired one with `FORBIDDEN`, and the audit row holds that code. A call runs the check once, in
-  one of two places:
+  expired one with `FORBIDDEN`, and the audit row holds that code. A call runs the check at one of
+  two places:
   - A write that is one transaction runs the check as the first statement of that transaction. The
     function that opens the transaction runs it, the `platform/db` write or the store method, and
     takes the caller or the caller's check as an argument. Removing a token is a transaction on the
@@ -284,11 +284,11 @@ declare function decide(request: AccessRequest): Decision;
   token later neither stops nor undoes it: an image add that passed its check before the pull still
   writes the image. Nothing impd writes for the caller commits before the check, bookkeeping
   included, so a refused create or fork leaves the image's last use as it was, and a stream records
-  the imp's activity only after the check. Two calls check again at a later wait: an exec that needs
-  the broker takes the imp's lock a second time after a wake, and a log follow checks each time it
-  opens its streams again. A call from impd itself, such as the idle loop, names no caller and skips
-  the check. `exec.ticket` audits only its refusals, so a ticket refused for a removed credential
-  leaves an audit row.
+  the imp's activity only after the check. Two calls check more than once: an exec that needs the
+  broker takes the imp's lock a second time after a wake, and a log follow checks each time it opens
+  its streams again. A call from impd itself, such as the idle loop, names no caller and skips the
+  check. `exec.ticket` audits only its refusals, so a ticket refused for a removed credential leaves
+  an audit row.
 
   A write that changes grants or secrets also builds the principal again from the rows the check
   read and runs `decide()` again on the same target in that transaction, as `create-checked-grant`
