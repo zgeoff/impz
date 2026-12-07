@@ -192,8 +192,8 @@ The `oauth` caller is a sign-in to impd. An `oauth` secret is unrelated: a refre
 trades for access tokens to another service ([oauth secrets](./connectors.md#oauth-secrets)).
 
 impd writes the row after it answers, so the log never slows a call, and a failed write is logged.
-It keeps the newest 10,000 rows across all imps. A row holds the imp's name with no link to the imp,
-so it outlives `impz rm`.
+It keeps the newest 10,000 rows across all imps. A row holds the imp's ID, project and name as they
+were at the call, with no link to the imp's record, so it outlives `impz rm`.
 
 The broker's log, `impz audit` with no `--kind` (or `--kind broker`), is a different table: the
 requests an imp sent with a credential ([connectors](./connectors.md)).
