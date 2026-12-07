@@ -28,8 +28,8 @@ in `scripts/dev/`. It needs:
 - `/dev/kvm`, readable and writable by you;
 - Docker;
 - a guest kernel: `kernel/out/vmlinux` from [`build.sh`](../../../../kernel/build.sh) in `kernel/`,
-  or the path to a built one in `IMP_KERNEL`, set in the shell that runs `up`; in a new worktree,
-  copy `kernel/out/vmlinux` from a checkout that has built it;
+  or the path to a built one under this checkout in `IMP_KERNEL`, set in the shell that runs `up`;
+  in a new worktree, copy `kernel/out/vmlinux` from a checkout that has built it;
 - this checkout's host image, the Docker image impd runs in.
 
 When one is missing, `doctor` fails its `host` check. Read the check's `message` in `data.results`:
