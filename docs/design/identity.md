@@ -464,8 +464,9 @@ The first part stores trust and signs nothing:
   `read` on the host, and `hosts.trust` and `hosts.untrust` take `manage` on the host. A tailnet
   rule with `manage` and no imp patterns is the operator's grant of the whole host, as it is for
   `tokens.create`. Each write runs the credential check first in its transaction.
-- **A restore brings back the trust list as of the copy**, as it brings back the tokens, and impd's
-  backup restore reads no trust row.
+- **A database restore on the same host brings back the trust list as of the copy**, as it brings
+  back the tokens. A backup restore onto a new host brings no trust: it reads no trust row, and the
+  new host has a key of its own, so each peer trusts it again.
 - A controller signs a host credential for a host key with its own key, and the request carries that
   credential. impd checks that credential against the same bundle, in the same way.
 
@@ -477,7 +478,8 @@ The first part stores trust and signs nothing:
   them is keyed by a `leaseId` that `releaseSlot` retires and drains first.
 - impd no longer trusts a peer host for having a tailnet address. A send goes only to a peer URL
   that is a literal tailnet address, over HTTPS or plain HTTP, because impd trusts the tailnet to
-  keep the disk stream private.
+  keep the disk stream private. The target refuses a peer that its connected socket does not show on
+  the tailnet.
 
 ## Decisions
 

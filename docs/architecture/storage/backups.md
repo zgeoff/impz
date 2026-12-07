@@ -52,8 +52,9 @@ matches the grants in the manifest to the secrets by name. A token's grantable l
 secret with its generation, which the restored row keeps, and a replace of the value with the same
 rules keeps it too, so the token grants again once the secret has a value. OAuth clients and the
 grants people approved through them are not restored, so each client signs in again. A restore of
-one imp reads no copy. When the restore of the imps fails after the tokens and secrets are back, the
-tokens and secrets stay, and a second restore of every imp skips them by name.
+one imp brings back no token or secret, and reads the copy only to name a left-out imp (see
+[imps left out](#imps-left-out)). When the restore of the imps fails after the tokens and secrets
+are back, the tokens and secrets stay, and a second restore of every imp skips them by name.
 
 ## Imps left out
 

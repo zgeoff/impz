@@ -81,8 +81,9 @@ stays until the host operator releases it. Read
 
 Every command but `impz exec`, `impz console` and `impz attach` exits 0, 1 when impd refuses the
 call, or 2 for a usage error (an unknown command or flag, a missing argument, a bad size, a relative
-`image build --on-host` path, an `IMP_URL` that is not an http URL, an unknown `--host`). Those
-three exit with the command's own code, or 128 + n when signal n ended it, and set these codes
+`image build --on-host` path, an `IMP_URL` that is not an http URL, an unknown `--host`).
+`impz ls --all` also exits 3 when only some hosts answered ([hosts](./hosts.md#one-view)). The three
+commands exit with their own code, or 128 + n when signal n ended them, and set these codes
 themselves:
 
 | Code | When                                                                                  |
