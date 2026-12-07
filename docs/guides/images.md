@@ -463,7 +463,7 @@ ENV APP_ENV=production
 `examples/hello/` is the smallest real case: busybox `httpd` on :8080 as a service. Inside the
 guest, `curl localhost:8080` answers. The acceptance test uses it for the bring-your-own path and as
 the target of the [wake proxy](../architecture/network/ingress.md#the-wake-proxy)
-(`http://<name>.imp.localhost:7080`).
+(`http://<label>.imp.localhost:7080`, where the label is the imp's name).
 
 Notes for images that are not FROM the published base:
 

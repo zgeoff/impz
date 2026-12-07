@@ -11,11 +11,14 @@ carry tunnels, see [the API](../control/api.md#exec-and-tunnels); for who may op
 ## The wake proxy
 
 The proxy forwards HTTP and WebSockets to an imp's HTTP port. It picks the imp by the Host header or
-by the port. On the proxy port, the first label of the Host header is the imp's name, as
-`<name>.imp.localhost` on the host or `<name>.<domain>` under an HTTPS domain. And each imp has a
-port of its own, by its slot, where every request goes to that imp. Without an HTTPS domain or
-per-imp names, the tailnet uses those ports, because MagicDNS has no wildcard names. impd refuses to
-start when its own ports fall in the per-imp range.
+by the port. On the proxy port, the first label of the Host header is the imp's host label, as
+`<label>.imp.localhost` on the host or `<label>.<domain>` under an HTTPS domain. An imp with no
+project has its name for a label, and an imp in a project has `<name>--<project>`. impd finds the
+imp whose label equals the one in the Host header, and never splits a label into a name and a
+project. A host that holds two imps with one label serves neither, and logs both at start. Each imp
+also has a port of its own, set by its slot, and every request on it goes to that imp. Without an
+HTTPS domain or per-imp names, the tailnet uses those ports, because MagicDNS has no wildcard names.
+impd refuses to start when its own ports fall in the per-imp range.
 
 For each request, the proxy asks the lifecycle for a running VM, which wakes a sleeping imp or boots
 a stopped one, and then sends the request to the guest's address from the host container. When a
@@ -32,15 +35,16 @@ so the proxy strips the dashboard's session cookie from every request it forward
 
 ## HTTPS on a domain
 
-With a domain of its own, impd serves every imp at `https://<name>.<domain>` on the tailnet. It gets
-one wildcard certificate for the domain by ACME's DNS challenge, renews it well before it expires,
-and points the domain's wildcard record at the host's tailnet address. The TLS listener binds the
-tailnet address and loopback only, so a port the container engine publishes to the internet never
-reaches it. It hands each request to the wake proxy, and accepts exactly `<name>.<domain>` for an
-imp and `<domain>`, or `IMP_API_HOST` when that is set, for impd's API, so the bare domain never
-reaches an imp. When impd renews the certificate, it starts a second listener beside the old one and
-lets the old listener's open connections finish, because Bun cannot change a running server's
-certificate. For the setup and the records, see the [HTTPS guide](../../guides/https.md).
+With a domain of its own, impd serves every imp at `https://<label>.<domain>` on the tailnet, where
+the label is the imp's name, or `<name>--<project>` for an imp in a project. It gets one wildcard
+certificate for the domain by ACME's DNS challenge, renews it well before it expires, and points the
+domain's wildcard record at the host's tailnet address. The TLS listener binds the tailnet address
+and loopback only, so a port the container engine publishes to the internet never reaches it. It
+hands each request to the wake proxy, and accepts exactly `<label>.<domain>` for an imp and
+`<domain>`, or `IMP_API_HOST` when that is set, for impd's API, so the bare domain never reaches an
+imp. When impd renews the certificate, it starts a second listener beside the old one and lets the
+old listener's open connections finish, because Bun cannot change a running server's certificate.
+For the setup and the records, see the [HTTPS guide](../../guides/https.md).
 
 A public imp is the one route from the internet, and the owner opts each imp in. A second pair of
 listeners, on every address, serves public imps only, behind credentials the owner sets per imp.
@@ -56,8 +60,10 @@ imp never moves to another host.
 As an opt-in, each imp becomes a Tailscale Service of its own, served by the container's tailscaled
 to the imp's own proxy port, so a request through the name wakes the imp as any other does and can
 never reach impd's API. impd owns only the services it tagged and marked with this host's ID, and
-never overwrites one it does not own. impd makes and removes the services in a pass after every
-create and destroy, and on a timer. A failure fails that name only, never the create.
+never overwrites one it does not own. A service is named by the prefix and the imp's host label, and
+an imp whose service name passes the 63 characters a tailnet allows, or ends in a hyphen, gets no
+service, which impd logs. impd makes and removes the services in a pass after every create and
+destroy, and on a timer. A failure fails that name only, never the create.
 
 ## The SSH gateway
 

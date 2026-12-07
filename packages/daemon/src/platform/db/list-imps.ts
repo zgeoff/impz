@@ -6,6 +6,7 @@ import type {
   PrincipalId,
   PublicAuth,
 } from '@impz/api';
+import { formatHostLabel } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
@@ -15,6 +16,7 @@ import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { ImpClashError } from './imp-clash-error';
 import { MOVE_TRANSITIONS } from './move-transitions';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { readImpsByLabel } from './read-imps-by-label';
 import { requireTransition } from './require-transition';
 import { SlotTakenError } from './slot-taken-error';
 import { toImpRecord } from './to-imp-record';
@@ -165,6 +167,16 @@ async function writeImpRow(
   onInserted?: FreeSlots['onInserted'],
 ): Promise<ImpRecord> {
   const now = Date.now();
+  const project = imp.project ?? null;
+
+  const [labelHolder] = await readImpsByLabel(db, formatHostLabel({ project, name: imp.name }));
+
+  if (labelHolder !== undefined) {
+    const isSameRef = labelHolder.project === project && labelHolder.name === imp.name;
+    const column = isSameRef ? 'name' : 'label';
+
+    throw new ImpClashError(column, labelHolder);
+  }
 
   const jailUid = await allocateJailUid(db);
 

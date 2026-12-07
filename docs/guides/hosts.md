@@ -138,8 +138,8 @@ token with no imp patterns on the target, since a receive takes in an image and 
 in four steps:
 
 1. The source marks the imp `sending` and counts its data.
-2. The target checks that it has no imp by that name and room for twice the data, then issues a
-   ticket.
+2. The target checks that it has no imp with the same host label and room for twice the data, then
+   issues a ticket.
 3. The source streams the image (when the target lacks it), each checkpoint and the disk. The target
    writes them to an imp of the same ID, marked `receiving`, and answers with a signed receipt of
    every file's sha256.
@@ -237,11 +237,11 @@ end, as at any sleep.
 
 ### URLs
 
-| URL                                    | After a move                                                                                                                              |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `http://<tailnet-host>:<20000 + slot>` | Ends. The imp has a new host and slot: `impz url` on the target. A warm move keeps the slot, so the port stays and only the host changes. |
-| `https://<name>.<domain>`              | Ends. It follows the target's domain, when the target has one.                                                                            |
-| `https://<name>.<tailnet>.ts.net`      | Comes back: the target takes the per-imp name after the commit.                                                                           |
+| URL                                        | After a move                                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `http://<tailnet-host>:<20000 + slot>`     | Ends. The imp has a new host and slot: `impz url` on the target. A warm move keeps the slot, so the port stays and only the host changes. |
+| `https://<label>.<domain>`                 | Ends. It follows the target's domain, when the target has one.                                                                            |
+| `https://<prefix><label>.<tailnet>.ts.net` | Comes back: the target takes the per-imp name after the commit.                                                                           |
 
 The source removes the per-imp name before it asks the target to commit, so the two hosts never both
 serve it. A failed removal does not stop the commit. The target's pass then finds the service still
@@ -298,9 +298,9 @@ A verified copy waits on the target until the source commits or aborts it.
 - Between two ZFS hosts the disk goes as `zfs send` streams; any other pair sends files
   ([ZFS](../architecture/storage/moves.md#zfs)). Either way the checkpoints get new IDs on the
   target.
-- Names are unique per host, not across hosts: two hosts can each have a `dev`. A move refuses a
-  name the target has, and a per-imp tailnet name on the tailnet is one host's: the second fails
-  with `exists and this host does not own it`.
+- A host holds one imp for each host label, and two hosts can each have a `dev`. A move refuses an
+  imp whose label the target holds, and a per-imp tailnet name on the tailnet is one host's: the
+  second fails with `exists and this host does not own it`.
 
 ### The ACL
 

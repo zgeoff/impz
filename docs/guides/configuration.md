@@ -171,13 +171,13 @@ passes restic those, never the rest of its environment.
 
 ### HTTPS
 
-With `IMP_DOMAIN` set, impd serves every imp at `https://<name>.<domain>` on the tailnet
+With `IMP_DOMAIN` set, impd serves every imp at `https://<label>.<domain>` on the tailnet
 ([HTTPS](./https.md)). Without it, impd ignores the rest of these, and refuses to start when
 `IMP_API_HOST` or `IMP_PUBLIC_IP` is set.
 
 | Variable                 | Default        | Meaning                                                                                                                                                                              |
 | ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `IMP_DOMAIN`             | none           | The domain: imps at `<name>.<domain>`, impd's API at `<domain>`.                                                                                                                     |
+| `IMP_DOMAIN`             | none           | The domain: imps at `<label>.<domain>`, impd's API at `<domain>`.                                                                                                                    |
 | `IMP_API_HOST`           | `IMP_DOMAIN`   | The host for impd's API and dashboard, one label below `IMP_DOMAIN`, such as `dash.<domain>` ([HTTPS](./https.md#the-api-on-its-own-host)). Unset, they answer on the domain itself. |
 | `IMP_DNS_PROVIDER`       | none           | `cloudflare`, or `challtestsrv` with `IMP_E2E=1` in tests. Needed with `IMP_DOMAIN`.                                                                                                 |
 | `IMP_DNS_API_TOKEN`      | none           | The provider's API token; a secret ([HTTPS](./https.md#set-it-up)). Cloudflare needs it or `IMP_DNS_API_TOKEN_FILE`.                                                                 |
@@ -333,7 +333,7 @@ test tailnet's auth-keys client, from `IMP_E2E_TAILSCALE_AUTHKEY` or else
 `dev.sh` passes impd settings from your machine through an allowlist. When they are set, it passes
 `IMP_IDLE_TIMEOUT_S`, `IMP_IDLE_CPU_PERCENT`, `IMP_RAM_BUDGET_MIB`, `IMP_MEMORY_SHRINK_AFTER_S`,
 `IMP_MEMORY_SWAP_IN_MIB_PER_S`, `IMP_BOOT_RESERVE_PERCENT`, `IMP_BOOT_TEMPLATES`,
-`IMP_WAKE_RESERVE_MIB`, `IMP_SLEEP_MIN_GUEST_UPTIME_MS`, `IMP_DEFAULT_VCPUS`,
+`IMP_WAKE_RESERVE_MIB`, `IMP_SLEEP_MIN_GUEST_UPTIME_MS`, `IMP_DEFAULT_IMAGE`, `IMP_DEFAULT_VCPUS`,
 `IMP_DEFAULT_MEMORY_MIB`, `IMP_DEFAULT_DISK_GIB`, `IMP_DISK_RESERVE_GIB`,
 `IMP_CHECKPOINT_MAX_COUNT`, `IMP_CHECKPOINT_MAX_BYTES`, `IMP_WATCHDOG_TIMEOUT_S`,
 `IMP_WATCHDOG_ACTION`, `IMP_TAILSCALE_HOSTNAME`, `IMP_TAILNET_IDENTITIES`, `IMP_TAILNET_NAMES`,

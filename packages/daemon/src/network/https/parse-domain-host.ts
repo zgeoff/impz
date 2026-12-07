@@ -1,9 +1,9 @@
-import { NameSchema } from '@impz/api';
+import { isHostLabel } from '../proxy/is-host-label';
 import { normalizeHost } from '../proxy/normalize-host';
 
 export type DomainRoute =
   | { readonly kind: 'api' }
-  | { readonly kind: 'imp'; readonly name: string };
+  | { readonly kind: 'imp'; readonly label: string };
 
 export interface DomainNames {
   readonly domain: string;
@@ -30,7 +30,6 @@ export function parseDomainHost(host: string | null, names: DomainNames): Domain
   }
 
   const label = hostname.slice(0, -(names.domain.length + 1));
-  const parsed = NameSchema.safeParse(label);
 
-  return parsed.success && !label.includes('.') ? { kind: 'imp', name: parsed.data } : null;
+  return isHostLabel(label) ? { kind: 'imp', label } : null;
 }

@@ -211,3 +211,105 @@ test.each([
     resolveNetworkName(view, parseSubnet('10.66.0.0/16'), { slot: 0, name, type: 'PTR' }),
   ).toBeNull();
 });
+
+test('it answers a member in a project at its host label, under the network and bare', () => {
+  const view = {
+    names: new Set(['lab']),
+    members: [
+      buildMockNetworkMember({ network: 'lab', name: 'web', slot: 0, guestIp: '10.66.0.2' }),
+      buildMockNetworkMember({
+        network: 'lab',
+        name: 'pr-142',
+        project: 'shop',
+        slot: 1,
+        guestIp: '10.66.0.6',
+      }),
+    ],
+  };
+
+  const subnet = parseSubnet('10.66.0.0/16');
+
+  const answers = [
+    'pr-142--shop.lab.internal',
+    'pr-142--shop',
+    'pr-142.lab.internal',
+    'pr-142',
+  ].map((name) => resolveNetworkName(view, subnet, { slot: 0, name, type: 'A' }));
+
+  expect(answers).toStrictEqual([
+    {
+      kind: 'records',
+      records: [{ type: 'A', name: 'pr-142--shop.lab.internal', ttl: 5, data: '10.66.0.6' }],
+    },
+    { kind: 'records', records: [{ type: 'A', name: 'pr-142--shop', ttl: 5, data: '10.66.0.6' }] },
+    { kind: 'nxdomain' },
+    null,
+  ]);
+});
+
+test('it points the address of a member in a project back to its host label', () => {
+  const view = {
+    names: new Set(['lab']),
+    members: [
+      buildMockNetworkMember({ network: 'lab', name: 'web', slot: 0, guestIp: '10.66.0.2' }),
+      buildMockNetworkMember({
+        network: 'lab',
+        name: 'pr-142',
+        project: 'shop',
+        slot: 1,
+        guestIp: '10.66.0.6',
+      }),
+    ],
+  };
+
+  const answer = resolveNetworkName(view, parseSubnet('10.66.0.0/16'), {
+    slot: 0,
+    name: '6.0.66.10.in-addr.arpa',
+    type: 'PTR',
+  });
+
+  expect(answer).toStrictEqual({
+    kind: 'records',
+    records: [
+      { type: 'PTR', name: '6.0.66.10.in-addr.arpa', ttl: 5, data: 'pr-142--shop.lab.internal' },
+    ],
+  });
+});
+
+test('it serves neither of two members of a network that share a host label', () => {
+  const view = {
+    names: new Set(['lab']),
+    members: [
+      buildMockNetworkMember({ network: 'lab', name: 'web', slot: 0, guestIp: '10.66.0.2' }),
+      buildMockNetworkMember({
+        network: 'lab',
+        name: 'forge',
+        project: 'yard',
+        slot: 1,
+        guestIp: '10.66.0.6',
+      }),
+      buildMockNetworkMember({
+        network: 'lab',
+        name: 'forge--yard',
+        slot: 2,
+        guestIp: '10.66.0.10',
+      }),
+    ],
+  };
+
+  const subnet = parseSubnet('10.66.0.0/16');
+
+  const answers = [
+    { name: 'forge--yard.lab.internal', type: 'A' },
+    { name: 'forge--yard', type: 'A' },
+    { name: '6.0.66.10.in-addr.arpa', type: 'PTR' },
+    { name: '10.0.66.10.in-addr.arpa', type: 'PTR' },
+  ].map((query) => resolveNetworkName(view, subnet, { slot: 0, ...query }));
+
+  expect(answers).toStrictEqual([
+    { kind: 'nxdomain' },
+    null,
+    { kind: 'nxdomain' },
+    { kind: 'nxdomain' },
+  ]);
+});

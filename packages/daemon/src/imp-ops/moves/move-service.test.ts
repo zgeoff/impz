@@ -1,7 +1,8 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, jest, onTestFinished, test } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { formatImpRef } from '@impz/api';
 import type { MoveState } from '@impz/api';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
@@ -250,6 +251,76 @@ test('it moves an imp with its owner and labels', async () => {
     project: null,
     labels: { tier: 'web' },
   });
+});
+
+test('it refuses to move an imp of a project to a host where another imp holds its host label, and writes no imp there', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.target.imps.createImp({
+    name: 'web--forge',
+    image: await ctx.target.images.resolveImage('ubuntu'),
+  });
+
+  await ctx.source.imps.createImp({
+    name: 'web',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    project: 'forge',
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'forge/web' });
+
+  const status = await ctx.runMove('forge/web');
+  const held = await listImps(ctx.target.db);
+
+  expect(status.error).toContain(
+    'this host has imp web--forge, which holds the host label of forge/web',
+  );
+
+  expect(held.map((imp) => imp.name)).toStrictEqual(['web--forge']);
+});
+
+test.each([
+  { project: 'Forge', name: 'pr-52' },
+  { project: 'fo', name: 'pr-52' },
+  { project: 'forge', name: 'pr' },
+  { project: 'forge', name: 'p--r' },
+])('it refuses a header that puts $name in project $project, and writes no imp', async (row) => {
+  const ctx = await setupTest({
+    hook: makeStubMoveStreamRewrite((frames) =>
+      frames.map((frame) => {
+        if (frame.type !== MOVE_FRAMES.header) {
+          return frame;
+        }
+
+        const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
+
+        return buildJsonMoveFrame(frame.type, {
+          ...header,
+          imp: { ...header.imp, name: row.name, project: row.project },
+        });
+      }),
+    ),
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.source.imps.createImp({
+    name: 'pr-52',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    project: 'forge',
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'forge/pr-52' });
+
+  const status = await ctx.runMove('forge/pr-52');
+  const held = await listImps(ctx.target.db);
+
+  expect(status.error).toContain("the stream's header is not valid");
+  expect(held).toStrictEqual([]);
 });
 
 test('it lands an imp from a header with no owner, project or labels with none of them', async () => {
@@ -1316,6 +1387,47 @@ test('it refuses a ticket for a name the target has', async () => {
   expect(ctx.targetApp.client.moves.receive({ name: 'taken', bytes: 1 })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
+});
+
+test('it keeps the retry session of a ticket when the timer of a refused stream fires', async () => {
+  const ctx = await setupTest();
+  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1 });
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const send = (part: number, body: Uint8Array) =>
+    ctx.target.moves.respond(
+      new Request(`${TARGET_URL}/move/receive`, {
+        method: 'POST',
+        headers: { ...buildTicketHeader(ticket.ticket), [MOVE_PART_HEADER]: String(part) },
+        body,
+      }),
+      SOURCE_PEER,
+    );
+
+  // a header frame whose JSON is not a header: refused, so the ticket is free again
+  const refusedHeader = new Uint8Array([MOVE_FRAMES.header, 0, 0, 0, 2, 123, 125]);
+
+  await send(0, refusedHeader);
+
+  await waitFor(async () => {
+    const tickets = await listMoveTickets(ctx.target.db);
+
+    expect(tickets.map((row) => row.stream_used_at)).toStrictEqual([null]);
+  });
+
+  // the retry opens a session and stays inside its first frame
+  await send(0, new Uint8Array([MOVE_FRAMES.header, 0, 0]));
+
+  jest.advanceTimersByTime(61_000);
+
+  const next = await send(1, new Uint8Array([0]));
+
+  expect(next.status).not.toBe(409);
 });
 
 test('it refuses a stream that starts past its ticket window', async () => {
@@ -2940,11 +3052,27 @@ test("it takes a stream whose header names its ticket's imp", async () => {
 });
 
 test.each([
-  ['a different name', 'other', 'not other'],
-  ['a case variant', 'Dev', 'not Dev'],
-  ['an empty name', '', 'not'],
-  ['a name with whitespace', 'dev ', 'not dev'],
-  ['a unicode look-alike', 'd\u0435v', 'not d\u0435v'],
+  ['a different name', 'other', '403 the ticket is for dev, not other'],
+  [
+    'a case variant',
+    'Dev',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
+  [
+    'an empty name',
+    '',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
+  [
+    'a name with whitespace',
+    'dev ',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
+  [
+    'a unicode look-alike',
+    'd\u0435v',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
 ])(
   "it refuses a stream whose header names %s for its ticket's imp",
   async (_kind, name, refusal) => {
@@ -2971,7 +3099,7 @@ test.each([
     const status = await ctx.runMove('dev');
     const staged = await listImps(ctx.target.db);
 
-    expect(status.error).toBe(`receive: the target answered 403 the ticket is for dev, ${refusal}`);
+    expect(status.error).toStartWith(`receive: the target answered ${refusal}`);
     expect(staged).toStrictEqual([]);
   },
 );
@@ -3667,7 +3795,7 @@ test('it refuses a commit for a name that became the API host after the stream l
 });
 
 test('it leaves a ticket unused when its name became the API host before the stream', async () => {
-  const used: (number | null)[] = [];
+  const refused: boolean[] = [];
 
   const ctx = await setupTest({
     hook: async (request, forward, hosts) => {
@@ -3685,9 +3813,15 @@ test('it leaves a ticket unused when its name became the API host before the str
       });
 
       const response = await forward();
-      const tickets = await listMoveTickets(hosts.target.db);
 
-      used.push(...tickets.map((ticket) => ticket.stream_used_at));
+      // the receiver claims the ticket for the stream, then gives the claim back on a refusal
+      await waitFor(async () => {
+        const tickets = await listMoveTickets(hosts.target.db);
+
+        expect(tickets.map((ticket) => ticket.stream_used_at)).toStrictEqual([null]);
+      });
+
+      refused.push(true);
 
       return response;
     },
@@ -3702,5 +3836,84 @@ test('it leaves a ticket unused when its name became the API host before the str
   const status = await ctx.runMove('dev');
 
   expect(status.error).toContain('imp name dev is taken');
-  expect(used).toStrictEqual([null]);
+  expect(refused).toStrictEqual([true]);
+});
+
+test('it leaves a ticket unused when its stream names another imp', async () => {
+  const refused: boolean[] = [];
+
+  const rewrite = makeStubMoveStreamRewrite((frames) =>
+    frames.map((frame) => {
+      if (frame.type !== MOVE_FRAMES.header) {
+        return frame;
+      }
+
+      const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
+
+      return buildJsonMoveFrame(frame.type, { ...header, imp: { ...header.imp, name: 'other' } });
+    }),
+  );
+
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      const response = await rewrite(request, forward);
+
+      if (request.headers.get(MOVE_PART_HEADER) === '0') {
+        await waitFor(async () => {
+          const tickets = await listMoveTickets(hosts.target.db);
+
+          expect(tickets.map((ticket) => ticket.stream_used_at)).toStrictEqual([null]);
+        });
+
+        refused.push(true);
+      }
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+
+  expect(status.error).toContain('the ticket is for dev, not other');
+  expect(refused).toStrictEqual([true]);
+});
+
+test('it moves an imp in a project whose bare name is the API host', async () => {
+  const ctx = await setupTest({
+    hook: (_request, forward, hosts) => {
+      Object.assign(hosts.target.config, {
+        https: {
+          domain: 'imp.example.com',
+          apiHost: 'forge.imp.example.com',
+          httpsPort: 443,
+          public: null,
+        },
+      });
+
+      return forward();
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.source.imps.createImp({
+    name: 'forge',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    project: 'yard',
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'yard/forge' });
+
+  const status = await ctx.runMove('yard/forge');
+  const held = await listImps(ctx.target.db);
+
+  expect(status.error).toBeNull();
+  expect(held.map((imp) => formatImpRef(imp))).toStrictEqual(['yard/forge']);
 });

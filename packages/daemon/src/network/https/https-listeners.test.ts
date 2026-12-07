@@ -3,11 +3,17 @@ import { connect } from 'node:tls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName, updateImpAddress, updateImpExposure } from '../../platform/db/list-imps';
+import {
+  readImpById,
+  readImpByName,
+  updateImpAddress,
+  updateImpExposure,
+} from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { createForwardedPeers } from '../proxy/forwarded-peers';
 import { startWakeProxy } from '../proxy/wake-proxy';
 import { buildCredentialHash, createPublicScope } from './build-credential-hash';
@@ -315,6 +321,37 @@ test('it redirects plain http on the domain to https on its port', async () => {
 
   expect(response.headers.get('location')).toBe(
     `https://box.imp.test:${String(ports.https)}/a/b?c=d`,
+  );
+});
+
+test('it redirects plain http on the host label of an imp in a project to https at that label', async () => {
+  const ctx = await setupTest();
+
+  const listeners = createHttpsListeners({
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: { kind: 'tailnet' },
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+  listeners.setAddresses(['127.0.0.1']);
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+
+  const ports = listeners.readPorts();
+
+  const response = await fetch(`http://127.0.0.1:${String(ports.http)}/`, {
+    headers: { host: 'pr-142--shop.imp.test' },
+    redirect: 'manual',
+  });
+
+  expect(response.headers.get('location')).toBe(
+    `https://pr-142--shop.imp.test:${String(ports.https)}/`,
   );
 });
 
@@ -729,6 +766,115 @@ test('it answers the bare domain on the public listener with the 404 for no imp'
   const body = await response.text();
 
   expect(body).toInclude('No public imp here.');
+});
+
+test.each([
+  {
+    host: 'pr-142--shop.imp.test',
+    status: 401,
+    challenge: 'Bearer realm="pr-142--shop", charset="UTF-8"',
+  },
+  { host: 'pr-142.imp.test', status: 404, challenge: null },
+])(
+  'it answers a public imp in a project on the public listener with $status for Host $host',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const listeners = createHttpsListeners({
+      proxy: ctx.proxy,
+      domain: 'imp.test',
+      apiHost: 'imp.test',
+      httpsPort: 0,
+      httpPort: 0,
+      scope: createPublicScope((label) => readPublicImp(ctx.db, label), createPublicLimits()),
+    });
+
+    ctx.stack.defer(() => listeners.stop());
+
+    const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+    await updateImpExposure(ctx.db, imp.id, {
+      auth: 'token',
+      user: null,
+      hash: buildCredentialHash('secret'),
+    });
+
+    listeners.setAddresses(['127.0.0.1']);
+
+    const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+    listeners.setCertificate(certificate);
+
+    const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
+      headers: { host: row.host },
+      tls: { rejectUnauthorized: false },
+    });
+
+    expect([response.status, response.headers.get('www-authenticate')]).toStrictEqual([
+      row.status,
+      row.challenge,
+    ]);
+  },
+);
+
+test.each([
+  {
+    host: 'pr-142--shop.imp.test',
+    states: { project: 'running', bare: 'sleeping' },
+  },
+  {
+    host: 'pr-142.imp.test',
+    states: { project: 'sleeping', bare: 'running' },
+  },
+])('it wakes only the imp that Host $host names, given its token', async (row) => {
+  const ctx = await setupTest();
+
+  const listeners = createHttpsListeners({
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: createPublicScope((label) => readPublicImp(ctx.db, label), createPublicLimits()),
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+
+  const projectImp = await seedProjectImp(ctx, {
+    name: 'pr-142',
+    project: 'shop',
+    isRunning: true,
+  });
+
+  const bareImp = await seedProjectImp(ctx, { name: 'pr-142', isRunning: true });
+
+  for (const imp of [projectImp, bareImp]) {
+    await updateImpExposure(ctx.db, imp.id, {
+      auth: 'token',
+      user: null,
+      hash: buildCredentialHash('secret-credential'),
+    });
+
+    await ctx.impd.imps.sleepImp({ kind: 'resolved', imp });
+  }
+
+  listeners.setAddresses(['127.0.0.1']);
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+
+  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
+    headers: { host: row.host, authorization: 'Bearer secret-credential' },
+    tls: { rejectUnauthorized: false },
+  });
+
+  await response.text();
+
+  const project = await readImpById(ctx.db, projectImp.id);
+  const bare = await readImpById(ctx.db, bareImp.id);
+
+  expect({ project: project?.state, bare: bare?.state }).toStrictEqual(row.states);
 });
 
 test('it answers plain http for a tailnet-only imp on the public listener with a 404', async () => {

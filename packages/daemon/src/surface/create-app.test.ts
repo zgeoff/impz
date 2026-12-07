@@ -24,6 +24,7 @@ import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-build
 import { createBuilderImage } from '../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloudflare-api';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
@@ -525,6 +526,31 @@ test('it reports the https URL when impd has a domain', async () => {
   const urls = await ctx.client.imps.url({ name: 'box' });
 
   expect(urls.https).toBe('https://box.imp.example.com');
+});
+
+test('it reports the URLs of an imp in a project on its host label', async () => {
+  updateEnv('IMP_DOMAIN', 'imp.example.com');
+  updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
+  updateEnv('IMP_DNS_API_TOKEN', 'unused');
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+  });
+
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+  const urls = await ctx.client.imps.url({ name: seeded.id });
+  const shown = await ctx.client.imps.get({ name: seeded.id });
+
+  expect([urls, shown.url]).toStrictEqual([
+    {
+      local: 'http://pr-142--shop.imp.localhost:7080',
+      https: 'https://pr-142--shop.imp.example.com',
+      public: null,
+      service: null,
+      tailnet: null,
+    },
+    'http://pr-142--shop.imp.localhost:7080',
+  ]);
 });
 
 test('it refuses an imp named like the API host’s first label', async () => {

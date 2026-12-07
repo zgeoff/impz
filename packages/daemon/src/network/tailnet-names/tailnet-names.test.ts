@@ -9,10 +9,13 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { createImp, readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
 import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { runSql } from '../../test-utils/platform/run-sql';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { createServiceServe } from './service-serve';
 import { createServicesApi } from './services-api';
 import { SERVICE_TAG, createTailnetNames } from './tailnet-names';
@@ -156,7 +159,8 @@ test('it gives a live name its https URL on the tailnet', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  const box = await ctx.client.imps.create({ name: 'box' });
 
   const names = createTailnetNames({
     ...ctx.namesDeps,
@@ -166,14 +170,15 @@ test('it gives a live name its https URL on the tailnet', async () => {
 
   await names.runSync();
 
-  expect(names.readUrl('box')).toBe('https://box.tail1234.ts.net');
+  expect(names.readUrl(box.id)).toBe('https://box.tail1234.ts.net');
 });
 
 test('it gives no URL while the tailnet suffix is unknown', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
+
+  const box = await ctx.client.imps.create({ name: 'box' });
 
   const names = createTailnetNames({
     ...ctx.namesDeps,
@@ -183,7 +188,7 @@ test('it gives no URL while the tailnet suffix is unknown', async () => {
 
   await names.runSync();
 
-  expect(names.readUrl('box')).toBeNull();
+  expect(names.readUrl(box.id)).toBeNull();
 });
 
 test('it counts each live name in its status', async () => {
@@ -271,14 +276,15 @@ test('it fails a name another owner holds, and gives it no URL', async () => {
     tags: [SERVICE_TAG],
   });
 
-  await ctx.client.imps.create({ name: 'box' });
+  const box = await ctx.client.imps.create({ name: 'box' });
+
   await ctx.client.imps.create({ name: 'web' });
 
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await names.runSync();
 
-  expect(names.readUrl('box')).toBeNull();
+  expect(names.readUrl(box.id)).toBeNull();
 
   expect(names.readStatus()).toStrictEqual({
     live: 0,
@@ -736,4 +742,123 @@ test('it shows no service URL before the name is live', async () => {
 
   expect(failure).toStartWith('WARNING impd.tailnet imp=box tailnet names: ENOENT');
   expect(urls.service).toBeNull();
+});
+
+test('it names the service of an imp in a project by its host label', async () => {
+  const ctx = await setupTest();
+  const pr = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    hostId: 'host-a',
+    readSuffix: () => Promise.resolve('tail1234.ts.net'),
+  });
+
+  await names.runSync();
+
+  expect(ctx.tailscaleApi.services.all().map((service) => service.name)).toStrictEqual([
+    'svc:pr-142--shop',
+  ]);
+
+  expect(names.readUrl(pr.id)).toBe('https://pr-142--shop.tail1234.ts.net');
+});
+
+test('it gives each of two imps of one name in different projects a service of its own', async () => {
+  const ctx = await setupTest();
+  const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+  const blog = await seedProjectImp(ctx, { name: 'pr-142', project: 'blog' });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    hostId: 'host-a',
+    readSuffix: () => Promise.resolve('tail1234.ts.net'),
+  });
+
+  await names.runSync();
+
+  expect([shop, blog].map((imp) => names.readUrl(imp.id))).toStrictEqual([
+    'https://pr-142--shop.tail1234.ts.net',
+    'https://pr-142--blog.tail1234.ts.net',
+  ]);
+
+  expect(ctx.tailscaleApi.services.all().map((service) => service.name)).toIncludeSameMembers([
+    'svc:pr-142--shop',
+    'svc:pr-142--blog',
+  ]);
+});
+
+test('it gives an imp whose service name passes the tailnet limit no service, and logs why', async () => {
+  const ctx = await setupTest();
+  const long = await seedProjectImp(ctx, { name: 'a'.repeat(31), project: 'b'.repeat(30) });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    config: { ...ctx.namesDeps.config, prefix: 'imp-' },
+    hostId: 'host-a',
+    readSuffix: () => Promise.resolve('tail1234.ts.net'),
+  });
+
+  await names.runSync();
+
+  expect(ctx.tailscaleApi.services.all()).toStrictEqual([]);
+  expect(names.readUrl(long.id)).toBeNull();
+
+  expect(ctx.logs.filter((line) => line.includes(' impd.tailnet '))).toStrictEqual([
+    expect.stringContaining('is longer than the 63 characters a tailnet allows'),
+  ]);
+});
+
+test('it gives no service to an imp whose host label a row that is moving in also holds', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('base');
+  const plain = await seedProjectImp(ctx, { name: 'forge--yard' });
+
+  const moving = await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'incoming',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      moveState: 'receiving',
+      slot: 3999,
+      ip: '10.66.15.158',
+    }),
+  );
+
+  // a row from before impd refused a shared label
+  await runSql(ctx.db, "UPDATE imps SET name = 'forge', project = 'yard' WHERE id = ?", [
+    moving.id,
+  ]);
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    hostId: 'host-a',
+    readSuffix: () => Promise.resolve('tail1234.ts.net'),
+  });
+
+  await names.runSync();
+
+  expect(ctx.tailscaleApi.services.all()).toStrictEqual([]);
+  expect(names.readUrl(plain.id)).toBeNull();
+  expect(names.readStatus().live).toBe(0);
+});
+
+test('it gives an imp whose service name would end in a hyphen no service, and logs why', async () => {
+  const ctx = await setupTest();
+  const imp = await seedProjectImp(ctx, { name: 'forge-' });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    hostId: 'host-a',
+    readSuffix: () => Promise.resolve('tail1234.ts.net'),
+  });
+
+  await names.runSync();
+
+  expect(ctx.tailscaleApi.services.all()).toStrictEqual([]);
+  expect(names.readUrl(imp.id)).toBeNull();
+
+  expect(ctx.logs.filter((line) => line.includes(' impd.tailnet '))).toStrictEqual([
+    expect.stringContaining('ends in a hyphen'),
+  ]);
 });

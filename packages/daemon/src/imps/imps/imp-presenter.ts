@@ -1,3 +1,4 @@
+import { formatHostLabel } from '@impz/api';
 import type { Imp } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listLeases } from '../../platform/db/list-leases';
@@ -36,8 +37,8 @@ export function createImpPresenter(
   context: ImpContext,
   readSilentSince: (id: string) => Date | null,
 ): ImpPresenter {
-  const buildLocalUrl = (name: string): string =>
-    `http://${name}.imp.localhost:${String(context.config.proxyPort)}`;
+  const buildLocalUrl = (imp: ImpRecord): string =>
+    `http://${formatHostLabel(imp)}.imp.localhost:${String(context.config.proxyPort)}`;
 
   const readApiImp = async (
     imp: ImpRecord,
@@ -57,7 +58,7 @@ export function createImpPresenter(
       slot: imp.slot,
       port: context.findAddress(imp.slot).tailnetPort,
       httpPort: imp.httpPort,
-      url: buildLocalUrl(imp.name),
+      url: buildLocalUrl(imp),
       createdAt: imp.createdAt,
       lastActiveAt: imp.lastActiveAt,
     };
@@ -199,9 +200,9 @@ export function createImpPresenter(
       );
     },
     readUrls: async (imp) => {
-      const local = buildLocalUrl(imp.name);
-      const https = buildHttpsUrl(imp.name, context.config.https);
-      const service = context.readServiceUrl(imp.name);
+      const local = buildLocalUrl(imp);
+      const https = buildHttpsUrl(imp, context.config.https);
+      const service = context.readServiceUrl(imp.id);
       const publicUrl = buildPublicUrl(imp, context.config.https);
 
       if (!context.config.tailscaleEnabled) {
@@ -225,14 +226,14 @@ export function createImpPresenter(
   };
 }
 
-function buildHttpsUrl(name: string, https: ImpHttpsConfig | null): string | null {
+function buildHttpsUrl(imp: ImpRecord, https: ImpHttpsConfig | null): string | null {
   if (https === null) {
     return null;
   }
 
   const port = https.httpsPort === 443 ? '' : `:${String(https.httpsPort)}`;
 
-  return `https://${name}.${https.domain}${port}`;
+  return `https://${formatHostLabel(imp)}.${https.domain}${port}`;
 }
 
 // Docker publishes the public listener as 443, so the URL has no port.
@@ -241,5 +242,5 @@ function buildPublicUrl(imp: ImpRecord, https: ImpHttpsConfig | null): string | 
     return null;
   }
 
-  return `https://${imp.name}.${https.domain}`;
+  return `https://${formatHostLabel(imp)}.${https.domain}`;
 }

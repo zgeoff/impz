@@ -3,7 +3,10 @@ import {
   GuestArchSchema,
   ImageSourceSchema,
   LabelsSchema,
+  NameSchema,
   PrincipalIdSchema,
+  ProjectNameSchema,
+  isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
@@ -25,7 +28,7 @@ const FilteredGrantSchema = z.object({ secret: z.string(), filter: GrantFilterSc
 const ManifestImpSchema = z
   .object({
     id: z.string(),
-    name: z.string(),
+    name: NameSchema,
     imageDigest: z.string(),
 
     // Optional, so a manifest from before it restores with the image's digest.
@@ -53,11 +56,15 @@ const ManifestImpSchema = z
 
     // a manifest from before owners restores an imp with none
     owner: PrincipalIdSchema.nullable().default(null),
-    project: z.string().nullable().default(null),
+    project: ProjectNameSchema.nullable().default(null),
     labels: LabelsSchema.default({}),
     networks: z.array(z.string()).readonly().default([]),
 
     checkpoints: z.array(ManifestCheckpointSchema).readonly(),
+  })
+  .refine((imp) => imp.project === null || isProjectImpName(imp.name), {
+    message: 'a name in a project is 3 or more characters with no doubled hyphen',
+    path: ['name'],
   })
   .readonly();
 

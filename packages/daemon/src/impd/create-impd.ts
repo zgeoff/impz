@@ -14,6 +14,7 @@ import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
+import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
 import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
 import { createDnsToken } from '../network/https/dns/dns-token';
@@ -143,6 +144,7 @@ async function startImpdParts(
   plan.db = boundaries.db === undefined ? db : null;
 
   await requireNoImpNamedLikeApiHost(db, config.https);
+  await warnSharedLabels(db);
 
   const kernelOops = boundaries.imps?.kernelOops ?? createKernelOopsWatch();
 
@@ -204,7 +206,7 @@ async function startImpdParts(
       broker,
       egress,
       ipv6: firewall.ipv6,
-      readServiceUrl: (name) => namesHolder.names?.readUrl(name) ?? null,
+      readServiceUrl: (impId) => namesHolder.names?.readUrl(impId) ?? null,
       readTailscale,
       triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     }),

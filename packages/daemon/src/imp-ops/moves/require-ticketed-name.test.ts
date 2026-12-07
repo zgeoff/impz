@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { MoveRequestError } from './move-request-error';
+import { MoveHeaderRefusedError } from './move-header-refused-error';
 import { requireTicketedName } from './require-ticketed-name';
 
 test('#requireTicketedName passes the exact name of the ticket’s imp', () => {
@@ -17,5 +17,5 @@ test.each([
 ])('#requireTicketedName refuses %s as forbidden', (_kind, headerName) => {
   expect(() => {
     requireTicketedName('dev', headerName);
-  }).toThrow(new MoveRequestError('FORBIDDEN', `the ticket is for dev, not ${headerName}`));
+  }).toThrow(new MoveHeaderRefusedError('FORBIDDEN', `the ticket is for dev, not ${headerName}`));
 });

@@ -23,7 +23,7 @@ import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
-import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
@@ -821,6 +821,67 @@ test('#restoreBackup rejects a restore over a namesake in the same project as CO
   });
 });
 
+test('#restoreBackup rejects a restore of a project imp whose host label an imp with no project holds, and restores nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const forge = await ctx.imps.createImp({ name: 'web', project: 'forge' });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.createImp({ name: 'web--forge' });
+
+  expect(backups.restoreBackup({ name: forge.id })).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { kind: 'imp', name: 'forge/web' },
+    message: expect.stringContaining('would share its host label web--forge with imp web--forge'),
+  });
+});
+
+test('#restoreBackup rejects a restore of a project imp --as a name too short for a project', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
+  await backups.runBackup();
+
+  expect(backups.restoreBackup({ name: 'forge/pr-52', as: 'ab' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+});
+
+test('#restoreBackup rejects a manifest that puts an imp in an invalid project, and restores nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const dev = await ctx.imps.createImp({ name: 'dev' });
+  const run = await backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const stored = readFileSync(manifestPath, 'utf8');
+
+  writeFileSync(manifestPath, stored.replaceAll(/"project":\s*null/gv, '"project":"Shop"'));
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  expect(backups.restoreBackup({ name: dev.id })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+});
+
 test('#restoreBackup grants a restored project imp its secrets, and its namesake none', async () => {
   const ctx = await setupTest();
 
@@ -1009,6 +1070,56 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
   ]);
 
   expect(readFileSync(buildImpPaths(fresh.dataDir, freshDev.id).disk, 'utf8')).toBe('now');
+});
+
+test('#restoreBackup refuses a restore of all imps whose entries share a host label, and writes none of them', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const inYard = await ctx.imps.createImp({ name: 'one' });
+
+  await ctx.imps.createImp({ name: 'forge--yard' });
+
+  // a row from before impd refused a shared label
+  await runSql(ctx.db, "UPDATE imps SET name = 'forge', project = 'yard' WHERE id = ?", [
+    inYard.id,
+  ]);
+
+  await backups.runBackup();
+
+  const fresh = await startTestImpd(ctx.stack);
+
+  const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
+    dataDir: fresh.dataDir,
+    backup: buildMockBackupConfig(),
+    db: fresh.db,
+    imps: fresh.imps,
+    grants: fresh.broker,
+    tokens: fresh.tokens,
+    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    storage: fresh.storage,
+    images: fresh.images,
+    storageGate: fresh.storageGate,
+    diskBudget: fresh.diskBudget,
+    restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
+    now: () => new Date(ctx.now()),
+    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
+  });
+
+  expect(freshBackups.restoreBackup({ all: true })).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: expect.stringContaining('would share its host label forge--yard with imp'),
+  });
+
+  const left = await listImps(fresh.db);
+
+  expect(left).toStrictEqual([]);
 });
 
 test('#restoreBackup refuses a reserved name before it restores any imp of a bulk restore', async () => {

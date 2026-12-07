@@ -1,3 +1,4 @@
+import { formatHostLabel, formatImpRef } from '@impz/api';
 import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
@@ -7,7 +8,11 @@ import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { MOVING_RETRY_AFTER_S } from '../../platform/errors/build-not-found-error';
+import { readImpByLabel } from '../../platform/db/read-imp-by-label';
+import {
+  MOVING_RETRY_AFTER_S,
+  buildNotFoundError,
+} from '../../platform/errors/build-not-found-error';
 import { isImpdError } from '../../platform/errors/impd-error';
 import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
 import { sendOrClose } from '../../platform/http/send-or-close';
@@ -68,7 +73,14 @@ interface PublicRequest {
 }
 
 export type ProxyRoute =
-  | { readonly kind: 'imp'; readonly name: string; readonly public?: PublicRequest }
+  | {
+      readonly kind: 'imp';
+      readonly label: string;
+
+      // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
+      readonly authorized?: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
+      readonly public?: PublicRequest;
+    }
   | { readonly kind: 'api' }
   | { readonly kind: 'none'; readonly hint: string }
   | { readonly kind: 'unauthorized'; readonly challenge: string }
@@ -200,14 +212,23 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       });
     }
 
-    const name = route.name;
+    const name = route.label;
     const publicRequest = route.public ?? null;
     const releaseRoute = publicRequest?.release ?? (() => {});
     const opened: { release: () => void } = { release: releaseRoute };
     let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
 
     try {
-      running = await deps.imps.requireRunning({ kind: 'name', name }, (imp) => {
+      const looked =
+        route.authorized === undefined ? await readImpByLabel(deps.db, name) : undefined;
+
+      const found = route.authorized ?? looked;
+
+      if (found === undefined) {
+        throw buildNotFoundError('imp', name);
+      }
+
+      running = await deps.imps.requireRunning({ kind: 'resolved', imp: found }, (imp) => {
         const releaseTracker = deps.imps.tracker.open(imp.id, 'proxy');
 
         opened.release = () => {
@@ -435,9 +456,9 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
   const main = startListener({
     port: ports.proxy,
     route: (request) => {
-      const name = parseHostName(request.headers.get('host'));
+      const label = parseHostName(request.headers.get('host'));
 
-      return name === null ? { kind: 'none', hint } : { kind: 'imp', name };
+      return label === null ? { kind: 'none', hint } : { kind: 'imp', label };
     },
   });
 
@@ -474,7 +495,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         const port = ports.slot(imp.slot);
 
         try {
-          const route: ProxyRoute = { kind: 'imp', name: imp.name };
+          const route: ProxyRoute = { kind: 'imp', label: formatHostLabel(imp) };
 
           listeners.set(imp.id, {
             slot: imp.slot,
@@ -488,7 +509,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
 
             getImpdLogger('proxy').warning('cannot listen on :{port} for {name}: {error}', {
               port: String(port),
-              name: imp.name,
+              name: formatImpRef(imp),
               error: String(error),
             });
           }

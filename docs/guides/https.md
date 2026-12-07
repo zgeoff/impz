@@ -4,7 +4,7 @@ To put an imp host's imps on a domain you own, follow [Set it up](#set-it-up), t
 [Public imps](#public-imps) to put an imp on the internet. Each "How it works" section explains the
 part above it, for when it fails or you change it.
 
-With `IMP_DOMAIN=imp.example.com`, every imp is at `https://<name>.imp.example.com`, and impd's own
+With `IMP_DOMAIN=imp.example.com`, every imp is at `https://<label>.imp.example.com`, and impd's own
 API is at `https://imp.example.com`. Both answer on the tailnet only, except the imps you make
 [public](#public-imps). impd gets one wildcard certificate from Let's Encrypt with the ACME DNS-01
 challenge, renews it, and keeps the DNS records pointed at the host's tailnet IP. Without
@@ -138,10 +138,11 @@ when it changes. When a check fails, impd leaves them where they are and cuts no
 
 - **443** terminates TLS and hands the request to the
   [wake proxy](../architecture/network/ingress.md#the-wake-proxy). The Host header must be exactly
-  `<name>.<domain>` for an imp, or exactly `<domain>` for the API. Anything else, such as
-  `a.b.<domain>`, gets a 404. The bare domain therefore never reaches an imp named after its first
-  label. The upstream request carries `x-forwarded-proto: https`. By default the dashboard's session
-  cookie goes to the API on the bare domain, and never to an imp.
+  `<label>.<domain>` for an imp, or exactly `<domain>` for the API. An imp's label is its name, or
+  `<name>--<project>` for an imp in a project. Anything else, such as `a.b.<domain>`, gets a 404.
+  The bare domain therefore never reaches an imp named after its first label. The upstream request
+  carries `x-forwarded-proto: https`. By default the dashboard's session cookie goes to the API on
+  the bare domain, and never to an imp.
 - With `IMP_API_HOST` set, the Host header for the API is exactly that host, and the bare domain
   gets a 404.
 - **80** answers `308` with the same path on `https://`, for hosts under the domain only. It never
@@ -179,7 +180,7 @@ IMP_API_HOST=dash.imp.example.com
 ```
 
 impd then serves the API and the dashboard at `https://dash.imp.example.com`, and imps stay at
-`https://<name>.imp.example.com`. Any other value is a start error, because only a host one label
+`https://<label>.imp.example.com`. Any other value is a start error, because only a host one label
 below the domain is under the wildcard certificate.
 
 - impd sets the `dash.imp.example.com` and `*.imp.example.com` records, and never writes or reads
@@ -197,8 +198,9 @@ below the domain is under the wildcard certificate.
 
 ## Public imps
 
-`impz expose <name>` serves one imp to the internet at `https://<name>.imp.example.com`. Every other
-imp stays tailnet-only, and impd's API never answers on the internet.
+`impz expose <imp>` serves one imp to the internet at `https://<label>.imp.example.com`, where the
+label is the imp's name, or `<name>--<project>` for an imp in a project. Every other imp stays
+tailnet-only, and impd's API never answers on the internet.
 
 ```sh
 impz expose web                  # a bearer token, the default
@@ -269,7 +271,7 @@ auth, and the name is in DNS. Expose only what you would put on the internet you
   Host it routed by, and `https`.
 - **HTTP/1.1 only.** The listeners do not offer HTTP/2: `curl --http2` gets HTTP/1.1, because the
   server agrees on no ALPN protocol.
-- **Records.** Each public imp gets its own A record, `<name>.imp.example.com`, at `IMP_PUBLIC_IP`,
+- **Records.** Each public imp gets its own A record, `<label>.imp.example.com`, at `IMP_PUBLIC_IP`,
   with the comment `impd public imps of imp.example.com`. A name of its own wins over the tailnet
   wildcard, so everyone resolves it to the public IP: tailnet members then reach the imp through the
   public listener, with the same auth. impd sets the record on an expose, removes it on an unexpose

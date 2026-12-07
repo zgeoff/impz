@@ -30,9 +30,9 @@ export type ListenerScope =
   | {
       readonly kind: 'public';
 
-      readonly routeImp: (name: string, request: Request) => Promise<ProxyRoute | null>;
+      readonly routeImp: (label: string, request: Request) => Promise<ProxyRoute | null>;
 
-      readonly probePublic: (name: string) => Promise<boolean>;
+      readonly probePublic: (label: string) => Promise<boolean>;
     };
 
 interface HttpsListenersOptions {
@@ -77,7 +77,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
       return parsed.kind === 'api' ? { kind: 'api' } : parsed;
     }
 
-    const route = parsed.kind === 'imp' ? await scope.routeImp(parsed.name, request) : null;
+    const route = parsed.kind === 'imp' ? await scope.routeImp(parsed.label, request) : null;
 
     return route ?? { kind: 'none', hint };
   };
@@ -89,7 +89,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
       return Promise.resolve(parsed !== null);
     }
 
-    return parsed.kind === 'imp' ? scope.probePublic(parsed.name) : Promise.resolve(false);
+    return parsed.kind === 'imp' ? scope.probePublic(parsed.label) : Promise.resolve(false);
   };
 
   const tryBind = (
@@ -220,7 +220,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
   };
 }
 
-// the target is built from the parsed name, never from the raw Host header
+// the target is built from the parsed label, never from the raw Host header
 function buildRedirect(
   request: Request,
   names: DomainNames,
@@ -246,5 +246,5 @@ function buildRedirect(
 }
 
 function buildHostname(route: DomainRoute, names: DomainNames): string {
-  return route.kind === 'api' ? names.apiHost : `${route.name}.${names.domain}`;
+  return route.kind === 'api' ? names.apiHost : `${route.label}.${names.domain}`;
 }

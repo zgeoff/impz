@@ -5,6 +5,8 @@ import { buildMockStoredPublicAuth } from './build-mock-stored-public-auth';
 export function buildMockPublicImp(overrides: Partial<PublicImp> = {}): PublicImp {
   return {
     id: faker.string.uuid(),
+    project: null,
+    name: 'web',
     state: 'running',
     stored: buildMockStoredPublicAuth(),
     ...overrides,

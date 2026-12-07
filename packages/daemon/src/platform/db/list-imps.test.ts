@@ -1045,3 +1045,44 @@ test.each([
 
   expect(kept?.moveState).toBe(imp.moveState);
 });
+
+test.each([
+  { first: { name: 'pr--shop', project: null }, second: { name: 'pr', project: 'shop' } },
+  { first: { name: 'pr', project: 'shop' }, second: { name: 'pr--shop', project: null } },
+])(
+  '#createImp rejects $second.name in project $second.project as a clash on its host label with $first.name',
+  async (row) => {
+    const ctx = await createTestDatabase();
+    const image = await createImage(ctx.db, buildMockNewImage());
+
+    const base = { imageName: image.name, imageArtifactId: image.id };
+
+    await createImp(ctx.db, buildMockNewImp({ ...base, ...row.first, slot: 0 }));
+
+    expect(
+      createImp(ctx.db, buildMockNewImp({ ...base, ...row.second, slot: 1, ip: '10.66.0.3' })),
+    ).rejects.toMatchObject({
+      name: 'ImpClashError',
+      column: 'label',
+      holder: { name: row.first.name, project: row.first.project },
+    });
+  },
+);
+
+test('#createImp writes no row for an imp whose host label is taken', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const base = { imageName: image.name, imageArtifactId: image.id };
+
+  await createImp(ctx.db, buildMockNewImp({ ...base, name: 'pr--shop', slot: 0 }));
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ ...base, name: 'pr', project: 'shop', slot: 1, ip: '10.66.0.3' }),
+  ).catch(() => null);
+
+  const imps = await listImps(ctx.db);
+
+  expect(imps.map((imp) => imp.name)).toStrictEqual(['pr--shop']);
+});

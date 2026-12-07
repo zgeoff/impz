@@ -1,6 +1,8 @@
-import { NameSchema } from '@impz/api';
+import { isHostLabel } from './is-host-label';
 import { normalizeHost } from './normalize-host';
 
+// The host label of the request's first label; the imp it names is found by equality, never by
+// splitting the label.
 export function parseHostName(host: string | null): string | null {
   const hostname = normalizeHost(host);
 
@@ -14,7 +16,7 @@ export function parseHostName(host: string | null): string | null {
     return null;
   }
 
-  const parsed = NameSchema.safeParse(labels[0]);
+  const label = labels[0] ?? '';
 
-  return parsed.success ? parsed.data : null;
+  return isHostLabel(label) ? label : null;
 }

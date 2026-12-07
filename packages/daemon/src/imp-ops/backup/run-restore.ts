@@ -1,6 +1,6 @@
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { formatImpRef, parseImpRef } from '@impz/api';
+import { parseImpRef } from '@impz/api';
 import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { P, match } from 'ts-pattern';
@@ -13,7 +13,6 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { openDatabase } from '../../platform/db/open-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
-  buildConflictError,
   buildNotBackedUpError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
@@ -38,6 +37,7 @@ import type { BackupManifest, ManifestImage, ManifestImp } from './backup-manife
 import { createRestoredAccess } from './create-restored-access';
 import { pickRestoreStep } from './pick-restore-step';
 import type { ManifestExcluded, RestoreStep, SnapshotView } from './pick-restore-step';
+import { requireRestorableName } from './require-restorable-name';
 import type { Restic, ResticSnapshot } from './restic';
 
 export interface RestoreInput {
@@ -128,21 +128,18 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     });
   }
 
+  // each entry counts the entries before it, so two that share a host label fail here, before
+  // anything is written, and not at the second insert
+  const claimed: Pick<ImpRecord, 'project' | 'name'>[] = [...present];
+
   for (const imp of chosen) {
     const name = input.as ?? imp.name;
 
-    deps.imps.requireFreeName(name);
+    deps.imps.requireFreeName(name, imp.project);
 
-    // a name is taken only in the project the imp is restored into
-    if (present.some((held) => held.name === name && held.project === imp.project)) {
-      const taken = formatImpRef({ project: imp.project, name });
+    requireRestorableName(claimed, imp, name);
 
-      throw buildConflictError(
-        'imp',
-        taken,
-        `an imp named ${taken} exists; restore it --as another name`,
-      );
-    }
+    claimed.push({ project: imp.project, name });
   }
 
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
@@ -287,7 +284,17 @@ async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<B
 
   const manifestText = await deps.restic.dump(point.id, join(base, BACKUP_TREE.manifest));
 
-  return BackupManifestSchema.parse(JSON.parse(manifestText));
+  const manifest = BackupManifestSchema.safeParse(JSON.parse(manifestText));
+
+  if (!manifest.success) {
+    throw new ImpdError('BAD_REQUEST', {
+      message: `the backup's manifest is not valid: ${manifest.error.issues
+        .map((issue) => `${issue.path.join('.')} ${issue.message}`)
+        .join('; ')}`,
+    });
+  }
+
+  return manifest.data;
 }
 
 interface StepQuery {

@@ -8,7 +8,7 @@ import type {
   WarmHost,
   WarmMove,
 } from '@impz/api';
-import { formatImpRef, parseImpRef } from '@impz/api';
+import { formatHostLabel, formatImpRef, parseImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type * as z from 'zod';
 import type { ImageService } from '../../imps/images/image-service';
@@ -18,6 +18,7 @@ import { listImps, updateImpCommitted } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
 import {
   claimMoveTicketStream,
   createMoveTicketInFreeSlot,
@@ -52,6 +53,7 @@ import { COMMIT_WINDOW_MS } from './commit-window-ms';
 import { PART_WAIT_MS, createPartPipe } from './create-part-pipe';
 import type { PartPipe } from './create-part-pipe';
 import { MOVE_FINISH_HEADER, MOVE_PART_HEADER } from './move-header';
+import { MoveHeaderRefusedError } from './move-header-refused-error';
 import { MoveRequestError } from './move-request-error';
 import { readMoveStream } from './read-move-stream';
 import { collectWarmMismatches } from './read-warm-host';
@@ -192,9 +194,13 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         .with({ imp: row.name })
         .warning('the move stream failed: {error}', { error: failure.message });
 
-      pipe.fail(failure);
+      // A refused header wrote nothing: the claim goes back, and the slot stays held, so a
+      // corrected stream can use the same ticket. The ticket is free before the client hears.
+      await (error instanceof MoveHeaderRefusedError
+        ? updateMoveTicket(deps.db, row.id, { stream_used_at: null })
+        : updateMoveTicket(deps.db, row.id, { slot: null }));
 
-      await updateMoveTicket(deps.db, row.id, { slot: null });
+      pipe.fail(failure);
 
       return { error: failure };
     }
@@ -205,9 +211,8 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       throw new MoveRequestError('GONE', 'the move ticket expired before its stream started');
     }
 
-    // an old ticket must stay unused when its name has since become the API host's
-    deps.imps.requireFreeName(row.name);
-
+    // The ticket holds no project, so the header's check of the host label (the API host's too)
+    // runs once the stream starts; a header it rejects leaves the ticket unused again.
     const isClaimed = await claimMoveTicketStream(deps.db, row.id, deps.now());
 
     if (!isClaimed) {
@@ -219,16 +224,18 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     const session: ReceiveSession = { pipe, nextPart: 0, lastPartAt: deps.now(), result };
 
     sessions.set(row.id, session);
-    void removeSessionLater(row.id, result);
+    void removeSessionLater(row.id, session);
 
     return session;
   };
 
-  const removeSessionLater = async (id: string, result: Promise<StreamOutcome>): Promise<void> => {
-    await result;
+  const removeSessionLater = async (id: string, session: ReceiveSession): Promise<void> => {
+    await session.result;
 
     setTimeout(() => {
-      sessions.delete(id);
+      if (sessions.get(id) === session) {
+        sessions.delete(id);
+      }
     }, PART_WAIT_MS).unref();
   };
 
@@ -324,7 +331,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       }
 
       // the setting may have turned on since the stream landed
-      deps.imps.requireFreeName(row.name);
+      deps.imps.requireFreeName(row.name, imp.project);
 
       await writeCommit(imp, row);
 
@@ -369,13 +376,16 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
   return {
     issueTicket: async (name, project, bytes, warm) => {
-      deps.imps.requireFreeName(name);
+      deps.imps.requireFreeName(name, project);
 
-      const taken = await readImpByRef(deps.db, { kind: 'name', project, name });
+      const [taken] = await readImpsByLabel(deps.db, formatHostLabel({ project, name }));
 
       if (taken !== undefined) {
         throw new ImpdError('CONFLICT', {
-          message: `this host has an imp named ${formatImpRef({ project, name })}`,
+          message:
+            formatImpRef(taken) === formatImpRef({ project, name })
+              ? `this host has an imp named ${formatImpRef(taken)}`
+              : `this host has imp ${formatImpRef(taken)}, which holds the host label of ${formatImpRef({ project, name })}`,
           data: { kind: 'imp' as const, name },
         });
       }

@@ -96,7 +96,7 @@ export interface ImpCommands {
   readonly createImp: (input: CreateImpInput) => Promise<Imp>;
 
   // refuses a name that clashes with the API host, before anything is written
-  readonly requireFreeName: (name: string) => void;
+  readonly requireFreeName: (name: string, project?: string | null) => void;
   readonly listImps: () => Promise<Imp[]>;
   readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
@@ -197,14 +197,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   };
 
   return {
-    requireFreeName: (name) => {
-      requireFreeName(context.config.https, name);
+    requireFreeName: (name, project) => {
+      requireFreeName(context.config.https, name, project);
     },
     createImp: async (input) => {
       const received = performance.now();
       const image = input.image;
 
-      requireFreeName(context.config.https, input.name);
+      requireFreeName(context.config.https, input.name, input.project ?? null);
       requireGuestArch(`image ${image.name}`, image.arch, context.config.guestArch);
 
       if (input.policy !== undefined) {

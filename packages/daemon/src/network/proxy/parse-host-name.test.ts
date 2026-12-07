@@ -6,6 +6,8 @@ test.each([
   ['dev.imp.localhost', 'dev'],
   ['Web-1.example.com.', 'web-1'],
   ['api.imp.tail1234.ts.net:7080', 'api'],
+  ['pr-142--shop.imp.example.com', 'pr-142--shop'],
+  ['9lives.example.com', '9lives'],
 ])('it takes the imp name from the first label of %s', (host, expected) => {
   expect(parseHostName(host)).toBe(expected);
 });
@@ -15,7 +17,8 @@ test.each([
   ['imp', 'a single label'],
   ['10.66.0.2:8080', 'an IPv4 address'],
   ['[::1]:7080', 'an IPv6 address'],
-  ['9lives.example.com', 'a label that is no imp name'],
+  ['web_1.example.com', 'a label with an underscore'],
+  [`${'a'.repeat(64)}.example.com`, 'a label of 64 characters'],
 ])('it gives null for %s, %s', (host) => {
   expect(parseHostName(host)).toBeNull();
 });

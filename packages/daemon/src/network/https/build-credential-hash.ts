@@ -11,14 +11,14 @@ export function buildCredentialHash(credential: string): string {
 }
 
 export function createPublicScope(
-  findPublicImp: (name: string) => Promise<PublicImp | undefined>,
+  findPublicImp: (label: string) => Promise<PublicImp | undefined>,
   limits: PublicLimits,
 ): ListenerScope {
   return {
     kind: 'public',
     routeImp: createPublicRoute(findPublicImp, limits),
-    probePublic: async (name) => {
-      const found = await findPublicImp(name);
+    probePublic: async (label) => {
+      const found = await findPublicImp(label);
 
       return found !== undefined;
     },
@@ -27,11 +27,11 @@ export function createPublicScope(
 
 /* @internal */
 export function createPublicRoute(
-  findPublicImp: (name: string) => Promise<PublicImp | undefined>,
+  findPublicImp: (label: string) => Promise<PublicImp | undefined>,
   limits: PublicLimits,
-): (name: string, request: Request) => Promise<ProxyRoute | null> {
-  return async (name, request) => {
-    const found = await findPublicImp(name);
+): (label: string, request: Request) => Promise<ProxyRoute | null> {
+  return async (label, request) => {
+    const found = await findPublicImp(label);
 
     if (found === undefined) {
       return null;
@@ -40,7 +40,7 @@ export function createPublicRoute(
     const stored = found.stored;
     const authorization = request.headers.get('authorization');
     const scheme = stored.auth === 'token' ? 'Bearer' : 'Basic';
-    const challenge = `${scheme} realm="${name}", charset="UTF-8"`;
+    const challenge = `${scheme} realm="${label}", charset="UTF-8"`;
 
     // No credential at all is a browser before its password prompt: it
     // always gets the challenge, and counts against no limit, so a stranger
@@ -74,7 +74,8 @@ export function createPublicRoute(
 
     return {
       kind: 'imp',
-      name,
+      label,
+      authorized: { id: found.id, project: found.project, name: found.name },
       public: { dropAuthorization: stored.auth !== 'none', release },
     };
   };

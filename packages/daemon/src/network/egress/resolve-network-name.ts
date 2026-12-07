@@ -1,3 +1,4 @@
+import { formatHostLabel } from '@impz/api';
 import { parseIpv4 } from '../../host-net/net/derive-slot-address';
 import type { Subnet } from '../../host-net/net/derive-slot-address';
 import type { NetworkMember } from '../../platform/db/list-networks';
@@ -35,7 +36,7 @@ export function resolveNetworkName(
     view.members.filter((member) => member.slot === query.slot).map((member) => member.network),
   );
 
-  const peers = view.members.filter((member) => networks.has(member.network));
+  const peers = readServedMembers(view.members.filter((member) => networks.has(member.network)));
   const labels = query.name.split('.');
 
   if (labels.at(-1) === INTERNAL && view.names.has(labels.at(-2) ?? '')) {
@@ -43,7 +44,7 @@ export function resolveNetworkName(
 
     const peer =
       labels.length === 3
-        ? peers.find((each) => each.name === imp && each.network === network)
+        ? peers.find((each) => formatHostLabel(each) === imp && each.network === network)
         : undefined;
 
     return peer === undefined ? NXDOMAIN : buildAddressAnswer(query, peer.guestIp);
@@ -57,9 +58,20 @@ export function resolveNetworkName(
 
   const peer = query.name.includes('.')
     ? undefined
-    : peers.find((each) => each.name === query.name);
+    : peers.find((each) => formatHostLabel(each) === query.name);
 
   return peer === undefined ? null : buildAddressAnswer(query, peer.guestIp);
+}
+
+// A member whose label another member of its network holds is served at neither: a row from before
+// impd refused a shared label would otherwise answer for the first match, and the PTR would point
+// at a name that resolves to another imp.
+function readServedMembers(members: readonly NetworkMember[]): NetworkMember[] {
+  const holders = Map.groupBy(members, (member) => `${member.network}/${formatHostLabel(member)}`);
+
+  return members.filter(
+    (member) => holders.get(`${member.network}/${formatHostLabel(member)}`)?.length === 1,
+  );
 }
 
 // short, so a join or a leave shows in a guest's cache soon after
@@ -120,7 +132,7 @@ function buildPointerAnswer(
           type: 'PTR',
           name: query.name,
           ttl: LOCAL_TTL_S,
-          data: `${peer.name}.${peer.network}.${INTERNAL}`,
+          data: `${formatHostLabel(peer)}.${peer.network}.${INTERNAL}`,
         }))
       : [];
 

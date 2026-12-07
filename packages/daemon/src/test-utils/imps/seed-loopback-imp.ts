@@ -4,7 +4,7 @@ import type {
 } from '@impz/testing/stand-in/build-imps-with-resolved-images';
 import invariant from 'tiny-invariant';
 import type { Imps } from '../../imps/imps/imp-service';
-import { readImpByName, updateImpAddress } from '../../platform/db/list-imps';
+import { readImpById, updateImpAddress } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 
@@ -21,7 +21,7 @@ export async function seedLoopbackImp(
 
   await updateImpAddress(deps.db, imp.id, '127.0.0.1');
 
-  const seeded = await readImpByName(deps.db, imp.name);
+  const seeded = await readImpById(deps.db, imp.id);
 
   invariant(seeded !== undefined);
 

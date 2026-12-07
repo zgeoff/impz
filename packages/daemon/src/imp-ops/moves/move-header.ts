@@ -5,9 +5,12 @@ import {
   ImageSourceSchema,
   LabelsSchema,
   LeaseLabelSchema,
+  NameSchema,
   PrincipalIdSchema,
+  ProjectNameSchema,
   SystemDriveSchema,
   WarmMoveSchema,
+  isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
 import { GuestLinkSchema } from '../../platform/db/guest-link-schema';
@@ -57,7 +60,7 @@ const ImpSchema = z
   .object({
     // The id names the target's datasets and paths, so only a UUID passes.
     id: z.uuid(),
-    name: z.string(),
+    name: NameSchema,
 
     // Optional, so a source that predates it lands the imp with the image's digest.
     clonedDigest: z.string().optional(),
@@ -79,12 +82,19 @@ const ImpSchema = z
 
     // Optional, so a source that predates owners lands the imp with none.
     owner: PrincipalIdSchema.nullable().optional(),
-    project: z.string().nullable().optional(),
+    project: ProjectNameSchema.nullable().optional(),
     labels: LabelsSchema.optional(),
 
     coldBoots: z.array(MovedBootSchema).max(4).readonly().default([]),
     leases: z.array(MovedLeaseSchema).max(MAX_MOVED_LEASES).readonly().optional(),
   })
+  .refine(
+    (imp) => imp.project === undefined || imp.project === null || isProjectImpName(imp.name),
+    {
+      message: 'a name in a project is 3 or more characters with no doubled hyphen',
+      path: ['name'],
+    },
+  )
   .readonly();
 
 const StreamStepSchema = z

@@ -1,0 +1,57 @@
+import { expect, test } from 'bun:test';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { updateImpExposure } from './list-imps';
+import { listPublicImpNames, readPublicImp } from './read-public-imp';
+
+test('#listPublicImpNames lists the host label of a public imp in a project', async () => {
+  const ctx = await createTestDatabase();
+  const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await seedProjectImp(ctx, { name: 'pr-143', project: 'shop' });
+  await updateImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
+
+  const names = await listPublicImpNames(ctx.db);
+
+  expect(names).toStrictEqual(['pr-142--shop']);
+});
+
+test('#listPublicImpNames lists no label once its imp stops being public', async () => {
+  const ctx = await createTestDatabase();
+  const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
+  await updateImpExposure(ctx.db, shop.id, null);
+
+  const names = await listPublicImpNames(ctx.db);
+
+  expect(names).toStrictEqual([]);
+});
+
+test('#readPublicImp reads a public imp in a project at its host label', async () => {
+  const ctx = await createTestDatabase();
+  const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
+
+  const read = await readPublicImp(ctx.db, 'pr-142--shop');
+
+  expect(read).toStrictEqual({
+    id: shop.id,
+    project: 'shop',
+    name: 'pr-142',
+    state: 'creating',
+    stored: { auth: 'none', user: null, hash: null },
+  });
+});
+
+test('#readPublicImp reads no imp at the bare name of a public imp in a project', async () => {
+  const ctx = await createTestDatabase();
+  const shop = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, shop.id, { auth: 'none', user: null, hash: null });
+
+  const read = await readPublicImp(ctx.db, 'pr-142');
+
+  expect(read).toBeUndefined();
+});
