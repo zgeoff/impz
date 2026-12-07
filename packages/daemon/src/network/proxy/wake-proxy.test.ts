@@ -1711,3 +1711,35 @@ test('it sends a request to the imp a route authorized, though another imp holds
 
   expect(body).toBe('the authorized imp');
 });
+
+test('it answers 404 on a slot listener for the old owner once another imp holds the label', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const upstream = startStubHeaderEcho(ctx.stack);
+
+  await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  const listener = proxy.startListener({
+    port: 0,
+    hostname: '127.0.0.1',
+    route: () => ({ kind: 'imp', label: 'box', ownerId: 'an-imp-that-is-gone' }),
+  });
+
+  ctx.stack.defer(() => listener.stop(true));
+
+  const response = await fetch(`http://127.0.0.1:${String(listener.port)}/`);
+
+  expect(response.status).toBe(404);
+});

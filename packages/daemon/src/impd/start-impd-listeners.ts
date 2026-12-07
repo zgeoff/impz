@@ -106,6 +106,10 @@ export async function startImpdListeners(
       db,
       imps: parts.imps,
       peers: parts.peers,
+      tailnetSockets:
+        config.tailnetNames === null
+          ? null
+          : { dataDir: config.dataDir, prefix: config.tailnetNames.prefix },
       ...(deps.proxyPorts !== undefined && { ports: deps.proxyPorts }),
     });
 

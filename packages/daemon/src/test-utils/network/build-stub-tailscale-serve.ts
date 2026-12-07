@@ -3,7 +3,7 @@ import type { CommandResult } from '../../platform/process/run-command';
 
 type StubServiceConfig = Map<
   number,
-  { readonly scheme: 'http' | 'https'; readonly target: string }
+  { readonly scheme: 'http' | 'https'; readonly mounts: Map<string, string> }
 >;
 
 interface StubTailscaleServeOptions {
@@ -38,7 +38,11 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
             Web: Object.fromEntries(
               [...ports].map(([port, entry]) => [
                 `${host}.${tailnet}:${String(port)}`,
-                { Handlers: { '/': { Proxy: entry.target } } },
+                {
+                  Handlers: Object.fromEntries(
+                    [...entry.mounts].map(([mount, target]) => [mount, { Proxy: target }]),
+                  ),
+                },
               ]),
             ),
           },
@@ -71,21 +75,32 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
       return { exitCode: 0, stdout: '', stderr: '' };
     }
 
-    const [serviceFlag = '', portFlag = '', target] = rest;
+    // an optional --set-path=<mount> flag comes before the target, as tailscale serve takes it
+    const [serviceFlag = '', portFlag = '', ...tail] = rest;
+    const target = tail.at(-1);
+
+    const mount =
+      tail.length === 2 ? /^--set-path=(?<path>\/.*)$/v.exec(tail[0] ?? '')?.groups?.['path'] : '/';
+
     const service = /^--service=(?<name>svc:.+)$/v.exec(serviceFlag)?.groups?.['name'];
     const port = /^--(?<scheme>https?)=(?<port>\d+)$/v.exec(portFlag)?.groups;
 
-    if (service === undefined || port === undefined || target === undefined || rest.length !== 3) {
+    if (
+      service === undefined ||
+      port === undefined ||
+      target === undefined ||
+      mount === undefined ||
+      tail.length > 2
+    ) {
       return { exitCode: 1, stdout: '', stderr: `unknown command: ${argv.join(' ')}` };
     }
 
     const ports = services.get(service) ?? new Map();
+    const portNumber = Number(port['port']);
+    const mounts = ports.get(portNumber)?.mounts ?? new Map<string, string>();
 
-    ports.set(Number(port['port']), {
-      scheme: port['scheme'] === 'https' ? 'https' : 'http',
-      target,
-    });
-
+    mounts.set(mount, target);
+    ports.set(portNumber, { scheme: port['scheme'] === 'https' ? 'https' : 'http', mounts });
     services.set(service, ports);
 
     return { exitCode: 0, stdout: '', stderr: '' };

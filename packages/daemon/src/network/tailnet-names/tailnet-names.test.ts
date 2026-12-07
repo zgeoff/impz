@@ -7,7 +7,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import { createImp, readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -16,6 +15,9 @@ import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tai
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
+import { createForwardedPeers } from '../proxy/forwarded-peers';
+import { startWakeProxy } from '../proxy/wake-proxy';
+import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { createServiceServe } from './service-serve';
 import { createServicesApi } from './services-api';
 import { SERVICE_TAG, createTailnetNames } from './tailnet-names';
@@ -45,6 +47,17 @@ async function setupTest() {
 
   network.use(...tailscaleApi.handlers);
 
+  const proxy = startWakeProxy({
+    config: harness.config,
+    db: harness.db,
+    imps: harness.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+    tailnetSockets: { dataDir: harness.dataDir, prefix: '' },
+  });
+
+  stack.defer(() => proxy.stop());
+
   const namesDeps: Omit<TailnetNamesDeps, 'hostId'> = {
     config: { prefix: '', oauthFile: join(harness.dataDir, 'unused-oauth.json') },
     db: harness.db,
@@ -52,7 +65,8 @@ async function setupTest() {
       readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     }),
     serve: createServiceServe(tailscale.runChecked),
-    findPort: (slot) => deriveSlotAddress(slot, harness.config).tailnetPort,
+    dataDir: harness.dataDir,
+    sockets: { sync: () => proxy.syncListeners(), readPath: (id) => proxy.readSocketPath(id) },
     isImpPresent: makePresenceCheck(harness.imps, harness.db),
 
     readSuffix: () => Promise.resolve(null),
@@ -110,7 +124,7 @@ test('it reads the service again before it writes it', async () => {
   ]);
 });
 
-test('it serves each imp’s service to the imp’s own port', async () => {
+test('it serves each imp’s service to the socket impd serves for that imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -120,7 +134,7 @@ test('it serves each imp’s service to the imp’s own port', async () => {
 
   invariant(imp);
 
-  const target = `http://127.0.0.1:${String(deriveSlotAddress(imp.slot, ctx.config).tailnetPort)}`;
+  const target = `unix:${buildTailnetSocketPath(ctx.dataDir, imp.id, 'svc:box')}`;
   const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await names.runSync();
@@ -130,6 +144,87 @@ test('it serves each imp’s service to the imp’s own port', async () => {
     ['tailscale', 'serve', '--service=svc:box', '--http=80', target],
     ['tailscale', 'serve', '--service=svc:box', '--https=443', target],
   ]);
+});
+
+test('it rewrites a service that holds the port target of an earlier impd', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const imp = await readImpByName(ctx.db, 'box');
+
+  invariant(imp);
+
+  const old = 'http://127.0.0.1:20000';
+
+  await ctx.tailscale.runChecked(['tailscale', 'serve', '--service=svc:box', '--http=80', old]);
+  await ctx.tailscale.runChecked(['tailscale', 'serve', '--service=svc:box', '--https=443', old]);
+
+  const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
+
+  await names.runSync();
+
+  const served = await createServiceServe(ctx.tailscale.runChecked).readServed();
+
+  const target = `unix:${buildTailnetSocketPath(ctx.dataDir, imp.id, 'svc:box')}`;
+
+  expect(served).toStrictEqual(new Map([['svc:box', [`80 ${target}`, `443 ${target}`]]]));
+});
+
+test('it resets a service that holds an extra mount beside its two / handlers', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const imp = await readImpByName(ctx.db, 'box');
+
+  invariant(imp);
+
+  const target = `unix:${buildTailnetSocketPath(ctx.dataDir, imp.id, 'svc:box')}`;
+
+  for (const flag of ['--http=80', '--https=443']) {
+    await ctx.tailscale.runChecked(['tailscale', 'serve', '--service=svc:box', flag, target]);
+  }
+
+  await ctx.tailscale.runChecked([
+    'tailscale',
+    'serve',
+    '--service=svc:box',
+    '--https=443',
+    '--set-path=/admin',
+    'http://127.0.0.1:9',
+  ]);
+
+  const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
+
+  await names.runSync();
+
+  const served = await createServiceServe(ctx.tailscale.runChecked).readServed();
+
+  expect(served).toStrictEqual(new Map([['svc:box', [`80 ${target}`, `443 ${target}`]]]));
+});
+
+test('it writes no target for an imp whose socket impd does not serve', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'box' });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    hostId: 'host-a',
+    sockets: { sync: () => Promise.resolve(), readPath: () => null },
+  });
+
+  await names.runSync();
+
+  expect(names.readStatus().failed).toStrictEqual([
+    { name: 'box', error: 'impd does not serve the socket for svc:box yet' },
+  ]);
+
+  expect(ctx.tailscale.calls.filter((call) => call.includes('--http=80'))).toStrictEqual([]);
 });
 
 test('it writes the service before it serves it', async () => {

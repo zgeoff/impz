@@ -39,10 +39,14 @@ export function parseServeStatus(json: string): ServeStatus {
         Object.entries(status.Services ?? {}).map(([name, config]) => [
           name,
           Object.entries(config.Web ?? {}).flatMap(([hostPort, web]) => {
-            const proxy = web.Handlers?.['/']?.Proxy;
             const port = hostPort.split(':').at(-1) ?? '';
 
-            return proxy === undefined ? [] : [`${port} ${proxy}`];
+            return Object.entries(web.Handlers ?? {}).map(([mount, handler]) => {
+              const target = handler.Proxy ?? 'not a proxy';
+
+              // an entry for a mount other than / never equals a wanted entry
+              return mount === '/' ? `${port} ${target}` : `${port} ${mount} ${target}`;
+            });
           }),
         ]),
       ),

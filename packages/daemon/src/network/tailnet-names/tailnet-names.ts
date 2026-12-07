@@ -5,6 +5,8 @@ import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
+import { buildTailnetSocketPath } from './build-tailnet-socket-path';
+import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
 import { listServeEntries } from './service-serve';
 import type { ServiceServe } from './service-serve';
 import type { ServiceDefinition, ServicesApi, TailnetService } from './services-api';
@@ -14,9 +16,6 @@ import type { TailnetNamesConfig } from './tailnet-names-config';
 /* @internal */
 export const SERVICE_TAG = 'tag:imp-svc';
 const SERVICE_PORTS = ['tcp:80', 'tcp:443'];
-
-// a service name is one DNS label, so the prefix and the imp's label together stay within 63
-const MAX_SERVICE_NAME_LENGTH = 63;
 
 interface TailnetNameFailure {
   readonly name: string;
@@ -43,7 +42,13 @@ export interface TailnetNamesDeps {
   readonly api: ServicesApi;
   readonly serve: ServiceServe;
 
-  readonly findPort: (slot: number) => number;
+  readonly dataDir: string;
+
+  // the wake proxy's socket listeners, one per imp that has a service
+  readonly sockets: {
+    readonly sync: () => Promise<void>;
+    readonly readPath: (impId: string) => string | null;
+  };
 
   readonly isImpPresent: (label: string) => Promise<boolean>;
 
@@ -65,7 +70,7 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
 
   const pass = createSemaphore(1);
   const view: { suffix: string | null } = { suffix: null };
-  const toService = (label: string): string => `svc:${deps.config.prefix}${label}`;
+  const toService = (label: string): string => formatTailnetService(deps.config.prefix, label);
 
   const isOurs = (service: TailnetService): boolean =>
     (service.tags ?? []).includes(SERVICE_TAG) && service.comment === owner;
@@ -143,45 +148,16 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
   const runPass = async (): Promise<void> => {
     view.suffix = await deps.readSuffix();
 
+    await deps.sockets.sync();
+
     const listed = await listImps(deps.db);
 
     const imps = listed.filter((imp) => imp.moveState === null && imp.kind === 'user');
+    const collected = collectTailnetServices(listed, deps.config.prefix);
+    const wanted = collected.wanted;
 
-    // Every row counts as a holder of its label, a moving or builder row too, because the listeners
-    // look the label up among all rows and serve none when more than one holds it.
-    const sharers = Map.groupBy(listed, (imp) => formatHostLabel(imp));
-
-    const wanted = new Map<string, (typeof imps)[number]>();
-
-    for (const [label, holders] of sharers) {
-      const service = toService(label);
-      const named = holders.filter((holder) => imps.includes(holder));
-      const [holder] = named;
-
-      if (holder === undefined) {
-        continue;
-      }
-
-      if (holders.length > 1) {
-        for (const sharer of named) {
-          writeState(sharer, {
-            live: false,
-            error: `${formatImpRef(sharer)} shares its host label ${label} with another imp, so no imp has the service ${service}`,
-          });
-        }
-      } else if (service.endsWith('-')) {
-        writeState(holder, {
-          live: false,
-          error: `the service name ${service.slice('svc:'.length)} ends in a hyphen, which a tailnet does not allow, so ${formatImpRef(holder)} has no tailnet service`,
-        });
-      } else if (service.length - 'svc:'.length > MAX_SERVICE_NAME_LENGTH) {
-        writeState(holder, {
-          live: false,
-          error: `the service name ${service.slice('svc:'.length)} is longer than the ${String(MAX_SERVICE_NAME_LENGTH)} characters a tailnet allows, so ${formatImpRef(holder)} has no tailnet service`,
-        });
-      } else {
-        wanted.set(service, holder);
-      }
+    for (const refusal of collected.refused) {
+      writeState(refusal.imp, { live: false, error: refusal.error });
     }
 
     const present = new Set(imps.map((imp) => imp.id));
@@ -212,9 +188,21 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
       try {
         await claimService(service, byName.get(service));
 
-        const target = `http://127.0.0.1:${String(deps.findPort(imp.slot))}`;
+        const path = buildTailnetSocketPath(deps.dataDir, imp.id, service);
 
-        if (!isSameEntries(served.get(service) ?? [], listServeEntries(target))) {
+        if (deps.sockets.readPath(imp.id) !== path) {
+          throw new Error(`impd does not serve the socket for ${service} yet`);
+        }
+
+        const target = `unix:${path}`;
+        const stored = served.get(service) ?? [];
+
+        if (!isSameEntries(stored, listServeEntries(target))) {
+          // a write sets only the / mount, so a mount someone added would stay
+          if (stored.length > 0) {
+            await deps.serve.clearServe(service);
+          }
+
           await deps.serve.writeServe(service, target);
         }
 

@@ -388,7 +388,8 @@ async function startImpdParts(
       : wireTailnetNames({
           names: config.tailnetNames,
           hostId,
-          config,
+          dataDir: config.dataDir,
+          proxyHolder,
           db,
           imps,
           readTailscale,

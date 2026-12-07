@@ -6,7 +6,7 @@ import type { Server, WebSocketHandler } from 'bun';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByLabel } from '../../platform/db/read-imp-by-label';
 import {
@@ -16,7 +16,6 @@ import {
 import { isImpdError } from '../../platform/errors/impd-error';
 import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
 import { sendOrClose } from '../../platform/http/send-or-close';
-import { stripSessionCookie } from '../../platform/http/session-cookie';
 import { toSendableCloseCode } from '../../platform/http/to-sendable-close-code';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
@@ -24,23 +23,15 @@ import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { tapStream } from '../../platform/process/tap-stream';
 import type { NetworkConfig } from '../network-config';
+import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-path';
+import { formatTailnetService } from '../tailnet-names/collect-tailnet-services';
 import { buildErrorPage } from './build-error-page';
+import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
 import { PEER_HEADER, isCallerPath } from './forwarded-peers';
 import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
-
-// hop-by-hop headers (RFC 9110 7.6.1) stay on their own hop
-const HOP_HEADERS = [
-  'connection',
-  'keep-alive',
-  'proxy-authenticate',
-  'proxy-authorization',
-  'proxy-connection',
-  'te',
-  'trailer',
-  'transfer-encoding',
-  'upgrade',
-];
+import { serveTailnetSockets } from './serve-tailnet-sockets';
+import type { TailnetSocketSettings } from './serve-tailnet-sockets';
 
 const UPSTREAM_SOCKET_TIMEOUT_MS = 10_000;
 
@@ -65,6 +56,9 @@ interface WakeProxyDeps {
   readonly upstreamSocketTimeoutMs?: number;
 
   readonly startTimer?: StartTimer;
+
+  // where each imp that has a tailnet service gets a socket that only its service reaches
+  readonly tailnetSockets?: TailnetSocketSettings | null;
 }
 
 interface PublicRequest {
@@ -80,6 +74,13 @@ export type ProxyRoute =
       // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
       readonly authorized?: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
       readonly public?: PublicRequest;
+
+      // the imp that held the listener's slot when it started; a request gets 404 when the imp the label names has another ID
+      readonly ownerId?: string;
+
+      // a tailnet service's socket: the imp comes from its ID, and only while its socket path is this one.
+      // The service's forwarded host becomes the Host the imp sees.
+      readonly socket?: { readonly impId: string; readonly path: string };
     }
   | { readonly kind: 'api' }
   | { readonly kind: 'none'; readonly hint: string }
@@ -94,6 +95,10 @@ export interface ProxyListenOptions {
   readonly reusePort?: boolean;
   readonly route: (request: Request) => ProxyRoute | Promise<ProxyRoute>;
 }
+
+type ProxyListen =
+  | { readonly kind: 'tcp'; readonly options: ProxyListenOptions }
+  | { readonly kind: 'unix'; readonly path: string; readonly route: ProxyListenOptions['route'] };
 
 type ProxyServer = Server<SocketData>;
 
@@ -112,6 +117,7 @@ interface UpstreamOptions {
 
   readonly toApi: boolean;
   readonly public: PublicRequest | null;
+  readonly forwardsHost: boolean;
 
   readonly imp: string | null;
 }
@@ -125,6 +131,9 @@ export interface WakeProxy {
   readonly port: number;
 
   readonly readImpPort: (impId: string) => number | null;
+
+  // the socket path an imp's tailnet service is served on now; null when none is
+  readonly readSocketPath: (impId: string) => string | null;
 
   readonly startListener: (options: ProxyListenOptions) => ProxyServer;
   readonly stop: () => Promise<void>;
@@ -208,6 +217,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         formatFailure: (reason) => `impd's API did not answer (${reason}).`,
         toApi: true,
         public: null,
+        forwardsHost: false,
         imp: null,
       });
     }
@@ -219,12 +229,10 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
 
     try {
-      const looked =
-        route.authorized === undefined ? await readImpByLabel(deps.db, name) : undefined;
+      const routed = route.authorized === undefined ? await readRoutedImp(route) : undefined;
+      const found = route.authorized ?? routed;
 
-      const found = route.authorized ?? looked;
-
-      if (found === undefined) {
+      if (found === undefined || (route.ownerId !== undefined && found.id !== route.ownerId)) {
         throw buildNotFoundError('imp', name);
       }
 
@@ -272,8 +280,30 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
           : 'This site did not answer.',
       toApi: false,
       public: publicRequest,
+      forwardsHost: route.socket !== undefined,
       imp: name,
     });
+  };
+
+  const readRoutedImp = async (
+    route: Extract<ProxyRoute, { kind: 'imp' }>,
+  ): Promise<ImpRecord | undefined> => {
+    if (route.socket === undefined) {
+      return readImpByLabel(deps.db, route.label);
+    }
+
+    const imp = await readImpById(deps.db, route.socket.impId);
+
+    const settings = deps.tailnetSockets ?? null;
+
+    if (imp === undefined || settings === null || imp.moveState !== null) {
+      return undefined;
+    }
+
+    const service = formatTailnetService(settings.prefix, formatHostLabel(imp));
+    const current = buildTailnetSocketPath(settings.dataDir, imp.id, service);
+
+    return current === route.socket.path ? imp : undefined;
   };
 
   const sendUpstream = async (
@@ -288,7 +318,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     const url = new URL(request.url);
 
     const target = `${address}${url.pathname}${url.search}`;
-    const upstreamHeaders = buildUpstreamHeaders(request, server, options.toApi);
+    const upstreamHeaders = buildUpstreamHeaders(request, server, options);
 
     if (options.public?.dropAuthorization === true) {
       upstreamHeaders.delete('authorization');
@@ -433,23 +463,48 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     return undefined;
   };
 
-  const startListener = (options: ProxyListenOptions): ProxyServer => {
-    const handleRoutedRequest = async (request: Request, server: ProxyServer) => {
-      const route = await options.route(request);
+  const serve = (listen: ProxyListen): ProxyServer => {
+    const route = listen.kind === 'tcp' ? listen.options.route : listen.route;
 
-      return handleRequest(request, server, route);
+    const handleRoutedRequest = async (request: Request, server: ProxyServer) => {
+      const routed = await route(request);
+
+      return handleRequest(request, server, routed);
     };
+
+    const common = { idleTimeout: 0, fetch: handleRoutedRequest, websocket } as const;
+
+    if (listen.kind === 'unix') {
+      return Bun.serve<SocketData>({ ...common, unix: listen.path });
+    }
+
+    const options = listen.options;
 
     return Bun.serve<SocketData>({
       port: options.port,
       ...(options.hostname !== undefined && { hostname: options.hostname }),
       ...(options.tls !== undefined && { tls: options.tls }),
       ...(options.reusePort === true && { reusePort: true }),
-      idleTimeout: 0,
-      fetch: handleRoutedRequest,
-      websocket,
+      ...common,
     });
   };
+
+  const startListener = (options: ProxyListenOptions): ProxyServer =>
+    serve({ kind: 'tcp', options });
+
+  const tailnetSockets = serveTailnetSockets({
+    settings: deps.tailnetSockets ?? null,
+    startSocket: (socket) =>
+      serve({
+        kind: 'unix',
+        path: socket.path,
+        route: () => ({
+          kind: 'imp',
+          label: socket.label,
+          socket: { impId: socket.impId, path: socket.path },
+        }),
+      }),
+  });
 
   const hint = `Use http://<imp>.imp.localhost:${String(deps.config.proxyPort)}/.`;
 
@@ -469,6 +524,8 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
   const runListenerSync = (): Promise<void> =>
     syncSlot.run(async () => {
       const imps = await listImps(deps.db);
+
+      await tailnetSockets.syncSockets(imps);
 
       const wanted = new Map(imps.map((imp) => [imp.id, imp]));
       const slots = new Set(imps.map((imp) => imp.slot));
@@ -495,7 +552,11 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         const port = ports.slot(imp.slot);
 
         try {
-          const route: ProxyRoute = { kind: 'imp', label: formatHostLabel(imp) };
+          const route: ProxyRoute = {
+            kind: 'imp',
+            label: formatHostLabel(imp),
+            ownerId: imp.id,
+          };
 
           listeners.set(imp.id, {
             slot: imp.slot,
@@ -533,11 +594,13 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     closeSlot,
     port: main.port ?? ports.proxy,
     readImpPort: (impId) => listeners.get(impId)?.server.port ?? null,
+    readSocketPath: tailnetSockets.readSocketPath,
     startListener,
     stop: async () => {
       await Promise.all([
         main.stop(true),
         ...[...listeners.values()].map((listener) => listener.server.stop(true)),
+        tailnetSockets.stopSockets(),
       ]);
 
       listeners.clear();
@@ -558,53 +621,4 @@ function buildWakeErrorPage(name: string, error: unknown): Response {
   }
 
   return page;
-}
-
-function buildUpstreamHeaders(
-  request: Request,
-  server: ProxyServer,
-  keepSession: boolean,
-): Headers {
-  const headers = new Headers(request.headers);
-
-  for (const header of HOP_HEADERS) {
-    headers.delete(header);
-  }
-
-  const socketHeaders = [...headers.keys()].filter((header) => header.startsWith('sec-websocket-'));
-
-  for (const header of socketHeaders) {
-    headers.delete(header);
-  }
-
-  // a browser sends the dashboard's session cookie to every port of this
-  // host, imps' ports too, and an imp must not get it
-  const cookie = headers.get('cookie');
-  const kept = cookie === null || keepSession ? cookie : stripSessionCookie(cookie);
-
-  if (kept === null) {
-    headers.delete('cookie');
-  } else {
-    headers.set('cookie', kept);
-  }
-
-  // one request per upstream connection: an idle keep-alive socket would
-  // show as an established TCP connection in the guest and keep it awake
-  headers.set('connection', 'close');
-
-  const client = server.requestIP(request)?.address;
-
-  if (client !== undefined) {
-    const forwarded = request.headers.get('x-forwarded-for');
-    const chain = forwarded === null ? client : `${forwarded}, ${client}`;
-
-    headers.set('x-forwarded-for', chain);
-  }
-
-  headers.set('x-forwarded-host', request.headers.get('host') ?? '');
-
-  // https on the domain listeners: Bun gives a TLS request an https URL
-  headers.set('x-forwarded-proto', new URL(request.url).protocol.replace(':', ''));
-
-  return headers;
 }
