@@ -1,11 +1,19 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { HEADSCALE_IMAGES } from '@impz/scripts/dev/headscale-images';
 import { runChecked, runCommand } from './instance';
 import { removeDockerNetwork } from './remove-docker-network';
 import { HEADSCALE_LOGIN_SERVER, startHeadscale, stopHeadscale } from './start-headscale';
 import { waitFor } from './wait-for';
 import { writeMetric } from './write-metric';
+
+interface SeenRequest {
+  readonly upgrade: string | null;
+  readonly host: string | null;
+  readonly forwardedHost: string | null;
+}
 
 function setupTest() {
   const container = `imp-headscale-${String(process.pid)}-${randomUUID().slice(0, 8)}`;
@@ -201,4 +209,155 @@ test('it removes a Headscale whose member never started', async () => {
   ]);
 
   expect(left.stdout).toBe('');
+});
+
+// The proxy code of a service is the code of a node-level serve, so what a node-level serve to a
+// Unix target hands its backend is what a service's socket gets.
+test('it hands a Unix target Host: localhost with the client’s Host in X-Forwarded-Host, and upgrades a WebSocket', async () => {
+  const ctx = setupTest();
+
+  // on disk, not on a tmpfs: the container reaches the socket through a bind mount
+  const folder = await mkdtemp('/var/tmp/imp-serve-unix-');
+
+  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+
+  const seen: SeenRequest[] = [];
+
+  const backend = Bun.serve({
+    unix: join(folder, 'backend.sock'),
+    fetch: (request, server) => {
+      seen.push({
+        upgrade: request.headers.get('upgrade'),
+        host: request.headers.get('host'),
+        forwardedHost: request.headers.get('x-forwarded-host'),
+      });
+
+      return server.upgrade(request) ? undefined : new Response('backend');
+    },
+    websocket: {
+      message: (socket, message) => {
+        socket.send(message);
+      },
+    },
+  });
+
+  onTestFinished(() => backend.stop(true));
+
+  const tailnet = await startHeadscale(ctx.runners, ctx.container);
+
+  const startNode = async (name: string, volume: readonly string[]): Promise<string> => {
+    await runChecked([
+      'docker',
+      'run',
+      '-d',
+      '--name',
+      name,
+      '--network',
+      tailnet.network,
+      '--cap-add',
+      'NET_ADMIN',
+      '--device',
+      '/dev/net/tun',
+      ...volume,
+      '-e',
+      `TS_AUTHKEY=${tailnet.key}`,
+      '-e',
+      'TS_USERSPACE=false',
+      '-e',
+      `TS_EXTRA_ARGS=--login-server=${HEADSCALE_LOGIN_SERVER}`,
+      HEADSCALE_IMAGES.tailscale,
+    ]);
+
+    onTestFinished(() => runCommand(['docker', 'rm', '-f', name]));
+
+    const address = await waitFor(`${name}’s tailnet address`, () =>
+      runChecked(['docker', 'exec', name, 'tailscale', 'ip', '-4']),
+    );
+
+    return address.trim();
+  };
+
+  const peer = `${ctx.container}-peer`;
+  const caller = `${ctx.container}-caller`;
+
+  const [peerIP] = await Promise.all([
+    startNode(peer, ['-v', `${folder}:/sockets`]),
+    startNode(caller, []),
+  ]);
+
+  await runChecked([
+    'docker',
+    'exec',
+    peer,
+    'tailscale',
+    'serve',
+    '--bg',
+    '--http=7070',
+    'unix:/sockets/backend.sock',
+  ]);
+
+  // Disco pings bring the direct path up in about 2 s, where a first connection waits about 10 s.
+  await waitFor('the caller’s path to the peer', () =>
+    runChecked([
+      'docker',
+      'exec',
+      caller,
+      'tailscale',
+      'ping',
+      '--c',
+      '30',
+      '--timeout',
+      '1s',
+      peerIP,
+    ]),
+  );
+
+  // serve answers 404 to a Host that is none of the node's names
+  const hostname = await runChecked(['docker', 'exec', peer, 'hostname']);
+
+  const served = `${hostname.trim()}.imp-e2e.test:7070`;
+
+  const upgradeHeaders = [
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Key: ${Buffer.from('sixteen byte key').toString('base64')}`,
+    'Sec-WebSocket-Version: 13',
+  ];
+
+  // busybox wget prints the response's status line and headers to stderr, and may exit non-zero
+  // once a 101 leaves it with no body
+  const send = async (headers: readonly string[]): Promise<string> => {
+    const flags = [`Host: ${served}`, ...headers].map((header) => `--header '${header}'`);
+
+    const answer = await runCommand([
+      'docker',
+      'exec',
+      caller,
+      'sh',
+      '-c',
+      `wget -S -T 3 --tries=1 -O- ${flags.join(' ')} http://${peerIP}:7070/x 2>&1`,
+    ]);
+
+    return answer.stdout;
+  };
+
+  const plain = await waitFor('the peer’s serve to answer the caller', async () => {
+    const answer = await send([]);
+
+    if (!answer.includes('backend')) {
+      throw new Error('no answer yet');
+    }
+
+    return answer;
+  });
+
+  const upgraded = await send(upgradeHeaders);
+
+  expect(plain).toContain('backend');
+  expect(upgraded).toContain('HTTP/1.1 101 ');
+
+  expect(seen).toMatchObject([
+    { upgrade: null, host: 'localhost', forwardedHost: served },
+    { upgrade: 'websocket', host: 'localhost', forwardedHost: served },
+  ]);
 });
