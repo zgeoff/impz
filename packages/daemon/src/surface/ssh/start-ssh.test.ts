@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parseImpRef } from '@impz/api';
 import { waitFor } from '@zgeoff/testing';
 import { Client } from 'ssh2';
 import invariant from 'tiny-invariant';
@@ -11,13 +12,15 @@ import { createAuthorizedKeys } from '../../imps/ssh/authorized-keys';
 import { createApiAudit } from '../../platform/audit/api-audit';
 import { createImage } from '../../platform/db/create-image';
 import { listApiCalls } from '../../platform/db/list-api-calls';
-import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { createImp } from '../../platform/db/list-imps';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
 import { readErrorCode } from '../read-error-code';
@@ -49,7 +52,14 @@ async function setupTest() {
       authorizedKeys: createAuthorizedKeys(join(sshDir, 'authorized_keys')),
       tokens: { findSshKey: () => null },
       revocations: createRevocations(),
-      imps: { ...ssh.backend, readImpRecord: (name: string) => readImpByName(database.db, name) },
+      imps: {
+        ...ssh.backend,
+        readImpRecord: (reference: string) => {
+          const ref = parseImpRef(reference);
+
+          return ref === null ? Promise.resolve(undefined) : readImpByRef(database.db, ref);
+        },
+      },
       hostId: 'host-1',
       now: Date.now,
     },
@@ -161,12 +171,12 @@ test('it audits a command an ssh login opens as the key that logged in', async (
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  await createImp(
+  const created = await createImp(
     ctx.db,
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  ctx.ssh.putImp(buildMockImpRecord({ name: 'dev' }));
+  ctx.ssh.putImp(buildMockImpRecord({ id: created.id, name: 'dev' }));
 
   ctx.ssh.stub.onExec = (run) => {
     run.emit({ type: 'exit', code: 0, signal: 0 });
@@ -198,7 +208,12 @@ test('it audits a command an ssh login opens as the key that logged in', async (
   await opened.result;
 
   const calls = await waitFor(async () => {
-    const listed = await listApiCalls(ctx.db, 'dev', 10, null);
+    const listed = await listApiCalls(
+      ctx.db,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     expect(listed).toHaveLength(1);
 
@@ -248,4 +263,43 @@ test('it refuses a key from authorized_keys when IMP_SSH_AUTHORIZED_KEYS is fals
   });
 
   expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+});
+
+test('it runs a command for an ssh login named by an imp’s project and name', async () => {
+  const ctx = await setupTest();
+
+  const key = generateEd25519Key();
+
+  const seeded = await seedProjectImp({ db: ctx.db }, { name: 'pr-142', project: 'shop' });
+
+  ctx.ssh.putImp(buildMockImpRecord({ id: seeded.id, name: 'pr-142', project: 'shop' }));
+
+  ctx.ssh.stub.onExec = (run) => {
+    run.emit({ type: 'exit', code: 7, signal: 0 });
+  };
+
+  writeFileSync(join(ctx.sshDir, 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const gateway = await startSsh({
+    ...ctx.deps,
+    config: { dataDir: ctx.dataDir, sshPort: 0, sshAuthorizedKeys: true },
+  });
+
+  invariant(gateway);
+  onTestFinished(() => gateway.stop());
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: gateway.port,
+    username: 'shop/pr-142',
+    privateKey: key.private,
+  });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result.code).toBe(7);
 });

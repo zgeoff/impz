@@ -77,7 +77,15 @@ const ManifestImageSchema = z
   })
   .readonly();
 
-const ManifestExcludedSchema = z.object({ name: z.string(), reason: z.string() }).readonly();
+// A manifest from before an excluded imp recorded its ID and project holds neither.
+const ManifestExcludedSchema = z
+  .object({
+    id: z.string().nullable().default(null),
+    project: z.string().nullable().default(null),
+    name: z.string(),
+    reason: z.string(),
+  })
+  .readonly();
 
 export const BackupManifestSchema = z
   .object({

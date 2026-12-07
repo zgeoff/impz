@@ -1,69 +1,88 @@
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import { readImpAllowed } from './read-imp-allowed';
+import type { ResolvedImps } from './require-call-access';
+import { requireResolvedImp } from './require-resolved-imp';
 
 const DEFAULT_LOG_LINES = 100;
 
 type ServiceRouteDeps = Readonly<{
   imps: Pick<
     RouterDeps['imps'],
-    | 'readImpRecord'
-    | 'listServices'
-    | 'addService'
-    | 'removeService'
-    | 'restartService'
-    | 'openServiceLogs'
+    'listServices' | 'addService' | 'removeService' | 'restartService' | 'openServiceLogs'
   >;
 }>;
 
 export function createServiceRoutes(os: RpcImplementer, deps: ServiceRouteDeps) {
-  const readRights = async (
-    sight: Readonly<{ principal: Principal; nowMs: number }>,
-    name: string,
-  ) => ({
-    canManage: await readImpAllowed(deps.imps, {
-      principal: sight.principal,
-      name,
-      scope: 'manage',
-      nowMs: sight.nowMs,
-    }),
-  });
-
   return {
-    list: os.services.list.handler((context) => deps.imps.listServices(context.input.name)),
+    list: os.services.list.handler((context) => deps.imps.listServices(readTarget(context))),
     add: os.services.add.handler(async (context) => {
       const input = context.input;
+      const imp = readManagedTarget(context);
 
-      const rights = await readRights(context.context, input.name);
-
-      await deps.imps.addService(input.name, input.service, {
-        ...rights,
+      await deps.imps.addService(imp.target, input.service, {
+        ...imp.rights,
         replace: input.replace ?? false,
       });
 
       return {};
     }),
     remove: os.services.remove.handler(async (context) => {
-      const rights = await readRights(context.context, context.input.name);
+      const imp = readManagedTarget(context);
 
-      await deps.imps.removeService(context.input.name, context.input.service, rights);
+      await deps.imps.removeService(imp.target, context.input.service, imp.rights);
 
       return {};
     }),
     restart: os.services.restart.handler(async (context) => {
-      const rights = await readRights(context.context, context.input.name);
+      const imp = readManagedTarget(context);
 
-      await deps.imps.restartService(context.input.name, context.input.service, rights);
+      await deps.imps.restartService(imp.target, context.input.service, imp.rights);
 
       return {};
     }),
     logs: os.services.logs.handler((context) =>
-      deps.imps.openServiceLogs(context.input.name, {
+      deps.imps.openServiceLogs(readTarget(context), {
         service: context.input.service,
         lines: context.input.lines ?? DEFAULT_LOG_LINES,
         follow: context.input.follow ?? false,
       }),
     ),
+  };
+}
+
+// the imp the access check resolved
+function readTarget(call: Readonly<{ context: { imps: ResolvedImps }; input: { name: string } }>) {
+  return {
+    kind: 'resolved',
+    imp: requireResolvedImp(call.context.imps, 'name', call.input.name),
+  } as const;
+}
+
+interface ServiceCall {
+  readonly context: {
+    readonly imps: ResolvedImps;
+    readonly principal: Principal;
+    readonly nowMs: number;
+  };
+  readonly input: { readonly name: string };
+}
+
+// the imp the access check resolved, and whether the caller may also manage it
+function readManagedTarget(call: Readonly<ServiceCall>) {
+  const target = readTarget(call);
+
+  return {
+    target,
+    rights: {
+      canManage: isImpVisible(
+        call.context.principal,
+        toImpAttributes(target.imp),
+        'manage',
+        call.context.nowMs,
+      ),
+    },
   };
 }

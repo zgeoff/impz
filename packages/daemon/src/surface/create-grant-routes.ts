@@ -1,6 +1,7 @@
 import { findGrantAuthority } from '../platform/principal/find-grant-authority';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { requireResolvedTarget } from './require-resolved-imp';
 
 export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -8,7 +9,7 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       await deps.broker.addGrant(
-        input.name,
+        requireResolvedTarget(context.context.imps, 'name', input.name),
         input.secret,
         findGrantAuthority(context.context.principal, input.secret),
         { filter: input.filter, generation: input.generation },
@@ -20,16 +21,22 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       await deps.broker.removeGrant(
-        input.name,
+        requireResolvedTarget(context.context.imps, 'name', input.name),
         input.secret,
         findGrantAuthority(context.context.principal, input.secret),
       );
 
       return {};
     }),
-    list: os.grants.list.handler((context) => deps.broker.listGrants(context.input.name)),
+    list: os.grants.list.handler((context) =>
+      deps.broker.listGrants(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+      ),
+    ),
     details: os.grants.details.handler((context) =>
-      deps.broker.listGrantDetails(context.input.name),
+      deps.broker.listGrantDetails(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+      ),
     ),
   };
 }

@@ -7,6 +7,7 @@ test('it renders a procedure under its RPC path as JSON Schema', () => {
       "input": {
         "properties": {
           "id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "type": "string",
           },
           "name": {

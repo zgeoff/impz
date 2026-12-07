@@ -91,7 +91,7 @@ test('it closes the stream and records activity once the exec exits', async () =
   fake.emitEvent({ type: 'exit', code: 0, signal: 0 });
 
   await waitFor(() => {
-    expect(stub.activity).toStrictEqual(['dev']);
+    expect(stub.activity).toStrictEqual(['imp-dev']);
   });
 
   expect(fake.input).toStrictEqual(['close']);
@@ -665,7 +665,7 @@ test("it neither acks nor windows a plain exec's stdin", async () => {
   fake.emitEvent({ type: 'exit', code: 0, signal: 0 });
 
   await waitFor(() => {
-    expect(stub.activity).toStrictEqual(['dev']);
+    expect(stub.activity).toStrictEqual(['imp-dev']);
   });
 
   expect(socket.sent).toStrictEqual([
@@ -882,7 +882,7 @@ test('it sends a plain exec whose output was dropped no failure after the close'
   fake.drop();
 
   await waitFor(() => {
-    expect(stub.activity).toStrictEqual(['dev']);
+    expect(stub.activity).toStrictEqual(['imp-dev']);
   });
 
   expect(socket.sent).toStrictEqual([{ type: 'started', pid: 7 }]);

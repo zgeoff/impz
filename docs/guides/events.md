@@ -63,20 +63,23 @@ impd's log; a snapshot event instead carries the `seq` of the newest event when 
 taken), `logId` (the log it comes from) and `ev` (its kind). Skip any kind or field the reader does
 not know.
 
-| `ev`                | Fields                                                   | When                                                                                                                                                                  |
-| ------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ImpAdded`          | `reason` (`snapshot` or `created`), `imp`                | Each imp as the stream opens, then each new imp.                                                                                                                      |
-| `ImpChanged`        | `reason`, `imp`, `detail` for some reasons               | A change to an imp's record, such as its state, VM, leases or error, with a `reason` from the table below.                                                            |
-| `ImpRemoved`        | `imp`, as its record was last                            | The imp left this host, by `impz rm` or a move away: its VM, disk and checkpoints here are gone.                                                                      |
-| `CheckpointAdded`   | `name` (the imp's), `checkpoint`                         | A checkpoint.                                                                                                                                                         |
-| `CheckpointRemoved` | `name`, `checkpoint`                                     | A checkpoint deleted.                                                                                                                                                 |
-| `GovernorDecision`  | `decision`, `name`, `trigger`, `usedMib`, `budgetMib`, … | The RAM governor admitted or refused a boot or a wake, or slept an imp to make room.                                                                                  |
-| `AgentExec`         | `name`, `actor`, `actorName`, `tty`, `command`           | The imp's agent took an `impz exec --agent`; `command` is the program, never its args.                                                                                |
-| `Reset`             | none                                                     | impd no longer holds the events after the reader's cursor; the snapshot follows.                                                                                      |
-| `Position`          | none                                                     | On a stream opened with a cursor: the stream has read the log through `seq`. It follows a snapshot after a `Reset`, and each read past events the reader may not see. |
+| `ev`                | Fields                                                  | When                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ImpAdded`          | `reason` (`snapshot` or `created`), `imp`               | Each imp as the stream opens, then each new imp.                                                                                                                      |
+| `ImpChanged`        | `reason`, `imp`, `detail` for some reasons              | A change to an imp's record, such as its state, VM, leases or error, with a `reason` from the table below.                                                            |
+| `ImpRemoved`        | `imp`, as its record was last                           | The imp left this host, by `impz rm` or a move away: its VM, disk and checkpoints here are gone.                                                                      |
+| `CheckpointAdded`   | `name` and `impId` (the imp's), `checkpoint`            | A checkpoint.                                                                                                                                                         |
+| `CheckpointRemoved` | `name`, `impId`, `checkpoint`                           | A checkpoint deleted.                                                                                                                                                 |
+| `GovernorDecision`  | `decision`, `name`, `impId`, `trigger`, `usedMib`, …    | The RAM governor admitted or refused a boot or a wake, or slept an imp to make room.                                                                                  |
+| `AgentExec`         | `name`, `impId`, `actor`, `actorName`, `tty`, `command` | The imp's agent took an `impz exec --agent`; `command` is the program, never its args.                                                                                |
+| `Reset`             | none                                                    | impd no longer holds the events after the reader's cursor; the snapshot follows.                                                                                      |
+| `Position`          | none                                                    | On a stream opened with a cursor: the stream has read the log through `seq`. It follows a snapshot after a `Reset`, and each read past events the reader may not see. |
 
 `imp` has the shape `impz ls --json` prints, except for `leases` (see below), so a reader can keep
-its own copy with no second call. The `reason` of an `ImpChanged` event is one of these:
+its own copy with no second call. An imp in a project carries its `project`. Two imps in different
+projects can share a `name`, so tell them apart by `impId` on a checkpoint, governor or exec event.
+An event that an older impd logged without the imp's ID has no `impId`. The `reason` of an
+`ImpChanged` event is one of these:
 
 | Reason     | Meaning                                                                                                                      |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -189,8 +192,8 @@ The `oauth` caller is a sign-in to impd. An `oauth` secret is unrelated: a refre
 trades for access tokens to another service ([oauth secrets](./connectors.md#oauth-secrets)).
 
 impd writes the row after it answers, so the log never slows a call, and a failed write is logged.
-It keeps the newest 10,000 rows across all imps. A row holds the imp's name with no link to the imp,
-so it outlives `impz rm`.
+It keeps the newest 10,000 rows across all imps. A row holds the imp's ID, project and name as they
+were at the call, with no link to the imp's record, so it outlives `impz rm`.
 
 The broker's log, `impz audit` with no `--kind` (or `--kind broker`), is a different table: the
 requests an imp sent with a credential ([connectors](./connectors.md)).

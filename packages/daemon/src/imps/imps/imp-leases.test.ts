@@ -1145,7 +1145,7 @@ test('it lets an SSH key’s principal release a lease taken under the old key h
   );
 
   const released = await ctx.imps.releaseLease(
-    'dev',
+    { kind: 'name', name: 'dev' },
     { principal: 'ssh:SHA256:abc', display: 'me@desk' },
     'job',
   );
@@ -1177,7 +1177,7 @@ test('it refuses another principal the release of a lease taken under the old ke
   );
 
   const released = await ctx.imps.releaseLease(
-    'dev',
+    { kind: 'name', name: 'dev' },
     { principal: 'ssh:SHA256:other', display: 'other' },
     'job',
   );
@@ -1209,7 +1209,7 @@ test('it renews a lease taken under the old key holder string for the same key w
   );
 
   await ctx.imps.acquireLease(
-    'dev',
+    { kind: 'name', name: 'dev' },
     { principal: 'ssh:SHA256:abc', display: 'me@desk' },
     'job',
     600,
@@ -1246,7 +1246,7 @@ test.each([
     );
 
     const released = await ctx.imps.releaseLease(
-      'dev',
+      { kind: 'name', name: 'dev' },
       { principal: row.sub, display: 'runner' },
       'job',
     );
@@ -1262,7 +1262,7 @@ test('it stores the lease of a tagged node whose stable ID is 42 under the strin
   await ctx.client.imps.create({ name: 'dev' });
 
   await ctx.imps.acquireLease(
-    'dev',
+    { kind: 'name', name: 'dev' },
     { principal: 'tailnet-node:42', display: 'runner' },
     'job',
     600,

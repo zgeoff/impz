@@ -51,7 +51,11 @@ const restoreCommand = defineCommand({
   name: 'restore',
   description: 'Bring an imp, or every imp, back from a backup; restored imps are stopped',
   args: {
-    name: { type: 'positional', description: 'the imp to restore', required: false },
+    name: {
+      type: 'positional',
+      description: 'the imp to restore: its ID, name or project/name',
+      required: false,
+    },
     all: { type: 'boolean', description: 'every imp in the backup' },
     at: { type: 'string', description: 'the newest backup at or before this time, in UTC' },
     as: { type: 'string', description: 'the restored imp’s name, when not its own' },

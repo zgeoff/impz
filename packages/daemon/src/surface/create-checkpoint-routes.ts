@@ -3,24 +3,33 @@ import type { Principal } from '../platform/principal/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { requireResolvedTarget } from './require-resolved-imp';
 
 export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
   return {
     create: os.checkpoints.create.handler((context) =>
-      deps.checkpoints.createCheckpoint(context.input.name, context.input.label),
+      deps.checkpoints.createCheckpoint(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        context.input.label,
+      ),
     ),
     list: os.checkpoints.list.handler((context) =>
-      deps.checkpoints.listCheckpoints(context.input.name),
+      deps.checkpoints.listCheckpoints(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+      ),
     ),
     restore: os.checkpoints.restore.handler((context) =>
       views.readCallerImp(
         context.context,
-        deps.checkpoints.restoreCheckpoint(context.input.name, context.input.checkpoint),
+        deps.checkpoints.restoreCheckpoint(
+          requireResolvedTarget(context.context.imps, 'name', context.input.name),
+          context.input.checkpoint,
+        ),
       ),
     ),
     pin: os.checkpoints.pin.handler(async (context) => {
       await deps.checkpoints.pinCheckpoint(
-        context.input.name,
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
         context.input.checkpoint,
         toPinSubject(context.context.principal),
       );
@@ -28,15 +37,21 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
       return {};
     }),
     unpin: os.checkpoints.unpin.handler(async (context) => {
-      await deps.checkpoints.unpinCheckpoint(context.input.name, context.input.checkpoint, {
-        subject: toPinSubject(context.context.principal),
-        isScoped: !isHostManager(context.context.principal, context.context.nowMs),
-      });
+      await deps.checkpoints.unpinCheckpoint(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        context.input.checkpoint,
+        {
+          subject: toPinSubject(context.context.principal),
+          isScoped: !isHostManager(context.context.principal, context.context.nowMs),
+        },
+      );
 
       return {};
     }),
     listDetails: os.checkpoints.listDetails.handler((context) =>
-      deps.checkpoints.listCheckpointDetails(context.input.name),
+      deps.checkpoints.listCheckpointDetails(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+      ),
     ),
     listKept: os.checkpoints.listKept.handler(() => deps.checkpoints.listKeptCheckpoints()),
     unpinKept: os.checkpoints.unpinKept.handler(async (context) => {
@@ -45,7 +60,10 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
       return {};
     }),
     delete: os.checkpoints.delete.handler(async (context) => {
-      await deps.checkpoints.removeCheckpoint(context.input.name, context.input.checkpoint);
+      await deps.checkpoints.removeCheckpoint(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        context.input.checkpoint,
+      );
 
       return {};
     }),

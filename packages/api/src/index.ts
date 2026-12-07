@@ -285,6 +285,7 @@ export { AccessGrantSchema } from './schemas/access-grant-schema';
 export type { AccessGrant } from './schemas/access-grant-schema';
 export { ImpAttributesSchema } from './schemas/imp-attributes-schema';
 export type { ImpAttributes } from './schemas/imp-attributes-schema';
+export { ImpIDSchema } from './schemas/imp-id-schema';
 export { ImpRefInputSchema } from './schemas/imp-ref-input-schema';
 export { ImpRefSchema } from './schemas/imp-ref-schema';
 export { formatImpRef } from './schemas/format-imp-ref';

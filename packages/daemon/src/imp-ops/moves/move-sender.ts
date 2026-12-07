@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { MovePlan, MoveState, MoveStatus, WarmHost } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
@@ -6,10 +7,12 @@ import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { EgressService } from '../../network/egress/egress-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { listImps, readImpById, readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { listImps, readImpById, updateImpMove } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { MoveSendStep } from '../../platform/db/move-send-steps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
   readMoveSend,
   removeMoveSend,
@@ -47,11 +50,11 @@ interface PrepareOptions {
 }
 
 export interface MoveSender {
-  readonly prepare: (name: string, options: PrepareOptions) => Promise<MovePlan>;
-  readonly send: (name: string, to: string, ticket: string) => Promise<MoveStatus>;
-  readonly readStatus: (name: string) => Promise<MoveStatus>;
-  readonly resume: (name: string, ticket: string | undefined) => Promise<MoveStatus>;
-  readonly abort: (name: string) => Promise<MoveStatus>;
+  readonly prepare: (target: ImpTarget, options: PrepareOptions) => Promise<MovePlan>;
+  readonly send: (target: ImpTarget, to: string, ticket: string) => Promise<MoveStatus>;
+  readonly readStatus: (target: ImpTarget) => Promise<MoveStatus>;
+  readonly resume: (target: ImpTarget, ticket: string | undefined) => Promise<MoveStatus>;
+  readonly abort: (target: ImpTarget) => Promise<MoveStatus>;
   readonly recover: () => Promise<void>;
   readonly waitForRecovery: () => Promise<void>;
 }
@@ -104,11 +107,11 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
   const tasks = new Map<string, SendTask>();
   const finished = new Map<string, { readonly error: string | null; readonly isDone: boolean }>();
 
-  const requireImp = async (name: string): Promise<ImpRecord> => {
-    const imp = await readImpByName(deps.db, name);
+  const requireImp = async (target: ImpTarget): Promise<ImpRecord> => {
+    const imp = await readImpByTarget(deps.db, target);
 
     if (imp === undefined) {
-      throw buildNotFoundError('imp', name);
+      throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
     return imp;
@@ -128,7 +131,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     }
 
     try {
-      await deps.imps.destroyImp({ kind: 'name', name: imp.name }, { isMove: true });
+      await deps.imps.destroyImp({ kind: 'resolved', imp }, { isMove: true });
     } catch (error) {
       if (!isImpdError(error, 'NOT_FOUND')) {
         throw error;
@@ -187,7 +190,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
   const startHaltedAgain = async (imp: ImpRecord): Promise<void> => {
     try {
-      await deps.imps.startImp({ kind: 'name', name: imp.name });
+      await deps.imps.startImp({ kind: 'resolved', imp });
     } catch (error) {
       getImpdLogger('move')
         .with({ imp: imp.name })
@@ -401,10 +404,10 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
   };
 
   return {
-    prepare: (name, options) =>
-      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
+    prepare: (target, options) =>
+      deps.imps.lockImp(target, async (imp) => {
         if (imp.publicAuth !== null) {
-          throw buildPublicError(name);
+          throw buildPublicError(formatImpRef(imp));
         }
 
         const isWarm = imp.state === 'sleeping' && !options.stop;
@@ -428,10 +431,13 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         return writeHaltedMark(imp, stopped, options);
       }),
 
-    send: async (name, to, ticket) => {
+    send: async (target, to, ticket) => {
       const peer = requirePeer(to);
 
-      const imp = await requireImp(name);
+      const imp = await requireImp(target);
+
+      const name = formatImpRef(imp);
+
       const row = await readMoveSend(deps.db, imp.id);
 
       if (
@@ -451,8 +457,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       return readStatusOf(imp);
     },
 
-    readStatus: async (name) => {
-      const imp = await readImpByName(deps.db, name);
+    readStatus: async (target) => {
+      const imp = await readImpByTarget(deps.db, target);
 
       if (imp === undefined) {
         return { state: null, peer: null, sentBytes: 0, totalBytes: 0, isDone: true, error: null };
@@ -461,8 +467,11 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       return readStatusOf(imp);
     },
 
-    resume: async (name, ticket) => {
-      const imp = await requireImp(name);
+    resume: async (target, ticket) => {
+      const imp = await requireImp(target);
+
+      const name = formatImpRef(imp);
+
       const row = await readMoveSend(deps.db, imp.id);
 
       const useTicket = ticket ?? row?.ticket ?? null;
@@ -504,8 +513,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       return readStatusOf(imp);
     },
 
-    abort: async (name) => {
-      const imp = await requireImp(name);
+    abort: async (target) => {
+      const imp = await requireImp(target);
 
       const task = tasks.get(imp.id);
 

@@ -8,14 +8,16 @@ import type {
   WarmHost,
   WarmMove,
 } from '@impz/api';
+import { formatImpRef, parseImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type * as z from 'zod';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { EgressService } from '../../network/egress/egress-service';
-import { listImps, readImpByName, updateImpCommitted } from '../../platform/db/list-imps';
+import { listImps, updateImpCommitted } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import {
   claimMoveTicketStream,
   createMoveTicketInFreeSlot,
@@ -73,8 +75,16 @@ export interface MovePeerCalls {
 }
 
 export interface MoveReceiver {
-  readonly issueTicket: (name: string, bytes: number, warm?: WarmMove) => Promise<MoveTicket>;
-  readonly reissueTicket: (name: string) => Promise<MoveTicket>;
+  // the project is the one the incoming imp sits in, or null for an imp with none
+  readonly issueTicket: (
+    name: string,
+    project: string | null,
+    bytes: number,
+    warm?: WarmMove,
+  ) => Promise<MoveTicket>;
+
+  // the reference is the ID, name or project/name of the imp that waits for a commit
+  readonly reissueTicket: (reference: string) => Promise<MoveTicket>;
   readonly peerCalls: MovePeerCalls;
   readonly recover: () => Promise<void>;
 }
@@ -350,7 +360,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       return { isCommitted: true };
     }
 
-    await removeStagedImp(deps, checked.row.name, impId);
+    await removeStagedImp(deps, impId);
 
     getImpdLogger('move').with({ imp: checked.row.name }).info('aborted by the source');
 
@@ -358,14 +368,14 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
   };
 
   return {
-    issueTicket: async (name, bytes, warm) => {
+    issueTicket: async (name, project, bytes, warm) => {
       deps.imps.requireFreeName(name);
 
-      const taken = await readImpByName(deps.db, name);
+      const taken = await readImpByRef(deps.db, { kind: 'name', project, name });
 
       if (taken !== undefined) {
         throw new ImpdError('CONFLICT', {
-          message: `this host has an imp named ${name}`,
+          message: `this host has an imp named ${formatImpRef({ project, name })}`,
           data: { kind: 'imp' as const, name },
         });
       }
@@ -399,20 +409,21 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       });
     },
 
-    reissueTicket: async (name) => {
-      const imp = await readImpByName(deps.db, name);
+    reissueTicket: async (reference) => {
+      const ref = parseImpRef(reference);
+      const imp = ref === null ? undefined : await readImpByRef(deps.db, ref);
 
       const staged =
         imp?.moveState === 'receiving' ? await readStagedMoveTicket(deps.db, imp.id) : undefined;
 
       if (imp === undefined || staged === undefined) {
         throw new ImpdError('NOT_FOUND', {
-          message: `no imp named ${name} waits for a commit here`,
-          data: { kind: 'imp' as const, name },
+          message: `no imp named ${reference} waits for a commit here`,
+          data: { kind: 'imp' as const, name: reference },
         });
       }
 
-      return writeTicketRow(name, 0, {
+      return writeTicketRow(imp.name, 0, {
         imp_id: imp.id,
         stream_used_at: deps.now(),
         receipt: staged.receipt,
@@ -441,7 +452,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
           row.committed_at !== null && row.commit_until !== null && deps.now() > row.commit_until;
 
         if (isCutShort && row.imp_id !== null) {
-          await removeStagedImp(deps, row.name, row.imp_id);
+          await removeStagedImp(deps, row.imp_id);
         }
 
         if (isCutShort || isUnused || isSpent) {
@@ -455,7 +466,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
       for (const imp of await listImps(deps.db)) {
         if (imp.moveState === 'receiving' && !ticketed.has(imp.id)) {
-          await removeStagedImp(deps, imp.name, imp.id);
+          await removeStagedImp(deps, imp.id);
         }
       }
 

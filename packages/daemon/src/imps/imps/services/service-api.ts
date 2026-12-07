@@ -4,6 +4,7 @@ import type { Service, ServiceDef, ServiceList, ServiceLog } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { ImpEventLog } from '../../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
 import {
   buildAgentOutdatedApiError,
   buildConflictError,
@@ -43,16 +44,24 @@ interface ServiceLogsRequest {
 }
 
 export interface ServiceApi {
-  readonly listServices: (name: string) => Promise<ServiceList>;
+  readonly listServices: (target: ImpTarget) => Promise<ServiceList>;
   readonly addService: (
-    name: string,
+    target: ImpTarget,
     def: Readonly<ServiceDef>,
     rights: ServiceRights,
   ) => Promise<void>;
-  readonly removeService: (name: string, service: string, rights: ServiceRights) => Promise<void>;
-  readonly restartService: (name: string, service: string, rights: ServiceRights) => Promise<void>;
+  readonly removeService: (
+    target: ImpTarget,
+    service: string,
+    rights: ServiceRights,
+  ) => Promise<void>;
+  readonly restartService: (
+    target: ImpTarget,
+    service: string,
+    rights: ServiceRights,
+  ) => Promise<void>;
   readonly openServiceLogs: (
-    name: string,
+    target: ImpTarget,
     request: Readonly<ServiceLogsRequest>,
   ) => Promise<AsyncIteratorObject<ServiceLog, void, undefined>>;
 
@@ -103,11 +112,11 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
     startTimer: parts.startTimer ?? startRealTimer,
   };
 
-  const openLogs: ServiceApi['openServiceLogs'] = async (name, request) => {
+  const openLogs: ServiceApi['openServiceLogs'] = async (target, request) => {
     if (!request.follow) {
       const opened = await runtime
         .openAgentStream(
-          name,
+          target,
           async (dial) => {
             const services = await listServiceNames(dial, request);
             const streams = await openLogStreams(dial, services, request, new Map());
@@ -126,7 +135,7 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       return stopOnReturn(readLogs(opened.streams), opened.close);
     }
 
-    const found = await runtime.readAgent(name, 'services').catch(handleAgentError(''));
+    const found = await runtime.readAgent(target, 'services').catch(handleAgentError(''));
 
     const control = createFollowControl();
 
@@ -139,15 +148,15 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
 
     follows.add(control);
 
-    return stopOnReturn(readFollowedLogs(followContext, name, request, control), () => {
+    return stopOnReturn(readFollowedLogs(followContext, target, request, control), () => {
       follows.delete(control);
       control.stop();
     });
   };
 
   return {
-    listServices: async (name) => {
-      const found = await readRunningAgent(followContext, name);
+    listServices: async (target) => {
+      const found = await readRunningAgent(followContext, target);
 
       if (found.dial === null) {
         const slept = await parts.readSleptServices(found.imp);
@@ -163,10 +172,10 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       return { services: listed.services.map((service) => toApiService(service)), recorded: true };
     },
 
-    addService: async (name, def, rights) => {
+    addService: async (target, def, rights) => {
       await runtime
         .sendToAgent(
-          name,
+          target,
           async (dial) => {
             if (!rights.canManage) {
               const listed = await sendServicesList(dial);
@@ -192,10 +201,10 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
         .catch(handleAgentError(def.name));
     },
 
-    removeService: async (name, service, rights) => {
+    removeService: async (target, service, rights) => {
       await runtime
         .sendToAgent(
-          name,
+          target,
           async (dial) => {
             if (!rights.canManage) {
               const listed = await sendServicesList(dial);
@@ -210,10 +219,10 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
         .catch(handleAgentError(service));
     },
 
-    restartService: async (name, service, rights) => {
+    restartService: async (target, service, rights) => {
       await runtime
         .sendToAgent(
-          name,
+          target,
           async (dial) => {
             if (!rights.canManage) {
               const listed = await sendServicesList(dial);
@@ -353,7 +362,7 @@ const FOLLOW_OPEN_TRIES = 5;
 
 async function* readFollowedLogs(
   context: FollowContext,
-  name: string,
+  target: ImpTarget,
   request: Readonly<ServiceLogsRequest>,
   control: FollowControl,
 ): AsyncGenerator<ServiceLog, void, undefined> {
@@ -366,7 +375,7 @@ async function* readFollowedLogs(
 
   for (;;) {
     if (control.readStreams().length === 0) {
-      const found = await context.runtime.readAgent(name, 'services').catch((error: unknown) => {
+      const found = await context.runtime.readAgent(target, 'services').catch((error: unknown) => {
         if (isImpdError(error, 'NOT_FOUND')) {
           return null;
         }
@@ -390,7 +399,7 @@ async function* readFollowedLogs(
 
         const waitMs = found.imp.state === 'running' ? FOLLOW_RETRY_MS : FOLLOW_RECHECK_MS;
 
-        await waitForImpChange(context, name, signal, waitMs);
+        await waitForImpChange(context, target, signal, waitMs);
 
         continue;
       }
@@ -409,7 +418,7 @@ async function* readFollowedLogs(
           throw error;
         }
 
-        await waitForImpChange(context, name, signal, FOLLOW_RETRY_MS);
+        await waitForImpChange(context, target, signal, FOLLOW_RETRY_MS);
 
         continue;
       }
@@ -440,7 +449,7 @@ async function* readFollowedLogs(
       break;
     }
 
-    await waitForImpChange(context, name, signal, FOLLOW_RETRY_MS);
+    await waitForImpChange(context, target, signal, FOLLOW_RETRY_MS);
   }
 
   yield* decoders.readRest();
@@ -454,13 +463,13 @@ const LIST_WAIT_MS = 10_000;
 
 async function readRunningAgent(
   context: Readonly<WaitContext>,
-  name: string,
+  target: ImpTarget,
 ): Promise<{ readonly imp: ImpRecord; readonly dial: AgentDial | null }> {
   const runtime = context.runtime;
   const deadline = context.now() + LIST_WAIT_MS;
 
   for (;;) {
-    const found = await runtime.readAgent(name);
+    const found = await runtime.readAgent(target);
 
     if (found.dial !== null || found.imp.state === 'sleeping') {
       return found;

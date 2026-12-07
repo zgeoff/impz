@@ -57,6 +57,7 @@ Then:
 ```sh
 ssh box@imp                  # a login shell
 ssh box@imp 'uname -a'       # one command
+ssh shop/pr-142@imp          # an imp in a project, by its project and name
 scp notes.txt box@imp:/tmp/  # copy a file
 sftp box@imp
 ```
@@ -72,8 +73,8 @@ Host box.imp
 
 ## Users, keys and imps
 
-- The SSH user is the imp's name. Commands run as the image's user (its `USER`, else root), as with
-  `impz exec`.
+- The SSH user names the imp: its name, or `project/name` for an imp in a project. Commands run as
+  the image's user (its `USER`, else root), as with `impz exec`.
 - A login needs `exec` on the imp it names. A key bound to a token has that token's scope and imps.
   An unbound key in `authorized_keys` has `exec` and tunnels on every imp, whatever
   [tokens](./tokens.md) exist, because the file is the host owner's. Set

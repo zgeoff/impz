@@ -9,20 +9,19 @@ interface StagedImpDeps {
   readonly imps: Pick<Imps, 'destroyImp'>;
 }
 
-export async function removeStagedImp(
-  deps: StagedImpDeps,
-  name: string,
-  impId: string,
-): Promise<void> {
+// Destroys the imp by its ID, so a same-named imp in another project, or with no project, stays.
+export async function removeStagedImp(deps: StagedImpDeps, impId: string): Promise<void> {
   const staged = await readImpById(deps.db, impId);
 
   if (staged?.moveState !== 'receiving') {
     return;
   }
 
-  await deps.imps.destroyImp({ kind: 'name', name }, { isMove: true }).catch((error: unknown) => {
-    getImpdLogger('move')
-      .with({ imp: name })
-      .warning('a failed receive left the imp: {error}', { error: getErrorMessage(error) });
-  });
+  await deps.imps
+    .destroyImp({ kind: 'resolved', imp: staged }, { isMove: true })
+    .catch((error: unknown) => {
+      getImpdLogger('move')
+        .with({ imp: staged.name })
+        .warning('a failed receive left the imp: {error}', { error: getErrorMessage(error) });
+    });
 }

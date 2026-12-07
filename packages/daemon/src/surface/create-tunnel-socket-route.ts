@@ -1,12 +1,14 @@
-import { TUNNEL_CLOSE_RESTARTING, TUNNEL_PATH } from '@impz/api';
+import { TUNNEL_CLOSE_RESTARTING, TUNNEL_PATH, parseImpRef } from '@impz/api';
 import { Elysia, status } from 'elysia';
 import { websocket } from 'elysia/websocket';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
 import { withAuditedImpOpen } from '../platform/audit/with-audited-imp-open';
-import { buildForbiddenError } from '../platform/errors/build-not-found-error';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { findTokenID } from '../platform/principal/find-token-id';
 import { formatPrincipal } from '../platform/principal/format-principal';
+import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
 import { createReverseForwards } from '../vm/guest-channels/reverse-forwards';
@@ -14,7 +16,7 @@ import { createTunnelLimits, createTunnelSession } from '../vm/guest-channels/tu
 import type { TunnelSession } from '../vm/guest-channels/tunnel-session';
 import { createSocketRegistry } from './create-socket-registry';
 import { getRawSocket } from './get-raw-socket';
-import { readImpAllowed } from './read-imp-allowed';
+import { buildNamedAttributes } from './require-call-access';
 
 // WebSocket's close code for a policy violation.
 const CLOSE_REVOKED = 1008;
@@ -77,12 +79,14 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
         },
         {
           readImpId: async (name) => {
-            const isAllowed = await readImpAllowed(deps.imps, {
+            const record = await deps.imps.readImpRecord(name);
+
+            const isAllowed = isImpVisible(
               principal,
-              name,
-              scope: 'exec',
-              nowMs: deps.now(),
-            });
+              buildNamedAttributes(name, parseImpRef(name), record),
+              'exec',
+              deps.now(),
+            );
 
             if (!isAllowed) {
               throw buildForbiddenError(
@@ -90,28 +94,35 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
               );
             }
 
-            const imp = await deps.imps.readImp({ kind: 'name', name });
+            if (record === undefined) {
+              throw buildNotFoundError('imp', name);
+            }
+
+            const imp = await deps.imps.readImp({ kind: 'resolved', imp: record });
 
             return imp.id;
           },
-          openDial: (name, target) => {
+          openDial: (impId, target) => {
             const port = target.address.split(':').at(-1) ?? '';
-            const call = { procedure: `tunnel:${port}`, actor: principal, name };
+            const call = { procedure: `tunnel:${port}`, actor: principal, name: impId };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
-              deps.imps.openDial(name, target, 'tunnel', imp),
+              deps.imps.openDial(impId, target, 'tunnel', imp),
             );
           },
-          openListener: (name, spec) => {
+          openListener: (impId, spec) => {
             const where = 'port' in spec ? String(spec.port) : readListenPath(spec);
-            const call = { procedure: `reverse:${where}`, actor: principal, name };
+            const call = { procedure: `reverse:${where}`, actor: principal, name: impId };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
-              deps.imps.openListener(name, spec, null, imp),
+              deps.imps.openListener(impId, spec, null, imp),
             );
           },
-          openAccept: (name, listener, connection) =>
-            deps.imps.openAccept(name, listener, connection, 'tunnel'),
+          openAccept: async (impId, listener, connection) => {
+            const imp = await readAcceptTarget(deps.imps, impId);
+
+            return deps.imps.openAccept(imp, listener, connection, 'tunnel');
+          },
           owner: `${principal.kind}:${principal.display}:${findTokenID(principal) ?? ''}`,
         },
         tunnelLimits,
@@ -142,4 +153,14 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
 
 function readListenPath(spec: ListenSpec): string {
   return spec.network === 'unix' ? (spec.path ?? 'auto') : spec.network;
+}
+
+// The imp a listener's client connects from, read again by its ID; an ID of no imp opens none.
+async function readAcceptTarget(
+  imps: Pick<ImpService, 'readImpRecord'>,
+  impId: string,
+): Promise<ImpTarget> {
+  const record = await imps.readImpRecord(impId);
+
+  return record === undefined ? { kind: 'none', name: impId } : { kind: 'resolved', imp: record };
 }

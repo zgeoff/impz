@@ -20,12 +20,48 @@ test('it plans a download when the source names an imp and a path', () => {
   });
 });
 
+test('it plans a download from an imp in a project, named by project and name', () => {
+  expect(parseCpArgs('shop/pr-142:/etc/hosts', '.')).toStrictEqual({
+    direction: 'download',
+    name: 'shop/pr-142',
+    guestPath: '/etc/hosts',
+    localPath: '.',
+  });
+});
+
+test('it plans an upload to an imp named by its ID', () => {
+  expect(parseCpArgs('./dir', '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b:/srv')).toStrictEqual({
+    direction: 'upload',
+    name: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+    guestPath: '/srv',
+    localPath: './dir',
+  });
+});
+
 test('it keeps a local path local when a slash comes before its colon', () => {
   expect(parseCpArgs('./a:b', 'box:/tmp')).toStrictEqual({
     direction: 'upload',
     name: 'box',
     guestPath: '/tmp',
     localPath: './a:b',
+  });
+});
+
+test('it reads a side shaped like project/name:path as an imp', () => {
+  expect(parseCpArgs('forge/pr-52:notes', '.')).toStrictEqual({
+    direction: 'download',
+    name: 'forge/pr-52',
+    guestPath: 'notes',
+    localPath: '.',
+  });
+});
+
+test('it keeps a side shaped like project/name:path local when it starts with ./', () => {
+  expect(parseCpArgs('./forge/pr-52:notes', 'box:/tmp')).toStrictEqual({
+    direction: 'upload',
+    name: 'box',
+    guestPath: '/tmp',
+    localPath: './forge/pr-52:notes',
   });
 });
 

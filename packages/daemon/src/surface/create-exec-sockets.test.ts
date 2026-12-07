@@ -114,3 +114,39 @@ test('it reads NOT_FOUND on an exec socket into a name that only an imp in a pro
     message: 'imp dev-a not found',
   });
 });
+
+test('it opens an exec socket into an imp in a project by its project and name', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(
+    { db: ctx.impd.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
+    { name: 'pr-142', project: 'shop', isRunning: true },
+  );
+
+  const reply = await tryExecSocket(ctx.port, '', 'shop/pr-142', {
+    authorization: 'Bearer root-token',
+  });
+
+  // the test impd runs no guest, so a call that found the imp fails reaching its agent
+  expect(JSON.parse(reply)).toMatchObject({
+    type: 'error',
+    message: expect.stringContaining('vsock.sock'),
+  });
+});
+
+test('it redeems an exec ticket issued by an imp ID with the imp’s project and name', async () => {
+  const ctx = await setupTest();
+
+  const seeded = await seedProjectImp(
+    { db: ctx.impd.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
+    { name: 'pr-142', project: 'shop', isRunning: true },
+  );
+
+  const issued = await ctx.client.exec.ticket({ name: seeded.id });
+  const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`, 'shop/pr-142');
+
+  expect(JSON.parse(reply)).toMatchObject({
+    type: 'error',
+    message: expect.stringContaining('vsock.sock'),
+  });
+});

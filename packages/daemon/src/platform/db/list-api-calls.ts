@@ -1,6 +1,7 @@
 import { formatImpRef } from '@impz/api';
-import type { ApiActor, ApiCall } from '@impz/api';
+import type { ApiActor, ApiCall, ImpRef } from '@impz/api';
 import type { Selectable } from 'kysely';
+import { match } from 'ts-pattern';
 import type { ApiAudit } from './db';
 import { listVisibleRows } from './list-visible-rows';
 import type { AuditedImpRef } from './list-visible-rows';
@@ -50,7 +51,7 @@ export async function writeApiCall(db: ImpDatabase, call: NewApiCall): Promise<v
 
 export async function listApiCalls(
   db: ImpDatabase,
-  impName: string | null,
+  imp: Readonly<ImpRef> | null,
   limit: number,
   isVisible: ((imp: AuditedImpRef) => boolean) | null,
 ): Promise<ApiCall[]> {
@@ -64,12 +65,17 @@ export async function listApiCalls(
     (beforeId, size) => {
       const base = db.selectFrom('api_audit').selectAll().orderBy('id', 'desc').limit(size);
 
-      // a name addresses the imp with no project, so a call on a project imp of that name is left
-      // out
-      const named =
-        impName === null
-          ? base
-          : base.where('imp_name', '=', impName).where('imp_project', 'is', null);
+      // an ID matches the rows of that imp; a plain name, the rows of the imp with no project
+      const named = match(imp)
+        .with(null, () => base)
+        .with({ kind: 'id' }, (byID) => base.where('imp_id', '=', byID.id))
+        .with({ kind: 'name', project: null }, (byName) =>
+          base.where('imp_name', '=', byName.name).where('imp_project', 'is', null),
+        )
+        .with({ kind: 'name' }, (byName) =>
+          base.where('imp_name', '=', byName.name).where('imp_project', '=', byName.project),
+        )
+        .exhaustive();
 
       return (beforeId === null ? named : named.where('id', '<', beforeId)).execute();
     },

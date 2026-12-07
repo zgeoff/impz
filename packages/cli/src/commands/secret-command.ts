@@ -460,7 +460,11 @@ export const auditCommand = defineCommand({
   description:
     'Show requests the broker sent with a credential or refused, or calls to impd, newest first',
   args: {
-    name: { type: 'positional', description: 'imp name (default: every imp)', required: false },
+    name: {
+      type: 'positional',
+      description: 'imp: its ID, name or project/name (default: every imp)',
+      required: false,
+    },
     kind: choice(['broker', 'refused', 'api'] as const, {
       description:
         'broker: requests with a credential (default); refused: requests the broker refused; api: calls that changed impd',

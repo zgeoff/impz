@@ -73,7 +73,11 @@ export const eventsCommand = defineCommand({
   name: 'events',
   description: 'Follow impd: every imp, then each change, as one JSON object a line',
   args: {
-    name: { type: 'positional', description: 'imp name (default: every imp)', required: false },
+    name: {
+      type: 'positional',
+      description: 'imp: its ID, name or project/name (default: every imp)',
+      required: false,
+    },
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, (client) =>

@@ -1597,7 +1597,7 @@ test('it audits an exec on a ticket the token asked for as the token', async () 
   await tryExecSocket(ctx.port, `ticket=${issued.ticket}`);
 
   const actors = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, 'dev', 10, null);
+    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
     const execs = rows.filter((row) => row.procedure === 'exec');
 
@@ -1619,7 +1619,7 @@ test('it audits an imp’s create, sleep, wake and destroy as the token, newest 
   await ctx.client.imps.destroy({ name: 'dev' });
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, 'dev', 10, null);
+    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
     expect(rows).toHaveLength(4);
 
@@ -1732,7 +1732,7 @@ test('it audits a tunnel open as the token, with the imp and the port', async ()
   await tryTunnelSocket(ctx.port, '', { authorization: 'Bearer root-token' }, 'dev');
 
   const tunnels = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, 'dev', 10, null);
+    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
     const opens = rows.filter((row) => row.procedure.startsWith('tunnel'));
 

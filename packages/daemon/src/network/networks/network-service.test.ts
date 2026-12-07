@@ -453,6 +453,23 @@ test('it says “are public” when several public imps can relay for a none imp
   );
 });
 
+test('it warns an imp of a project of an open peer that shares its name', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('base');
+
+  await ctx.client.networks.create({ name: 'lab' });
+  await ctx.imps.createImp({ name: 'web', image });
+  await ctx.imps.createImp({ name: 'web', image, project: 'forge' });
+  await ctx.client.imps.setPolicy({ name: 'forge/web', policy: { mode: 'box', allow: [] } });
+  await ctx.client.networks.join({ network: 'lab', name: 'web' });
+
+  const joined = await ctx.client.networks.join({ network: 'lab', name: 'forge/web' });
+
+  expect(joined.warning).toBe(
+    'forge/web is box, but web on lab is open and can relay for it: a public, box or none imp trusts its open peers',
+  );
+});
+
 test('it gives no warning to a join of imps of one policy', async () => {
   const ctx = await setupTest();
 

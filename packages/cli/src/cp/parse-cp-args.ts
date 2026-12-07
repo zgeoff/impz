@@ -1,4 +1,4 @@
-import { NameSchema } from '@impz/api';
+import { isImpRef } from '@impz/api';
 import { UsageError } from '../cli/usage-error';
 
 export interface CpPlan {
@@ -37,12 +37,13 @@ interface GuestSide {
 function parseGuestSide(spec: string): GuestSide | null {
   const colon = spec.indexOf(':');
 
-  if (colon <= 0 || spec.slice(0, colon).includes('/')) {
+  if (colon <= 0) {
     return null;
   }
 
+  // an imp ID, a name or project/name, so a local path with a colon in a deeper folder stays local
   const name = spec.slice(0, colon);
   const path = spec.slice(colon + 1);
 
-  return NameSchema.safeParse(name).success ? { name, path } : null;
+  return isImpRef(name) ? { name, path } : null;
 }

@@ -301,7 +301,7 @@ test('it runs the egress, conntrack, broker and wake proxy drains when it releas
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const first = await ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] });
 

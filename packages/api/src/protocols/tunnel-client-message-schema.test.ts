@@ -10,10 +10,10 @@ test('#TunnelClientMessageSchema accepts an open of a guest port', () => {
   expect(TunnelClientMessageSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#TunnelClientMessageSchema rejects an open of an imp name that is not a name', () => {
+test('#TunnelClientMessageSchema rejects an open of an imp that is not an imp reference', () => {
   const result = TunnelClientMessageSchema.safeParse({ type: 'open', name: 'Dev', port: 8080 });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'custom' });
 });
 
 test.each([
@@ -63,7 +63,7 @@ test('#TunnelClientMessageSchema accepts a unix listen on a path the agent makes
   expect(TunnelClientMessageSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#TunnelClientMessageSchema rejects a listen of an imp name that is not a name', () => {
+test('#TunnelClientMessageSchema rejects a listen of an imp that is not an imp reference', () => {
   const result = TunnelClientMessageSchema.safeParse({
     type: 'listen',
     name: 'Dev',
@@ -71,7 +71,7 @@ test('#TunnelClientMessageSchema rejects a listen of an imp name that is not a n
     port: 0,
   });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'custom' });
 });
 
 test('#TunnelClientMessageSchema rejects a listen on a network outside the list', () => {
@@ -156,7 +156,7 @@ test('#TunnelClientMessageSchema accepts an accept of a connection', () => {
   expect(TunnelClientMessageSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#TunnelClientMessageSchema rejects an accept of an imp name that is not a name', () => {
+test('#TunnelClientMessageSchema rejects an accept of an imp that is not an imp reference', () => {
   const result = TunnelClientMessageSchema.safeParse({
     type: 'accept',
     name: 'Dev',
@@ -164,7 +164,7 @@ test('#TunnelClientMessageSchema rejects an accept of an imp name that is not a 
     connection: 3,
   });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'custom' });
 });
 
 test('#TunnelClientMessageSchema rejects an accept with an empty listener', () => {

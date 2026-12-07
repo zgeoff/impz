@@ -40,13 +40,14 @@ export function readApiEvent(
         ...envelope,
         ev: written.ev,
         name: written.name,
+        impId: written.checkpoint.impId,
         checkpoint: toApiCheckpoint(written.checkpoint),
       }),
     )
     .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => {
-      const { impId: _impId, ...written } = named;
+      const { impId, ...written } = named;
 
-      return Promise.resolve({ ...written, ...envelope });
+      return Promise.resolve({ ...written, ...(impId !== null && { impId }), ...envelope });
     })
     .exhaustive();
 }

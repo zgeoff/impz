@@ -975,6 +975,7 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
         logId,
         ev: 'CheckpointAdded',
         name: 'dev-a',
+        impId: 'imp-plain',
         checkpoint: {
           id: 'cp-before',
           createdAt: new Date('2025-12-31T00:00:00.000Z'),
@@ -1030,6 +1031,7 @@ test('it keeps a visible imp’s name-only event for a limited token when a remo
       ev: 'GovernorDecision',
       decision: 'admitted',
       name: 'dev-a',
+      impId: 'imp-plain',
       trigger: 'wake',
       usedMib: 512,
       budgetMib: 4096,

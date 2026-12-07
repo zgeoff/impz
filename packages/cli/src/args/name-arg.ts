@@ -1,7 +1,12 @@
 import { UsageError } from '../cli/usage-error';
 import { DEFAULT_DETACH_KEY } from '../exec/parse-detach-key';
 
-export const nameArg = { type: 'positional', description: 'imp name', required: true } as const;
+export const nameArg = {
+  type: 'positional',
+  description: 'imp: its ID, name or project/name',
+  required: true,
+} as const;
+
 export const jsonArg = { type: 'boolean', description: 'print JSON' } as const;
 
 export const detachKeyArg = {

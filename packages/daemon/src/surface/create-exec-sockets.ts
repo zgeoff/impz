@@ -64,7 +64,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
         return null;
       }
 
-      const grant = { principal: holder.principal, name: holder.name };
+      const grant = { principal: holder.principal, impId: holder.impId };
       const session = createExecSession(peer, buildExecBackend(grant));
 
       const forget = deps.closeOnRevocation(grant.principal, () => {
@@ -95,7 +95,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
       }
 
       return {
-        grant: { principal: holder.principal, name: holder.name },
+        grant: { principal: holder.principal, impId: holder.impId },
       };
     }
 
@@ -106,7 +106,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
     }
 
     return {
-      grant: { principal, name: null },
+      grant: { principal, impId: null },
     };
   });
 

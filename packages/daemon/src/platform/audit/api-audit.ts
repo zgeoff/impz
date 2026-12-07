@@ -1,5 +1,5 @@
 import { parseImpRef } from '@impz/api';
-import type { ApiCall } from '@impz/api';
+import type { ApiCall, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import { listApiCalls, writeApiCall } from '../db/list-api-calls';
@@ -50,7 +50,7 @@ export interface AuditedCall {
 export interface ApiAudit {
   readonly record: (call: AuditedCall, failure: unknown) => void;
   readonly listCalls: (
-    impName: string | null,
+    imp: Readonly<ImpRef> | null,
     limit: number,
     isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<ApiCall[]>;
@@ -67,7 +67,7 @@ export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
     record: (call, failure) => {
       void writeCall(deps, call, failure);
     },
-    listCalls: (impName, limit, isVisible) => listApiCalls(deps.db, impName, limit, isVisible),
+    listCalls: (imp, limit, isVisible) => listApiCalls(deps.db, imp, limit, isVisible),
   };
 }
 

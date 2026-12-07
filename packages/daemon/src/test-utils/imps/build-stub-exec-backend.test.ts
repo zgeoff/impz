@@ -8,7 +8,7 @@ test('it opens an exec to the stream it was given, in the imp of ID imp- and the
 
   const stream = await stub.backend.openExec('dev', { argv: ['sh'], tty: true }, 'outer-exec');
 
-  expect(stream).toStrictEqual({ ...fake.stream, impId: 'imp-dev' });
+  expect(stream).toStrictEqual({ ...fake.stream, impId: 'imp-dev', name: 'dev' });
 
   expect(stub.opens).toStrictEqual([
     { kind: 'exec', name: 'dev', request: { argv: ['sh'], tty: true }, feature: 'outer-exec' },
@@ -41,7 +41,7 @@ test('it opens an attach to the stream it was given and records the open', async
 
   const stream = await stub.backend.openAttach('dev', { session: 'main' });
 
-  expect(stream).toStrictEqual({ ...fake.stream, impId: 'imp-dev' });
+  expect(stream).toStrictEqual({ ...fake.stream, impId: 'imp-dev', name: 'dev' });
   expect(stub.opens).toStrictEqual([{ kind: 'attach', name: 'dev', request: { session: 'main' } }]);
 });
 

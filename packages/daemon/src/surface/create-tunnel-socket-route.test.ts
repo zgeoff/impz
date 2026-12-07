@@ -145,3 +145,22 @@ test('it refuses a tunnel into an imp in a project for a dev-* token, as it refu
     message: 'token agent may not open a tunnel into imp dev-a',
   });
 });
+
+test('it opens a tunnel socket into an imp in a project by its project and name', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(
+    { db: ctx.impd.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
+    { name: 'pr-142', project: 'shop', isRunning: true },
+  );
+
+  const reply = await tryTunnelSocket(
+    ctx.port,
+    '',
+    { authorization: 'Bearer root-token' },
+    'shop/pr-142',
+  );
+
+  // the test impd runs no guest, so an open that found the imp fails reaching it
+  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'AGENT_OUTDATED' });
+});

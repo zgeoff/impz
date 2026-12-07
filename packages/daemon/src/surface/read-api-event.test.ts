@@ -98,11 +98,12 @@ test('it presents a checkpoint in the API’s shape, with no presenter call', as
     logId: 'log-a',
     ev: 'CheckpointAdded',
     name: 'tidy-heron',
+    impId: checkpoint.impId,
     checkpoint: toApiCheckpoint(checkpoint),
   });
 });
 
-test('it sends a decision of the RAM governor as written, without its seq or imp ID', async () => {
+test('it sends a decision of the RAM governor as written, with its imp ID and without its seq', async () => {
   const event = await readApiEvent(
     {
       ev: 'GovernorDecision',
@@ -129,6 +130,7 @@ test('it sends a decision of the RAM governor as written, without its seq or imp
     ev: 'GovernorDecision',
     decision: 'refused',
     name: 'tidy-heron',
+    impId: 'imp-heron',
     trigger: 'wake',
     usedMib: 3900,
     budgetMib: 4096,
@@ -136,7 +138,7 @@ test('it sends a decision of the RAM governor as written, without its seq or imp
   });
 });
 
-test('it sends an exec in an agent as written, without its seq or imp ID', async () => {
+test('it sends an exec in an agent as written, with its imp ID and without its seq', async () => {
   const event = await readApiEvent(
     {
       ev: 'AgentExec',
@@ -161,9 +163,30 @@ test('it sends an exec in an agent as written, without its seq or imp ID', async
     logId: 'log-a',
     ev: 'AgentExec',
     name: 'tidy-heron',
+    impId: 'imp-heron',
     actor: 'token',
     actorName: 'ci',
     tty: false,
     command: 'ls',
   });
+});
+
+test('it sends an exec logged without an imp ID with none', async () => {
+  const event = await readApiEvent(
+    {
+      ev: 'AgentExec',
+      impId: null,
+      name: 'tidy-heron',
+      actor: 'token',
+      actorName: 'ci',
+      tty: false,
+      command: 'ls',
+      seq: 4,
+      at: new Date(1_800_000_000_000),
+    },
+    () => Promise.reject(new Error('an exec presents no imp')),
+    'log-a',
+  );
+
+  expect(event).not.toHaveProperty('impId');
 });

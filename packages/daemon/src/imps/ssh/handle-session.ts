@@ -1,4 +1,4 @@
-import { CONSOLE_SHELL } from '@impz/api';
+import { CONSOLE_SHELL, formatImpRef } from '@impz/api';
 import type { AcceptConnection, PseudoTtyInfo, ServerChannel, Session } from 'ssh2';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -112,7 +112,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
       await runProgram(channel, program);
     } catch (error) {
       getImpdLogger('ssh')
-        .with({ imp: context.impName })
+        .with({ imp: formatImpRef(context.imp) })
         .warning('{error}', { error: formatGuestFailure(error) });
 
       channel.destroy();
@@ -141,7 +141,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
       request = buildRequest(program, tty, agentSocket);
 
       stream = await context.backend.openExec(
-        context.impName,
+        context.imp.id,
         request,
         program.feature,
         context.actor,
@@ -179,7 +179,7 @@ export function handleSession(session: Session, context: SshConnectionContext): 
     } finally {
       stream.close();
 
-      await context.backend.recordActivity(context.impName).catch(() => null);
+      await context.backend.recordActivity(context.imp.id).catch(() => null);
     }
   };
 

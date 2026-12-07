@@ -35,20 +35,24 @@ interface NamedLease {
 
 export interface ImpLeases {
   readonly acquireLease: (
-    name: string,
+    target: ImpTarget,
     holder: LeaseHolder,
     label: string,
     ttlSeconds: number,
   ) => Promise<NamedLease>;
 
   readonly renewLease: (
-    name: string,
+    target: ImpTarget,
     holder: LeaseHolder,
     label: string,
     ttlSeconds: number,
   ) => Promise<NamedLease>;
 
-  readonly releaseLease: (name: string, holder: LeaseHolder, label: string) => Promise<boolean>;
+  readonly releaseLease: (
+    target: ImpTarget,
+    holder: LeaseHolder,
+    label: string,
+  ) => Promise<boolean>;
 
   readonly listLeases: () => Promise<NamedLease[]>;
 
@@ -90,8 +94,8 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
   };
 
   return {
-    acquireLease: (name, holder, label, ttlSeconds) =>
-      lock.withImp({ kind: 'name', name }, async (imp) => {
+    acquireLease: (target, holder, label, ttlSeconds) =>
+      lock.withImp(target, async (imp) => {
         await updateImpActivity(context.db, imp.id, new Date());
 
         await ops.requireRunningImp(imp);
@@ -114,8 +118,8 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
         return { name: imp.name, lease };
       }),
 
-    renewLease: (name, holder, label, ttlSeconds) =>
-      lock.withImp({ kind: 'name', name }, async (imp) => {
+    renewLease: (target, holder, label, ttlSeconds) =>
+      lock.withImp(target, async (imp) => {
         const at = context.now();
 
         const live = await readLease(imp.id, holder.principal, label, at);
@@ -135,8 +139,8 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
         return { name: imp.name, lease };
       }),
 
-    releaseLease: (name, holder, label) =>
-      lock.withImp({ kind: 'name', name }, async (imp) => {
+    releaseLease: (target, holder, label) =>
+      lock.withImp(target, async (imp) => {
         const at = context.now();
 
         const held = await readHeldKeys(imp.id, holder.principal, label, at);

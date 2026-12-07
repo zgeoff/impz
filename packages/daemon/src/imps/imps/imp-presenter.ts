@@ -62,6 +62,10 @@ export function createImpPresenter(
       lastActiveAt: imp.lastActiveAt,
     };
 
+    if (imp.project !== null) {
+      api.project = imp.project;
+    }
+
     if (imp.maxMemoryMib > imp.memoryMib) {
       api.maxMemoryMib = imp.maxMemoryMib;
     }

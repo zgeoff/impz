@@ -606,7 +606,7 @@ test('it refuses in the transaction a grant checked before an update took its se
 
   await ctx.client.tokens.update({ name: 'agent', grantable: ['npm'] });
 
-  const added = ctx.impd.broker.addGrant('dev-a', 'gh', {
+  const added = ctx.impd.broker.addGrant({ kind: 'name', name: 'dev-a' }, 'gh', {
     tokenId: token.id,
     generation: checked.generation,
   });

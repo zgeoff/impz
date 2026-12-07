@@ -9,7 +9,9 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
 
   return {
     id: faker.string.uuid(),
-    name: faker.string.alphanumeric({ length: 12, casing: 'lower' }),
+
+    // a name starts with a letter, so a reference to the imp parses
+    name: `${faker.string.alpha({ length: 1, casing: 'lower' })}${faker.string.alphanumeric({ length: 11, casing: 'lower' })}`,
     imageName: faker.string.alpha({ length: 8, casing: 'lower' }),
     imageArtifactId: null,
     imageDigest: `sha256:${faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' })}`,

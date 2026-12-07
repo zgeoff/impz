@@ -296,7 +296,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
     const excluded = copy.imps
       .filter((imp) => imp.backup === 0)
-      .map((imp) => ({ name: imp.name, reason: NOT_BACKED_UP_REASON }));
+      .map((imp) => ({
+        id: imp.id,
+        project: imp.project,
+        name: imp.name,
+        reason: NOT_BACKED_UP_REASON,
+      }));
 
     for (const imp of copy.imps) {
       if (imp.backup === 0) {
@@ -381,7 +386,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         snapshotId: summary.snapshotId,
         imps: names,
         skipped,
-        excluded,
+        excluded: excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
         dataAddedBytes: summary.dataAddedBytes,
         durationMs: Math.round(performance.now() - started),
       };

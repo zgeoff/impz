@@ -5,13 +5,16 @@ import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-st
 import type { ImpRuntime } from '../imps/imp-runtime';
 import type { AgentForwarding } from './agent-forwarding';
 
+// the imp a login resolved to, which every call of the connection acts on by its ID
+export type SshImp = Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
+
 export interface SshBackend extends Pick<
   ImpRuntime,
   'requireRunning' | 'tracker' | 'openDial' | 'openListener' | 'openAccept' | 'recordActivity'
 > {
-  readonly readImp: (name: string) => Promise<ImpRecord | undefined>;
+  readonly readImp: (reference: string) => Promise<ImpRecord | undefined>;
   readonly openExec: (
-    name: string,
+    reference: string,
     request: AgentExecRequest,
     feature: AgentFeature | undefined,
     actor: AuditActor,
@@ -19,7 +22,7 @@ export interface SshBackend extends Pick<
 }
 
 export interface SshConnectionContext {
-  readonly impName: string;
+  readonly imp: SshImp;
   readonly actor: AuditActor;
   readonly backend: SshBackend;
   readonly awake: Promise<void>;

@@ -4,6 +4,7 @@ import { FallbackSchema } from './fallback-schema';
 import { LeaseSummarySchema } from './lease-schema';
 import { MoveStateSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
+import { ProjectNameSchema } from './project-name-schema';
 import { SecretNameSchema } from './secret-schema';
 
 export const ImpStateSchema = z.enum(['creating', 'running', 'sleeping', 'stopped', 'error']);
@@ -41,6 +42,9 @@ const ImpResourcesSchema = z.object({
 export const ImpSchema = z.object({
   id: z.string(),
   name: NameSchema,
+
+  // absent for an imp with no project
+  project: ProjectNameSchema.optional(),
   image: NameSchema,
   state: ImpStateSchema,
 

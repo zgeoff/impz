@@ -1,12 +1,16 @@
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { BackupRestore, Imp } from '@impz/api';
+import { formatImpRef, parseImpRef } from '@impz/api';
+import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { P, match } from 'ts-pattern';
 import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
-import { listImps, readImpById, readImpByName } from '../../platform/db/list-imps';
+import { listImps, readImpById } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { openDatabase } from '../../platform/db/open-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   buildConflictError,
@@ -32,6 +36,8 @@ import { restoreGrants } from '../imp-import/restore-grants';
 import { BackupManifestSchema } from './backup-manifest';
 import type { BackupManifest, ManifestImage, ManifestImp } from './backup-manifest';
 import { createRestoredAccess } from './create-restored-access';
+import { pickRestoreStep } from './pick-restore-step';
+import type { ManifestExcluded, RestoreStep, SnapshotView } from './pick-restore-step';
 import type { Restic, ResticSnapshot } from './restic';
 
 export interface RestoreInput {
@@ -61,42 +67,62 @@ export interface RestoreDeps {
 type SkippedGrant = BackupRestore['skippedGrants'][number];
 
 export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promise<BackupRestore> {
-  if ((input.all === true) === (input.name !== undefined)) {
+  // read once: the restore awaits below, and a caller must not change what it decided on
+  const requested = input.name;
+  const all = input.all;
+
+  if ((all === true) === (requested !== undefined)) {
     throw new ImpdError('BAD_REQUEST', { message: 'restore one imp by name, or all of them' });
   }
 
-  if (input.all === true && input.as !== undefined) {
+  if (all === true && input.as !== undefined) {
     throw new ImpdError('BAD_REQUEST', { message: '`as` renames one imp, not all of them' });
+  }
+
+  // an ID, a name or project/name; the snapshots are tagged by plain name
+  const ref = requested === undefined ? null : parseImpRef(requested);
+
+  // a name that is no reference must not read as a restore of every imp
+  if (requested !== undefined && ref === null) {
+    throw new ImpdError('BAD_REQUEST', { message: `${requested} is not an imp name or ID` });
   }
 
   // A stale lock from a crashed run would block even reading the repository.
   await deps.restic.unlock();
 
-  const point = await readPoint(deps, input.at ?? deps.now(), input.name);
+  const label = requested ?? 'any imp';
+  const tagged = ref === null ? undefined : await readTaggedName(deps, ref);
 
+  const found = await readPoint(deps, {
+    at: input.at ?? deps.now(),
+    ref,
+    tagged,
+    label,
+  });
+
+  const point = found.point;
+  const manifest = found.manifest;
   const base = point.paths[0] ?? deps.paths.tree;
 
-  const manifestText = await deps.restic.dump(point.id, join(base, BACKUP_TREE.manifest));
+  const chosen = match(found.step)
+    .with(null, () => manifest.imps)
+    .with({ kind: 'restore' }, (step) => manifest.imps.filter((imp) => imp.id === step.id))
+    .with({ kind: 'refuse' }, (step) => {
+      throw buildLeftOutError(label, point, step.excluded);
+    })
+    .with({ kind: P.union('older', 'read-copy') }, (step) => {
+      throw new Error(`a restore point never ends on the step ${step.kind}`);
+    })
+    .exhaustive();
 
-  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
-  const chosen = manifest.imps.filter((imp) => input.all === true || imp.name === input.name);
-
-  const notRestorable = manifest.excluded
-    .filter((imp) => input.all === true || imp.name === input.name)
-    .map((imp) => ({ imp: imp.name, reason: imp.reason }));
-
-  if (input.name !== undefined && chosen.length === 0 && notRestorable.length > 0) {
-    throw buildNotBackedUpError(
-      input.name,
-      `backup ${point.id} (${point.time.toISOString()}) holds none of its files`,
-    );
-  }
+  const notRestorable =
+    found.step === null
+      ? manifest.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }))
+      : [];
 
   const present = await listImps(deps.db);
 
-  const presentNames = new Set(present.map((imp) => imp.name));
-
-  if (input.all === true && present.length > 0 && input.merge !== true) {
+  if (all === true && present.length > 0 && input.merge !== true) {
     throw new ImpdError('PRECONDITION_FAILED', {
       message: `impd has ${String(present.length)} imps already; restore --all --merge adds the backup's imps to them`,
     });
@@ -107,11 +133,14 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
     deps.imps.requireFreeName(name);
 
-    if (presentNames.has(name)) {
+    // a name is taken only in the project the imp is restored into
+    if (present.some((held) => held.name === name && held.project === imp.project)) {
+      const taken = formatImpRef({ project: imp.project, name });
+
       throw buildConflictError(
         'imp',
-        name,
-        `an imp named ${name} exists; restore it --as another name`,
+        taken,
+        `an imp named ${taken} exists; restore it --as another name`,
       );
     }
   }
@@ -122,7 +151,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   try {
     const database =
-      input.all === true && manifest.database !== null
+      all === true && manifest.database !== null
         ? await createRestoredDatabase(deps, {
             point,
             base,
@@ -137,7 +166,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
     const digests = new Set([
       ...chosen.map((imp) => imp.imageDigest),
-      ...(input.all === true ? templates.map((image) => image.digest) : []),
+      ...(all === true ? templates.map((image) => image.digest) : []),
     ]);
 
     for (const digest of digests) {
@@ -159,7 +188,11 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
       restored.push(created);
 
-      const skipped = await restoreGrants(deps, target.name, imp);
+      const skipped = await restoreGrants(
+        deps,
+        { kind: 'resolved', imp: { id: created.id, project: imp.project, name: target.name } },
+        imp,
+      );
 
       skippedGrants.push(
         ...skipped.map((grant) => ({
@@ -185,26 +218,165 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   }
 }
 
-async function readPoint(
+// The plain name the snapshots of the imp that a reference names are tagged with; none for an ID of
+// an imp that no longer exists, which the manifests of every snapshot are searched for.
+async function readTaggedName(
   deps: RestoreDeps,
-  at: Date,
-  name: string | undefined,
-): Promise<ResticSnapshot> {
-  const points = await deps.restic.listSnapshots();
-
-  const point = points.findLast(
-    (candidate) =>
-      candidate.time.getTime() <= at.getTime() &&
-      (name === undefined ||
-        candidate.tags.includes(`imp=${name}`) ||
-        candidate.tags.includes(`excluded=${name}`)),
-  );
-
-  if (point === undefined) {
-    throw buildNotFoundError('backup', `${name ?? 'any imp'} at ${at.toISOString()}`);
+  ref: Readonly<ImpRef>,
+): Promise<string | undefined> {
+  if (ref.kind === 'name') {
+    return ref.name;
   }
 
-  return point;
+  const imp = await readImpById(deps.db, ref.id);
+
+  return imp?.name;
+}
+
+interface PointQuery {
+  readonly at: Date;
+  readonly ref: Readonly<ImpRef> | null;
+
+  // the plain name the snapshots of the imp are tagged with, or none to search every snapshot
+  readonly tagged: string | undefined;
+  readonly label: string;
+}
+
+interface FoundPoint {
+  readonly point: ResticSnapshot;
+  readonly manifest: BackupManifest;
+
+  // what the point says about the imp a restore names; none for a restore of every imp
+  readonly step: RestoreStep | null;
+}
+
+// The newest snapshot at or before `at` that holds the imp or refuses its restore, since a tag names
+// a plain name that several projects can hold.
+async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promise<FoundPoint> {
+  const points = await deps.restic.listSnapshots();
+
+  const candidates = points
+    .filter(
+      (candidate) =>
+        candidate.time.getTime() <= query.at.getTime() &&
+        (query.tagged === undefined ||
+          candidate.tags.includes(`imp=${query.tagged}`) ||
+          candidate.tags.includes(`excluded=${query.tagged}`)),
+    )
+    .toReversed();
+
+  for (const point of candidates) {
+    const manifest = await readManifest(deps, point);
+
+    if (query.ref === null) {
+      return { point, manifest, step: null };
+    }
+
+    const step = await readRestoreStep(deps, { point, manifest, ref: query.ref });
+
+    if (step.kind !== 'older') {
+      return { point, manifest, step };
+    }
+  }
+
+  throw buildNotFoundError('backup', `${query.label} at ${query.at.toISOString()}`);
+}
+
+async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<BackupManifest> {
+  const base = point.paths[0] ?? deps.paths.tree;
+
+  const manifestText = await deps.restic.dump(point.id, join(base, BACKUP_TREE.manifest));
+
+  return BackupManifestSchema.parse(JSON.parse(manifestText));
+}
+
+interface StepQuery {
+  readonly point: ResticSnapshot;
+  readonly manifest: BackupManifest;
+  readonly ref: Readonly<ImpRef>;
+}
+
+// Reads the point's database copy only when the manifest alone can't settle the restore.
+async function readRestoreStep(
+  deps: RestoreDeps,
+  query: Readonly<StepQuery>,
+): Promise<RestoreStep> {
+  const database = query.manifest.database;
+
+  const view: SnapshotView = {
+    ref: query.ref,
+    imps: query.manifest.imps,
+    excluded: query.manifest.excluded,
+    copy: database === null ? 'none' : 'unread',
+  };
+
+  const step = pickRestoreStep(view);
+
+  if (step.kind !== 'read-copy' || database === null) {
+    return step;
+  }
+
+  return pickRestoreStep({ ...view, copy: await readCopiedImps(deps, query.point, database) });
+}
+
+async function readCopiedImps(
+  deps: RestoreDeps,
+  point: ResticSnapshot,
+  database: NonNullable<BackupManifest['database']>,
+): Promise<ImpRecord[]> {
+  const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
+  const base = point.paths[0] ?? deps.paths.tree;
+  const file = requireTreeDatabase(database.file);
+
+  try {
+    return await deps.diskBudget.withRoom(database.sizeBytes, async () => {
+      await deps.restic.restore(
+        point.id,
+        join(base, dirname(file)),
+        join(workDir, dirname(file)),
+        [],
+      );
+
+      const copy = await openDatabase(join(workDir, file));
+
+      try {
+        return await listImps(copy);
+      } finally {
+        await copy.destroy();
+      }
+    });
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+// An altered manifest could name another path, which would restore a file
+// outside the restore's directory.
+function requireTreeDatabase(database: string): string {
+  if (database !== BACKUP_TREE.database) {
+    throw new Error(
+      `the backup names its database copy at ${database}, not ${BACKUP_TREE.database}`,
+    );
+  }
+
+  return database;
+}
+
+function buildLeftOutError(
+  label: string,
+  point: ResticSnapshot,
+  excluded: readonly ManifestExcluded[],
+): ImpdError {
+  const backup = `backup ${point.id} (${point.time.toISOString()})`;
+  const unknown = excluded.find((imp) => imp.id === null);
+
+  if (unknown === undefined) {
+    return buildNotBackedUpError(label, `${backup} holds none of its files`);
+  }
+
+  return new ImpdError('PRECONDITION_FAILED', {
+    message: `${backup} leaves out an imp named ${unknown.name} (${unknown.reason}) without recording its project, so it may be ${label}; restore it --at a time before that backup`,
+  });
 }
 
 interface CreateRestoredDatabaseOptions {
@@ -235,18 +407,6 @@ async function createRestoredDatabase(deps: RestoreDeps, options: CreateRestored
   });
 
   return access;
-}
-
-// An altered manifest could name another path, which would restore a file
-// outside the restore's directory.
-function requireTreeDatabase(database: string): string {
-  if (database !== BACKUP_TREE.database) {
-    throw new Error(
-      `the backup names its database copy at ${database}, not ${BACKUP_TREE.database}`,
-    );
-  }
-
-  return database;
 }
 
 interface CreateRestoredImageOptions {
@@ -411,13 +571,13 @@ async function removeFailedImp(
   name: string,
   impId: string | null,
 ): Promise<void> {
-  const found = await readImpByName(deps.db, name);
+  const found = impId === null ? undefined : await readImpById(deps.db, impId);
 
-  if (impId === null || found?.id !== impId) {
+  if (found === undefined) {
     return;
   }
 
-  await deps.imps.destroyImp({ kind: 'name', name }).catch((error: unknown) => {
+  await deps.imps.destroyImp({ kind: 'resolved', imp: found }).catch((error: unknown) => {
     getImpdLogger('backup')
       .with({ imp: name })
       .warning('a failed restore left the imp: {error}', { error: getErrorMessage(error) });

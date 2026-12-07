@@ -62,7 +62,7 @@ test('it passes an attach that requires the broker to a session started with it'
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const started = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -103,7 +103,7 @@ test('it refuses an attach that requires the broker to a session started without
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const plain = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other' });
 
@@ -141,7 +141,7 @@ test('it leaves the viewer of a session its output after a refused attach', asyn
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const plain = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other' });
 
@@ -177,7 +177,7 @@ test('it passes an attach that requires the broker after an impd restart', async
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const started = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -220,7 +220,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const started = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -283,7 +283,7 @@ test('it keeps the record of an exited run while it is listed, so a resume of it
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const first = await ctx.imps.openExec('dev', {
     argv: ['sh'],
@@ -344,7 +344,7 @@ test('it refuses a resume of an exited run started without the requirement befor
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const plain = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'job' });
 

@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubFilesAgent } from '../../test-utils/vm/start-stub-files-agent';
 
@@ -187,4 +188,24 @@ test('it refuses a read-scope token’s write as FORBIDDEN', async () => {
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   expect(agent.requests).toStrictEqual([]);
+});
+
+test('it writes a file into an imp in a project by its project and name', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.19.0';
+
+  const seeded = await seedProjectImp(
+    { db: ctx.impd.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
+    { name: 'pr-142', project: 'shop', isRunning: true },
+  );
+
+  const agent = await startStubFilesAgent(buildTestVmPaths(ctx.dataDir, seeded.id).vsockSocket, {
+    knowsFiles: true,
+    stack: ctx.stack,
+  });
+
+  await ctx.client.files.write({ name: 'shop/pr-142', path: 'notes/today.json', content: '{}' });
+
+  expect([...agent.files]).toStrictEqual([['notes/today.json', '{}']]);
 });

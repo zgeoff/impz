@@ -47,8 +47,11 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 
 - These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`
   and an image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are
-  new names. A field that still holds a plain name until its procedure moves to `ImpRef` reads as a
-  reference to the imp with no project.
+  new names, as are `moves.receive`'s and `backups.restore`'s `as`.
+- The exec and tunnel socket messages and the SSH login username take a reference too, and resolve
+  it the way a route does. An exec ticket holds the resolved imp's ID and compares by ID, so a
+  ticket issued for one spelling works for another spelling of the same imp.
+- `imps.destroy`'s `id` is an imp ID.
 - A plain name means the imp with no project. It never falls back to an imp in a project.
 - When an input carries both an `id` and an `ImpRef`, they must name the same imp, or the call fails
   with `BAD_REQUEST`.

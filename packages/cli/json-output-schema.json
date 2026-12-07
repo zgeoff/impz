@@ -799,6 +799,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -1326,6 +1330,10 @@
             "name": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "project": {
+              "type": "string",
+              "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
             },
             "image": {
               "type": "string",

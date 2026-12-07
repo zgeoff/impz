@@ -242,7 +242,7 @@ export async function readMoveStream(
       throw new MoveRequestError('BAD_REQUEST', 'the stream does not end with END');
     }
   } catch (error) {
-    await removeStagedImp(deps, header.imp.name, header.imp.id);
+    await removeStagedImp(deps, header.imp.id);
 
     throw error;
   } finally {
@@ -437,7 +437,14 @@ async function requireImage(
 }
 
 async function createGrants(deps: ReceiveStreamDeps, header: MoveHeader): Promise<void> {
-  const skipped = await restoreGrants(deps, header.imp.name, header.imp);
+  const skipped = await restoreGrants(
+    deps,
+    {
+      kind: 'resolved',
+      imp: { id: header.imp.id, project: header.imp.project ?? null, name: header.imp.name },
+    },
+    header.imp,
+  );
 
   for (const grant of skipped) {
     getImpdLogger('move')

@@ -32,9 +32,11 @@ export interface ExecPeer {
   readonly readBufferedAmount: () => number;
 }
 
-// an exec's stream, with the ID of the imp it opened in, which the name may stop naming
+// an exec's stream, with the ID and plain name of the imp it opened in, which the reference the
+// caller used may stop naming
 export interface OpenedExec extends ExecStream {
   readonly impId: string;
+  readonly name: string;
 }
 
 // `target` is the imp to open on, such as the one a caller already read and recorded, which the open
@@ -52,7 +54,9 @@ export interface ExecBackend {
     request: AgentAttachRequest,
     target?: Readonly<ImpTarget>,
   ) => Promise<OpenedExec>;
-  readonly recordActivity: (name: string) => Promise<void>;
+
+  // the ID of the imp the exec opened in
+  readonly recordActivity: (impId: string) => Promise<void>;
 }
 
 export interface ExecSession {
@@ -68,7 +72,6 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
     stream: ExecStream | null;
     starting: boolean;
     closed: boolean;
-    name: string;
     pending: unknown[];
     tool: boolean;
     killGrace: boolean;
@@ -79,7 +82,6 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
     stream: null,
     starting: false,
     closed: false,
-    name: '',
     pending: [],
     tool: false,
     killGrace: false,
@@ -172,7 +174,7 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
     send({ type: 'stdin_ack', bytes });
   });
 
-  const drainOutput = async (stream: ExecStream): Promise<void> => {
+  const drainOutput = async (stream: OpenedExec): Promise<void> => {
     try {
       let ended: 'exited' | 'detached' | null = null;
 
@@ -216,12 +218,12 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
     } finally {
       stream.close();
 
-      await backend.recordActivity(state.name).catch(() => null);
+      await backend.recordActivity(stream.impId).catch(() => null);
     }
   };
 
-  const runStream = async (open: () => Promise<ExecStream>): Promise<void> => {
-    let stream: ExecStream;
+  const runStream = async (open: () => Promise<OpenedExec>): Promise<void> => {
+    let stream: OpenedExec;
 
     try {
       stream = await open();
@@ -310,7 +312,6 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
       }
 
       state.starting = true;
-      state.name = control.name;
 
       const size = {
         ...(control.cols !== undefined && { cols: control.cols }),

@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { NameSchema } from './name-schema';
+import { ImpRefSchema } from './imp-ref-schema';
 import { OffsetSchema } from './offset-schema';
 import { ExecutionGenerationSchema } from './session-output-schema';
 import { SessionNameSchema } from './session-schema';
@@ -34,12 +34,12 @@ export const SessionLogSchema = z
 export type SessionLog = z.infer<typeof SessionLogSchema>;
 
 export const SessionLogListInputSchema = z.object({
-  name: NameSchema,
+  name: ImpRefSchema,
   session: SessionNameSchema.optional(),
 });
 
 export const SessionLogReadInputSchema = z.object({
-  name: NameSchema,
+  name: ImpRefSchema,
   session: SessionNameSchema,
   executionGeneration: ExecutionGenerationSchema,
   from: OffsetSchema,
@@ -60,7 +60,7 @@ export type SessionLogRead = z.infer<typeof SessionLogReadSchema>;
 
 export const SessionLogDeleteInputSchema = z
   .object({
-    name: NameSchema,
+    name: ImpRefSchema,
     session: SessionNameSchema.optional(),
     executionGeneration: ExecutionGenerationSchema.optional(),
   })

@@ -1,6 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseImpRef } from '@impz/api';
 import type { MoveStatus } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -168,8 +169,11 @@ export async function createMoveHosts(
       target: targetFacts,
     });
 
+    // the ticket holds the imp's plain name, which its project does not change
+    const ref = parseImpRef(name);
+
     const ticket = await to.client.moves.receive({
-      name,
+      name: ref?.kind === 'name' ? ref.name : name,
       bytes: plan.bytes,
       ...(plan.warm !== null && { warm: plan.warm }),
     });

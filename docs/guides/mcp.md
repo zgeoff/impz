@@ -21,11 +21,11 @@ The server needs a guard, which sets the imps it may touch. Give the agent a pre
 claude mcp add imp -- impz mcp --prefix agent-
 ```
 
-| Flag              | The tools may touch                                                    |
-| ----------------- | ---------------------------------------------------------------------- |
-| `--prefix agent-` | imps named `agent-…`; a create without a name gets `agent-` and 8 more |
-| `--allow a,b`     | the imps `a` and `b`; adds to `--prefix` when both are given           |
-| `--all`           | every imp on impd; it cannot be combined with the other two            |
+| Flag              | The tools may touch                                                                                |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| `--prefix agent-` | imps named `agent-…`, in any project; a create without a name gets `agent-` and 8 more             |
+| `--allow a,b`     | the imps `a` and `b`, each an ID, a name or `project/name`; adds to `--prefix` when both are given |
+| `--all`           | every imp on impd; it cannot be combined with the other two                                        |
 
 `impz mcp` with no guard exits 2. A prefix must start a valid imp name and be at most 23 characters,
 so a generated name fits in 31.

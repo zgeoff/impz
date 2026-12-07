@@ -886,7 +886,10 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
     startTimer: timers.schedule,
   });
 
-  const stream = await api.openServiceLogs('dev', { service: 'web', lines: 100, follow: true });
+  const stream = await api.openServiceLogs(
+    { kind: 'name', name: 'dev' },
+    { service: 'web', lines: 100, follow: true },
+  );
 
   ctx.stack.defer(async () => {
     await stream.return?.();
@@ -959,7 +962,10 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
     startTimer: timers.schedule,
   });
 
-  const stream = await api.openServiceLogs('dev', { service: 'web', lines: 100, follow: true });
+  const stream = await api.openServiceLogs(
+    { kind: 'name', name: 'dev' },
+    { service: 'web', lines: 100, follow: true },
+  );
 
   ctx.stack.defer(async () => {
     await stream.return?.();
@@ -1029,7 +1035,10 @@ test('it says the imp stopped when it stops after a step held it running', async
     startTimer: timers.schedule,
   });
 
-  const stream = await api.openServiceLogs('dev', { service: 'web', lines: 100, follow: true });
+  const stream = await api.openServiceLogs(
+    { kind: 'name', name: 'dev' },
+    { service: 'web', lines: 100, follow: true },
+  );
 
   ctx.stack.defer(async () => {
     await stream.return?.();
@@ -1102,7 +1111,10 @@ test('it goes on with a follow when the wake’s event comes before the wake let
     startTimer: timers.schedule,
   });
 
-  const stream = await api.openServiceLogs('dev', { service: 'web', lines: 100, follow: true });
+  const stream = await api.openServiceLogs(
+    { kind: 'name', name: 'dev' },
+    { service: 'web', lines: 100, follow: true },
+  );
 
   ctx.stack.defer(async () => {
     await stream.return?.();
@@ -1182,7 +1194,11 @@ test('it ends a follow with the error once its log fails to open five times in a
     startTimer: timers.schedule,
   });
 
-  const stream = await api.openServiceLogs('dev', { service: 'web', lines: 100, follow: true });
+  const stream = await api.openServiceLogs(
+    { kind: 'name', name: 'dev' },
+    { service: 'web', lines: 100, follow: true },
+  );
+
   const first = await stream.next();
 
   agent.failing.logs = true;
@@ -1241,7 +1257,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   const release = Promise.withResolvers<void>();
   const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
-  const listing = api.listServices('dev');
+  const listing = api.listServices({ kind: 'name', name: 'dev' });
 
   await waitFor(() => {
     expect(readNextDelayMs(timers)).not.toBeNull();
@@ -1288,7 +1304,7 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
     await held;
   });
 
-  const listing = api.listServices('dev');
+  const listing = api.listServices({ kind: 'name', name: 'dev' });
 
   await waitFor(() => {
     expect(readNextDelayMs(timers)).not.toBeNull();

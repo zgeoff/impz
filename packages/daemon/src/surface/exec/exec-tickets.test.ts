@@ -15,7 +15,7 @@ test('#issue keeps the principal that asked for the ticket', async () => {
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', principal });
+  expect(redeemed).toStrictEqual({ impId: 'dev', principal });
 });
 
 test('#issue sets the ticket to expire 30 seconds after it is issued', () => {
@@ -80,7 +80,7 @@ test('#redeem opens a ticket just before it expires', async () => {
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', principal });
+  expect(redeemed).toStrictEqual({ impId: 'dev', principal });
 });
 
 test('#redeem refuses a ticket with the right id and the wrong secret', async () => {
@@ -141,7 +141,7 @@ test('#redeem leaves the real ticket usable after a wrong guess', async () => {
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', principal });
+  expect(redeemed).toStrictEqual({ impId: 'dev', principal });
 });
 
 test("#issue evicts a caller's own oldest ticket at its cap of 32", async () => {
@@ -180,7 +180,7 @@ test("#issue keeps a caller's 32 newest tickets at its cap", async () => {
 
   const redeemed = await Promise.all(issued.map((ticket) => tickets.redeem(ticket.ticket)));
 
-  expect(redeemed.map((holder) => holder?.name)).toStrictEqual(
+  expect(redeemed.map((holder) => holder?.impId)).toStrictEqual(
     Array.from({ length: 32 }, (_, index) => `imp-${String(index)}`),
   );
 });
@@ -202,7 +202,7 @@ test("#issue never evicts another caller's ticket when one caller reaches its ca
 
   const redeemed = await tickets.redeem(kept.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'other', principal: other });
+  expect(redeemed).toStrictEqual({ impId: 'other', principal: other });
 });
 
 test('#issue counts the tickets of an OAuth grant against the token that approved it', async () => {
@@ -289,14 +289,14 @@ test('#redeem gives the holder that the current read returns', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readCurrent: (holder) => Promise.resolve({ name: holder.name, principal: current }),
+    readCurrent: (holder) => Promise.resolve({ impId: holder.impId, principal: current }),
   });
 
   const issued = tickets.issue('dev', buildMockPrincipal({ display: 'then' }));
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', principal: current });
+  expect(redeemed).toStrictEqual({ impId: 'dev', principal: current });
 });
 
 test('#isCallerLive refuses a principal once any ID that ends it is revoked', () => {

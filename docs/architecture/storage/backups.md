@@ -57,13 +57,22 @@ tokens and secrets stay, and a second restore of every imp skips them by name.
 
 ## Imps left out
 
-An imp created with backup off never reaches a backup, so a cache that holds personal text, such as
-an agent's transcripts, can be deleted for good on the host alone. The setting is fixed at create,
-because an imp that a backup already holds would leave copies that turning backups off cannot reach.
-A run never locks or copies such an imp. The manifest lists it by name with the reason, and the
-snapshot carries an `excluded=<name>` tag, so a restore of the name finds that point and refuses
-with the reason instead of a bare not-found. A whole-host restore reports each such imp as not
-restorable.
+An imp created with backup off never has its disk or checkpoints in a backup, so a cache that holds
+personal text, such as an agent's transcripts, can be deleted for good on the host alone. The
+setting is fixed at create, because an imp that a backup already holds would leave copies that
+turning backups off cannot reach. A run never locks or copies such an imp. The manifest lists it by
+ID, project and name with the reason, and the snapshot carries an `excluded=<name>` tag, so a
+restore of the imp finds that point and refuses with the reason instead of a bare not-found. A
+whole-host restore reports each such imp as not restorable.
+
+A manifest from an impd that predates the ID and project in this list names a left-out imp by its
+name alone. Each imp the manifest holds still carries its ID and project, and the setting is fixed
+at create, so an imp that a backup holds is never one that a backup leaves out. A restore of an imp
+the point holds goes ahead, and a restore by ID skips the name-only entry. For any other restore by
+name or `project/name`, impd reads the left-out imp's ID and project from the snapshot's copy of the
+database. Without a copy, the restore refuses at that point for every project of the name, since a
+restore from an older point could bring back an older copy of the left-out imp. The refusal gives
+the reason and tells the caller to pick an earlier point with `--at`.
 
 Each copy of such an imp's disk keeps the setting. A fork is created with backup off too, and a move
 carries the setting, so a target too old to keep it refuses the move before any byte goes. impd

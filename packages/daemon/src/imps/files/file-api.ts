@@ -1,4 +1,5 @@
 import { FILES_GUEST_DIR } from '@impz/api';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildAgentOutdatedApiError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
@@ -7,11 +8,11 @@ import type { ImpRuntime } from '../imps/imp-runtime';
 
 export interface FileApi {
   readonly writeFile: (
-    name: string,
+    target: ImpTarget,
     path: string,
     content: string,
   ) => Promise<{ readonly path: string }>;
-  readonly removeFile: (name: string, path: string) => Promise<{ readonly removed: boolean }>;
+  readonly removeFile: (target: ImpTarget, path: string) => Promise<{ readonly removed: boolean }>;
 }
 
 interface FileApiParts {
@@ -22,11 +23,11 @@ export function createFileApi(parts: FileApiParts): FileApi {
   const runtime = parts.runtime;
 
   return {
-    writeFile: async (name, path, content) => {
+    writeFile: async (target, path, content) => {
       const data = new TextEncoder().encode(content);
 
       await runtime
-        .sendToAgent(name, (dial) => sendFilesWrite(dial, path, data), 'files')
+        .sendToAgent(target, (dial) => sendFilesWrite(dial, path, data), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });
@@ -34,9 +35,9 @@ export function createFileApi(parts: FileApiParts): FileApi {
       return { path: `${FILES_GUEST_DIR}/${path}` };
     },
 
-    removeFile: async (name, path) => {
+    removeFile: async (target, path) => {
       const removed = await runtime
-        .sendToAgent(name, (dial) => sendFilesRemove(dial, path), 'files')
+        .sendToAgent(target, (dial) => sendFilesRemove(dial, path), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });

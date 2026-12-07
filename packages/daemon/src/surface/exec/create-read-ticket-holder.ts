@@ -25,7 +25,7 @@ export function createReadTicketHolder(
       return null;
     }
 
-    const record = await deps.imps.readImpRecord(holder.name);
+    const record = await deps.imps.readImpRecord(holder.impId);
 
     if (record === undefined) {
       return null;
@@ -33,7 +33,7 @@ export function createReadTicketHolder(
 
     const isAllowed = isImpVisible(current, toImpAttributes(record), 'exec', deps.now());
 
-    return isAllowed ? { name: holder.name, principal: current } : null;
+    return isAllowed ? { impId: holder.impId, principal: current } : null;
   };
 }
 

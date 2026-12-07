@@ -38,7 +38,7 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
           {
             ev: 'AgentExec',
             impId: stream.impId,
-            name,
+            name: stream.name,
             actor: toApiActor(actor.kind),
             actorName: actor.display,
             tty: request.tty,

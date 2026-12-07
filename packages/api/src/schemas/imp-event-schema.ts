@@ -59,6 +59,10 @@ const SeqSchema = z.int().nonnegative();
 // oxlint-disable-next-line id-length -- `v` is the event format's version field
 const envelope = { v: z.literal(EVENT_VERSION), at: z.date(), seq: SeqSchema, logId: z.string() };
 
+// The imp an event names, by its ID. A name is no one imp's, since a project can hold the name too.
+// Absent on an event logged before impd stored the ID.
+const IMP_ID_FIELD = z.string().optional();
+
 export const GOVERNOR_DECISION_FIELDS = {
   ev: z.literal('GovernorDecision'),
   decision: z.enum(['admitted', 'refused', 'slept']),
@@ -103,17 +107,19 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
     ...envelope,
     ev: z.literal('CheckpointAdded'),
     name: NameSchema,
+    impId: IMP_ID_FIELD,
     checkpoint: CheckpointSchema,
   }),
   z.object({
     ...envelope,
     ev: z.literal('CheckpointRemoved'),
     name: NameSchema,
+    impId: IMP_ID_FIELD,
     checkpoint: CheckpointSchema,
   }),
 
-  z.object({ ...envelope, ...GOVERNOR_DECISION_FIELDS }),
-  z.object({ ...envelope, ...AGENT_EXEC_FIELDS }),
+  z.object({ ...envelope, ...GOVERNOR_DECISION_FIELDS, impId: IMP_ID_FIELD }),
+  z.object({ ...envelope, ...AGENT_EXEC_FIELDS, impId: IMP_ID_FIELD }),
 
   // the reader's cursor names no event this log still holds; a snapshot follows
   z.object({ ...envelope, ev: z.literal('Reset') }),

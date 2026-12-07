@@ -578,7 +578,7 @@ test('#ExecAttachMessageSchema rejects a session name that is not a session name
   expect(result.error?.issues).toPartiallyContain({ path: ['session'], code: 'invalid_format' });
 });
 
-test('#ExecAttachMessageSchema rejects an imp name that is not a name', () => {
+test('#ExecAttachMessageSchema rejects an imp that is not an imp reference', () => {
   const result = ExecAttachMessageSchema.safeParse({
     type: 'attach',
     name: 'Dev',
@@ -587,7 +587,7 @@ test('#ExecAttachMessageSchema rejects an imp name that is not a name', () => {
     rows: 40,
   });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'custom' });
 });
 
 test.each([

@@ -43,7 +43,7 @@ test('it dials the port on the guest loopback for an open', async () => {
     expect(tunnel.sent).toStrictEqual([{ type: 'opened' }]);
   });
 
-  expect(openDial).toHaveBeenCalledExactlyOnceWith('box', {
+  expect(openDial).toHaveBeenCalledExactlyOnceWith('imp-1', {
     network: 'tcp',
     address: '127.0.0.1:5432',
   });
@@ -1049,7 +1049,7 @@ test('it answers a listen with where the guest listens', async () => {
     ]);
   });
 
-  expect(openListener).toHaveBeenCalledExactlyOnceWith('box', {
+  expect(openListener).toHaveBeenCalledExactlyOnceWith('imp-1', {
     network: 'unix',
     path: '/tmp/app.sock',
   });
@@ -1079,7 +1079,7 @@ test('it asks the guest for a socket of its choosing for a unix listen with no p
     expect(tunnel.sent).toHaveLength(1);
   });
 
-  expect(openListener).toHaveBeenCalledExactlyOnceWith('box', { network: 'unix', path: null });
+  expect(openListener).toHaveBeenCalledExactlyOnceWith('imp-1', { network: 'unix', path: null });
 
   expect(tunnel.sent[0]).toStrictEqual({
     type: 'listening',
@@ -1113,7 +1113,7 @@ test('it listens on the guest port a tcp listen names', async () => {
     expect(tunnel.sent).toHaveLength(1);
   });
 
-  expect(openListener).toHaveBeenCalledExactlyOnceWith('box', { network: 'tcp', port: 8080 });
+  expect(openListener).toHaveBeenCalledExactlyOnceWith('imp-1', { network: 'tcp', port: 8080 });
 
   expect(tunnel.sent[0]).toStrictEqual({
     type: 'listening',
@@ -1261,7 +1261,7 @@ test('it opens a relay for an accept from the caller that listened', async () =>
     expect(relay.sent).toStrictEqual([{ type: 'opened' }]);
   });
 
-  expect(openAccept).toHaveBeenCalledExactlyOnceWith('box', 'fwd1', 1);
+  expect(openAccept).toHaveBeenCalledExactlyOnceWith('imp-1', 'fwd1', 1);
 });
 
 test('it relays both ways through an accepted client, as through an open', async () => {
@@ -1527,7 +1527,7 @@ test('it closes a guest client at once while the forward has its most relays ope
     expect(refused.state.isClosed).toBeTrue();
   });
 
-  expect(openAccept).toHaveBeenLastCalledWith('box', 'fwd1', 2);
+  expect(openAccept).toHaveBeenLastCalledWith('imp-1', 'fwd1', 2);
   expect(control.sent).toHaveLength(1);
 });
 

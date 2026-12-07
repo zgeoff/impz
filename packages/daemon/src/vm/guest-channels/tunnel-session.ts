@@ -29,10 +29,12 @@ export interface TunnelPeer {
 }
 
 export interface TunnelBackend {
-  readonly readImpId: (name: string) => Promise<string>;
-  readonly openDial: (name: string, target: DialTarget) => Promise<DialStream>;
-  readonly openListener: (name: string, spec: ListenSpec) => Promise<GuestListener>;
-  readonly openAccept: (name: string, listener: string, connection: number) => Promise<DialStream>;
+  // authorizes the reference the client sent and returns the ID of the imp it named, which every
+  // later call of the tunnel acts on, so a name that moves to another imp changes nothing
+  readonly readImpId: (reference: string) => Promise<string>;
+  readonly openDial: (impId: string, target: DialTarget) => Promise<DialStream>;
+  readonly openListener: (impId: string, spec: ListenSpec) => Promise<GuestListener>;
+  readonly openAccept: (impId: string, listener: string, connection: number) => Promise<DialStream>;
   readonly owner: string;
 }
 
@@ -178,7 +180,7 @@ export function createTunnelSession(
   const openTunnel = async (
     name: string,
     reserve: (impId: string) => () => void,
-    open: () => Promise<DialStream>,
+    open: (impId: string) => Promise<DialStream>,
   ): Promise<void> => {
     const impId = await readOpeningImp(name);
 
@@ -191,7 +193,7 @@ export function createTunnelSession(
     try {
       state.release = reserve(impId);
 
-      stream = await open();
+      stream = await open(impId);
     } catch (error) {
       stopWithError(error);
 
@@ -248,7 +250,7 @@ export function createTunnelSession(
     }
   };
 
-  const runForward = async (name: string, listener: GuestListener): Promise<void> => {
+  const runForward = async (impId: string, listener: GuestListener): Promise<void> => {
     try {
       await runGuestListener(listener, {
         deliver: (id) => {
@@ -256,7 +258,7 @@ export function createTunnelSession(
 
           return Promise.resolve();
         },
-        refuse: (id) => stopGuestClient(() => backend.openAccept(name, listener.id, id)),
+        refuse: (id) => stopGuestClient(() => backend.openAccept(impId, listener.id, id)),
         isFull: () => forwards.isFull(listener.id),
       });
     } catch {}
@@ -281,7 +283,7 @@ export function createTunnelSession(
     try {
       state.release = allocateTunnel(control.name, impId);
 
-      listener = await backend.openListener(control.name, spec);
+      listener = await backend.openListener(impId, spec);
     } catch (error) {
       stopWithError(error);
 
@@ -307,7 +309,7 @@ export function createTunnelSession(
     state.phase = 'listening';
 
     send({ type: 'listening', listener: listener.id, path: listener.path, port: listener.port });
-    void runForward(control.name, listener);
+    void runForward(impId, listener);
   };
 
   const handleControl = (message: unknown): void => {
@@ -361,14 +363,14 @@ export function createTunnelSession(
         void openTunnel(
           open.name,
           (impId) => allocateTunnel(open.name, impId),
-          () => backend.openDial(open.name, target),
+          (impId) => backend.openDial(impId, target),
         );
       })
       .with({ type: 'accept' }, (accept) => {
         void openTunnel(
           accept.name,
           (impId) => allocateRelay(accept.name, accept.listener, impId),
-          () => backend.openAccept(accept.name, accept.listener, accept.connection),
+          (impId) => backend.openAccept(impId, accept.listener, accept.connection),
         );
       })
       .with({ type: 'listen' }, (listen) => {

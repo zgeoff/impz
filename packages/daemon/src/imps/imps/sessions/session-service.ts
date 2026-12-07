@@ -1,6 +1,7 @@
 import type { Session, SessionLog, SessionLogRead } from '@impz/api';
 import { updateImpActivity } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
+import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
 import {
   buildAgentOutdatedApiError,
   buildNotFoundError,
@@ -19,14 +20,17 @@ import { readSeenSessions } from './count-sessions';
 import { toApiSession } from './to-api-session';
 
 export interface SessionService {
-  readonly listSessions: (name: string) => Promise<Session[]>;
-  readonly killSession: (name: string, session: string) => Promise<void>;
-  readonly listSessionLogs: (name: string, session?: string) => Promise<SessionLog[]>;
+  readonly listSessions: (target: ImpTarget) => Promise<Session[]>;
+  readonly killSession: (target: ImpTarget, session: string) => Promise<void>;
+  readonly listSessionLogs: (target: ImpTarget, session?: string) => Promise<SessionLog[]>;
   readonly readSessionLog: (
-    name: string,
+    target: ImpTarget,
     request: Readonly<SessionLogReadRequest>,
   ) => Promise<SessionLogRead>;
-  readonly removeSessionLogs: (name: string, target: Readonly<SessionLogTarget>) => Promise<number>;
+  readonly removeSessionLogs: (
+    target: ImpTarget,
+    logs: Readonly<SessionLogTarget>,
+  ) => Promise<number>;
 }
 
 interface SessionServiceParts {
@@ -59,41 +63,41 @@ export function createSessionService(parts: SessionServiceParts): SessionService
     return seen ?? [];
   };
 
-  const readLogImp = async (name: string) => {
-    const imp = await parts.lock.findImp({ kind: 'name', name });
+  const readLogImp = async (target: ImpTarget) => {
+    const imp = await parts.lock.findImp(target);
 
     return findSessionLogImp(context, imp);
   };
 
   return {
-    listSessionLogs: async (name, session) => {
-      const imp = await readLogImp(name);
+    listSessionLogs: async (target, session) => {
+      const imp = await readLogImp(target);
 
       return context.sessionLogs.listLogs(imp, session);
     },
-    readSessionLog: async (name, request) => {
-      const imp = await readLogImp(name);
+    readSessionLog: async (target, request) => {
+      const imp = await readLogImp(target);
 
       return context.sessionLogs.readLog(imp, request);
     },
-    removeSessionLogs: async (name, target) => {
-      const imp = await readLogImp(name);
+    removeSessionLogs: async (target, logs) => {
+      const imp = await readLogImp(target);
 
-      return context.sessionLogs.removeLogs(imp, target);
+      return context.sessionLogs.removeLogs(imp, logs);
     },
 
-    listSessions: async (name) => {
-      const imp = await parts.lock.findImp({ kind: 'name', name });
+    listSessions: async (target) => {
+      const imp = await parts.lock.findImp(target);
       const sessions = await readSessions(imp);
 
       return sessions.map((session) => toApiSession(session));
     },
 
-    killSession: async (name, session) => {
+    killSession: async (target, session) => {
       const opened = { release: () => {} };
 
       try {
-        const running = await parts.requireRunning(name, (found) => {
+        const running = await parts.requireRunning(target, (found) => {
           opened.release = context.tracker.open(found.id, 'exec');
         });
 

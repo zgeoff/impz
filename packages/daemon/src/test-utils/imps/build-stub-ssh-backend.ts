@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { OpenedExec } from '../../imps/exec/exec-session';
 import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import type { ConnectionKind } from '../../imps/imps/activity-tracker';
@@ -87,8 +88,12 @@ export function buildStubSshBackend() {
     onExec: null,
   };
 
+  // a reference is the imp's name or its ID
+  const findImp = (reference: string): ImpRecord | undefined =>
+    imps.get(reference) ?? [...imps.values()].find((imp) => imp.id === reference);
+
   const countStream = (name: string, kind: ConnectionKind | null): (() => void) => {
-    const imp = imps.get(name);
+    const imp = findImp(name);
 
     if (imp === undefined) {
       throw buildNotFoundError('imp', name);
@@ -124,7 +129,8 @@ export function buildStubSshBackend() {
     await Promise.resolve();
 
     return {
-      impId: imps.get(name)?.id ?? '',
+      impId: findImp(name)?.id ?? '',
+      name: findImp(name)?.name ?? name,
       pid: 42,
       session: null,
       created: false,
@@ -152,12 +158,13 @@ export function buildStubSshBackend() {
     };
   };
 
-  const openDial: SshBackend['openDial'] = async (name, target, kind) => {
+  const openDial: SshBackend['openDial'] = async (name, target, kind, imp) => {
     if (stub.dialError !== null) {
       throw stub.dialError;
     }
 
-    const release = countStream(name, kind);
+    const streamKey = imp?.kind === 'resolved' ? imp.imp.id : name;
+    const release = countStream(streamKey, kind);
     const queue = createEventQueue<DialEvent>();
     const input: string[] = [];
 
@@ -186,7 +193,7 @@ export function buildStubSshBackend() {
     return stream;
   };
 
-  const openListener: SshBackend['openListener'] = async (name, spec, kind) => {
+  const openListener: SshBackend['openListener'] = async (name, spec, kind, imp) => {
     stub.listenCalls += 1;
 
     await stub.listenGate;
@@ -195,7 +202,8 @@ export function buildStubSshBackend() {
       throw stub.listenError;
     }
 
-    const release = countStream(name, kind);
+    const streamKey = imp?.kind === 'resolved' ? imp.imp.id : name;
+    const release = countStream(streamKey, kind);
     const queue = createEventQueue<number>();
     const id = `stub${String(listeners.length + 1)}`;
     const state = { closed: false };
@@ -228,7 +236,8 @@ export function buildStubSshBackend() {
     return listener;
   };
 
-  const openAccept: SshBackend['openAccept'] = async (name, listener, id, kind) => {
+  const openAccept: SshBackend['openAccept'] = async (target, listener, id, kind) => {
+    const name = target.kind === 'resolved' ? target.imp.name : target.name;
     const release = countStream(name, kind);
     const queue = createEventQueue<DialEvent>();
     const input: string[] = [];
@@ -299,17 +308,19 @@ export function buildStubSshBackend() {
         return Promise.reject(stub.findError);
       }
 
-      return Promise.resolve(imps.get(name));
+      return Promise.resolve(findImp(name));
     },
 
-    requireRunning: (name) => {
+    requireRunning: (target) => {
+      const name = target.kind === 'resolved' ? target.imp.id : target.name;
+
       stub.wakes += 1;
 
       if (stub.wakeError !== null) {
         return Promise.reject(stub.wakeError);
       }
 
-      const imp = imps.get(name);
+      const imp = findImp(name);
 
       if (imp === undefined) {
         return Promise.reject(buildNotFoundError('imp', name));
@@ -318,8 +329,8 @@ export function buildStubSshBackend() {
       return Promise.resolve({ imp, wokeMs: stub.wokeMs });
     },
     tracker,
-    recordActivity: (name) => {
-      activity.push(name);
+    recordActivity: (reference) => {
+      activity.push(findImp(reference)?.name ?? reference);
 
       return Promise.resolve();
     },
@@ -341,7 +352,7 @@ export function buildStubSshBackend() {
     tracker,
 
     putImp: (imp: ImpRecord): void => {
-      imps.set(imp.name, imp);
+      imps.set(formatImpRef(imp), imp);
     },
   };
 }

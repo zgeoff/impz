@@ -7,7 +7,7 @@ import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { ResolvedImps } from './require-call-access';
 import { requireNetworkScope } from './require-network-scope';
-import { requireResolvedImp } from './require-resolved-imp';
+import { requireResolvedImp, requireResolvedTarget } from './require-resolved-imp';
 import { requireTemplateSource } from './require-template-source';
 
 type ImpRouteDeps = Pick<
@@ -183,8 +183,5 @@ interface NamedCall {
 
 // the imp a call's `name` field resolved to, which the handler acts on by its ID
 function readNamedTarget(context: Readonly<NamedCall>): ImpTarget {
-  return {
-    kind: 'resolved',
-    imp: requireResolvedImp(context.context.imps, 'name', context.input.name),
-  };
+  return requireResolvedTarget(context.context.imps, 'name', context.input.name);
 }

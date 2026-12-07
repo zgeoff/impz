@@ -20,7 +20,7 @@ bun verify action create-imp --name wv-api
 bun verify imps list
 bun verify images list
 bun verify system guest-arch
-bun verify action sleep-imp --name wv-api
+bun verify action sleep-imp-by-id --name wv-api
 bun verify action destroy-imp --name wv-api
 bun verify imp-events --name wv-api
 bun verify imps list
@@ -36,7 +36,8 @@ bun verify imps list
 - `images list` holds the image `tiny`, and every image has `arch: "x86_64"` or `arch: "arm64"`.
 - `system guest-arch` returns `data.guestArch` of `"x86_64"` or `"arm64"`, the same as the `arch` of
   `tiny`.
-- `sleep-imp` returns `data.state: "sleeping"`.
+- `sleep-imp-by-id` reads the imp's ID and puts it to sleep by that ID. It returns
+  `data.state: "sleeping"`.
 - `destroy-imp` returns `data.existed: true`.
 - `imp-events` exits 0. It found these events in this order, with others allowed between them:
   - `ImpAdded` with reason `created`;

@@ -40,6 +40,7 @@ export function buildStubExecBackend(options: StubExecBackendOptions = {}) {
       return openOutcome(options.exec).then((stream): OpenedExec => ({
         ...stream,
         impId: `imp-${name}`,
+        name,
       }));
     },
     openAttach: (name, request, target) => {
@@ -48,6 +49,7 @@ export function buildStubExecBackend(options: StubExecBackendOptions = {}) {
       return openOutcome(options.attach).then((stream): OpenedExec => ({
         ...stream,
         impId: `imp-${name}`,
+        name,
       }));
     },
     recordActivity: (name) => {

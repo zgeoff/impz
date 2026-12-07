@@ -5,6 +5,7 @@ import * as z from 'zod';
 import type { ImpGuard } from '../imp-guard';
 import { defineTool } from './define-tool';
 import type { Tool } from './define-tool';
+import type { ToolClient } from './tool-client';
 
 export const EVENT_TOOL: Tool = defineTool({
   name: 'imp_event_list',
@@ -26,25 +27,64 @@ export const EVENT_TOOL: Tool = defineTool({
   annotations: { title: 'List imp events', readOnlyHint: true, openWorldHint: false },
   run: async (input, context) => {
     const page = await context.client.events.list(input);
+    const projects = await readProjects(context.client, page.events);
 
     return {
       data: {
         ...page,
-        events: page.events.filter((event) => isAllowedEvent(context.guard, event)),
+        events: page.events.filter((event) => isAllowedEvent(context.guard, projects, event)),
       },
     };
   },
 });
 
-function isAllowedEvent(guard: ImpGuard, event: ImpEvent): boolean {
+// An event of a checkpoint, a governor decision or an exec names its imp by ID and plain name, so
+// the project comes from the imp as listed now, or as an event of this page shows it.
+async function readProjects(
+  client: ToolClient,
+  events: readonly ImpEvent[],
+): Promise<ReadonlyMap<string, string | null>> {
+  const projects = new Map<string, string | null>();
+
+  if (!events.some((event) => 'impId' in event)) {
+    return projects;
+  }
+
+  for (const imp of await client.imps.list()) {
+    projects.set(imp.id, imp.project ?? null);
+  }
+
+  for (const event of events) {
+    if ('imp' in event) {
+      projects.set(event.imp.id, event.imp.project ?? null);
+    }
+  }
+
+  return projects;
+}
+
+function isAllowedEvent(
+  guard: ImpGuard,
+  projects: ReadonlyMap<string, string | null>,
+  event: ImpEvent,
+): boolean {
   return match(event)
     .with({ ev: P.union('Reset', 'Position') }, () => true)
     .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) =>
-      guard.isAllowed(changed.imp.name),
+      guard.isListed({
+        id: changed.imp.id,
+        project: changed.imp.project ?? null,
+        name: changed.imp.name,
+      }),
     )
     .with(
       { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
-      (named) => guard.isAllowed(named.name),
+      (named) =>
+        guard.isListed({
+          id: named.impId ?? null,
+          project: named.impId === undefined ? undefined : projects.get(named.impId),
+          name: named.name,
+        }),
     )
     .otherwise(() => false);
 }

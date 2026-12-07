@@ -1,4 +1,4 @@
-import type { MovePlan, MoveStatus, WarmHost } from '@impz/api';
+import type { Imp, MovePlan, MoveStatus, WarmHost } from '@impz/api';
 import { nameArg } from '../args/name-arg';
 import { toProgressOutput } from '../cli/command-io';
 import { defineCommand } from '../cli/define-command';
@@ -32,11 +32,14 @@ export async function runMove(run: MoveRun): Promise<void> {
     return;
   }
 
+  // The target's ticket holds the imp's name and project, which the reference the person typed may
+  // not spell.
+  const imp = await run.from.imps.get({ name: run.name });
   const info = await run.to.system.info();
   const facts = await readFacts(run);
 
   const plan = await run.from.moves.prepare({
-    name: run.name,
+    name: imp.id,
     stop: run.stop,
 
     // a person typed --stop, so the imp's leases end rather than refuse it
@@ -45,11 +48,11 @@ export async function runMove(run: MoveRun): Promise<void> {
     ...(facts !== null && { target: facts }),
   });
 
-  const ticket = await requireTicket(run, plan);
+  const ticket = await requireTicket(run, imp, plan);
 
-  await run.from.moves.send({ name: run.name, to: ticket.peerUrl, ticket: ticket.ticket });
+  await run.from.moves.send({ name: imp.id, to: ticket.peerUrl, ticket: ticket.ticket });
 
-  const status = await waitForSend(run, plan.bytes);
+  const status = await waitForSend(run, imp.id, plan.bytes);
 
   requireDone(run, status);
 
@@ -114,22 +117,24 @@ async function readFacts(run: MoveRun): Promise<WarmHost | null> {
 }
 
 // a refused ticket leaves the source marked: the mark comes off first
-async function requireTicket(run: MoveRun, plan: Readonly<MovePlan>) {
+async function requireTicket(run: MoveRun, imp: Readonly<Imp>, plan: Readonly<MovePlan>) {
   try {
     return await run.to.moves.receive({
-      name: run.name,
+      name: imp.name,
+      project: imp.project ?? null,
       bytes: plan.bytes,
       ...(plan.warm !== null && { warm: plan.warm }),
     });
   } catch (error) {
-    await run.from.moves.abort({ name: run.name });
+    await run.from.moves.abort({ name: imp.id });
 
     throw error;
   }
 }
 
 async function runResume(run: MoveRun): Promise<void> {
-  const before = await run.from.moves.status({ name: run.name });
+  const imp = await run.from.imps.get({ name: run.name });
+  const before = await run.from.moves.status({ name: imp.id });
 
   if (before.state !== 'moved') {
     throw new UsageError(
@@ -137,22 +142,23 @@ async function runResume(run: MoveRun): Promise<void> {
     );
   }
 
-  const ticket = await run.to.moves.reissue({ name: run.name });
-  const status = await run.from.moves.resume({ name: run.name, ticket: ticket.ticket });
+  // the imp keeps its ID on the target, where a name may sit in a project
+  const ticket = await run.to.moves.reissue({ name: imp.id });
+  const status = await run.from.moves.resume({ name: imp.id, ticket: ticket.ticket });
 
   requireDone(run, status);
 
   run.print(`${run.name}: moved to ${run.toHost}`);
 }
 
-async function waitForSend(run: MoveRun, totalBytes: number): Promise<MoveStatus> {
+async function waitForSend(run: MoveRun, impId: string, totalBytes: number): Promise<MoveStatus> {
   const progress = createCopyProgress(run.output, run.now, 'impz move');
   let shown = 0;
 
   progress.setTotal(totalBytes);
 
   for (;;) {
-    const status = await run.from.moves.status({ name: run.name });
+    const status = await run.from.moves.status({ name: impId });
 
     // the source counts its sent bytes again from 0 once the send is done,
     // so the line never steps back
@@ -194,7 +200,7 @@ function readFailureHint(run: MoveRun, status: Readonly<MoveStatus>): string {
   return '; nothing changed on either host';
 }
 
-type MoveClient = Pick<ImpClient, 'moves' | 'system'>;
+type MoveClient = Pick<ImpClient, 'imps' | 'moves' | 'system'>;
 
 export interface MoveRun {
   readonly name: string;

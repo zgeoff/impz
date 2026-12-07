@@ -103,6 +103,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -639,6 +643,10 @@
             "name": {
               "type": "string",
               "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "project": {
+              "type": "string",
+              "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
             },
             "image": {
               "type": "string",
@@ -1178,6 +1186,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -1701,7 +1713,8 @@
             "type": "string"
           },
           "id": {
-            "type": "string"
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
           }
         },
         "required": [
@@ -1736,6 +1749,10 @@
           "name": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
           },
           "image": {
             "type": "string",
@@ -2277,6 +2294,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -2817,6 +2838,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -3356,6 +3381,10 @@
           "name": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
           },
           "image": {
             "type": "string",
@@ -3900,6 +3929,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -4442,6 +4475,10 @@
           "name": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
           },
           "image": {
             "type": "string",
@@ -5235,6 +5272,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -5780,6 +5821,10 @@
           "name": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
           },
           "image": {
             "type": "string",
@@ -6373,6 +6418,10 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -6893,8 +6942,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "label": {
             "type": "string",
@@ -6965,8 +7013,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "label": {
             "type": "string",
@@ -7037,8 +7084,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "label": {
             "type": "string",
@@ -7069,8 +7115,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "label": {
             "type": "string",
@@ -7134,8 +7179,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "stop": {
             "type": "boolean"
@@ -7423,6 +7467,17 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "bytes": {
             "type": "integer",
             "minimum": 0,
@@ -7559,8 +7614,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "to": {
             "type": "string",
@@ -7637,8 +7691,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -7706,8 +7759,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -7743,8 +7795,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "ticket": {
             "type": "string"
@@ -7815,8 +7866,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -7884,8 +7934,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "label": {
             "type": "string",
@@ -7935,8 +7984,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -7984,8 +8032,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "checkpoint": {
             "type": "string",
@@ -8006,6 +8053,10 @@
           "name": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "project": {
+            "type": "string",
+            "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
           },
           "image": {
             "type": "string",
@@ -8527,8 +8578,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "checkpoint": {
             "type": "string",
@@ -8552,8 +8602,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "checkpoint": {
             "type": "string",
@@ -8577,8 +8626,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "checkpoint": {
             "type": "string",
@@ -8602,8 +8650,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -8903,8 +8950,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "all": {
             "type": "boolean"
@@ -8938,6 +8984,10 @@
                 "name": {
                   "type": "string",
                   "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                },
+                "project": {
+                  "type": "string",
+                  "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
                 },
                 "image": {
                   "type": "string",
@@ -9667,8 +9717,7 @@
             "type": "object",
             "properties": {
               "imp": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                "type": "string"
               },
               "name": {
                 "type": "string",
@@ -9870,8 +9919,7 @@
             "type": "object",
             "properties": {
               "imp": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                "type": "string"
               },
               "name": {
                 "type": "string",
@@ -10564,8 +10612,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -10596,8 +10643,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -10725,8 +10771,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "session": {
             "type": "string",
@@ -10750,8 +10795,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "session": {
             "type": "string",
@@ -10858,8 +10902,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "session": {
             "type": "string",
@@ -11021,8 +11064,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "session": {
             "type": "string",
@@ -11058,8 +11100,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -11212,8 +11253,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "service": {
             "type": "object",
@@ -11284,8 +11324,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "service": {
             "type": "string",
@@ -11309,8 +11348,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "service": {
             "type": "string",
@@ -11334,8 +11372,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "service": {
             "type": "string",
@@ -11436,8 +11473,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "path": {
             "type": "string",
@@ -11473,8 +11509,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "path": {
             "type": "string",
@@ -12547,8 +12582,7 @@
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -12597,8 +12631,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -12622,8 +12655,7 @@
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -12665,8 +12697,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "secret": {
             "type": "string",
@@ -12726,8 +12757,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "secret": {
             "type": "string",
@@ -12751,8 +12781,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -12773,8 +12802,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -12839,8 +12867,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "limit": {
             "type": "integer",
@@ -12920,8 +12947,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "limit": {
             "type": "integer",
@@ -13012,8 +13038,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "limit": {
             "type": "integer",
@@ -13131,6 +13156,10 @@
                   "name": {
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                  },
+                  "project": {
+                    "type": "string",
+                    "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
                   },
                   "image": {
                     "type": "string",
@@ -13707,6 +13736,10 @@
                   "name": {
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                  },
+                  "project": {
+                    "type": "string",
+                    "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
                   },
                   "image": {
                     "type": "string",
@@ -14443,6 +14476,10 @@
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{0,30}$"
                   },
+                  "project": {
+                    "type": "string",
+                    "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+                  },
                   "image": {
                     "type": "string",
                     "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -14994,6 +15031,9 @@
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{0,30}$"
               },
+              "impId": {
+                "type": "string"
+              },
               "checkpoint": {
                 "type": "object",
                 "properties": {
@@ -15063,6 +15103,9 @@
               "name": {
                 "type": "string",
                 "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "impId": {
+                "type": "string"
               },
               "checkpoint": {
                 "type": "object",
@@ -15169,6 +15212,9 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
+              },
+              "impId": {
+                "type": "string"
               }
             },
             "required": [
@@ -15230,6 +15276,9 @@
                 "type": "boolean"
               },
               "command": {
+                "type": "string"
+              },
+              "impId": {
                 "type": "string"
               }
             },
@@ -15382,6 +15431,10 @@
                         "name": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                        },
+                        "project": {
+                          "type": "string",
+                          "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
                         },
                         "image": {
                           "type": "string",
@@ -15958,6 +16011,10 @@
                         "name": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                        },
+                        "project": {
+                          "type": "string",
+                          "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
                         },
                         "image": {
                           "type": "string",
@@ -16694,6 +16751,10 @@
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{0,30}$"
                         },
+                        "project": {
+                          "type": "string",
+                          "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+                        },
                         "image": {
                           "type": "string",
                           "pattern": "^[a-z][a-z0-9-]{0,30}$"
@@ -17245,6 +17306,9 @@
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{0,30}$"
                     },
+                    "impId": {
+                      "type": "string"
+                    },
                     "checkpoint": {
                       "type": "object",
                       "properties": {
@@ -17314,6 +17378,9 @@
                     "name": {
                       "type": "string",
                       "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                    },
+                    "impId": {
+                      "type": "string"
                     },
                     "checkpoint": {
                       "type": "object",
@@ -17420,6 +17487,9 @@
                       "type": "integer",
                       "minimum": 0,
                       "maximum": 9007199254740991
+                    },
+                    "impId": {
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -17481,6 +17551,9 @@
                       "type": "boolean"
                     },
                     "command": {
+                      "type": "string"
+                    },
+                    "impId": {
                       "type": "string"
                     }
                   },
@@ -19923,8 +19996,7 @@
                 "const": "start"
               },
               "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                "type": "string"
               },
               "argv": {
                 "minItems": 1,
@@ -20026,8 +20098,7 @@
                 "const": "attach"
               },
               "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                "type": "string"
               },
               "session": {
                 "type": "string",
@@ -20500,8 +20571,7 @@
                 "const": "open"
               },
               "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                "type": "string"
               },
               "port": {
                 "type": "integer",
@@ -20553,8 +20623,7 @@
                 "const": "listen"
               },
               "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                "type": "string"
               },
               "network": {
                 "type": "string",
@@ -20595,8 +20664,7 @@
                 "const": "accept"
               },
               "name": {
-                "type": "string",
-                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                "type": "string"
               },
               "listener": {
                 "type": "string",

@@ -181,6 +181,43 @@ test('it publishes an exec in the agent once the agent took it, naming only the 
   ]);
 });
 
+test('it publishes an exec in the agent under the plain name of the imp, whatever the caller called it by', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const events = buildStubEventWriter();
+
+  const audited = buildAuditedBackend({
+    backend: {
+      ...stub.backend,
+      openExec: async (name, request, feature, target) => ({
+        ...(await stub.backend.openExec(name, request, feature, target)),
+        impId: 'imp-pr-52',
+        name: 'pr-52',
+      }),
+    },
+    audit: { record: mock<ApiAudit['record']>() },
+    readImp: () =>
+      Promise.resolve(buildMockImpRecord({ id: 'imp-pr-52', name: 'pr-52', project: 'forge' })),
+    actor: { kind: 'token', display: 'admin' },
+    events,
+    now: () => 5,
+  });
+
+  await audited.openExec('forge/pr-52', { argv: ['sh'], tty: true, outer: true }, 'outer-exec');
+
+  expect(events.written).toStrictEqual([
+    {
+      at: 5,
+      ev: 'AgentExec',
+      impId: 'imp-pr-52',
+      name: 'pr-52',
+      actor: 'token',
+      actorName: 'admin',
+      tty: true,
+      command: 'sh',
+    },
+  ]);
+});
+
 test('it publishes nothing for an exec in the agent that the agent refused', async () => {
   const failure = new Error('AGENT_OUTDATED');
 
