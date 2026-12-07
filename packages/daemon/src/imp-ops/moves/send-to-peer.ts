@@ -1,7 +1,7 @@
 import { MOVE_RECEIVE_PATH } from '@impz/api';
 import { sendLongRequest } from '../../platform/process/send-long-request';
 import type { StartTimer } from '../../platform/process/start-timer';
-import { MOVE_TICKET_HEADER } from './build-ticket-header';
+import { buildTicketHeader } from './build-ticket-header';
 import type { PeerSigner } from './peer-signer';
 import { readPeerResponse } from './read-peer-response';
 import { signPeerRequest } from './sign-peer-request';
@@ -55,7 +55,7 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
 
   const sentHeaders = signPeerRequest(deps.signer, {
     url,
-    headers: { ...extraHeaders, [MOVE_TICKET_HEADER]: options.ticket },
+    headers: { ...extraHeaders, ...buildTicketHeader(options.ticket) },
     bytes,
   });
 

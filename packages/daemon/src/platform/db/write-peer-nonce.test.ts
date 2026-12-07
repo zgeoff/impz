@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
-import { PEER_NONCE_LIMIT, writePeerNonce } from './write-peer-nonce';
+import { writePeerNonce } from './write-peer-nonce';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -84,10 +84,10 @@ test('#writePeerNonce takes a nonce again once its 70 s are over', async () => {
   expect({ early, late }).toStrictEqual({ early: 'replayed', late: 'written' });
 });
 
-test('#writePeerNonce refuses an issuer at its limit of live nonces, and no other issuer', async () => {
+test('#writePeerNonce refuses an issuer at its limit of 20,000 live nonces, and no other issuer', async () => {
   const ctx = await setupTest();
 
-  await ctx.fill('host:a', PEER_NONCE_LIMIT);
+  await ctx.fill('host:a', 20_000);
 
   const full = await ctx.write('host:a', 'more', ctx.clock.nowMs);
   const other = await ctx.write('host:b', 'more', ctx.clock.nowMs);
@@ -98,7 +98,7 @@ test('#writePeerNonce refuses an issuer at its limit of live nonces, and no othe
 test('#writePeerNonce answers a repeat of a live nonce with replayed, for an issuer at its limit', async () => {
   const ctx = await setupTest();
 
-  await ctx.fill('host:a', PEER_NONCE_LIMIT);
+  await ctx.fill('host:a', 20_000);
 
   const outcome = await ctx.write('host:a', 'n1', ctx.clock.nowMs);
 
@@ -108,7 +108,7 @@ test('#writePeerNonce answers a repeat of a live nonce with replayed, for an iss
 test('#writePeerNonce takes a nonce from an issuer whose live nonces have expired', async () => {
   const ctx = await setupTest();
 
-  await ctx.fill('host:a', PEER_NONCE_LIMIT);
+  await ctx.fill('host:a', 20_000);
 
   ctx.clock.nowMs += 11_000;
 

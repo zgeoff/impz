@@ -6,7 +6,7 @@ const PEER_MAX_AGE_MS = 60_000;
 const PEER_MAX_AHEAD_MS = 5000;
 
 // the live nonces one issuer may hold
-export const PEER_NONCE_LIMIT = 20_000;
+const PEER_NONCE_LIMIT = 20_000;
 
 export type PeerNonceOutcome = 'written' | 'stale' | 'ahead' | 'replayed' | 'full';
 

@@ -8,7 +8,7 @@ export type MoveState = z.infer<typeof MoveStateSchema>;
 
 // A caller passes a literal tailnet address, so no name lookup can send the
 // move's bytes elsewhere.
-export const PeerUrlSchema = z.url({ protocol: /^https?$/u });
+const PeerUrlSchema = z.url({ protocol: /^https?$/u });
 
 export const WarmHostSchema = z.object({
   firecrackerVersion: z.string(),
