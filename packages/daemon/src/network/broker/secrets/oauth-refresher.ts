@@ -331,10 +331,14 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       error: null,
     };
 
-    writeState(name, secret.valueFile, next);
+    const saved = writeState(name, secret.valueFile, next);
 
-    if (minted && expiresAt !== null && expiresAt <= now()) {
-      return writeTransient(name, secret, state, 'minted token expired while saved');
+    if (minted && !saved) {
+      return writeTransient(name, secret, state, 'value file not writable');
+    }
+
+    if (minted && !isWorthStoring(expiresAt, state, now())) {
+      return writeTransient(name, secret, state, 'minted token expires too soon');
     }
 
     backoff.delete(name);

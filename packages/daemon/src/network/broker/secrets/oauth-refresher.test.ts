@@ -3123,7 +3123,7 @@ test('it keeps the old token when a minted token expires while it is being saved
 
   const outcome = await app.refresher.refresh('app', true);
 
-  expect(outcome).toStrictEqual({ kind: 'transient', error: 'minted token expired while saved' });
+  expect(outcome).toStrictEqual({ kind: 'transient', error: 'minted token expires too soon' });
   expect(app.readCredential()?.value).toBe('ghs_fake1');
 });
 
@@ -3200,4 +3200,71 @@ test('it mints a token that falls due while a later secret’s lock holds up a r
   await waitFor(() => {
     expect(app.readCredential()?.value).toBe('ghs_fake2');
   });
+});
+
+test('it keeps the old token when a minted token is left with a second while it is being saved', async () => {
+  const ctx = await setupTest();
+
+  const onRewrite = { run: (): void => {} };
+
+  const files = {
+    ...ctx.files,
+    rewrite: (valueFile: string, content: string): void => {
+      onRewrite.run();
+      ctx.files.rewrite(valueFile, content);
+    },
+  };
+
+  const app = await startGithubAppRefresher({ ...ctx, files });
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.clock.nowMs += 60_000;
+
+  app.endpoint.issue('ghs_fake2', () => app.clock.nowMs + 11 * 60_000);
+
+  onRewrite.run = () => {
+    app.clock.nowMs += 11 * 60_000 - 1000;
+    onRewrite.run = () => {};
+  };
+
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({ kind: 'transient', error: 'minted token expires too soon' });
+  expect(app.readCredential()?.value).toBe('ghs_fake1');
+});
+
+test('it reports a mint it could not save as transient when the old token has expired', async () => {
+  const ctx = await setupTest();
+
+  const writes = { fail: false };
+
+  const files = {
+    ...ctx.files,
+    rewrite: (valueFile: string, content: string): void => {
+      if (writes.fail) {
+        throw new Error('disk full');
+      }
+
+      ctx.files.rewrite(valueFile, content);
+    },
+  };
+
+  const app = await startGithubAppRefresher({ ...ctx, files });
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.clock.nowMs += 61 * 60_000;
+  writes.fail = true;
+
+  app.endpoint.issue('ghs_fake2', () => app.clock.nowMs + 3_600_000);
+
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({ kind: 'transient', error: 'value file not writable' });
+  expect(app.readCredential()).toBeNull();
 });
