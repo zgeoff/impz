@@ -40,9 +40,9 @@ export async function withAuditedImpOpen<T>(
     startedAt,
   };
 
-  return withAuditedOpen(deps.audit, audited, () => {
+  return withAuditedOpen(deps.audit, audited, async () => {
     if (read.failure !== null) {
-      return Promise.reject(read.failure.error);
+      throw read.failure.error;
     }
 
     const target: ImpTarget =
@@ -50,6 +50,8 @@ export async function withAuditedImpOpen<T>(
         ? { kind: 'none', name: call.name }
         : { kind: 'resolved', imp: read.imp };
 
-    return open(target);
+    const opened = await open(target);
+
+    return opened;
   });
 }
