@@ -23,6 +23,7 @@ import {
   LogCursorSchema,
   OKSchema,
   PingSchema,
+  ReidentifiedSchema,
   RequestSchema,
   ResizeSchema,
   ServicesListSchema,
@@ -53,6 +54,7 @@ test.each([
   ['services-list', ServicesListSchema],
   ['cursor', LogCursorSchema],
   ['files-removed', FilesRemovedSchema],
+  ['reidentified', ReidentifiedSchema],
 ] as const)('it decodes the agent’s %s message whole and writes it back alike', (name, schema) => {
   const fixture = readAgentFixture(`guest/${name}.json`);
   const decoded = fromJson(schema, fixture);
@@ -81,6 +83,7 @@ test('it reads every fixture the agent writes', () => {
     'ok',
     'ping',
     'ping-inner-up',
+    'reidentified',
     'services-list',
     'started',
     'started-resume-exact',

@@ -27,10 +27,10 @@ option go_package = "github.com/zgeoff/impz/agent/internal/proto;proto";
 // own fields and leaves the rest unset.
 message Request {
   // The operation: ping, exec, exec.outer, freeze, thaw, activity, resumed,
-  // shutdown, grow, claim, dial, listen, agent.listen, agent.accept,
-  // session.attach, session.kill, session.tap, services.list, services.add,
-  // services.remove, services.restart, services.logs, files.write or
-  // files.remove.
+  // shutdown, grow, claim, reidentify, dial, listen, agent.listen,
+  // agent.accept, session.attach, session.kill, session.tap, services.list,
+  // services.add, services.remove, services.restart, services.logs,
+  // files.write or files.remove.
   string op = 1;
 
   // exec, exec.outer: the command and its arguments.
@@ -114,6 +114,10 @@ message Request {
   // (docs/architecture/guest/agent.md#read-only-files). An agent before 0.20.0
   // ignores it.
   optional bool drop_sys_admin = 29;
+
+  // reidentify: the identity a serving guest takes when a restore gives it a
+  // new one. An agent before 0.22.0 answers UNKNOWN_OP.
+  Reidentify reidentify = 30;
 }
 
 // A session's generation, and the offset of the first output byte the client
@@ -148,6 +152,28 @@ message Claim {
   // base64 in JSON
   bytes seed = 11;
   optional bool reset_identity = 12;
+}
+
+// What a serving guest needs to become another imp, after a fork's restore:
+// the request of docs/design/vm-runtime.md. The agent answers a claim_id it
+// has answered before with its first answer and changes nothing. The seed is
+// mixed into the kernel's entropy pool before the CRNG reseeds.
+message Reidentify {
+  string claim_id = 1;
+  // a hostname the boot path accepts
+  string hostname = 2;
+  // 32 lower-case hex digits
+  string machine_id = 3;
+  // whether to make new SSH host keys
+  bool reset_host_keys = 4;
+  // at least 32 bytes; base64 in JSON
+  bytes seed = 5;
+}
+
+// The RESPONSE to reidentify: the boot ID the agent reports from then on in
+// ping, session info, output and the NO_SESSION data.
+message Reidentified {
+  string boot_id = 1;
 }
 
 // The RESPONSE payload for a failed request.

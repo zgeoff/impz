@@ -81,6 +81,26 @@ test('#hasFeature fails the strict elastic memory for an agent with no recorded 
   expect(hasFeature(undefined, 'elastic-memory')).toBe(false);
 });
 
+test.each([
+  ['0.21.9', false],
+  ['0.22.0', true],
+  ['0.23.1', true],
+  ['1.0.0', true],
+])('#hasFeature gives agent %s the reidentify request: %p', (version, expected) => {
+  expect(hasFeature(version, 'reidentify')).toBe(expected);
+});
+
+test.each([['dev'], ['']])(
+  '#hasFeature fails the strict reidentify request for the version %p, which does not parse',
+  (version) => {
+    expect(hasFeature(version, 'reidentify')).toBe(false);
+  },
+);
+
+test('#hasFeature fails the strict reidentify request for an agent with no recorded version', () => {
+  expect(hasFeature(undefined, 'reidentify')).toBe(false);
+});
+
 test('#buildAgentOutdatedError tells the user to stop and start the imp', () => {
   const error = buildAgentOutdatedError('ssh');
 
