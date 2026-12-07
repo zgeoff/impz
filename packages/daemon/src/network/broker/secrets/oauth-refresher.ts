@@ -524,12 +524,10 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     }
   };
 
-  // A slow mint for one secret must not hold up another's, so the due ones refresh together.
+  // A secret whose lock is held finishes in the background, so it does not stall the pass.
   const runDueRefreshes = async (): Promise<void> => {
     try {
       const listed = await listSecrets(deps.db);
-
-      const pending: Promise<void>[] = [];
 
       for (const entry of listed) {
         const secret = entry.secret;
@@ -561,11 +559,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
         if (held) {
           detachWork(secret.name, work);
         } else {
-          pending.push(...work);
+          await Promise.all(work);
         }
       }
-
-      await Promise.all(pending);
     } catch (error) {
       getImpdLogger('broker').warning('oauth refresh check failed: {error}', {
         error: getErrorMessage(error),
