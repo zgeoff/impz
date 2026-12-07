@@ -45,9 +45,9 @@ type ImpRef =
 const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 ```
 
-- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`
-  and an image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are
-  new names, as are `moves.receive`'s and `backups.restore`'s `as`.
+- Each `name` input that names an existing imp takes an `ImpRef`, as do a fork's `source` and an
+  image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are new
+  names, as are `moves.receive`'s and `backups.restore`'s `as`.
 - The exec and tunnel socket messages and the SSH login username take a reference too, and resolve
   it the way a route does. An exec ticket holds the resolved imp's ID and compares by ID, so a
   ticket issued for one spelling works for another spelling of the same imp.
@@ -92,7 +92,7 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
   leaves `labels` out keeps the set. `project: null` takes the imp out of its project, and an update
   that leaves `project` out keeps it. A fork that names `project: null` is made in no project, and
   the check decides on that fork, not on the source's project.
-- A rule that fails fails the call with no change: a name that does not fit a project (under 3
+- A call that breaks one of these rules changes nothing: a name that does not fit a project (under 3
   characters, or holding `--`) on a create, a fork or an update, a name that is taken in the new
   project, and a host label that another imp holds. An update checks the label in the transaction
   that writes it, as an insert does.
