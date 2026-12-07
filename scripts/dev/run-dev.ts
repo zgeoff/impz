@@ -167,11 +167,7 @@ function resolveKernel(dev: Dev): string {
   const built = join(root, 'kernel', 'out', 'vmlinux');
   const setting = dev.env['IMP_KERNEL'] ?? '';
 
-  if (setting !== '') {
-    return setting;
-  }
-
-  return dev.io.files.probeFile(built) ? built : join(root, '.cache', 'vmlinux-ci');
+  return setting === '' ? built : setting;
 }
 
 // CI builds and loads the image first, with its own cache, and sets IMP_HOST_IMAGE_READY=1.

@@ -271,25 +271,25 @@ The release's systemd unit reads `IMP_PUBLIC_PORTS`, in the env file or the shel
 
 `scripts/dev/dev.sh` runs one host container for development. It reads these on your machine:
 
-| Variable                  | Default                                        | Meaning                                                                         |
-| ------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------- |
-| `IMP_DEV_NAME`            | `imp-dev`                                      | The container name.                                                             |
-| `IMP_DEV_PORT_OFFSET`     | `0`                                            | Added to every published port, for parallel instances.                          |
-| `IMP_DEV_DATA`            | `<repo>/.data/dev`                             | The host directory that holds the XFS file.                                     |
-| `IMP_DEV_CONTAINER_CLI`   | `docker`                                       | The CLI that runs the container: `docker`, or `podman` for rootful Podman.      |
-| `IMP_KERNEL`              | `kernel/out/vmlinux`, else `.cache/vmlinux-ci` | The guest kernel; a path under the repo.                                        |
-| `IMP_SYSTEM_DRIVE`        | `build/imp-system.squashfs`                    | The system drive; a path under the repo.                                        |
-| `IMP_STORAGE_GIB`         | `200`                                          | Passed to the container.                                                        |
-| `IMP_DEFAULT_IMAGE`       | none                                           | Passed to impd.                                                                 |
-| `IMP_DEV_NETWORK`         | none                                           | A Docker network for the container.                                             |
-| `IMP_DEV_IP`              | none                                           | The container's address on `IMP_DEV_NETWORK`.                                   |
-| `IMP_DEV_PUBLISH`         | `1`                                            | `0` publishes no ports: impd answers on `IMP_DEV_IP:7070` only.                 |
-| `IMP_DEV_TAILNET`         | none                                           | `0` keeps the container off the tailnet, whatever key there is.                 |
-| `IMP_HOST_IMAGE`          | `imp-host:dev-<dir>-<hash>`                    | The host image tag, one per checkout.                                           |
-| `IMP_HOST_IMAGE_READY`    | none                                           | `1` uses `IMP_HOST_IMAGE` as it is, without a build.                            |
-| `IMP_DEV_READY_TIMEOUT_S` | `600` for `up`, `60` for `restart`             | The seconds to wait for impd's `/health` to report ready.                       |
-| `IMP_DEV_STOP_TIMEOUT_S`  | `30`                                           | The seconds `restart` waits for the old impd to exit.                           |
-| `IMP_MACHINE_ID_FILE`     | `/etc/machine-id`                              | The file that holds this machine's id, which labels the host image for `prune`. |
+| Variable                  | Default                            | Meaning                                                                         |
+| ------------------------- | ---------------------------------- | ------------------------------------------------------------------------------- |
+| `IMP_DEV_NAME`            | `imp-dev`                          | The container name.                                                             |
+| `IMP_DEV_PORT_OFFSET`     | `0`                                | Added to every published port, for parallel instances.                          |
+| `IMP_DEV_DATA`            | `<repo>/.data/dev`                 | The host directory that holds the XFS file.                                     |
+| `IMP_DEV_CONTAINER_CLI`   | `docker`                           | The CLI that runs the container: `docker`, or `podman` for rootful Podman.      |
+| `IMP_KERNEL`              | `kernel/out/vmlinux`               | The guest kernel; a path under the repo.                                        |
+| `IMP_SYSTEM_DRIVE`        | `build/imp-system.squashfs`        | The system drive; a path under the repo.                                        |
+| `IMP_STORAGE_GIB`         | `200`                              | Passed to the container.                                                        |
+| `IMP_DEFAULT_IMAGE`       | none                               | Passed to impd.                                                                 |
+| `IMP_DEV_NETWORK`         | none                               | A Docker network for the container.                                             |
+| `IMP_DEV_IP`              | none                               | The container's address on `IMP_DEV_NETWORK`.                                   |
+| `IMP_DEV_PUBLISH`         | `1`                                | `0` publishes no ports: impd answers on `IMP_DEV_IP:7070` only.                 |
+| `IMP_DEV_TAILNET`         | none                               | `0` keeps the container off the tailnet, whatever key there is.                 |
+| `IMP_HOST_IMAGE`          | `imp-host:dev-<dir>-<hash>`        | The host image tag, one per checkout.                                           |
+| `IMP_HOST_IMAGE_READY`    | none                               | `1` uses `IMP_HOST_IMAGE` as it is, without a build.                            |
+| `IMP_DEV_READY_TIMEOUT_S` | `600` for `up`, `60` for `restart` | The seconds to wait for impd's `/health` to report ready.                       |
+| `IMP_DEV_STOP_TIMEOUT_S`  | `30`                               | The seconds `restart` waits for the old impd to exit.                           |
+| `IMP_MACHINE_ID_FILE`     | `/etc/machine-id`                  | The file that holds this machine's id, which labels the host image for `prune`. |
 
 With `IMP_DEV_CONTAINER_CLI=podman`, `dev.sh` builds no host image, because the host image builds
 with docker buildx and its cache. Load it into Podman's store with
