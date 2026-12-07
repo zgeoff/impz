@@ -3,7 +3,6 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
-import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
@@ -222,7 +221,6 @@ export function createImpdImps(
 
   const vms = createVmRuntime({
     wake: {
-      prepareNetwork: (impId, slot, jailUid) => requireWake().prepareNetwork(impId, slot, jailUid),
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
@@ -258,11 +256,7 @@ export function createImpdImps(
     storage: deps.storage,
     artifacts,
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
-    readNic: async (slot) => {
-      const lease = await readSlotLease(deps.db, { slot });
-
-      return pickGuestNic(lease, deriveSlotAddress(slot, slotPlan).tap);
-    },
+    readLease: (by) => readSlotLease(deps.db, by),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 

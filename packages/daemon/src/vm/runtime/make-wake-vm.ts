@@ -13,7 +13,9 @@ import type { Group } from './create-group-finder';
 import { WrongGuestError } from './create-wake-operation';
 import type { WakeOperation } from './create-wake-operation';
 import { findSurvivor } from './find-survivor';
+import { LeaseLostError } from './lease-lost-error';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
+import { requireLeasePlacement } from './require-lease-placement';
 import type { WakeDependencies, WakeOutcome, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
 import type { VmOperations } from './vm-operations';
@@ -32,6 +34,8 @@ interface WakeDeps {
 
 export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
   return async (request) => {
+    requireLeasePlacement(request, request.lease);
+
     const start = pickWakeStart(readUnusableMemory(deps, request));
 
     const outcome = await match(start)
@@ -139,6 +143,7 @@ async function runRestoreOrFallback(
     vmId: buildVmId(),
     impId: request.impId,
     slot: request.slot,
+    leaseId: request.lease.leaseId,
     cpu: { limit: request.cpu.limit, weight: request.cpu.weight },
     memoryMib: request.memoryMib,
     jailUid: request.jailUid,
@@ -219,6 +224,11 @@ async function settleWake(
 
   // a wake without a cgroup is refused as it was asked, and boots nothing fresh
   if (error instanceof NoJailCgroupError) {
+    throw error;
+  }
+
+  // a lease that is gone says nothing about the memory, which stays asleep with its tag
+  if (error instanceof LeaseLostError) {
     throw error;
   }
 

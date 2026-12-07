@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
-import type { GuestLink } from '../../host-net/leases/types';
+import type { SlotLease } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
@@ -22,8 +22,8 @@ interface ColdVmStart {
   readonly imp: LockedImp;
   readonly paths: ImpPaths;
 
-  // the inside link that the boot gives the guest
-  readonly link: GuestLink;
+  // the lease that the boot's setup ended with, whose link the guest gets
+  readonly lease: SlotLease;
   readonly hugePages: HugePages;
 
   readonly hostSteps: Readonly<Record<string, number>>;
@@ -37,7 +37,8 @@ export async function startColdVm(
 ): Promise<RunningVm> {
   const imp = start.imp;
   const paths = start.paths;
-  const link = start.link;
+  const lease = start.lease;
+  const link = lease.link;
   const hostSteps = start.hostSteps;
 
   // A template has no hot-plug region, so an elastic imp boots the kernel.
@@ -81,27 +82,30 @@ export async function startColdVm(
     const restoredBefore = context.templates?.countRestored(template) ?? 0;
 
     try {
-      const vm = await vmTemplates.restore({
-        ...buildPlacement(imp),
-        vmstate: template.vmstate,
-        memFile: template.memFile,
-        hugePages: template.hugePages,
-        systemDrivePath: template.systemDrivePath,
-        placeholderPath: template.placeholderPath,
-        diskReady: diskBytes,
-        claim: {
-          id: imp.id,
-          hostname: imp.name,
-          ip: link.ip,
-          gw: link.gateway,
-          ip6: link.ip6,
-          gw6: link.gateway6,
-          dns: context.config.dns,
-          mac: link.mac,
-          seed: randomBytes(CLAIM_SEED_BYTES),
-          isIdentityReset: imp.isIdentityResetPending,
+      const vm = await vmTemplates.restore(
+        {
+          ...buildPlacement(imp),
+          vmstate: template.vmstate,
+          memFile: template.memFile,
+          hugePages: template.hugePages,
+          systemDrivePath: template.systemDrivePath,
+          placeholderPath: template.placeholderPath,
+          diskReady: diskBytes,
+          claim: {
+            id: imp.id,
+            hostname: imp.name,
+            ip: link.ip,
+            gw: link.gateway,
+            ip6: link.ip6,
+            gw6: link.gateway6,
+            dns: context.config.dns,
+            mac: link.mac,
+            seed: randomBytes(CLAIM_SEED_BYTES),
+            isIdentityReset: imp.isIdentityResetPending,
+          },
         },
-      });
+        lease,
+      );
 
       context.templates?.reportRestored(template);
 
@@ -145,20 +149,22 @@ export async function startColdVm(
 
   // the boot launches while the disk is made, and its configure step waits for the disk
   const vm = await context.vms
-    .bootVm({
-      ...buildPlacement(imp),
-      arch: context.identity.arch,
-      kernelPath: context.config.kernelPath,
-      systemDrivePath: context.identity.systemDrivePath,
-      hostname: imp.name,
-      vcpus: imp.vcpus,
-      maxMemoryMib: imp.maxMemoryMib,
-      hugePages: start.hugePages,
-      dns: context.config.dns,
-      isIdentityReset: imp.isIdentityResetPending,
-      link,
-      diskReady: diskBytes,
-    })
+    .bootVm(
+      {
+        ...buildPlacement(imp),
+        arch: context.identity.arch,
+        kernelPath: context.config.kernelPath,
+        systemDrivePath: context.identity.systemDrivePath,
+        hostname: imp.name,
+        vcpus: imp.vcpus,
+        maxMemoryMib: imp.maxMemoryMib,
+        hugePages: start.hugePages,
+        dns: context.config.dns,
+        isIdentityReset: imp.isIdentityResetPending,
+        diskReady: diskBytes,
+      },
+      lease,
+    )
     .catch(async (error: unknown) => {
       // a VM that will not die may hold the disk, and the row must name it for the next stop
       if (error instanceof VmSurvivedError) {

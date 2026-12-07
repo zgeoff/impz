@@ -20,9 +20,10 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
+import type { SlotLease } from '../../platform/db/slot-lease';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
-import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
+import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
@@ -76,7 +77,9 @@ interface SetupOptions {
   readonly cgroups?: CpuCgroups;
   readonly operations?: VmOperations;
   readonly wake?: Partial<WakeDependencies>;
-  readonly readNic?: VmRuntimeDeps['readNic'];
+
+  // what the placement's lease differs in from a host-tap lease of imp vm at slot 3
+  readonly lease?: Partial<SlotLease>;
 }
 
 function setupTest(options: Readonly<SetupOptions> = {}) {
@@ -168,6 +171,16 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
 
   const testOperations = createTestVmOperations();
 
+  // the leases that the runtime's steps read, by lease ID
+  const lease = buildMockSlotLease({
+    slot: 3,
+    impId: 'vm',
+    leaseId: 'lease-vm',
+    attachment: { kind: 'host-tap', tap: 'imp3' },
+    ...options.lease,
+  });
+
+  const leases = new Map<string, SlotLease>([[lease.leaseId, lease]]);
   const seededImps = new Set<string>();
 
   // a wake commits its imp's row, so the imp that it names exists and sleeps
@@ -219,7 +232,12 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         stateWaitMs: 300,
         operations: options.operations ?? testOperations,
         wake: buildStubWakeDependencies(options.wake),
-        ...(options.readNic !== undefined && { readNic: options.readNic }),
+        readLease: (by) =>
+          Promise.resolve(
+            [...leases.values()].find((held) =>
+              'leaseId' in by ? held.leaseId === by.leaseId : held.slot === by.slot,
+            ) ?? null,
+          ),
       }),
     );
 
@@ -313,18 +331,20 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   const sleepVm = async () => {
     const paths = createImpDir('vm');
 
-    const booted = await runtime.bootVm({
-      ...placement,
-      arch: 'x86_64',
-      kernelPath: '/data/system/vmlinux',
-      systemDrivePath: '/data/system/drives/system.squashfs',
-      hostname: 'dev',
-      vcpus: 1,
-      maxMemoryMib: 512,
-      dns: ['1.1.1.1'],
-      isIdentityReset: false,
-      link: buildMockGuestLink(),
-    });
+    const booted = await runtime.bootVm(
+      {
+        ...placement,
+        arch: 'x86_64',
+        kernelPath: '/data/system/vmlinux',
+        systemDrivePath: '/data/system/drives/system.squashfs',
+        hostname: 'dev',
+        vcpus: 1,
+        maxMemoryMib: 512,
+        dns: ['1.1.1.1'],
+        isIdentityReset: false,
+      },
+      lease,
+    );
 
     await runtime.sleepVm(booted.handle, { ...placement, target: paths });
 
@@ -335,6 +355,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   // says otherwise
   const buildWake = (overrides: Partial<WakeRequest> = {}): WakeRequest => ({
     ...placement,
+    lease,
     readOnlyFiles: [],
     memory,
     memoryFiles: {
@@ -358,6 +379,8 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
 
   return {
     runtime,
+    lease,
+    leases,
     buildWake,
     memories,
     freshBoots,
@@ -953,6 +976,7 @@ test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own
   const procsPaths: (string | undefined)[] = [];
 
   const ctx = setupTest({
+    lease: { impId: 'dev', slot: 1 },
     runner: () => ({
       launch: (plan) => {
         procsPaths.push(plan.cgroup?.procsPath);
@@ -1287,19 +1311,21 @@ test('#bootVm returns the steps the guest reports for its boot', async () => {
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
 
-  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    memoryMib: 256,
-    maxMemoryMib: 256,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-  });
+  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      maxMemoryMib: 256,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
 
   await waitFor(() => {
     expect(existsSync(paths.apiSocket)).toBeTrue();
@@ -1361,19 +1387,21 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
     createClient: (_, timeouts) => createFirecrackerClient(apiSocket, timeouts),
   });
 
-  const starting = runner.bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    memoryMib: 256,
-    maxMemoryMib: 256,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-  });
+  const starting = runner.bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      maxMemoryMib: 256,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
 
   const failure = await starting.then(
     () => null,
@@ -1399,19 +1427,21 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
     .createRuntime(buildStubJails({ argv }).jails, {
       groups: createGroupIndex(ctx.directoryPath),
     })
-    .bootVm({
-      ...ctx.placement,
-      arch: 'x86_64',
-      kernelPath: '/data/system/vmlinux',
-      systemDrivePath: '/data/system/drives/system.squashfs',
-      hostname: 'dev',
-      vcpus: 1,
-      memoryMib: 256,
-      maxMemoryMib: 256,
-      dns: ['1.1.1.1'],
-      isIdentityReset: false,
-      link: buildMockGuestLink(),
-    });
+    .bootVm(
+      {
+        ...ctx.placement,
+        arch: 'x86_64',
+        kernelPath: '/data/system/vmlinux',
+        systemDrivePath: '/data/system/drives/system.squashfs',
+        hostname: 'dev',
+        vcpus: 1,
+        memoryMib: 256,
+        maxMemoryMib: 256,
+        dns: ['1.1.1.1'],
+        isIdentityReset: false,
+      },
+      ctx.lease,
+    );
 
   await waitFor(() => {
     expect(existsSync(paths.apiSocket)).toBeTrue();
@@ -1911,18 +1941,20 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
 
   const paths = ctx.createImpDir('vm');
 
-  const booted = await ctx.runtime.bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    maxMemoryMib: 512,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-  });
+  const booted = await ctx.runtime.bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
 
   await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
   await ctx.runtime.wakeVm(ctx.buildWake());
@@ -1967,18 +1999,20 @@ test('#sleepVm times the pause from the end of a base preparation that reports n
 
   const paths = ctx.createImpDir('vm');
 
-  const booted = await ctx.runtime.bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    maxMemoryMib: 512,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-  });
+  const booted = await ctx.runtime.bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
 
   const timings = await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
 
@@ -2063,19 +2097,21 @@ test('#bootVm fails a boot whose version read fails before it starts the guest',
     failures: ['GET /version'],
   });
 
-  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    memoryMib: 256,
-    maxMemoryMib: 256,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-  });
+  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      maxMemoryMib: 256,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
 
   expect(starting).rejects.toThrow('boot failed');
   expect(readFileSync(ctx.logPath, 'utf8')).not.toInclude('PUT /actions');
@@ -2095,19 +2131,21 @@ test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds
 
   stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
 
-  const starting = ctx.createRuntime(stub.jails, {}).bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    memoryMib: 256,
-    maxMemoryMib: 256,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-  });
+  const starting = ctx.createRuntime(stub.jails, {}).bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      maxMemoryMib: 256,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    },
+    ctx.lease,
+  );
 
   expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
   expect(starting).rejects.toMatchObject({ vmId: expect.stringMatching(/^v_/u) });
@@ -2673,19 +2711,21 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
     }),
   });
 
-  const booting = ctx.runtime.bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    maxMemoryMib: 512,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-    diskReady: disk.ready.promise,
-  });
+  const booting = ctx.runtime.bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+      diskReady: disk.ready.promise,
+    },
+    ctx.lease,
+  );
 
   // the boot is on its configure step while the disk is still being made
   await waitFor(async () => {
@@ -2739,19 +2779,21 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
     }),
   });
 
-  const booting = ctx.runtime.bootVm({
-    ...ctx.placement,
-    arch: 'x86_64',
-    kernelPath: '/data/system/vmlinux',
-    systemDrivePath: '/data/system/drives/system.squashfs',
-    hostname: 'dev',
-    vcpus: 1,
-    maxMemoryMib: 512,
-    dns: ['1.1.1.1'],
-    isIdentityReset: false,
-    link: buildMockGuestLink(),
-    diskReady: Promise.reject(new Error('the disk is full')),
-  });
+  const booting = ctx.runtime.bootVm(
+    {
+      ...ctx.placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+      diskReady: Promise.reject(new Error('the disk is full')),
+    },
+    ctx.lease,
+  );
 
   await Promise.allSettled([booting]);
 
@@ -2778,7 +2820,7 @@ test('#restore of a template attaches the guest to the tap and namespace that it
   const loaded: unknown[] = [];
 
   const ctx = setupTest({
-    readNic: () => Promise.resolve({ tap: 'tap0', netns: 'imp-dev-3' }),
+    lease: { attachment: { kind: 'netns', netns: 'imp-dev-3', tap: 'tap0', hostIf: 'imp3' } },
     runner: () => ({
       loadTemplateVm: (plan) => {
         loaded.push({ tap: plan.tap, netns: plan.netns });
@@ -2791,27 +2833,30 @@ test('#restore of a template attaches the guest to the tap and namespace that it
   invariant(ctx.runtime.templates, 'the runtime has templates');
 
   await ctx.runtime.templates
-    .restore({
-      ...ctx.placement,
-      vmstate: 'vmstate',
-      memFile: 'mem',
-      hugePages: 'None',
-      systemDrivePath: 'system.squashfs',
-      placeholderPath: 'placeholder',
-      diskReady: Promise.resolve(0),
-      claim: {
-        id: 'vm',
-        hostname: 'vm',
-        ip: '10.66.0.14',
-        gw: '10.66.0.13',
-        ip6: null,
-        gw6: null,
-        dns: [],
-        mac: '06:00:0a:42:00:0e',
-        seed: new Uint8Array(),
-        isIdentityReset: false,
+    .restore(
+      {
+        ...ctx.placement,
+        vmstate: 'vmstate',
+        memFile: 'mem',
+        hugePages: 'None',
+        systemDrivePath: 'system.squashfs',
+        placeholderPath: 'placeholder',
+        diskReady: Promise.resolve(0),
+        claim: {
+          id: 'vm',
+          hostname: 'vm',
+          ip: '10.66.0.14',
+          gw: '10.66.0.13',
+          ip6: null,
+          gw6: null,
+          dns: [],
+          mac: '06:00:0a:42:00:0e',
+          seed: new Uint8Array(),
+          isIdentityReset: false,
+        },
       },
-    })
+      ctx.lease,
+    )
     .catch(() => {});
 
   expect(loaded).toStrictEqual([{ tap: 'tap0', netns: 'imp-dev-3' }]);

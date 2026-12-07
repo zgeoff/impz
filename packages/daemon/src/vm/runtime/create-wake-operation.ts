@@ -2,6 +2,7 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, StepOutput } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
+import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -9,7 +10,6 @@ import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { createMarks } from '../backends/firecracker/setup-vm';
 import type { UffdStats } from '../backends/firecracker/start-uffd-handler';
-import type { GuestNic } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
@@ -19,6 +19,8 @@ import { removeHold } from '../storage/artifacts/remove-hold';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { Group } from './create-group-finder';
 import { findSurvivor } from './find-survivor';
+import { readStepLease } from './read-step-lease';
+import type { ReadLease } from './read-step-lease';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
@@ -40,7 +42,7 @@ export interface WakeOperationDeps {
   readonly setupCgroup: (placement: VmPlacement) => ImpCgroup | null;
   readonly applyCgroupLimit: (placement: VmPlacement) => void;
   readonly findJail: (placement: VmPlacement) => JailUser | null;
-  readonly readNic: (slot: number) => Promise<GuestNic>;
+  readonly readLease: ReadLease;
 }
 
 // the agent of a woken guest that is not the one of the sleep memory
@@ -144,8 +146,10 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     const memory = requireMemory(params);
     const placement = toPlacement(params);
 
-    await deps.wake.prepareNetwork(params.impId, params.slot, params.jailUid);
+    // before the cgroup's limit lifts, so a lost lease leaves nothing to give back
+    const lease = await readStepLease(deps.readLease, params);
 
+    const nic = pickGuestNic(lease);
     const cgroup = deps.setupCgroup(placement);
 
     cgroups.set(operationId, cgroup);
@@ -154,8 +158,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     await deps.wake.limitGuestMemory(params.impId);
 
     cgroup?.liftLimit();
-
-    const nic = await deps.readNic(params.slot);
 
     try {
       const launched = await deps.steps.launch({
@@ -302,8 +304,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
             // A guest in a namespace has its NIC on the namespace's tap, and an imp that woke from
             // a host tap before has the host tap's name in its snapshot.
-            const nic = await deps.readNic(params.slot);
+            const lease = await readStepLease(deps.readLease, params);
 
+            const nic = pickGuestNic(lease);
             const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
             const memory = requireMemory(params);
 

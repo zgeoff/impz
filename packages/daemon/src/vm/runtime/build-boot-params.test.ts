@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
+import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
 import { buildBootParams } from './build-boot-params';
 
-test('#buildBootParams keeps the inside link in the params a restarted boot reads', () => {
+test('#buildBootParams keeps the lease ID and inside link in the params a restarted boot reads', () => {
   const link = buildMockGuestLink({ ip6: 'fd00:696d:70::2/64', gateway6: 'fd00:696d:70::1' });
+  const lease = buildMockSlotLease({ slot: 3, impId: 'imp-1', leaseId: 'lease-9', link });
 
   const params = buildBootParams(
     {
@@ -20,8 +22,8 @@ test('#buildBootParams keeps the inside link in the params a restarted boot read
       maxMemoryMib: 512,
       dns: ['1.1.1.1'],
       isIdentityReset: false,
-      link,
     },
+    lease,
     'vm-1',
   );
 
@@ -29,6 +31,7 @@ test('#buildBootParams keeps the inside link in the params a restarted boot read
     vmId: 'vm-1',
     impId: 'imp-1',
     slot: 3,
+    leaseId: 'lease-9',
     cpu: { limit: null, weight: 100 },
     memoryMib: 512,
     jailUid: null,

@@ -430,6 +430,7 @@ test('it marks the next cold boot of an imp as a wake fallback when a wake fails
 test('it records the survivor of a fallback boot in the row of the imp', async () => {
   const setups = [
     () => Promise.resolve(),
+    () => Promise.resolve(),
     () => Promise.reject(new VmSurvivedError(777, 'still runs', 'v_survivor')),
   ];
 

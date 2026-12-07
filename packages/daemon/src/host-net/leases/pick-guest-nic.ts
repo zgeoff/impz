@@ -6,13 +6,8 @@ interface GuestNic {
   readonly netns: string | null;
 }
 
-// What a guest's NIC attaches to: the tap or the namespace of its slot's lease. A slot without a
-// lease has the host tap that its address names.
-export function pickGuestNic(lease: SlotLease | null, hostTap: string): GuestNic {
-  if (lease === null) {
-    return { tap: hostTap, netns: null };
-  }
-
+// What a guest's NIC attaches to: the tap or the namespace of its slot's lease.
+export function pickGuestNic(lease: SlotLease): GuestNic {
   return match(lease.attachment)
     .with({ kind: 'netns' }, (attachment) => ({ tap: attachment.tap, netns: attachment.netns }))
     .with({ kind: 'host-tap' }, (attachment) => ({ tap: attachment.tap, netns: null }))

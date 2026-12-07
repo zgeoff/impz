@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -61,7 +62,18 @@ function setupTest(
     steps,
     groups,
     firecrackerBin: 'firecracker',
-    readNic: () => Promise.resolve({ tap: netns === null ? 'imp0' : 'tap0', netns }),
+    readLease: () =>
+      Promise.resolve(
+        buildMockSlotLease({
+          impId: 'imp-1',
+          slot: 1,
+          leaseId: 'lease-1',
+          attachment:
+            netns === null
+              ? { kind: 'host-tap', tap: 'imp0' }
+              : { kind: 'netns', netns, tap: 'tap0', hostIf: 'imp1' },
+        }),
+      ),
     findVmPaths: () => paths,
     findGroup: (handle) => ({
       record: {

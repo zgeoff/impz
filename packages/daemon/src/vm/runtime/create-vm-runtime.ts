@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -10,7 +11,6 @@ import type { JailUser } from '../backends/firecracker/create-jails';
 import { createVsockDial } from '../backends/firecracker/create-vsock-dial';
 import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
-import type { GuestNic } from '../backends/firecracker/types';
 import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
@@ -31,9 +31,10 @@ import { createWakeOperation } from './create-wake-operation';
 import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
-import { readHostTapNic } from './read-host-tap-nic';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
+import type { ReadLease } from './read-step-lease';
 import { removeDeadGroup } from './remove-dead-group';
+import { requireLeasePlacement } from './require-lease-placement';
 import { settleSleep } from './settle-sleep';
 import { SleepParamsSchema } from './sleep-params';
 import type { WakeDependencies } from './types';
@@ -64,8 +65,9 @@ export interface VmRuntimeDeps {
   readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly findAddress: (slot: number) => SlotAddress;
 
-  // what a guest's NIC attaches to, from the slot's lease; the slot's host tap when left out
-  readonly readNic?: (slot: number) => Promise<GuestNic>;
+  // the lease that a boot's or a wake's step attaches its VM to, by its ID, or by slot for an
+  // operation that an older impd stored
+  readonly readLease: ReadLease;
 
   // what the rows of the imps table add to a group record: the name that logs show in place of the
   // ID, and the jail uid of a VM that an older impd started, whose record names neither
@@ -145,8 +147,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   // restart, which a boot cut by one fails anyway.
   const pendingDisks = new Map<string, Promise<unknown>>();
 
-  const readNic = deps.readNic ?? readHostTapNic(deps.findAddress);
-
   const boot = createBootOperation({
     steps,
     groups: deps.groups,
@@ -154,7 +154,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     findVmPaths,
     findGroup,
     findAddress: deps.findAddress,
-    readNic,
+    readLease: deps.readLease,
     describeFailure: runner.describeFailure,
     setupCgroup: takeCgroup,
     findJail,
@@ -171,7 +171,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     wake: deps.wake,
     now: deps.operations.now,
     setupCgroup: takeCgroup,
-    readNic,
+    readLease: deps.readLease,
     applyCgroupLimit: (placement) => {
       deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit();
     },
@@ -384,12 +384,14 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       hasJail: true,
       isRestoreStrict: false,
     },
-    bootVm: async (plan) => {
+    bootVm: async (plan, lease) => {
+      requireLeasePlacement(plan, lease);
+
       // a jailed VM that can have no cgroup is refused before an operation is queued, and the
       // launch step takes the cgroup that this made
       preparedCgroups.set(plan.impId, setupCgroup(plan));
 
-      const params = buildBootParams(plan, buildVmId());
+      const params = buildBootParams(plan, lease, buildVmId());
 
       if (plan.diskReady !== undefined) {
         pendingDisks.set(plan.impId, plan.diskReady);
@@ -554,11 +556,12 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     templates: {
       create: (plan) => runner.createTemplateVm(plan),
-      restore: async (plan) => {
+      restore: async (plan, lease) => {
+        requireLeasePlacement(plan, lease);
+
         const cgroup = setupCgroup(plan);
         const paths = prepareLaunchPaths(plan.impId);
-
-        const nic = await readNic(plan.slot);
+        const nic = pickGuestNic(lease);
 
         const started = await runner.loadTemplateVm({
           firecrackerBin: deps.firecrackerBin,
