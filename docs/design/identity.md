@@ -90,7 +90,8 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
   labels, and its owner is the caller. No procedure changes an owner.
 - `imps.update` takes `project` and `labels`. `labels` replaces the whole set, and an update that
   leaves `labels` out keeps the set. `project: null` takes the imp out of its project, and an update
-  that leaves `project` out keeps it. A fork cannot clear the project it defaults to.
+  that leaves `project` out keeps it. A fork that names `project: null` is made in no project, and
+  the check decides on that fork, not on the source's project.
 - A rule that fails fails the call with no change: a name that does not fit a project (under 3
   characters, or holding `--`) on a create, a fork or an update, a name that is taken in the new
   project, and a host label that another imp holds. An update checks the label in the transaction
@@ -292,15 +293,19 @@ declare function decide(request: AccessRequest): Decision;
     takes the caller or the caller's check as an argument. Removing a token is a transaction on the
     same single connection, so the write commits only when the credential was live in its
     transaction. A create runs the check in the transaction that writes the imp's row, its holds and
-    the image's use.
+    the image's use, and decides the create again there, and a fork also the fork of its source, on
+    the principal as its token's row holds it, so grants narrowed since the access check refuse the
+    write.
   - Every other call runs the check after its last wait that can be long, such as the imp's lock, a
     mutex, the storage gate, the backup lock or the wait for a builder, and right before the first
     effect the caller asked for. Under the imp's lock, the lock re-reads the imp, probes its VM and
     makes any repair the probe calls for, then runs the check, then the action. A repair is impd's
-    own fix of a dead VM's row, so it runs whole whatever the credential. A storage collection runs
-    the check inside the backend's sweep, after the sweep lists what it drops and before its first
-    removal. An OAuth client update or delete runs it right before the call into the OAuth library,
-    which reads the client again before its own write, out of impd's reach.
+    own fix of a dead VM's row, so it runs whole whatever the credential. A call on an imp named by
+    the access check also fails with `CONFLICT` when the imp holds another project or labels once
+    the lock is held. A storage collection runs the check inside the backend's sweep, after the
+    sweep lists what it drops and before its first removal. An OAuth client update or delete runs it
+    right before the call into the OAuth library, which reads the client again before its own write,
+    out of impd's reach.
 
   A check holds only at its point. A call that passed its check runs to its end, and removing the
   token later neither stops nor undoes it: an image add that passed its check before the pull still

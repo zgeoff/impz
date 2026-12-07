@@ -1013,6 +1013,45 @@ test('#buildRanking rejects a name another host has already', () => {
   ).toThrowWithMessage(Error, 'dev exists on b already; pick another name');
 });
 
+test('#buildRanking drops the host that holds the requested host label under another reference, and keeps the next host', () => {
+  const ram = {
+    ramUsedMib: 0,
+    ramReservedMib: 0,
+    ramSleepingMib: 0,
+    ramPrioritySleepingMib: 0,
+    ramPriorityKeptMib: 0,
+  };
+
+  const ranking = buildRanking(
+    [
+      {
+        host: 'big',
+        value: buildMockHostProbe({
+          imps: ['pr-142--shop'],
+          info: { ...ram, ramBudgetMib: 16_384 },
+        }),
+      },
+      { host: 'small', value: buildMockHostProbe({ info: { ...ram, ramBudgetMib: 8192 } }) },
+    ],
+    {
+      name: 'pr-142',
+      project: 'shop',
+      labels: {},
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: false,
+    },
+  );
+
+  expect(ranking).toStrictEqual({
+    ranked: [{ host: 'small', freeMib: 8192 }],
+    dropped: [{ host: 'big', reason: 'imp pr-142--shop already holds the host name pr-142--shop' }],
+  });
+});
+
 test('#buildRanking leaves a generated name to impd though a host has an imp of that name', () => {
   const ranking = buildRanking([{ host: 'b', value: buildMockHostProbe({ imps: ['dev'] }) }], {
     name: null,

@@ -9,11 +9,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByLabel } from '../../platform/db/read-imp-by-label';
-import {
-  MOVING_RETRY_AFTER_S,
-  buildNotFoundError,
-} from '../../platform/errors/build-not-found-error';
-import { isImpdError } from '../../platform/errors/impd-error';
+import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { openUpstreamSocket } from '../../platform/http/open-upstream-socket';
 import { sendOrClose } from '../../platform/http/send-or-close';
 import { toSendableCloseCode } from '../../platform/http/to-sendable-close-code';
@@ -27,6 +23,7 @@ import { buildTailnetSocketPath } from '../tailnet-names/build-tailnet-socket-pa
 import { formatTailnetService } from '../tailnet-names/collect-tailnet-services';
 import { buildErrorPage } from './build-error-page';
 import { HOP_HEADERS, buildUpstreamHeaders } from './build-upstream-headers';
+import { buildWakeErrorPage } from './build-wake-error-page';
 import { PEER_HEADER, isCallerPath } from './forwarded-peers';
 import type { ForwardedPeers } from './forwarded-peers';
 import { parseHostName } from './parse-host-name';
@@ -131,6 +128,11 @@ export interface WakeProxy {
   readonly port: number;
 
   readonly readImpPort: (impId: string) => number | null;
+
+  // Stops the imp's listener and tailnet socket with their open connections, so the next sync
+  // serves new ones. An update that moves an imp calls it, because a sync that runs after the imp
+  // moved back to its old host label would keep the old connections open.
+  readonly closeImp: (impId: string) => Promise<void>;
 
   // the socket path an imp's tailnet service is served on now; null when none is
   readonly readSocketPath: (impId: string) => string | null;
@@ -595,9 +597,23 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       }
     });
 
+  const closeImp = (impId: string): Promise<void> =>
+    syncSlot.run(async () => {
+      const listener = listeners.get(impId);
+
+      if (listener !== undefined) {
+        await listener.server.stop(true);
+
+        listeners.delete(impId);
+      }
+
+      await tailnetSockets.closeSocket(impId);
+    });
+
   return {
     syncListeners: runListenerSync,
     closeSlot,
+    closeImp,
     port: main.port ?? ports.proxy,
     readImpPort: (impId) => listeners.get(impId)?.server.port ?? null,
     readSocketPath: tailnetSockets.readSocketPath,
@@ -612,19 +628,4 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       listeners.clear();
     },
   };
-}
-
-function buildWakeErrorPage(name: string, error: unknown): Response {
-  if (isImpdError(error, 'NOT_FOUND')) {
-    return buildErrorPage(404, `There is no imp named ${name}.`);
-  }
-
-  const reason = getErrorMessage(error);
-  const page = buildErrorPage(503, `${name} could not wake: ${reason}`);
-
-  if (isImpdError(error, 'MOVING')) {
-    page.headers.set('retry-after', String(MOVING_RETRY_AFTER_S));
-  }
-
-  return page;
 }

@@ -26,11 +26,13 @@ type Ctx = Awaited<ReturnType<typeof setupTest>>;
 interface CreateInput {
   readonly name: string;
   readonly image: string;
+  readonly project?: string;
 }
 
 interface ForkInput {
   readonly source: string;
   readonly name: string;
+  readonly project?: string | null;
 }
 
 interface UpdateInput {
@@ -1351,4 +1353,192 @@ test.each([
   const updated = await ctx.updateImp({ name: 'shop/pr-142', ...row.change });
 
   expect([updated.warning, ctx.writtenRecords]).toStrictEqual([undefined, []]);
+});
+
+test('#imps.fork refuses a fork that names a null project from a caller who may fork only into the source’s project, and makes no fork', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
+
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143', project: null });
+
+  expect(forking).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  await Promise.allSettled([forking]);
+
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect(imps).toStrictEqual([{ name: 'pr-142' }]);
+});
+
+test('#imps.create decides again on the grants its token’s row holds when it writes, and makes no imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  ctx.holdNextCreate();
+
+  const creating = ctx.callCreate(caller, { name: 'pr-142', image: 'base-1', project: 'shop' });
+  const outcome = Promise.allSettled([creating]);
+
+  await ctx.reachedCreate;
+
+  // the grants narrow to imps with no project after the access check, and the row is still there
+  await removeTokenRecord(ctx.db, token.id);
+
+  await writeTokenRecord(
+    ctx.db,
+    { ...token, grants: [{ scope: 'manage', on: { names: ['plot-*'] } }] },
+    [],
+  );
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+    [],
+  ]);
+});
+
+test('#imps.fork decides again on the grants its token’s row holds when it writes, and makes no fork', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  ctx.holdNextCreate();
+
+  const forking = ctx.callFork(caller, { source: seeded.id, name: 'pr-143' });
+  const outcome = Promise.allSettled([forking]);
+
+  await ctx.reachedCreate;
+  await removeTokenRecord(ctx.db, token.id);
+
+  await writeTokenRecord(
+    ctx.db,
+    { ...token, grants: [{ scope: 'manage', on: { projects: ['blog'] } }] },
+    [],
+  );
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+    [{ name: 'pr-142' }],
+  ]);
+});
+
+test('#imps.destroy refuses a destroy of an imp that moved out of the caller’s project while the call waited on the lock, and leaves the imp and its VM', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
+
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const destroying = ctx.callDestroy(principal, seeded.id);
+  const outcome = Promise.allSettled([destroying]);
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+  });
+
+  await updateImpSettings(ctx.db, seeded.id, {
+    cpu: seeded.cpu,
+    vcpus: seeded.vcpus,
+    httpPort: seeded.httpPort,
+    project: 'blog',
+  });
+
+  held.resolve();
+
+  await holding;
+
+  const [settled] = await outcome;
+  const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  invariant(after !== undefined);
+
+  expect({
+    settled: settled.status === 'rejected' ? settled.reason : null,
+    project: after.project,
+    isVmAlive: ctx.fake.alive.has(getStubPid(ctx.fake, after)),
+    vmStops: ctx.fake.stops,
+  }).toMatchObject({
+    settled: { code: 'CONFLICT' },
+    project: 'blog',
+    isVmAlive: true,
+    vmStops: [],
+  });
+});
+
+test('#imps.fork refuses a fork whose source moved after the first lock, and makes no fork', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
+
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  ctx.holdNextCreate();
+
+  const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143' });
+  const outcome = Promise.allSettled([forking]);
+
+  // the source's first lock has passed; the disk copy takes the lock again after this
+  await ctx.reachedCreate;
+
+  await updateImpSettings(ctx.db, seeded.id, {
+    cpu: seeded.cpu,
+    vcpus: seeded.vcpus,
+    httpPort: seeded.httpPort,
+    project: 'blog',
+  });
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const imps = await ctx.db.selectFrom('imps').select(['name', 'project']).execute();
+
+  expect([settled, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'CONFLICT' } },
+    [{ name: 'pr-142', project: 'blog' }],
+  ]);
 });

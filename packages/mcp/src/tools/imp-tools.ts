@@ -6,9 +6,10 @@ import {
   ProjectNameSchema,
   formatImpRef,
 } from '@impz/api';
+import { requireFeatures } from '@impz/client';
 import * as z from 'zod';
 import { defineTool } from './define-tool';
-import type { Tool } from './define-tool';
+import type { Tool, ToolContext } from './define-tool';
 
 export const ImpNameInput = ImpRefSchema.describe(
   'The imp: its name, project/name or ID, from imp_list',
@@ -95,6 +96,8 @@ export const IMP_TOOLS: readonly Tool[] = [
       openWorldHint: false,
     },
     run: async (input, context) => {
+      await requirePlacementFeature(context, input, 'make a plain imp without them');
+
       const name = input.name ?? context.guard.pickNewName();
 
       if (name !== null) {
@@ -191,6 +194,8 @@ export const IMP_TOOLS: readonly Tool[] = [
       openWorldHint: false,
     },
     run: async (input, context) => {
+      await requirePlacementFeature(context, input, 'make the fork without them');
+
       context.guard.require(input.source);
 
       const name = input.name ?? context.guard.pickNewName();
@@ -241,3 +246,17 @@ export const IMP_TOOLS: readonly Tool[] = [
     },
   }),
 ];
+
+// An impd from before projects drops a project and labels unread, so it would report a create or
+// fork that ignored them as a success.
+async function requirePlacementFeature(
+  context: Readonly<ToolContext>,
+  placement: Readonly<{ project?: string | undefined; labels?: unknown }>,
+  outcome: string,
+): Promise<void> {
+  if (placement.project === undefined && placement.labels === undefined) {
+    return;
+  }
+
+  await requireFeatures(context.client, { projects: outcome });
+}

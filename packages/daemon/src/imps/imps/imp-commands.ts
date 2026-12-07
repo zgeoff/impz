@@ -83,6 +83,9 @@ interface CreateImpInput {
   // the principal behind a call that makes the imp; the transaction that writes the imp's row
   // checks its credential first
   readonly caller?: Readonly<Principal>;
+
+  // the imp a fork copies; that transaction also checks that the caller may still fork it
+  readonly forkedFrom?: Readonly<ImpAttributes>;
   readonly project?: string | null | undefined;
   readonly labels?: Readonly<Record<string, string>> | undefined;
 }

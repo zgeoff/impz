@@ -1395,3 +1395,77 @@ test('it lists the labels of imp_create as an object of text values', async () =
 
   expect(listed).toMatchObject({ result: { tools: expect.arrayContaining([createTool]) } });
 });
+
+test.each([
+  {
+    tool: 'imp_create',
+    fields: { name: 'pr-142', image: 'ubuntu', project: 'shop' },
+    made: 'pr-142',
+  },
+  {
+    tool: 'imp_create',
+    fields: { name: 'pr-142', image: 'ubuntu', labels: { tier: 'web' } },
+    made: 'pr-142',
+  },
+  { tool: 'imp_fork', fields: { source: 'dev', name: 'copy', project: 'shop' }, made: 'copy' },
+  {
+    tool: 'imp_fork',
+    fields: { source: 'dev', name: 'copy', labels: { tier: 'web' } },
+    made: 'copy',
+  },
+])(
+  'it refuses $tool with a project or labels on an impd from before projects, and sends no write',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.rootClient.imps.create({ name: 'dev' });
+
+    const older = buildStubImpdReleaseFetch(ctx.sendToImpd, { withoutFeatures: ['projects'] });
+
+    await ctx.mcp.receive(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: row.tool, arguments: row.fields },
+      }),
+      {
+        reply: ctx.reply,
+        client: createImpClient({
+          url: 'http://impd.test',
+          token: 'root-token',
+          fetch: older.fetch,
+        }),
+        guard: buildImpGuard({ all: true }),
+        scope: 'manage',
+      },
+    );
+
+    const made = await readImpByName(ctx.db, row.made);
+
+    expect({
+      writes: older.calls.filter((call) => call === 'imps/create' || call === 'imps/fork'),
+      made,
+      sent: ctx.sent,
+    }).toStrictEqual({
+      writes: [],
+      made: undefined,
+      sent: [
+        {
+          jsonrpc: '2.0',
+          id: 1,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: expect.stringContaining('this impd has no projects or labels on an imp'),
+              },
+            ],
+            isError: true,
+          },
+        },
+      ],
+    });
+  },
+);

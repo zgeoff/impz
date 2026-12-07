@@ -1,6 +1,7 @@
 import type { ImpClient } from '@impz/client';
 
 export interface ToolClient {
+  readonly system: Pick<ImpClient['system'], 'features' | 'info'>;
   readonly imps: Pick<
     ImpClient['imps'],
     'list' | 'get' | 'create' | 'destroy' | 'sleep' | 'url' | 'fork'

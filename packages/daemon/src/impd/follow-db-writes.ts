@@ -13,7 +13,7 @@ interface FollowDeps {
   readonly log: Pick<ImpEventLog, 'subscribe'>;
   readonly writeWork: WriteWork;
   readonly diskUsage: Pick<DiskUsageCache, 'requestRefresh'>;
-  readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'syncListeners'> | null };
+  readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'syncListeners' | 'closeImp'> | null };
   readonly namesHolder: { readonly names: Pick<TailnetNames, 'trySync'> | null };
   readonly egress: Pick<EgressService, 'refreshTable'>;
   readonly broker: Pick<BrokerService, 'applyGrants'>;
@@ -25,6 +25,12 @@ export function followDbWrites(deps: Readonly<FollowDeps>): () => void {
   return deps.log.subscribe((event) => {
     if (isUsageChange(event)) {
       deps.diskUsage.requestRefresh();
+    }
+
+    // before the sync that serves the imp's new host label, so a move that a sync never sees, such
+    // as a move out and back, still ends the connections made through the old one
+    if (isHostLabelChange(event)) {
+      deps.writeWork.run(deps.proxyHolder.proxy?.closeImp(event.imp.id));
     }
 
     if (isImpSetChange(event)) {

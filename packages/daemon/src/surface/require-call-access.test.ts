@@ -260,6 +260,19 @@ test('it checks a fork that names no project in its source’s project', async (
   await expect(ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143' })).toResolve();
 });
 
+test('it checks a fork that names a null project as one in no project, not in its source’s project', () => {
+  const source = buildMockImpRecord({ name: 'pr-142', project: 'shop' });
+  const ctx = setupTest([source]);
+
+  const caller = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  expect(
+    ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143', project: null }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+});
+
 test('it refuses a caller with a name grant and no projects an update that moves an imp into a project', () => {
   const ctx = setupTest([buildMockImpRecord({ name: 'dev-a' })]);
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });

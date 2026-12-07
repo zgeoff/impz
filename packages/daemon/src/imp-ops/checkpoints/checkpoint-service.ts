@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { formatImpRef } from '@impz/api';
 import type {
   Checkpoint,
@@ -68,7 +69,7 @@ interface ForkInput {
   // the source as the access check read it; the fork fails when the source's project or labels no
   // longer match, so a fork never inherits a placement the check did not see. None when impd
   // itself forks.
-  readonly approved?: Readonly<Pick<ImpAttributes, 'project' | 'labels'>> | undefined;
+  readonly approved?: Readonly<ImpAttributes> | undefined;
 
   // the caller, who owns the fork; none when impd itself forks
   readonly owner?: PrincipalId | null;
@@ -474,8 +475,15 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         isSourceChanged: false,
       };
 
+      // a source that moved or was relabelled since the first lock is not the one the fork's
+      // project, labels and access check came from
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
-        if (imp === null || imp.id !== source.imp.id) {
+        if (
+          imp === null ||
+          imp.id !== source.imp.id ||
+          imp.project !== source.project ||
+          !isDeepStrictEqual(imp.labels, source.labels)
+        ) {
           made.isSourceChanged = true;
 
           throw buildSourceChangedError(
@@ -537,6 +545,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           labels: input.labels ?? source.labels,
           prepareDisk: createForkDisk,
           ...(caller !== undefined && { caller }),
+          ...(input.approved !== undefined && { forkedFrom: input.approved }),
         });
 
         return { imp: fork, sourceId: source.imp.id };

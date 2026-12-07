@@ -205,7 +205,7 @@ async function startImpdParts(
       broker,
       egress,
       ipv6: firewall.ipv6,
-      readServiceUrl: (impId) => namesHolder.names?.readUrl(impId) ?? null,
+      readServiceUrl: (imp) => namesHolder.names?.readUrl(imp) ?? null,
       readTailscale,
       triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     }),

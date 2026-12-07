@@ -298,6 +298,43 @@ test('it closes the old name’s socket and serves the new one once an update mo
   expect(fetch('http://localhost/', { unix: ctx.socketPath(imp.id, 'box') })).rejects.toThrow();
 });
 
+test('it ends a connection through the socket on closeImp and serves a socket on the same path at the next sync', async () => {
+  const ctx = await setupTest();
+
+  const upstream = startStubHeaderEcho(ctx.stack);
+
+  const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
+
+  await ctx.proxy.syncListeners();
+
+  const path = ctx.socketPath(imp.id, 'box');
+
+  const socket = new WebSocket(`ws+unix://${path}:/`);
+
+  onTestFinished(() => {
+    socket.close();
+  });
+
+  await new Promise((resolve) => {
+    socket.addEventListener('open', resolve);
+  });
+
+  const closed = new Promise((resolve) => {
+    socket.addEventListener('close', resolve);
+  });
+
+  // the imp moved out of its project and back, so a sync that runs now finds the path unchanged
+  await ctx.proxy.closeImp(imp.id);
+
+  await closed;
+
+  await ctx.proxy.syncListeners();
+
+  const response = await fetch('http://localhost/x', { unix: path });
+
+  expect([ctx.proxy.readSocketPath(imp.id), response.status]).toStrictEqual([path, 200]);
+});
+
 test('it binds a socket over the file a killed impd left', async () => {
   const ctx = await setupTest();
   const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });

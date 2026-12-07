@@ -225,8 +225,8 @@ async function readGrantTargets(
 }
 
 // A create that names no imp gets a name from impd, which no name pattern is promised to reach,
-// so it is checked as the empty name, which only a grant on everything reaches. A create takes the
-// project and labels the input names, and a fork the source's for each it leaves out.
+// so it is checked as the empty name, which only a grant on everything reaches. A fork takes the
+// source's project and labels for each the input leaves out; a null project is not left out.
 function buildCreateTarget(
   name: string | null,
   placement: Readonly<Placement>,
@@ -236,7 +236,7 @@ function buildCreateTarget(
     on: 'create',
     creates: {
       name: name ?? '',
-      project: placement.project ?? source?.project ?? null,
+      project: placement.project === undefined ? (source?.project ?? null) : placement.project,
       labels: placement.labels ?? source?.labels ?? {},
     },
   };

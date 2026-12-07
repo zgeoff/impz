@@ -1,10 +1,12 @@
 import {
   EGRESS_MODE_TRAITS,
+  formatHostLabel,
   formatImpRef,
   hasScope,
   isGrantMatching,
   isImpAllowed,
   isManageOnAll,
+  parseImpRef,
 } from '@impz/api';
 import type { EgressMode, Identity, Image, SystemInfo } from '@impz/api';
 import { ORPCError, findMissingFeatures } from '@impz/client';
@@ -94,7 +96,8 @@ export function buildRanking(
       throw new Error(`${ref} exists on ${answer.host} already; pick another name`);
     }
 
-    const reason = findRefusal(answer.value, request);
+    const reason =
+      findHostLabelRefusal(answer.value, request) ?? findRefusal(answer.value, request);
 
     if (reason === null) {
       ranked.push({ host: answer.host, freeMib: getFreeMib(answer.value.info) });
@@ -130,6 +133,24 @@ export async function createPlaced<T>(
   }
 
   throw new Error('every host that could take the imp turned it away for RAM');
+}
+
+// Another imp that holds the host label the new imp would take fails the create, so this host
+// cannot take it, though another can.
+function findHostLabelRefusal(probe: HostProbe, request: PlaceRequest): string | null {
+  if (request.name === null) {
+    return null;
+  }
+
+  const label = formatHostLabel({ project: request.project, name: request.name });
+
+  const holder = probe.imps.find((ref) => {
+    const parsed = parseImpRef(ref);
+
+    return parsed?.kind === 'name' && formatHostLabel(parsed) === label;
+  });
+
+  return holder === undefined ? null : `imp ${holder} already holds the host name ${label}`;
 }
 
 function findRefusal(probe: HostProbe, request: PlaceRequest): string | null {

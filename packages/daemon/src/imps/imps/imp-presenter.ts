@@ -210,7 +210,7 @@ export function createImpPresenter(
     readUrls: async (imp) => {
       const local = buildLocalUrl(imp);
       const https = buildHttpsUrl(imp, context.config.https);
-      const service = context.readServiceUrl(imp.id);
+      const service = context.readServiceUrl(imp);
       const publicUrl = buildPublicUrl(imp, context.config.https);
 
       if (!context.config.tailscaleEnabled) {

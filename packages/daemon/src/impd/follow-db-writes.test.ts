@@ -29,6 +29,11 @@ function setupTest() {
     },
     proxyHolder: {
       proxy: {
+        closeImp: (impId) => {
+          calls.push(`close ${impId}`);
+
+          return Promise.resolve();
+        },
         syncListeners: () => {
           calls.push('listeners');
 
@@ -70,12 +75,13 @@ function setupTest() {
   };
 }
 
-test('it resyncs the listeners, grants, tailnet names and egress table for an update that moves an imp', async () => {
+test('it closes the imp’s listeners, then resyncs the listeners, grants, tailnet names and egress table, for an update that moves an imp', async () => {
   const ctx = setupTest();
+  const web = buildMockImpRecord({ name: 'web', project: 'shop' });
 
   ctx.follow({
     ev: 'ImpChanged',
-    imp: buildMockImpRecord({ name: 'web', project: 'shop' }),
+    imp: web,
     reason: 'updated',
     fromHostLabel: 'web',
     seq: 1,
@@ -84,7 +90,43 @@ test('it resyncs the listeners, grants, tailnet names and egress table for an up
 
   await ctx.writeWork.stop();
 
-  expect(ctx.calls).toStrictEqual(['listeners', 'grants', 'names', 'egress table']);
+  expect(ctx.calls).toStrictEqual([
+    `close ${web.id}`,
+    'listeners',
+    'grants',
+    'names',
+    'egress table',
+  ]);
+});
+
+test('it closes the imp’s listeners for each of two updates that move an imp out of its project and back', async () => {
+  const ctx = setupTest();
+  const web = buildMockImpRecord({ name: 'web' });
+
+  ctx.follow({
+    ev: 'ImpChanged',
+    imp: { ...web, project: 'shop' },
+    reason: 'updated',
+    fromHostLabel: 'web',
+    seq: 1,
+    at: new Date(0),
+  });
+
+  ctx.follow({
+    ev: 'ImpChanged',
+    imp: web,
+    reason: 'updated',
+    fromHostLabel: 'web--shop',
+    seq: 2,
+    at: new Date(0),
+  });
+
+  await ctx.writeWork.stop();
+
+  expect(ctx.calls.filter((call) => call.startsWith('close '))).toStrictEqual([
+    `close ${web.id}`,
+    `close ${web.id}`,
+  ]);
 });
 
 test('it leaves the listeners, names, grants and egress table alone for an update that keeps the host label', async () => {

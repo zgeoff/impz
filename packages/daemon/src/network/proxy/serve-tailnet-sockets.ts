@@ -36,6 +36,10 @@ export interface ServeTailnetSocketsDeps {
 export interface TailnetSockets {
   readonly syncSockets: (imps: readonly ImpRecord[]) => Promise<void>;
   readonly readSocketPath: (impId: string) => string | null;
+
+  // closes the imp's socket and its open connections; the next sync serves a new one when the imp
+  // still has a service
+  readonly closeSocket: (impId: string) => Promise<void>;
   readonly stopSockets: () => Promise<void>;
 }
 
@@ -47,6 +51,7 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
     return {
       syncSockets: () => Promise.resolve(),
       readSocketPath: () => null,
+      closeSocket: () => Promise.resolve(),
       stopSockets: () => Promise.resolve(),
     };
   }
@@ -139,6 +144,7 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
       }
     },
     readSocketPath: (impId) => sockets.get(impId)?.path ?? null,
+    closeSocket: removeSocket,
     stopSockets: async () => {
       await Promise.all([...sockets.keys()].map((id) => removeSocket(id)));
     },
