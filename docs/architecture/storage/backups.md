@@ -66,12 +66,13 @@ and refuses with the reason instead of a bare not-found. A whole-host restore re
 as not restorable.
 
 A manifest from an impd that predates the ID and project in this list names a left-out imp by its
-name alone. When the snapshot carries a copy of the database, a restore by name or `project/name`
-reads the imp's ID and project from that copy. Without a copy, the restore refuses at that point for
-every project of the name, since a restore from an older point could bring back an older copy of the
-left-out imp. The refusal gives the reason and tells the caller to pick an earlier point with
-`--at`. A restore by ID skips such an entry: the setting is fixed at create, so an imp that a backup
-holds is never one that a backup leaves out.
+name alone. Each imp the manifest holds still carries its ID and project, and the setting is fixed
+at create, so an imp that a backup holds is never one that a backup leaves out. A restore of an imp
+the point holds goes ahead, and a restore by ID skips the name-only entry. For any other restore by
+name or `project/name`, impd reads the left-out imp's ID and project from the snapshot's copy of the
+database. Without a copy, the restore refuses at that point for every project of the name, since a
+restore from an older point could bring back an older copy of the left-out imp. The refusal gives
+the reason and tells the caller to pick an earlier point with `--at`.
 
 Each copy of such an imp's disk keeps the setting. A fork is created with backup off too, and a move
 carries the setting, so a target too old to keep it refuses the move before any byte goes. impd

@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { formatImpRef, parseImpRef } from '@impz/api';
 import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { match } from 'ts-pattern';
+import { P, match } from 'ts-pattern';
 import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
@@ -36,6 +36,8 @@ import { restoreGrants } from '../imp-import/restore-grants';
 import { BackupManifestSchema } from './backup-manifest';
 import type { BackupManifest, ManifestImage, ManifestImp } from './backup-manifest';
 import { createRestoredAccess } from './create-restored-access';
+import { pickRestoreStep } from './pick-restore-step';
+import type { ManifestExcluded, RestoreStep, SnapshotView } from './pick-restore-step';
 import type { Restic, ResticSnapshot } from './restic';
 
 export interface RestoreInput {
@@ -78,24 +80,35 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   // an ID, a name or project/name; the snapshots are tagged by plain name
   const ref = input.name === undefined ? null : parseImpRef(input.name);
+  const label = input.name ?? 'any imp';
   const tagged = ref === null ? undefined : await readTaggedName(deps, ref);
 
   const found = await readPoint(deps, {
     at: input.at ?? deps.now(),
     ref,
     tagged,
-    label: input.name ?? 'any imp',
+    label,
   });
 
   const point = found.point;
   const manifest = found.manifest;
   const base = point.paths[0] ?? deps.paths.tree;
-  const chosen = manifest.imps.filter((imp) => input.all === true || isNamedBy(ref, imp));
-  const notRestorable = found.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }));
 
-  if (input.name !== undefined && chosen.length === 0 && found.excluded.length > 0) {
-    throw buildLeftOutError(input.name, point, found.excluded);
-  }
+  const chosen = match(found.step)
+    .with(null, () => manifest.imps)
+    .with({ kind: 'restore' }, (step) => manifest.imps.filter((imp) => imp.id === step.id))
+    .with({ kind: 'refuse' }, (step) => {
+      throw buildLeftOutError(label, point, step.excluded);
+    })
+    .with({ kind: P.union('older', 'read-copy') }, (step) => {
+      throw new Error(`a restore point never ends on the step ${step.kind}`);
+    })
+    .exhaustive();
+
+  const notRestorable =
+    found.step === null
+      ? manifest.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }))
+      : [];
 
   const present = await listImps(deps.db);
 
@@ -219,18 +232,16 @@ interface PointQuery {
   readonly label: string;
 }
 
-type ManifestExcluded = BackupManifest['excluded'][number];
-
 interface FoundPoint {
   readonly point: ResticSnapshot;
   readonly manifest: BackupManifest;
 
-  // the imps the snapshot leaves out that the restore may name
-  readonly excluded: readonly ManifestExcluded[];
+  // what the point says about the imp a restore names; none for a restore of every imp
+  readonly step: RestoreStep | null;
 }
 
-// The newest snapshot at or before `at` whose manifest holds the imp, since a tag names a plain name
-// that several projects can hold.
+// The newest snapshot at or before `at` that holds the imp or refuses its restore, since a tag names
+// a plain name that several projects can hold.
 async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promise<FoundPoint> {
   const points = await deps.restic.listSnapshots();
 
@@ -248,21 +259,13 @@ async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promis
     const manifest = await readManifest(deps, point);
 
     if (query.ref === null) {
-      return { point, manifest, excluded: manifest.excluded };
+      return { point, manifest, step: null };
     }
 
-    if (manifest.imps.some((imp) => isNamedBy(query.ref, imp))) {
-      return { point, manifest, excluded: [] };
-    }
+    const step = await readRestoreStep(deps, { point, manifest, ref: query.ref });
 
-    const excluded = manifest.excluded.filter((imp) => isExcludedBy(query.ref, imp));
-
-    const known = await readKnownExclusions(deps, { point, manifest, excluded });
-
-    const named = known.filter((imp) => isExcludedBy(query.ref, imp));
-
-    if (named.length > 0) {
-      return { point, manifest, excluded: named };
+    if (step.kind !== 'older') {
+      return { point, manifest, step };
     }
   }
 
@@ -277,53 +280,61 @@ async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<B
   return BackupManifestSchema.parse(JSON.parse(manifestText));
 }
 
-function isNamedBy(
-  ref: Readonly<ImpRef> | null,
-  imp: Readonly<Pick<ManifestImp, 'name' | 'project'> & { id: string | null }>,
-): boolean {
-  return match(ref)
-    .with(null, () => false)
-    .with({ kind: 'id' }, (byID) => imp.id === byID.id)
-    .with({ kind: 'name' }, (byName) => imp.name === byName.name && imp.project === byName.project)
-    .exhaustive();
+interface StepQuery {
+  readonly point: ResticSnapshot;
+  readonly manifest: BackupManifest;
+  readonly ref: Readonly<ImpRef>;
 }
 
-// An older impd recorded an imp it left out by its name alone, with no ID or project, so that
-// record may stand for an imp of the name in any project. An imp is left out from its creation on,
-// so the ID of an imp that a backup holds never names one that a backup leaves out.
-function isExcludedBy(ref: Readonly<ImpRef> | null, imp: Readonly<ManifestExcluded>): boolean {
-  return imp.id === null ? ref?.kind === 'name' && imp.name === ref.name : isNamedBy(ref, imp);
-}
-
-// A snapshot that carries a copy of impd's database records there the ID and project of each imp
-// it left out, which an exclusion by name alone lacks.
-async function readKnownExclusions(
+// Reads the point's database copy only when the manifest alone can't settle the restore.
+async function readRestoreStep(
   deps: RestoreDeps,
-  found: Readonly<FoundPoint>,
-): Promise<readonly ManifestExcluded[]> {
-  const database = found.manifest.database;
+  query: Readonly<StepQuery>,
+): Promise<RestoreStep> {
+  const database = query.manifest.database;
 
-  if (database === null || found.excluded.every((imp) => imp.id !== null)) {
-    return found.excluded;
+  const view: SnapshotView = {
+    ref: query.ref,
+    imps: query.manifest.imps,
+    excluded: query.manifest.excluded,
+    copy: database === null ? 'none' : 'unread',
+  };
+
+  const step = pickRestoreStep(view);
+
+  if (step.kind !== 'read-copy' || database === null) {
+    return step;
   }
 
+  return pickRestoreStep({ ...view, copy: await readCopiedImps(deps, query.point, database) });
+}
+
+async function readCopiedImps(
+  deps: RestoreDeps,
+  point: ResticSnapshot,
+  database: NonNullable<BackupManifest['database']>,
+): Promise<ImpRecord[]> {
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
-  const base = found.point.paths[0] ?? deps.paths.tree;
+  const base = point.paths[0] ?? deps.paths.tree;
   const file = requireTreeDatabase(database.file);
 
   try {
-    const copied = await deps.diskBudget.withRoom(database.sizeBytes, async () => {
+    return await deps.diskBudget.withRoom(database.sizeBytes, async () => {
       await deps.restic.restore(
-        found.point.id,
+        point.id,
         join(base, dirname(file)),
         join(workDir, dirname(file)),
         [],
       );
 
-      return readCopiedImps(join(workDir, file));
-    });
+      const copy = await openDatabase(join(workDir, file));
 
-    return pickKnownExclusions(found.excluded, copied);
+      try {
+        return await listImps(copy);
+      } finally {
+        await copy.destroy();
+      }
+    });
   } finally {
     rmSync(workDir, { recursive: true, force: true });
   }
@@ -339,44 +350,6 @@ function requireTreeDatabase(database: string): string {
   }
 
   return database;
-}
-
-async function readCopiedImps(copyPath: string): Promise<ImpRecord[]> {
-  const copy = await openDatabase(copyPath);
-
-  try {
-    return await listImps(copy);
-  } finally {
-    await copy.destroy();
-  }
-}
-
-// Each exclusion by name alone becomes the left-out imps of that name in the database copy, and
-// stays as it was when the copy has none, so the restore still refuses rather than go further back.
-function pickKnownExclusions(
-  excluded: readonly ManifestExcluded[],
-  copied: readonly Pick<ImpRecord, 'id' | 'name' | 'project' | 'isBackedUp'>[],
-): ManifestExcluded[] {
-  const known = excluded.flatMap((imp) => {
-    if (imp.id !== null) {
-      return [imp];
-    }
-
-    const matches = copied.filter((copy) => !copy.isBackedUp && copy.name === imp.name);
-
-    return matches.length === 0
-      ? [imp]
-      : matches.map((copy) => ({
-          id: copy.id,
-          project: copy.project,
-          name: imp.name,
-          reason: imp.reason,
-        }));
-  });
-
-  return known.filter(
-    (imp, index) => imp.id === null || known.findIndex((other) => other.id === imp.id) === index,
-  );
 }
 
 function buildLeftOutError(

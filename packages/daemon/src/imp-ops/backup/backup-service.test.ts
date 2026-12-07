@@ -2539,6 +2539,74 @@ test.each(['forge/web', 'web'])(
   },
 );
 
+test('#restoreBackup restores a project imp that a backup holds beside a namesake it leaves out by name alone', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const studio = await ctx.imps.createImp({ name: 'cache', project: 'studio' });
+
+  await ctx.imps.createImp({ name: 'cache', isBackedUp: false });
+
+  const run = await backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      ...manifest,
+      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+    }),
+  );
+
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...studio, project: 'studio' } });
+
+  const restored = await backups.restoreBackup({ name: 'studio/cache' });
+
+  expect(restored.imps).toStrictEqual([
+    expect.objectContaining({ id: studio.id, name: 'cache', project: 'studio' }),
+  ]);
+});
+
+test('#restoreBackup refuses a plain name that a backup leaves out by name alone beside a held project namesake', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'cache', project: 'studio' });
+
+  const plain = await ctx.imps.createImp({ name: 'cache', isBackedUp: false });
+  const run = await backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      ...manifest,
+      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+    }),
+  );
+
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...plain, project: null } });
+
+  expect(backups.restoreBackup({ name: 'cache' })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: `backup ${run.snapshotId} (2026-10-02T00:00:00.000Z) leaves out an imp named cache (created with backup off) without recording its project, so it may be cache; restore it --at a time before that backup`,
+  });
+});
+
 test('#restoreBackup restores a project imp from an older backup when the newest leaves out a namesake by name alone and its database copy says which', async () => {
   const ctx = await setupTest();
 
