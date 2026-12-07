@@ -628,41 +628,87 @@ func TestCloseAllClosesAReverseForwardOfEachKind(t *testing.T) {
 	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
 }
 
-// a binder that hands out a listener it made itself, with a directory
-// descriptor of its own, and counts nothing
-type fixedBinder struct{ bound *dial.Bound }
+// a binder that hands out the listeners the test made, in turn
+type queueBinder struct{ bounds chan *dial.Bound }
 
-func (b fixedBinder) Listen(string, string) (*dial.Bound, error) { return b.bound, nil }
+func (b queueBinder) Listen(string, string) (*dial.Bound, error) { return <-b.bounds, nil }
 
-func TestCloseAllAndTheEndOfTheHostStreamCloseAPathBoundForwardsDirectoryOnce(t *testing.T) {
+// a listener whose Accept, once the listener is closed, waits for the test
+// before it says so, which holds its Serve and that Serve's cleanup
+type gatedListener struct {
+	net.Listener
+	gate chan struct{}
+}
+
+func (g gatedListener) Accept() (net.Conn, error) {
+	c, err := g.Listener.Accept()
+	if errors.Is(err, net.ErrClosed) {
+		<-g.gate
+	}
+	return c, err
+}
+
+// boundAt binds path as the binder does: a socket that its close does not
+// unlink, and the directory held by the descriptor number dirFD.
+func boundAt(t *testing.T, path string, dirFD int) *dial.Bound {
+	t.Helper()
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	assert.NilError(t, err)
+	ln.SetUnlinkOnClose(false)
+	var st unix.Stat_t
+	assert.NilError(t, unix.Stat(path, &st))
+	return &dial.Bound{Listener: ln, Dir: dirFD, Name: filepath.Base(path), Dev: uint64(st.Dev), Ino: st.Ino}
+}
+
+func openDir(t *testing.T, dir string) int {
+	t.Helper()
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	assert.NilError(t, err)
+	return fd
+}
+
+// CloseAll closes a path-bound forward, and a new forward binds the same path
+// with its directory on the same descriptor number, before the old forward's
+// Serve ends and cleans up again. That second cleanup must leave the new
+// forward alone.
+func TestTheCleanupOfAForwardThatCloseAllClosedLeavesItsReplacementAlone(t *testing.T) {
 	dir := shortDir(t)
 	path := filepath.Join(dir, "fwd.sock")
-	ln, err := net.Listen("unix", path)
-	assert.NilError(t, err)
-	dirFD, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	assert.NilError(t, err)
-	binder := fixedBinder{&dial.Bound{Listener: ln, Dir: dirFD, Name: "fwd.sock"}}
+	binder := queueBinder{bounds: make(chan *dial.Bound, 1)}
 	m := NewManager(filepath.Join(dir, "agents"), filepath.Join(dir, "forwards"),
 		imagecfg.NewLive(imagecfg.Config{User: fmt.Sprint(os.Getuid())}), binder, fsroot.Host)
-	h, _ := requireListening(t, m, "unix", path)
-	// opened while the forward still holds dirFD, so it has a number of its own
-	other, err := unix.Open(os.DevNull, unix.O_RDONLY|unix.O_CLOEXEC, 0)
-	assert.NilError(t, err)
+	dirFD := openDir(t, dir)
+	old := boundAt(t, path, dirFD)
+	gate := make(chan struct{})
+	old.Listener = gatedListener{Listener: old.Listener, gate: gate}
+	binder.bounds <- old
+	oldHost, _ := requireListening(t, m, "unix", path)
+	// opened while the old forward holds dirFD, so it has a number of its own
+	again := openDir(t, dir)
 	m.CloseAll()
-	// another open takes the descriptor number that CloseAll released
-	assert.NilError(t, unix.Dup3(other, dirFD, unix.O_CLOEXEC))
-	assert.NilError(t, unix.Close(other))
-	t.Cleanup(func() { unix.Close(dirFD) })
+	// the replacement's directory takes the number CloseAll released
+	assert.NilError(t, unix.Dup3(again, dirFD, unix.O_CLOEXEC))
+	assert.NilError(t, unix.Close(again))
+	binder.bounds <- boundAt(t, path, dirFD)
+	newHost, replacement := requireListening(t, m, "unix", path)
 
-	h.conn.Close()
+	close(gate)
 	select {
-	case <-h.served:
+	case <-oldHost.served:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Serve did not return after the host closed")
+		t.Fatal("the closed forward's Serve did not return")
 	}
 
-	_, err = unix.FcntlInt(uintptr(dirFD), unix.F_GETFD, 0)
-	assert.NilError(t, err, "the second close shut a descriptor that another open took")
+	m.mu.Lock()
+	_, registered := m.listeners[replacement.Listener]
+	m.mu.Unlock()
+	assert.Assert(t, registered, "the replacement is no longer registered")
+	_, err := unix.FcntlInt(uintptr(dirFD), unix.F_GETFD, 0)
+	assert.NilError(t, err, "the old cleanup closed the replacement's directory")
+	client, err := net.Dial("unix", path)
+	assert.NilError(t, err, "the replacement no longer accepts")
+	t.Cleanup(func() { client.Close() })
+	newHost.next(t, proto.TypeConnection, &proto.Connection{})
 }
 
 // a binder that holds each bind until the test lets it go
