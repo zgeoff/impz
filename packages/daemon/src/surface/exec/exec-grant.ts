@@ -99,7 +99,7 @@ export function buildGrantedBackend(
   return {
     // A tool runs as root, which `exec` scope must not reach, so it needs
     // `manage`, and a ticket never starts one.
-    openExec: async (name, request, feature) => {
+    openExec: async (name, request, feature, target) => {
       const ungranted = await checkGrant(name);
 
       const refused = ungranted ?? (request.outer === true ? checkOuter() : null);
@@ -109,7 +109,7 @@ export function buildGrantedBackend(
       }
 
       if (feature === undefined || request.outer === true) {
-        return openAsCaller(backend.openExec(name, request, feature));
+        return openAsCaller(backend.openExec(name, request, feature, target));
       }
 
       if (grant?.name !== null) {
@@ -122,16 +122,16 @@ export function buildGrantedBackend(
         throw unmanaged;
       }
 
-      return openAsCaller(backend.openExec(name, request, feature));
+      return openAsCaller(backend.openExec(name, request, feature, target));
     },
-    openAttach: async (name, request) => {
+    openAttach: async (name, request, target) => {
       const refused = await checkGrant(name);
 
       if (refused !== null) {
         throw refused;
       }
 
-      return openAsCaller(backend.openAttach(name, request));
+      return openAsCaller(backend.openAttach(name, request, target));
     },
     recordActivity: (name) => backend.recordActivity(name),
   };

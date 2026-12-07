@@ -59,7 +59,7 @@ test('it removes the tap an imp booted with when it destroys the imp', async () 
 
   invariant(booted !== undefined);
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   expect(ctx.removedTaps).toStrictEqual([booted]);
 });
@@ -71,11 +71,11 @@ test('it removes the jail of a stopped imp that holds no VM when it destroys the
 
   const created = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const removedBefore = ctx.fake.removedJails.length;
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   expect(ctx.fake.removedJails.slice(removedBefore)).toStrictEqual([created.id]);
 });
@@ -86,8 +86,8 @@ test('it keeps the imp’s id through a sleep and a wake', async () => {
   await ctx.createTestImage('ubuntu');
 
   const created = await ctx.imps.createImp({ name: 'dev' });
-  const slept = await ctx.imps.sleepImp('dev');
-  const woken = await ctx.imps.wakeImp('dev');
+  const slept = await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
   const record = await readImpByName(ctx.db, 'dev');
 
   expect([slept.state, woken.state]).toStrictEqual(['sleeping', 'running']);
@@ -124,9 +124,9 @@ test('it refuses to wake an imp whose disk came from an image of another archite
     imageArtifactId: foreign.id,
   });
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.wakeImp('dev')).rejects.toThrowWithMessage(
+  expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
     Error,
     `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
@@ -148,9 +148,9 @@ test('it refuses to start a stopped imp whose disk came from an image of another
     imageArtifactId: foreign.id,
   });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.startImp('dev')).rejects.toThrowWithMessage(
+  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
     Error,
     `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
@@ -163,7 +163,7 @@ test('it wakes an imp whose image row has since taken a new digest and another a
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const otherArch = host === 'x86_64' ? 'arm64' : 'x86_64';
 
@@ -172,7 +172,7 @@ test('it wakes an imp whose image row has since taken a new digest and another a
   await seedImageName(ctx, { from: 'ubuntu', to: 'ubuntu-old' });
   await seedImageName(ctx, { from: 'newer', to: 'ubuntu' });
 
-  const woken = await ctx.imps.wakeImp('dev');
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(woken.state).toBe('running');
 });
@@ -182,11 +182,11 @@ test('it wakes an imp that names no image artifact, with no architecture to chec
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   await runSql(ctx.db, 'UPDATE imps SET image_artifact_id = NULL WHERE name = ?', ['dev']);
 
-  const woken = await ctx.imps.wakeImp('dev');
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(woken.state).toBe('running');
 });
@@ -230,8 +230,8 @@ test('it keeps the lease of an imp through a sleep and a wake, and writes no sec
 
   const before = await listSlotLeases(ctx.db);
 
-  await ctx.imps.sleepImp('dev');
-  await ctx.imps.wakeImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   const after = await listSlotLeases(ctx.db);
 
@@ -250,7 +250,7 @@ test('it runs each drain once when it destroys an imp, and frees the slot', asyn
   ctx.imps.guestNetwork.registerDrain(egress);
   ctx.imps.guestNetwork.registerDrain(broker);
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   const leases = await listSlotLeases(ctx.db);
 

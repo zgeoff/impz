@@ -123,7 +123,7 @@ test('it adopts a running VM through the new runner when it boots again', async 
 
   await ctx.restartImpd();
 
-  const slept = await ctx.imps.sleepImp('dev');
+  const slept = await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   expect(slept.state).toBe('sleeping');
   expect(ctx.fake.boots).toHaveLength(1);

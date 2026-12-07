@@ -41,6 +41,19 @@ test('#ApiCallSchema accepts a row with every optional field', () => {
   expect(ApiCallSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
+test('#ApiCallSchema accepts an imp named by its project and name', () => {
+  const payload = {
+    at: new Date('2026-01-02T03:04:05.000Z'),
+    procedure: 'imps.destroy',
+    actor: 'token',
+    outcome: 'ok',
+    durationMs: 12,
+    imp: 'orchard/plot-7',
+  } as const;
+
+  expect(ApiCallSchema.safeParse(payload).data).toStrictEqual(payload);
+});
+
 test('#ApiCallSchema rejects an actor outside the actor list', () => {
   const result = ApiCallSchema.safeParse({
     at: new Date('2026-01-02T03:04:05.000Z'),
@@ -53,7 +66,7 @@ test('#ApiCallSchema rejects an actor outside the actor list', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['actor'], code: 'invalid_value' });
 });
 
-test('#ApiCallSchema rejects an imp that is not a valid name', () => {
+test('#ApiCallSchema rejects an imp that is not a valid reference', () => {
   const result = ApiCallSchema.safeParse({
     at: new Date('2026-01-02T03:04:05.000Z'),
     procedure: 'imps.create',
@@ -65,7 +78,7 @@ test('#ApiCallSchema rejects an imp that is not a valid name', () => {
 
   expect(result.error?.issues).toPartiallyContain({
     path: ['imp'],
-    message: 'must be a lowercase letter followed by up to 30 lowercase letters, digits or hyphens',
+    message: 'an imp ID, a name, or project/name',
   });
 });
 

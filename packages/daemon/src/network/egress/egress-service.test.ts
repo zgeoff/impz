@@ -180,7 +180,7 @@ test('it keeps the policy a new imp was created with', async () => {
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  expect(ctx.impd.egress.readPolicy('dev')).resolves.toStrictEqual({
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
     mode: 'box',
     allow: ['github.com'],
   });
@@ -193,7 +193,7 @@ test('it takes a destroyed imp out of the table while its row still holds the sl
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
   const held = ctx.nft.hold((script) => script.startsWith('table') && !script.includes('slot0'));
-  const destroyed = ctx.impd.imps.destroyImp('dev');
+  const destroyed = ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await held.reached;
 
@@ -213,7 +213,10 @@ test('it gives a fork the policy of its source', async () => {
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
 
-  expect(ctx.impd.egress.readPolicy('copy')).resolves.toStrictEqual({ mode: 'none', allow: [] });
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'copy' })).resolves.toStrictEqual({
+    mode: 'none',
+    allow: [],
+  });
 });
 
 test('it writes a fork into its first table with the policy of its source', async () => {
@@ -521,7 +524,7 @@ test("it drops the answer of an old box's lookup that returns after a new box ho
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  await ctx.impd.imps.destroyImp('old');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'old' });
 
   const replacement = await ctx.impd.imps.createImp({
     name: 'replacement',
@@ -566,7 +569,11 @@ test('it prunes the set of a tighter box to the names it still allows, and flush
 
   await ctx.impd.egress.writeAnswers(0, ['github.com'], [{ address: '140.82.112.3', ttlS: 300 }]);
   await ctx.impd.egress.writeAnswers(0, ['npmjs.org'], [{ address: '104.16.0.1', ttlS: 300 }]);
-  await ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['npmjs.org'] });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['npmjs.org'] },
+  );
 
   expect(ctx.nft.readTable()).toInclude(
     '  set allow0 {\n    type ipv4_addr\n    size 4096\n    elements = { 104.16.0.1 }\n  }\n',
@@ -580,7 +587,7 @@ test('it flushes no flows and drops the sets when an imp opens up', async () => 
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'box', allow: ['github.com'] } });
-  await ctx.impd.egress.setPolicy('dev', { mode: 'open', allow: [] });
+  await ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'open', allow: [] });
 
   const table = ctx.nft.readTable();
 
@@ -604,7 +611,7 @@ test('it lets a public imp out only by the uplinks, and refuses it the private r
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'dev' });
-  await ctx.impd.egress.setPolicy('dev', { mode: 'public', allow: [] });
+  await ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'public', allow: [] });
 
   const table = ctx.nft
     .readTable()
@@ -805,7 +812,7 @@ test('it ends every plain tunnel of an imp that becomes public', async () => {
 
   await established.promise;
 
-  await ctx.impd.egress.setPolicy('dev', { mode: 'public', allow: [] });
+  await ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'public', allow: [] });
 
   await closed.promise;
 
@@ -855,7 +862,7 @@ test('it keeps the plain tunnels of an imp that stays public', async () => {
 
   await established.promise;
 
-  await ctx.impd.egress.setPolicy('dev', { mode: 'public', allow: [] });
+  await ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'public', allow: [] });
 
   tunnel.write('still here');
 
@@ -875,7 +882,10 @@ test('it refuses a public policy whose routes cannot be read, and leaves the imp
 
   routes.failUplinks('ip -4 route show default exited 1');
 
-  const change = ctx.impd.egress.setPolicy('dev', { mode: 'public', allow: [] });
+  const change = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'public', allow: [] },
+  );
 
   expect(change).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -883,7 +893,10 @@ test('it refuses a public policy whose routes cannot be read, and leaves the imp
       'impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
   });
 
-  expect(ctx.impd.egress.readPolicy('dev')).resolves.toStrictEqual({ mode: 'open', allow: [] });
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+    mode: 'open',
+    allow: [],
+  });
 });
 
 test('it leaves a running public imp no uplink while the routes cannot be read', async () => {
@@ -943,7 +956,10 @@ test('it accepts a public policy once the routes are back', async () => {
 
   routes.restoreUplinks();
 
-  const policy = await ctx.impd.egress.setPolicy('dev', { mode: 'public', allow: [] });
+  const policy = await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'public', allow: [] },
+  );
 
   expect(refusal).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
   expect(policy).toStrictEqual({ mode: 'public', allow: [] });
@@ -960,7 +976,7 @@ test('it builds the table again for a public imp once the routes are back', asyn
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'pub', policy: { mode: 'public', allow: [] } });
-  await ctx.impd.imps.stopImp('pub');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'pub' });
 
   routes.failUplinks('ip -4 route show default exited 1');
 
@@ -1024,10 +1040,17 @@ test('it leaves the old policy in place, and flushes nothing, when nft refuses a
 
   ctx.nft.refuse({ reason: 'table busy', match: (script) => script.includes('allow0') });
 
-  const change = ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['github.com'] });
+  const change = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['github.com'] },
+  );
 
   expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
-  expect(ctx.impd.egress.readPolicy('dev')).resolves.toStrictEqual({ mode: 'open', allow: [] });
+
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+    mode: 'open',
+    allow: [],
+  });
 
   expect(ctx.nft.readTable()).toInclude(
     '  chain slot0 {\n    ip saddr != 10.66.0.2 drop\n    meta nfproto ipv6 drop\n    ip daddr { 169.254.0.0/16, 100.64.0.0/10 } goto deny\n',
@@ -1044,18 +1067,24 @@ test('it takes a policy change once nft takes scripts again after a refusal', as
 
   ctx.nft.refuse({ reason: 'table busy', match: (script) => script.includes('allow0') });
 
-  const refused = ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['github.com'] });
+  const refused = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['github.com'] },
+  );
 
   await Promise.allSettled([refused]);
 
   ctx.nft.accept();
 
-  const policy = await ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['github.com'] });
+  const policy = await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['github.com'] },
+  );
 
   expect(refused).rejects.toThrow(new Error('nft exited 1: table busy'));
   expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com'] });
 
-  expect(ctx.impd.egress.readPolicy('dev')).resolves.toStrictEqual({
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
     mode: 'box',
     allow: ['github.com'],
   });
@@ -1082,7 +1111,10 @@ test('it leaves nft and the database agreeing when a create meets a failing poli
     expect(row).toBeDefined();
   });
 
-  const change = ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['github.com'] });
+  const change = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['github.com'] },
+  );
 
   held.release();
 
@@ -1098,7 +1130,11 @@ test('it leaves nft and the database agreeing when a create meets a failing poli
     'fulfilled',
   ]);
 
-  expect(ctx.impd.egress.readPolicy('dev')).resolves.toStrictEqual({ mode: 'open', allow: [] });
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+    mode: 'open',
+    allow: [],
+  });
+
   expect(table).toInclude('chain slot2');
   expect(table).not.toInclude('allow0');
 });
@@ -1128,13 +1164,13 @@ test('it refuses to boot an imp whose policy is none without nft', async () => {
 
   await ctx.createTestImage('base');
   await ctx.impd.imps.createImp({ name: 'shut', policy: { mode: 'none', allow: [] } });
-  await ctx.impd.imps.stopImp('shut');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'shut' });
 
   ctx.nft.refuse({ reason: 'nft is not installed' });
 
   const restarted = await ctx.restartImpd();
 
-  expect(restarted.imps.startImp('shut')).rejects.toMatchObject({
+  expect(restarted.imps.startImp({ kind: 'name', name: 'shut' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'impd cannot enforce a none egress policy here: nft exited 1: nft is not installed',
   });
@@ -1496,13 +1532,17 @@ test('it logs a FORWARD chain it cannot read', async () => {
 test('it rejects a policy read of an imp that does not exist as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.impd.egress.readPolicy('ghost')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'ghost' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
 });
 
 test('it rejects a policy change of an imp that does not exist as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.impd.egress.setPolicy('ghost', { mode: 'none', allow: [] })).rejects.toMatchObject({
+  expect(
+    ctx.impd.egress.setPolicy({ kind: 'name', name: 'ghost' }, { mode: 'none', allow: [] }),
+  ).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -1516,7 +1556,9 @@ test('it rejects a policy change of an imp on the move as MOVING', async () => {
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
-  expect(ctx.impd.egress.setPolicy('dev', { mode: 'none', allow: [] })).rejects.toMatchObject({
+  expect(
+    ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'none', allow: [] }),
+  ).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -1554,7 +1596,10 @@ test('it logs a rebuild of the table that nft refuses too after a failed change'
 
   ctx.nft.refuse({ reason: 'table busy', times: 2 });
 
-  const change = ctx.impd.egress.setPolicy('dev', { mode: 'none', allow: [] });
+  const change = ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'none', allow: [] },
+  );
 
   expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
   expect(ctx.logs).toContain('WARNING impd.egress rebuilding the table: nft exited 1: table busy');

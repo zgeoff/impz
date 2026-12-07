@@ -120,9 +120,9 @@ test('#runBackup freezes a running imp and copies stopped and sleeping imps as t
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.imps.createImp({ name: 'idle' });
-  await ctx.imps.stopImp('idle');
+  await ctx.imps.stopImp({ kind: 'name', name: 'idle' });
   await ctx.imps.createImp({ name: 'napping' });
-  await ctx.imps.sleepImp('napping');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'napping' });
 
   const run = await backups.runBackup();
 
@@ -338,7 +338,7 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
   writeFileSync(devDisk, 'now');
 
   await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await runArtifactRetention(ctx);
 
@@ -395,7 +395,7 @@ test('#restoreBackup keeps the imp’s id when no imp on the host holds it', asy
   const dev = await ctx.imps.createImp({ name: 'dev' });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await backups.restoreBackup({ name: 'dev' });
 
   const restored = await readImpByName(ctx.db, 'dev');
@@ -421,7 +421,7 @@ test('#restoreBackup keeps the imp’s owner and labels', async () => {
   });
 
   await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await backups.restoreBackup({ name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
@@ -473,7 +473,7 @@ test('#restoreBackup gives the restored imp the digest it cloned from', async ()
   await runSql(ctx.db, 'UPDATE imps SET image_digest = ? WHERE id = ?', ['sha256:older', dev.id]);
 
   await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await backups.restoreBackup({ name: 'dev' });
 
   const restored = await readImpByName(ctx.db, 'dev');
@@ -511,7 +511,7 @@ test('#restoreBackup gives an imp from a manifest with no cloned digest its imag
     }),
   );
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await backups.restoreBackup({ name: 'dev' });
 
   const restored = await readImpByName(ctx.db, 'dev');
@@ -566,7 +566,7 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
 
   await ctx.imps.createImp({ name: 'dev', image: 'web-1111111' });
   await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
@@ -601,7 +601,7 @@ test('#restoreBackup records its clock as the last use of an image row it writes
 
   await ctx.imps.createImp({ name: 'dev', image: 'web-1111111' });
   await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await ctx.images.removeImage('web-1111111');
 
   await runArtifactRetention(ctx);
@@ -977,9 +977,9 @@ test('#runBackup records templates with their source imp and an identity reset s
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.stopImp('dev');
-  await templates.createTemplate('dev', 'tools');
-  await templates.createTemplate('dev', 'spare');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'spare');
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
 
   const run = await backups.runBackup();
@@ -1026,9 +1026,9 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'now');
 
-  await ctx.imps.stopImp('dev');
-  await templates.createTemplate('dev', 'tools');
-  await templates.createTemplate('dev', 'spare');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'spare');
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
   await backups.runBackup();
 
@@ -1560,7 +1560,7 @@ test('#runBackup leaves out an imp another job holds, without waiting on it', as
     gate.resolve();
   });
 
-  const holding = ctx.imps.lockImp('dev', () => gate.promise);
+  const holding = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(dev.id)).toBeTrue();
@@ -1586,14 +1586,14 @@ test('#runBackup leaves out an imp replaced under its name since the database co
 
   await ctx.imps.createImp({ name: 'a' });
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const backups = createBackupService({
     ...ctx.deps,
     backup: buildMockBackupConfig(),
     freezer: {
       freeze: async () => {
-        await ctx.imps.destroyImp('dev');
+        await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
         await ctx.imps.createImp({ name: 'dev' });
       },
       thaw: () => Promise.resolve(),
@@ -1764,11 +1764,16 @@ test('#restoreBackup restores an imp’s egress policy and its allow list', asyn
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.egress.setPolicy('dev', { mode: 'box', allow: ['github.com', '*.npmjs.org'] });
+
+  await ctx.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['github.com', '*.npmjs.org'] },
+  );
+
   await backups.runBackup();
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  const policy = await ctx.egress.readPolicy('back');
+  const policy = await ctx.egress.readPolicy({ kind: 'name', name: 'back' });
 
   expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com', '*.npmjs.org'] });
 });
@@ -1849,7 +1854,7 @@ test('#restoreBackup restores an egress policy this impd cannot read as none, ne
 
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  const policy = await ctx.egress.readPolicy('back');
+  const policy = await ctx.egress.readPolicy({ kind: 'name', name: 'back' });
 
   expect(policy).toStrictEqual({ mode: 'none', allow: [] });
 
@@ -2298,7 +2303,7 @@ test('#restoreBackup rejects a restore of an imp created with backup off as PREC
 
   const run = await backups.runBackup();
 
-  await ctx.imps.destroyImp('chat');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'chat' });
 
   expect(backups.restoreBackup({ name: 'chat' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -2318,8 +2323,8 @@ test('#restoreBackup lists an imp created with backup off as not restorable, wit
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.imps.createImp({ name: 'chat', isBackedUp: false });
   await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
-  await ctx.imps.destroyImp('chat');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.destroyImp({ kind: 'name', name: 'chat' });
 
   const restored = await backups.restoreBackup({ all: true });
 
@@ -2614,7 +2619,7 @@ test('#restoreBackup refuses a backup whose manifest names its database copy at 
     JSON.stringify({ ...manifest, database: { file: '../../x/impd.sqlite', sizeBytes: 1 } }),
   );
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   expect(backups.restoreBackup({ all: true })).rejects.toThrow(
     'the backup names its database copy at ../../x/impd.sqlite, not database/impd.sqlite',

@@ -1161,8 +1161,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -1699,8 +1698,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "id": {
             "type": "string"
@@ -1722,8 +1720,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -2260,8 +2257,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "force": {
             "type": "boolean"
@@ -2801,8 +2797,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "force": {
             "type": "boolean"
@@ -3342,8 +3337,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "restartError": {
             "type": "boolean"
@@ -3883,8 +3877,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "seconds": {
             "type": "integer",
@@ -4427,8 +4420,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "diskMib": {
             "type": "integer",
@@ -4971,8 +4963,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -5047,8 +5038,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -5091,8 +5081,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "policy": {
             "type": "object",
@@ -5163,8 +5152,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "auth": {
             "default": "token",
@@ -5230,8 +5218,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           }
         },
         "required": [
@@ -5768,8 +5755,7 @@
         "type": "object",
         "properties": {
           "source": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "name": {
             "type": "string",
@@ -6344,8 +6330,7 @@
         "type": "object",
         "properties": {
           "name": {
-            "type": "string",
-            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            "type": "string"
           },
           "cpuLimit": {
             "anyOf": [
@@ -13064,8 +13049,7 @@
               "type": "string"
             },
             "imp": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              "type": "string"
             },
             "outcome": {
               "type": "string"

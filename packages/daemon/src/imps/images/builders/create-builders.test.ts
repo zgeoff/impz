@@ -98,7 +98,7 @@ test('it holds the public egress policy for the builder while the build runs', a
 
       invariant(builder);
 
-      return ctx.impd.egress.readPolicy(builder.name);
+      return ctx.impd.egress.readPolicy({ kind: 'name', name: builder.name });
     },
   );
 
@@ -138,7 +138,7 @@ test('it removes the builder and its egress policy when the build ends', async (
 
   expect(imps).toStrictEqual([]);
 
-  expect(ctx.impd.egress.readPolicy(name)).rejects.toMatchObject({
+  expect(ctx.impd.egress.readPolicy({ kind: 'name', name })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: `imp ${name} not found`,
   });

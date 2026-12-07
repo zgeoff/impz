@@ -6,7 +6,7 @@ import { match } from 'ts-pattern';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { CheckedTicket } from '../../imp-ops/moves/require-move-ticket';
-import type { ApiAudit } from '../../platform/audit/api-audit';
+import type { ApiAudit, AuditedImp } from '../../platform/audit/api-audit';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { toORPCError } from '../to-orpc-error';
 
@@ -39,7 +39,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         {
           procedure: `move.${step}`,
           actor: { kind: 'tailnet', display: `move from ${context.peer ?? 'unknown'}` },
-          impName: found.checked?.row.name ?? null,
+          imp: toTicketImp(found.checked),
           startedAt,
         },
         failure,
@@ -128,6 +128,13 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 }
 
 // An older source reads only the text under `error`.
+// the imp the ticket names, read before the step ran; a move carries no project
+function toTicketImp(checked: Readonly<CheckedTicket> | null): AuditedImp | null {
+  return checked === null
+    ? null
+    : { id: checked.row.imp_id, project: null, name: checked.row.name };
+}
+
 function encodePeerError(error: ORPCError<string, unknown>): unknown {
   return { ...error.toJSON(), error: error.message };
 }

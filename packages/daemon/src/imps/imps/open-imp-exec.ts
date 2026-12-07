@@ -28,7 +28,6 @@ interface ExecParts {
 }
 
 interface OpenImpExecOptions {
-  readonly name: string;
   readonly request: AgentExecRequest;
   readonly feature: AgentFeature | undefined;
   readonly paths: ImpPaths;
@@ -146,7 +145,7 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     return startWithBroker(options.imp);
   }
 
-  return lock.withImp(options.name, async (locked) => {
+  return lock.withImp({ kind: 'resolved', imp: options.imp }, async (locked) => {
     const running = locked.state === 'running' ? locked : await ops.requireRunningImp(locked);
 
     return startWithBroker(running);

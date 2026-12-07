@@ -9,12 +9,13 @@ import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address'
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
 import { NO_HOST_ROUTES } from '../../host-net/net/reach-policy';
 import type { HostRoutes, ReachPolicy, ReachRanges } from '../../host-net/net/reach-policy';
-import { readImpByName } from '../../platform/db/list-imps';
 import { listNetworkMembers, listNetworkNames } from '../../platform/db/list-networks';
 import type { NetworkMember } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listEgressSlots, readEgressPolicy } from '../../platform/db/read-egress-policy';
 import type { EgressSlot } from '../../platform/db/read-egress-policy';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { BucketSpec } from '../../platform/process/create-token-buckets';
@@ -102,8 +103,8 @@ export interface EgressService {
   readonly drainResolver: (lease: Pick<SlotLease, 'leaseId' | 'outsideIp'>) => Promise<void>;
 
   readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T>;
-  readonly readPolicy: (name: string) => Promise<EgressPolicy>;
-  readonly setPolicy: (name: string, policy: EgressPolicy) => Promise<EgressPolicy>;
+  readonly readPolicy: (name: ImpTarget) => Promise<EgressPolicy>;
+  readonly setPolicy: (name: ImpTarget, policy: EgressPolicy) => Promise<EgressPolicy>;
 
   readonly checkName: (slot: number, name: string) => Promise<QueryVerdict | null>;
   readonly writeAnswers: (
@@ -548,12 +549,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
     changeNetworks,
 
     readPolicy: async (name) => {
-      const imp = await readImpByName(deps.db, name);
+      const imp = await readImpByTarget(deps.db, name);
 
       const policy = imp === undefined ? undefined : await readEgressPolicy(deps.db, imp.id);
 
       if (policy === undefined) {
-        throw buildNotFoundError('imp', name);
+        throw buildNotFoundError('imp', formatImpTarget(name));
       }
 
       return policy;

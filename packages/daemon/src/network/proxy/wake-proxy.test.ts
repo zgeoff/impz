@@ -965,7 +965,7 @@ test('it answers an imp that cannot wake with a 503 that names the reason', asyn
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await ctx.impd.imps.stopImp('web');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'web' });
   await proxy.syncListeners();
 
   ctx.fake.queue('boot', 'fail');
@@ -994,7 +994,7 @@ test('it answers a public request for an imp that cannot wake with a 503 that na
   ctx.stack.defer(() => proxy.stop());
 
   await ctx.impd.imps.createImp({ name: 'web' });
-  await ctx.impd.imps.stopImp('web');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'web' });
 
   const listener = proxy.startListener({
     port: 0,
@@ -1110,7 +1110,7 @@ test('it wakes a sleeping imp and says how long the wake took', async () => {
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
-  await ctx.impd.imps.sleepImp('web');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
   await proxy.syncListeners();
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.readImpPort(imp.id))}/a`);
@@ -1521,7 +1521,7 @@ test('it warns again about a slot that could not listen once a new imp holds it'
   ctx.stack.defer(() => proxy.stop());
 
   await proxy.syncListeners();
-  await ctx.impd.imps.destroyImp('first');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'first' });
   await proxy.syncListeners();
   await ctx.impd.imps.createImp({ name: 'second' });
   await proxy.syncListeners();
@@ -1551,7 +1551,7 @@ test('it answers a request to a moving imp with a 503 and Retry-After', async ()
 
   const imp = await ctx.impd.imps.createImp({ name: 'web' });
 
-  await ctx.impd.imps.stopImp('web');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'web' });
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 

@@ -128,7 +128,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     }
 
     try {
-      await deps.imps.destroyImp(imp.name, { isMove: true });
+      await deps.imps.destroyImp({ kind: 'name', name: imp.name }, { isMove: true });
     } catch (error) {
       if (!isImpdError(error, 'NOT_FOUND')) {
         throw error;
@@ -187,7 +187,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
   const startHaltedAgain = async (imp: ImpRecord): Promise<void> => {
     try {
-      await deps.imps.startImp(imp.name);
+      await deps.imps.startImp({ kind: 'name', name: imp.name });
     } catch (error) {
       getImpdLogger('move')
         .with({ imp: imp.name })
@@ -402,7 +402,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
   return {
     prepare: (name, options) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         if (imp.publicAuth !== null) {
           throw buildPublicError(name);
         }

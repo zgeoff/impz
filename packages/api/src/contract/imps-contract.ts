@@ -6,15 +6,16 @@ import { EgressPolicySchema } from '../schemas/egress-policy-schema';
 import { EmptySchema } from '../schemas/empty-schema';
 import { ExposeInputSchema, ExposeResultSchema } from '../schemas/exposure-schema';
 import { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
+import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
+import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ForkResultSchema, ImpSchema } from '../schemas/imp-schema';
-import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { PortSchema } from '../schemas/port-schema';
 import { VcpusSchema } from '../schemas/vcpus-schema';
 import { ACCESS } from './access';
 import { contractBase as base } from './contract-base';
 
-const ForceInputSchema = z.object({ name: NameSchema, force: z.boolean().optional() });
+const ForceInputSchema = z.object({ name: ImpRefSchema, force: z.boolean().optional() });
 
 export const impsContract = {
   create: base.meta(ACCESS.manageImp).input(ImpCreateInputSchema).output(ImpSchema),
@@ -24,14 +25,14 @@ export const impsContract = {
     .input(z.object({ builders: z.boolean().optional() }).optional())
     .output(z.array(ImpSchema)),
 
-  get: base.meta(ACCESS.readImp).input(NameInputSchema).output(ImpSchema),
+  get: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(ImpSchema),
 
   destroy: base
     .meta(ACCESS.manageImp)
-    .input(z.object({ name: NameSchema, id: z.string().optional() }))
+    .input(z.object({ name: ImpRefSchema, id: z.string().optional() }))
     .output(EmptySchema),
 
-  start: base.meta(ACCESS.execImp).input(NameInputSchema).output(ImpSchema),
+  start: base.meta(ACCESS.execImp).input(ImpRefInputSchema).output(ImpSchema),
 
   stop: base.meta(ACCESS.execImp).input(ForceInputSchema).output(ImpSchema),
 
@@ -39,23 +40,23 @@ export const impsContract = {
 
   wake: base
     .meta(ACCESS.execImp)
-    .input(z.object({ name: NameSchema, restartError: z.boolean().optional() }))
+    .input(z.object({ name: ImpRefSchema, restartError: z.boolean().optional() }))
     .output(ImpSchema),
 
   hold: base
     .meta(ACCESS.execImp)
-    .input(z.object({ name: NameSchema, seconds: z.int().nonnegative() }))
+    .input(z.object({ name: ImpRefSchema, seconds: z.int().nonnegative() }))
     .output(ImpSchema),
 
   // a bigger disk spends the host's disk budget, as a create does
   resizeDisk: base
     .meta(ACCESS.manageImp)
-    .input(z.object({ name: NameSchema, diskMib: z.int().min(1024) }))
+    .input(z.object({ name: ImpRefSchema, diskMib: z.int().min(1024) }))
     .output(ImpSchema),
 
   url: base
     .meta(ACCESS.readImp)
-    .input(NameInputSchema)
+    .input(ImpRefInputSchema)
     .output(
       z.object({
         local: z.url(),
@@ -68,24 +69,24 @@ export const impsContract = {
       }),
     ),
 
-  policy: base.meta(ACCESS.readImp).input(NameInputSchema).output(EgressPolicySchema),
+  policy: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(EgressPolicySchema),
 
   setPolicy: base
     .meta(ACCESS.manageImp)
-    .input(z.object({ name: NameSchema, policy: EgressPolicySchema }))
+    .input(z.object({ name: ImpRefSchema, policy: EgressPolicySchema }))
     .output(EgressPolicySchema),
 
   // a caller publishes only an imp it may manage, so the grants that reach an
   // imp also decide who reaches it from the internet
   expose: base.meta(ACCESS.manageImp).input(ExposeInputSchema).output(ExposeResultSchema),
 
-  unexpose: base.meta(ACCESS.manageImp).input(NameInputSchema).output(ImpSchema),
+  unexpose: base.meta(ACCESS.manageImp).input(ImpRefInputSchema).output(ImpSchema),
 
   fork: base
     .meta({ access: { scope: 'manage', on: 'imp', fields: ['source', 'name'], noGrantable: true } })
     .input(
       z.object({
-        source: NameSchema,
+        source: ImpRefSchema,
         name: NameSchema,
         checkpoint: CheckpointRefSchema.optional(),
       }),
@@ -98,7 +99,7 @@ export const impsContract = {
     .meta(ACCESS.manageImp)
     .input(
       z.object({
-        name: NameSchema,
+        name: ImpRefSchema,
         cpuLimit: CpuLimitSchema.nullable().optional(),
         cpuWeight: CpuWeightSchema.optional(),
         vcpus: VcpusSchema.optional(),

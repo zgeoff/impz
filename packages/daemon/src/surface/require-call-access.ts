@@ -1,4 +1,5 @@
-import type { ImpAttributes } from '@impz/api';
+import { parseImpRef } from '@impz/api';
+import type { ImpAttributes, ImpRef } from '@impz/api';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -10,7 +11,7 @@ import type { Access } from './procedure-access';
 import { findField } from './procedure-access';
 
 interface CallAccessDeps {
-  readonly readImp: (name: string) => Promise<ImpRecord | undefined>;
+  readonly readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
   readonly readSecretGeneration: (name: string) => Promise<string | null>;
   readonly readImage: (name: string) => Promise<Pick<ImageRecord, 'ref'> | undefined>;
   readonly now: () => number;
@@ -23,12 +24,16 @@ interface Call {
   readonly input: unknown;
 }
 
-// Refuses a call the caller's grants do not allow. An imp that no grant of the caller reaches, at
-// any scope, fails as NOT_FOUND, the same as a name that does not exist.
+// The imps a call names that exist, by the field that names each.
+export type ResolvedImps = Readonly<Record<string, ImpRecord>>;
+
+// Refuses a call the caller's grants do not allow, and returns the imps the call names. An imp that
+// no grant of the caller reaches, at any scope, fails as NOT_FOUND, the same as a reference to an
+// imp that does not exist.
 export async function requireCallAccess(
   call: Readonly<Call>,
   deps: Readonly<CallAccessDeps>,
-): Promise<void> {
+): Promise<ResolvedImps> {
   const access = call.access;
 
   if (access === null) {
@@ -39,20 +44,20 @@ export async function requireCallAccess(
 
   const read = await readCallTargets(call.procedure, access, call.input, deps);
 
-  // a field the input leaves out has no name to look for
-  const named = read.named.filter((imp) => imp.name !== '');
-  const absent = named.find((imp) => imp.id === '');
+  // a field the input leaves out has no reference to look for
+  const named = read.named.filter((imp) => imp.text !== '');
+  const absent = named.find((imp) => imp.record === undefined);
 
   for (const imp of named) {
     const sight = decide({
       principal,
       scope: 'read',
-      target: { on: 'imps', imps: [imp], becomes: null },
+      target: { on: 'imps', imps: [imp.attributes], becomes: null },
       now: deps.now(),
     });
 
     if (!sight.allowed && sight.reason === 'imp_out_of_scope') {
-      throw buildNotFoundError('imp', imp.name);
+      throw buildNotFoundError('imp', imp.text);
     }
   }
 
@@ -60,19 +65,32 @@ export async function requireCallAccess(
     const decision = decide({ principal, scope: access.scope, target, now: deps.now() });
 
     if (!decision.allowed && absent !== undefined && isAboutNamedImps(target)) {
-      throw buildNotFoundError('imp', absent.name);
+      throw buildNotFoundError('imp', absent.text);
     }
 
     if (!decision.allowed) {
       throw buildForbiddenError(decision.message, decision.reason, decision.closest);
     }
   }
+
+  return Object.fromEntries(
+    named.flatMap((imp) => (imp.record === undefined ? [] : [[imp.field, imp.record]])),
+  );
+}
+
+// An imp a call names, by the field and the reference text the caller gave.
+interface NamedImp {
+  readonly field: string;
+  readonly text: string;
+  readonly attributes: ImpAttributes;
+
+  // undefined when no imp has the reference
+  readonly record: ImpRecord | undefined;
 }
 
 interface CallTargets {
-  // each imp the call names, which the caller must be able to see; one with an empty ID has no
-  // imp behind its name
-  readonly named: readonly ImpAttributes[];
+  // each imp the call names, which the caller must be able to see
+  readonly named: readonly NamedImp[];
   readonly targets: readonly Target[];
 }
 
@@ -102,9 +120,11 @@ async function readCallTargets(
     return readForkTargets(input, deps);
   }
 
-  const imps = await readNamedImps(access.fields, input, deps);
+  const named = await readNamedImps(access.fields, input, deps);
 
-  return { named: imps, targets: [buildImpsTarget(imps, access.noGrantable === true)] };
+  const imps = named.map((imp) => imp.attributes);
+
+  return { named, targets: [buildImpsTarget(imps, access.noGrantable === true)] };
 }
 
 async function readImageTargets(
@@ -129,7 +149,7 @@ async function readImageTargets(
   const [sourceImp] = await readNamedImps(templateFields, input, deps);
 
   // an `imp` that is not a name still marks a template, which no limited caller may add
-  const template = sourceImp ?? (hasTemplate ? buildUnknownImp('') : null);
+  const template = sourceImp?.attributes ?? (hasTemplate ? buildUnknownImp('') : null);
 
   return {
     named: sourceImp === undefined ? [] : [sourceImp],
@@ -140,24 +160,40 @@ async function readImageTargets(
 }
 
 // A field the input leaves out is read as the empty name, which only a grant on everything reaches.
+// A field still on the name schema holds a plain name, which reads as the reference to the imp with
+// no project.
 function readNamedImps(
   fields: readonly string[],
   input: unknown,
   deps: Readonly<CallAccessDeps>,
-): Promise<ImpAttributes[]> {
-  const names = fields.map((field) => findField(input, field) ?? '');
-
+): Promise<NamedImp[]> {
   return Promise.all(
-    names.map(async (name) => {
-      if (name === '') {
-        return buildUnknownImp(name);
-      }
+    fields.map(async (field) => {
+      const text = findField(input, field) ?? '';
+      const ref = text === '' ? null : parseImpRef(text);
+      const record = ref === null ? undefined : await deps.readImp(ref);
 
-      const record = await deps.readImp(name);
-
-      return record === undefined ? buildUnknownImp(name) : toImpAttributes(record);
+      return { field, text, attributes: buildNamedAttributes(text, ref, record), record };
     }),
   );
+}
+
+// An imp that no reference reaches is checked as one with the reference's project and name; an ID
+// has neither, so it is checked as the empty name.
+function buildNamedAttributes(
+  text: string,
+  ref: Readonly<ImpRef> | null,
+  record: Readonly<ImpRecord> | undefined,
+): ImpAttributes {
+  if (record !== undefined) {
+    return toImpAttributes(record);
+  }
+
+  if (ref === null) {
+    return buildUnknownImp(text);
+  }
+
+  return ref.kind === 'id' ? buildUnknownImp('') : buildUnknownImp(ref.name, ref.project);
 }
 
 async function readGrantTargets(
@@ -166,13 +202,14 @@ async function readGrantTargets(
   input: unknown,
   deps: Readonly<CallAccessDeps>,
 ): Promise<CallTargets> {
-  const imps = await readNamedImps(fields, input, deps);
+  const named = await readNamedImps(fields, input, deps);
 
+  const imps = named.map((imp) => imp.attributes);
   const secret = findField(input, secretField);
   const generation = secret === null ? null : await deps.readSecretGeneration(secret);
 
   return {
-    named: imps,
+    named,
     targets: [{ on: 'grant', imps, secret: { name: secret ?? '', generation } }],
   };
 }
@@ -193,9 +230,18 @@ async function readForkTargets(
   const sources = await readNamedImps(['source'], input, deps);
 
   const [source] = sources;
-  const created = buildCreateTarget(findField(input, 'name'), source ?? null);
+  const created = buildCreateTarget(findField(input, 'name'), source?.attributes ?? null);
 
-  return { named: sources, targets: [buildImpsTarget(sources, true), created] };
+  return {
+    named: sources,
+    targets: [
+      buildImpsTarget(
+        sources.map((imp) => imp.attributes),
+        true,
+      ),
+      created,
+    ],
+  };
 }
 
 function buildImpsTarget(imps: readonly ImpAttributes[], forksOrMoves: boolean): Target {

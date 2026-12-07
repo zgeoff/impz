@@ -1,8 +1,10 @@
-import { callerContract } from '@impz/api';
+import { callerContract, formatImpRef, parseImpRef } from '@impz/api';
+import type { ImpRef } from '@impz/api';
 import { mapEventIterator } from '@orpc/client';
 import { implement } from '@orpc/server';
 import { toCallerError } from '../identity/auth/require-lease-holder';
-import { findImpName } from '../platform/audit/api-audit';
+import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
+import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
 import type { Principal } from '../platform/principal/types';
@@ -10,6 +12,7 @@ import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import { requireCallAccess } from './require-call-access';
+import type { ResolvedImps } from './require-call-access';
 import { toORPCError } from './to-orpc-error';
 
 export interface RpcContext {
@@ -25,7 +28,7 @@ export type RpcImplementer = ReturnType<typeof createImplementer>;
 
 interface ImplementerDeps {
   readonly broker: Pick<RouterDeps['broker'], 'readSecretGeneration'>;
-  readonly imps: Pick<RouterDeps['imps'], 'readImpRecord'>;
+  readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef'>;
   readonly images: Pick<RouterDeps['images'], 'readImage'>;
   readonly audit: Pick<RouterDeps['audit'], 'record'>;
   readonly now: () => number;
@@ -46,16 +49,17 @@ export function createImplementer(deps: ImplementerDeps) {
       // each imp is read once, for the access check, the builder refusal and the audit
       const reads = new Map<string, Promise<ImpRecord | undefined>>();
 
-      const readImp = (name: string): Promise<ImpRecord | undefined> => {
-        const read = reads.get(name) ?? deps.imps.readImpRecord(name);
+      const readImp = (ref: Readonly<ImpRef>): Promise<ImpRecord | undefined> => {
+        const key = ref.kind === 'id' ? ref.id : `${ref.project ?? ''}/${ref.name}`;
+        const read = reads.get(key) ?? deps.imps.readImpRecordByRef(ref);
 
-        reads.set(name, read);
+        reads.set(key, read);
 
         return read;
       };
 
-      const requireAccess = async (): Promise<void> => {
-        await requireCallAccess(
+      const requireAccess = async (): Promise<ResolvedImps> => {
+        const resolved = await requireCallAccess(
           { procedure, access, principal, input },
           {
             readImp,
@@ -65,69 +69,63 @@ export function createImplementer(deps: ImplementerDeps) {
           },
         );
 
-        for (const name of readChangedImps(procedure, access, input)) {
-          const imp = await readImp(name);
+        for (const text of readChangedImps(procedure, access, input)) {
+          const ref = parseImpRef(text);
+          const imp = ref === null ? undefined : await readImp(ref);
 
           if (imp?.kind === 'builder') {
-            throw buildBuilderError(name);
+            throw buildBuilderError(formatImpRef(imp));
           }
         }
+
+        return resolved;
       };
 
       const auditDetail: AuditDetail = { value: null };
       const startedAt = deps.now();
-      const inputName = findImpName(procedure, input, null);
 
       // read before the call, so a destroy still records the imp it removed
-      const isRead = isAuditedAccess(access) && inputName !== null;
-      const before = isRead ? await readImp(inputName) : undefined;
+      const audited = isAuditedAccess(access) || isRefusalAuditedAccess(access);
 
-      // the audit never reads the name itself, so a later imp that takes the name of a missing one
-      // is not recorded in its place; a call that succeeded may have created the imp, and records
-      // it only when its output names that imp's ID
-      const buildCall = (output: unknown, created: Readonly<ImpRecord> | null) => ({
+      const read = audited
+        ? await readAuditedImp(procedure, input, readImp).then(
+            (found) => ({ imp: found, error: null }),
+            (error: unknown) => ({ imp: unresolvedImp(procedure, input), error }),
+          )
+        : { imp: null, error: null };
+
+      const imp = read.imp;
+
+      const buildCall = (touched: Readonly<AuditedImp> | null) => ({
         procedure,
         actor: principal,
-        impName: findImpName(procedure, input, output),
-        imp: toAuditedImp({ before, isRead, created }),
+        imp: touched,
         startedAt,
         detail: auditDetail.value,
       });
 
-      const readCreated = async (output: unknown): Promise<ImpRecord | null> => {
-        if (before !== undefined) {
-          return null;
-        }
-
-        const id = findStringField(output, 'id');
-        const name = findImpName(procedure, input, output);
-
-        if (id === null || name === null) {
-          return null;
-        }
-
-        // a failed read leaves the call recorded against no imp, and the call stays a success
-        const created = await deps.imps.readImpRecord(name).catch(() => null);
-
-        return created?.id === id ? created : null;
-      };
-
       const toApiError = (error: unknown) =>
         toORPCError(toCallerError(error, { principal, nowMs }));
 
+      // the read failed, so the call never ran; it still leaves its row, by the name it was given
+      if (read.error !== null) {
+        deps.audit.record(buildCall(imp), read.error);
+        throw toApiError(read.error);
+      }
+
       if (!isAuditedAccess(access)) {
-        try {
-          await requireAccess();
-        } catch (error) {
+        const resolved = await requireAccess().catch((error: unknown) => {
           if (isRefusalAuditedAccess(access)) {
-            deps.audit.record(buildCall(null, null), error);
+            deps.audit.record(buildCall(imp), error);
           }
 
           throw toApiError(error);
-        }
+        });
 
         try {
-          const result = await options.next({ context: { auditDetail, principal, nowMs } });
+          const result = await options.next({
+            context: { auditDetail, principal, nowMs, imps: resolved },
+          });
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
@@ -136,35 +134,46 @@ export function createImplementer(deps: ImplementerDeps) {
       }
 
       try {
-        await requireAccess();
+        const resolved = await requireAccess();
 
-        const result = await options.next({ context: { auditDetail, principal, nowMs } });
-        const created = await readCreated(result.output);
+        const result = await options.next({
+          context: { auditDetail, principal, nowMs, imps: resolved },
+        });
 
-        deps.audit.record(buildCall(result.output, created), null);
+        deps.audit.record(buildCall(toMadeImp(procedure, imp, result.output)), null);
 
         return withStreamErrors(result, toApiError);
       } catch (error) {
-        deps.audit.record(buildCall(null, null), error);
+        deps.audit.record(buildCall(imp), error);
         throw toApiError(error);
       }
     });
 }
 
-interface AuditedLookup {
-  readonly before: Readonly<ImpRecord> | undefined;
-  readonly isRead: boolean;
-  readonly created: Readonly<ImpRecord> | null;
-}
+// a procedure that makes an imp names a new one, which no existing imp is read for
+const NEW_NAME_PROCEDURES: ReadonlySet<string> = new Set(['imps.create', 'imps.fork']);
 
-function toAuditedImp(lookup: AuditedLookup) {
-  const imp = lookup.before ?? lookup.created;
+// The imp a call names, read before it runs. A new name is never read: it names the imp the call
+// makes, in its source's project for a fork.
+async function readAuditedImp(
+  procedure: string,
+  input: unknown,
+  readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>,
+): Promise<AuditedImp | null> {
+  const text = findImpName(procedure, input);
 
-  if (imp !== null && imp !== undefined) {
-    return { id: imp.id, project: imp.project };
+  if (!NEW_NAME_PROCEDURES.has(procedure)) {
+    const ref = text === null ? null : parseImpRef(text);
+    const record = ref === null ? undefined : await readImp(ref);
+
+    return toAuditedImp(text, record);
   }
 
-  return lookup.isRead ? null : undefined;
+  const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
+  const sourceRef = sourceText === null ? null : parseImpRef(sourceText);
+  const source = sourceRef === null ? undefined : await readImp(sourceRef);
+
+  return toNewAuditedImp(text, sourceText, source);
 }
 
 function findStringField(value: unknown, key: string): string | null {
@@ -175,6 +184,40 @@ function findStringField(value: unknown, key: string): string | null {
   const field: unknown = Reflect.get(value, key);
 
   return typeof field === 'string' ? field : null;
+}
+
+// The imp a create or a fork makes, which has no ID yet. A fork lands in its source's project, so a
+// fork whose source no read found by ID names no project to record the new name in, and records no
+// imp rather than the new name with no project.
+function toNewAuditedImp(
+  text: string | null,
+  sourceText: string | null,
+  source: Readonly<ImpRecord> | undefined,
+): AuditedImp | null {
+  if (text === null) {
+    return null;
+  }
+
+  if (sourceText === null) {
+    return toAuditedImp(text, undefined) ?? { id: null, project: null, name: text };
+  }
+
+  const placed = toAuditedImp(sourceText, source);
+
+  return placed === null ? null : { id: null, project: placed.project, name: text };
+}
+
+// The imp a call names when reading it failed: the names the call spelled, with no ID.
+function unresolvedImp(procedure: string, input: unknown): AuditedImp | null {
+  const text = findImpName(procedure, input);
+
+  if (!NEW_NAME_PROCEDURES.has(procedure)) {
+    return toAuditedImp(text, undefined);
+  }
+
+  const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
+
+  return toNewAuditedImp(text, sourceText, undefined);
 }
 
 // a stream's error comes after the procedure returned, outside the catch above
@@ -196,4 +239,21 @@ function withStreamErrors<T extends { readonly output: unknown }>(
 
 function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+}
+
+// The imp a create or a fork made takes its ID and name from the call's own result, and keeps the
+// project the call put it in; any other call keeps the imp it named.
+function toMadeImp(
+  procedure: string,
+  named: Readonly<AuditedImp> | null,
+  output: unknown,
+): AuditedImp | null {
+  if (!NEW_NAME_PROCEDURES.has(procedure)) {
+    return named;
+  }
+
+  const id = findStringField(output, 'id');
+  const name = findStringField(output, 'name');
+
+  return id === null || name === null ? named : { id, project: named?.project ?? null, name };
 }

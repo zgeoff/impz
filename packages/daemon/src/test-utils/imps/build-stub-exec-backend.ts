@@ -1,4 +1,5 @@
 import type { ExecBackend, OpenedExec } from '../../imps/exec/exec-session';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -14,8 +15,14 @@ type StubOpen =
       readonly name: string;
       readonly request: AgentExecRequest;
       readonly feature: AgentFeature | undefined;
+      readonly target?: Readonly<ImpTarget>;
     }
-  | { readonly kind: 'attach'; readonly name: string; readonly request: AgentAttachRequest };
+  | {
+      readonly kind: 'attach';
+      readonly name: string;
+      readonly request: AgentAttachRequest;
+      readonly target?: Readonly<ImpTarget>;
+    };
 
 interface StubExecBackendOptions {
   readonly exec?: ExecStream | Error;
@@ -27,18 +34,21 @@ export function buildStubExecBackend(options: StubExecBackendOptions = {}) {
   const activity: string[] = [];
 
   const backend: ExecBackend = {
-    openExec: (name, request, feature) => {
-      opens.push({ kind: 'exec', name, request, feature });
+    openExec: (name, request, feature, target) => {
+      opens.push({ kind: 'exec', name, request, feature, ...(target !== undefined && { target }) });
 
       return openOutcome(options.exec).then((stream): OpenedExec => ({
         ...stream,
         impId: `imp-${name}`,
       }));
     },
-    openAttach: (name, request) => {
-      opens.push({ kind: 'attach', name, request });
+    openAttach: (name, request, target) => {
+      opens.push({ kind: 'attach', name, request, ...(target !== undefined && { target }) });
 
-      return openOutcome(options.attach);
+      return openOutcome(options.attach).then((stream): OpenedExec => ({
+        ...stream,
+        impId: `imp-${name}`,
+      }));
     },
     recordActivity: (name) => {
       activity.push(name);

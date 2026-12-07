@@ -5,8 +5,9 @@
 Read this before you build or change impd's identity, names or authorization. Every procedure takes
 an imp by ID or by name, and names can sit in a project. Every caller becomes one `Principal`, an
 issuer and a subject with a list of access grants, and one pure function, `decide()`, answers every
-call. An imp can be a caller too. The broker and the resolver learn which imp a guest connection
-came from through its slot lease. Hosts trust each other through pinned keys, and a fleet controller
+call. The `imp` principal kind and the `self` grant are ready for an imp to become a caller, but no
+authenticator issues one yet. The broker and the resolver learn which imp a guest connection came
+from through its slot lease. Hosts trust each other through pinned keys, and a fleet controller
 later becomes one more trusted issuer.
 
 ## Shape
@@ -44,13 +45,18 @@ type ImpRef =
 const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 ```
 
-- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`,
-  an image's `imp`, `secret.imp`, `network.imps[]`, an exposure's `name` and a move's `imp`.
-  `imps.create`'s `name` and a fork's `name` are new names.
+- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`
+  and an image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are
+  new names. A field that still holds a plain name until its procedure moves to `ImpRef` reads as a
+  reference to the imp with no project.
 - A plain name means the imp with no project. It never falls back to an imp in a project.
 - When an input carries both an `id` and an `ImpRef`, they must name the same imp, or the call fails
   with `BAD_REQUEST`.
-- A name the caller may not see fails with the same `not_found` as a name that doesn't exist.
+- A reference to an imp that doesn't exist, or that the caller may not see, fails with the same
+  `not_found`. A `names` or `projects` selector decides a reference to no imp as it would an imp
+  with that project and name, so the two cases give a caller the same answer. A handler acts on the
+  imp the check resolved, by its ID, and a lock never takes a reference's text as its key, so two
+  spellings of one imp share one lock.
 
 ### Projects and labels
 
@@ -227,8 +233,12 @@ declare function decide(request: AccessRequest): Decision;
 ### Where callers check
 
 - The implementer middleware resolves every imp reference in the input, builds the `Target`, calls
-  `decide()`, and hands the resolved `ImpAttributes` to the handler. A handler never resolves a name
-  again.
+  `decide()`, and hands the resolved imp records to the handler, keyed by the input's field name. A
+  handler never resolves a reference again. The audit row takes the imp's ID, project and name as
+  the middleware resolved them before the handler ran, so a destroy still records them, and the
+  audit reads no imp after the call. A reference to no imp records the project and name it spells,
+  with no ID. A create or a fork records its new name, in the source's project for a fork, and takes
+  the new imp's ID only from the handler's result.
 - Every handler that writes re-reads the principal's credential inside its write transaction, and
   fails when it was revoked or expired. A write that changes grants, secrets, a project or labels
   also runs `decide()` again in that transaction, as `create-checked-grant` does today.
@@ -325,7 +335,7 @@ interface GuestAttribution {
 
 ```ts
 await impz.hosts.trust({ name: 'cobalt', key: peerJwk }); // run on each host
-await impz.moves.send({ imp: 'shop/pr-142', to: 'cobalt' });
+await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 ```
 
 ```ts

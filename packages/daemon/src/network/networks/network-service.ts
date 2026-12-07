@@ -202,7 +202,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     joinNetwork: async (networkName, impName, canSee) => {
       const network = await requireNetwork(networkName);
 
-      await deps.imps.lockImp(impName, (imp) =>
+      await deps.imps.lockImp({ kind: 'name', name: impName }, (imp) =>
         deps.egress.changeNetworks({
           write: () => writeMember(db, network.id, imp.id),
           undo: async (added) => {

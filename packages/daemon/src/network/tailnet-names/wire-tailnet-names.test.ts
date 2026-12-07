@@ -27,7 +27,7 @@ test('it finds an imp present while another job holds its lock, without waiting 
     gate.resolve();
   });
 
-  const holding = ctx.imps.lockImp('box', () => gate.promise);
+  const holding = ctx.imps.lockImp({ kind: 'name', name: 'box' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();

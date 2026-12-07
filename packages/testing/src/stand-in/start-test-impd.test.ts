@@ -444,7 +444,7 @@ test('it moves a frozen clock by the pauses of a young guest wait', async () => 
 
   harness.fake.setGuestUptime(100);
 
-  await harness.imps.sleepImp('dev');
+  await harness.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   expect(harness.now()).toBe(1_000_200);
 });

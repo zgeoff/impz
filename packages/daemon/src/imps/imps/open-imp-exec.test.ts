@@ -111,7 +111,6 @@ test('it runs an exec through the dial that the runtime gives for the VM of the 
   invariant(typeof imp?.vmId === 'string');
 
   const stream = await openImpExec(ctx.parts, {
-    name: 'dev',
     request: { argv: ['fail'], tty: false },
     feature: undefined,
     paths: buildImpPaths(ctx.dataDir, created.id),
@@ -124,4 +123,31 @@ test('it runs an exec through the dial that the runtime gives for the VM of the 
     dialed: [{ vmm: 'firecracker', vmId: imp.vmId }],
     exit: { type: 'exit', code: 3, signal: 0 },
   });
+});
+
+test('it fails an exec that requires the broker on an imp read before its name moved to another imp as not found, and dials nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.client.imps.create({ name: 'dev' });
+  const read = await readImpByName(ctx.db, 'dev');
+
+  invariant(read !== undefined, 'the read found the first imp');
+
+  await ctx.client.imps.destroy({ name: 'dev' });
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const opening = openImpExec(ctx.parts, {
+    request: { argv: ['true'], tty: false, require: ['broker'] },
+    feature: undefined,
+    paths: buildImpPaths(ctx.dataDir, first.id),
+    imp: read,
+  });
+
+  expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
+
+  await Promise.allSettled([opening]);
+
+  expect(ctx.dialed).toStrictEqual([]);
 });

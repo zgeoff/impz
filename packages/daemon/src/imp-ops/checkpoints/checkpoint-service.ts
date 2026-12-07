@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { customAlphabet, customRandom } from 'nanoid';
@@ -26,6 +27,7 @@ import { readImpByName, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildConflictError,
@@ -45,7 +47,7 @@ export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
 
 interface ForkInput {
-  readonly source: string;
+  readonly source: ImpTarget;
   readonly name: string;
   readonly checkpoint?: string | undefined;
 
@@ -191,7 +193,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
   return {
     createCheckpoint: (name, label) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         if (label !== undefined) {
           if (!isValidCheckpointLabel(label)) {
             throw new ImpdError('BAD_REQUEST', {
@@ -221,7 +223,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         if (refusal !== null) {
           throw new ImpdError('CHECKPOINT_BUDGET_EXCEEDED', {
             status: 409,
-            message: `${imp.name} holds ${String(refusal.used)} of ${String(refusal.limit)} ${refusal.budget === 'count' ? 'checkpoints' : 'checkpoint bytes'}; delete one first (IMP_CHECKPOINT_MAX_${refusal.budget.toUpperCase()})`,
+            message: `${formatImpRef(imp)} holds ${String(refusal.used)} of ${String(refusal.limit)} ${refusal.budget === 'count' ? 'checkpoints' : 'checkpoint bytes'}; delete one first (IMP_CHECKPOINT_MAX_${refusal.budget.toUpperCase()})`,
             data: refusal,
           });
         }
@@ -282,7 +284,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     pinCheckpoint: (name, ref, subject) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
         const held = await deps.artifacts.holdArtifact(checkpoint.id, { holder: `pin:${subject}` });
 
@@ -292,7 +294,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     unpinCheckpoint: (name, ref, caller) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         const ownSubject = caller.isScoped ? caller.subject : null;
@@ -312,7 +314,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     removeCheckpoint: (name, ref) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         // the label and the imp's hold go together, and retention removes the files once no other
@@ -335,7 +337,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     restoreCheckpoint: (name, ref) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         if (imp.state === 'creating') {
@@ -430,7 +432,10 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
         if (imp === null || imp.id !== source.imp.id) {
           made.isSourceChanged = true;
-          throw buildSourceChangedError(input.source);
+
+          throw buildSourceChangedError(
+            formatImpRef({ project: source.project, name: source.imp.name }),
+          );
         }
       };
 

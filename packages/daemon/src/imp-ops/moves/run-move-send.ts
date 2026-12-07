@@ -1,4 +1,4 @@
-import { EGRESS_MODE_TRAITS, MOVE_RECEIVE_PATH } from '@impz/api';
+import { EGRESS_MODE_TRAITS, MOVE_RECEIVE_PATH, formatImpRef } from '@impz/api';
 import type { WarmHost } from '@impz/api';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -115,7 +115,7 @@ export async function runMoveSend(
     );
   }
 
-  const policy = await deps.egress.readPolicy(imp.name);
+  const policy = await deps.egress.readPolicy({ kind: 'name', name: imp.name });
 
   if (EGRESS_MODE_TRAITS[policy.mode].isPublic && !reply.keepsPublicEgress) {
     throw new OfferRefusalError(
@@ -229,14 +229,14 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
       : await readImageArtifact(deps.db, imp.imageArtifactId);
 
   if (image === undefined) {
-    throw new Error(`${imp.name} has no image row`);
+    throw new Error(`${formatImpRef(imp)} has no image row`);
   }
 
   const listed = await listCheckpoints(deps.db, imp.id);
 
   const checkpoints = listed.toReversed();
 
-  const egress = await deps.egress.readPolicy(imp.name);
+  const egress = await deps.egress.readPolicy({ kind: 'name', name: imp.name });
   const grants = await deps.grants.listGrantDetails(imp.name);
   const leases = await readMovedLeases(deps, imp);
 

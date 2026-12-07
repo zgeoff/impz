@@ -9,6 +9,7 @@ import {
   writeLease,
 } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildLeaseNotHeldError } from '../../platform/errors/build-not-found-error';
 import { LeasedError } from '../../platform/errors/leased-error';
 import { toLegacyPrincipal } from '../../platform/principal/to-legacy-principal';
@@ -53,7 +54,7 @@ export interface ImpLeases {
 
   readonly readLeases: (impIds: readonly string[]) => Promise<Map<string, LeaseRecord[]>>;
 
-  readonly holdImp: (name: string, seconds: number, holder: LeaseHolder) => Promise<Imp>;
+  readonly holdImp: (name: ImpTarget, seconds: number, holder: LeaseHolder) => Promise<Imp>;
 
   readonly requireUnleased: (imp: LockedImp, force: boolean) => Promise<void>;
 
@@ -90,7 +91,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
   return {
     acquireLease: (name, holder, label, ttlSeconds) =>
-      lock.withImp(name, async (imp) => {
+      lock.withImp({ kind: 'name', name }, async (imp) => {
         await updateImpActivity(context.db, imp.id, new Date());
 
         await ops.requireRunningImp(imp);
@@ -114,7 +115,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
       }),
 
     renewLease: (name, holder, label, ttlSeconds) =>
-      lock.withImp(name, async (imp) => {
+      lock.withImp({ kind: 'name', name }, async (imp) => {
         const at = context.now();
 
         const live = await readLease(imp.id, holder.principal, label, at);
@@ -135,7 +136,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
       }),
 
     releaseLease: (name, holder, label) =>
-      lock.withImp(name, async (imp) => {
+      lock.withImp({ kind: 'name', name }, async (imp) => {
         const at = context.now();
 
         const held = await readHeldKeys(imp.id, holder.principal, label, at);

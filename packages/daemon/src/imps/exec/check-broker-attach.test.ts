@@ -233,7 +233,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
 
   const restarted = await ctx.restartImpd();
 
-  await restarted.imps.lockImp('dev', async (locked) => {
+  await restarted.imps.lockImp({ kind: 'name', name: 'dev' }, async (locked) => {
     const halted = await restarted.imps.haltImp(locked, false);
 
     await restarted.imps.bootImp(halted);

@@ -20,7 +20,7 @@ export async function removeStagedImp(
     return;
   }
 
-  await deps.imps.destroyImp(name, { isMove: true }).catch((error: unknown) => {
+  await deps.imps.destroyImp({ kind: 'name', name }, { isMove: true }).catch((error: unknown) => {
     getImpdLogger('move')
       .with({ imp: name })
       .warning('a failed receive left the imp: {error}', { error: getErrorMessage(error) });

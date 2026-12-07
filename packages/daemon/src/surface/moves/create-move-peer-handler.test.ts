@@ -139,7 +139,7 @@ test('it audits a refused call with its failure and no imp', () => {
     {
       procedure: 'move.abort',
       actor: { kind: 'tailnet', display: 'move from 100.64.0.1' },
-      impName: null,
+      imp: null,
       startedAt: 1_800_000_000_000,
     },
     new MoveRequestError('UNAUTHORIZED', 'unknown move ticket'),
@@ -154,7 +154,7 @@ test('it audits a commit with the imp its ticket names', async () => {
       ranges: buildPeerRanges(null),
       requireTicket: () =>
         Promise.resolve({
-          row: buildMockMoveTicketRow({ name: 'dev' }),
+          row: buildMockMoveTicketRow({ name: 'dev', imp_id: 'imp-moved' }),
           ticket: { id: 'ticket-id', secret: 'ticket-secret' },
         }),
       offer: mock(),
@@ -179,7 +179,7 @@ test('it audits a commit with the imp its ticket names', async () => {
     {
       procedure: 'move.commit',
       actor: { kind: 'tailnet', display: 'move from 100.64.0.1' },
-      impName: 'dev',
+      imp: { id: 'imp-moved', project: null, name: 'dev' },
       startedAt: 1_800_000_000_000,
     },
     null,

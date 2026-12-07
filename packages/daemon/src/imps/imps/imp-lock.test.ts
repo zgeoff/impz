@@ -69,7 +69,9 @@ test('#withImp refuses an imp whose move is in flight', async () => {
 
   const action = mock(() => Promise.resolve());
 
-  expect(ctx.lock.withImp('dev', action)).rejects.toMatchObject({ code: 'MOVING' });
+  expect(ctx.lock.withImp({ kind: 'name', name: 'dev' }, action)).rejects.toMatchObject({
+    code: 'MOVING',
+  });
 });
 
 test('#withImpId refuses an imp whose move is in flight', async () => {

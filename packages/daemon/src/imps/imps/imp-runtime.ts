@@ -1,4 +1,5 @@
 import type { Activity, InnerStatus } from '@impz/agent-protocol';
+import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import {
@@ -9,6 +10,7 @@ import {
   updateImpRequest,
 } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
   buildBuilderError,
   buildInvalidStateError,
@@ -55,22 +57,29 @@ export interface ImpRuntime {
     name: string,
     request: AgentExecRequest,
     feature?: AgentFeature,
+    target?: Readonly<ImpTarget>,
   ) => Promise<OpenedExec>;
 
   readonly openBuilderExec: (name: string, request: AgentExecRequest) => Promise<ExecStream>;
 
-  readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<ExecStream>;
+  readonly openAttach: (
+    name: string,
+    request: AgentAttachRequest,
+    target?: Readonly<ImpTarget>,
+  ) => Promise<OpenedExec>;
 
   readonly openDial: (
     name: string,
     target: DialTarget,
     kind: Extract<ConnectionKind, 'ssh' | 'tunnel'>,
+    imp?: Readonly<ImpTarget>,
   ) => Promise<DialStream>;
 
   readonly openListener: (
     name: string,
     spec: ListenSpec,
     kind: Extract<ConnectionKind, 'ssh'> | null,
+    imp?: Readonly<ImpTarget>,
   ) => Promise<GuestListener>;
   readonly openAccept: (
     name: string,
@@ -159,6 +168,9 @@ interface OpenStreamOptions<T extends { readonly close: () => void }> {
   readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T>;
   readonly wake?: boolean;
   readonly isBuilderAllowed?: boolean;
+
+  // the imp to open on, read again by its ID; left out, the imp with no project that holds the name
+  readonly target?: Readonly<ImpTarget> | undefined;
 }
 
 export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
@@ -170,14 +182,14 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   const youngGuestWaits = new Set<string>();
 
   const requireRunningImp = async (
-    name: string,
+    target: Readonly<ImpTarget>,
     onFound: ((imp: ImpRecord) => void) | undefined,
     isBuilderAllowed: boolean,
   ) => {
-    const found = await lock.findImp(name);
+    const found = await lock.findImp(target);
 
     if (found.kind === 'builder' && !isBuilderAllowed) {
-      throw buildBuilderError(found.name);
+      throw buildBuilderError(formatImpRef(found));
     }
 
     onFound?.(found);
@@ -188,7 +200,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     const started = performance.now();
 
-    return lock.withImp(name, async (imp) => {
+    return lock.withImp({ kind: 'resolved', imp: found }, async (imp) => {
       if (imp.state === 'running') {
         return { imp, wokeMs: null };
       }
@@ -200,13 +212,16 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   const requireRunning: ImpRuntime['requireRunning'] = (name, onFound) =>
-    requireRunningImp(name, onFound, false);
+    requireRunningImp({ kind: 'name', name }, onFound, false);
 
-  const requireAwake: ImpRuntime['requireRunning'] = async (name, onFound) => {
-    const found = await lock.findImp(name);
+  const requireAwake = async (
+    target: Readonly<ImpTarget>,
+    onFound: ((imp: ImpRecord) => void) | undefined,
+  ) => {
+    const found = await lock.findImp(target);
 
     if (found.kind === 'builder') {
-      throw buildBuilderError(found.name);
+      throw buildBuilderError(formatImpRef(found));
     }
 
     if (found.state === 'running' && !lock.isLocked(found.id)) {
@@ -215,7 +230,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       return { imp: found, wokeMs: null };
     }
 
-    return lock.withImp(name, async (imp) => {
+    return lock.withImp({ kind: 'resolved', imp: found }, async (imp) => {
       if (imp.state !== 'running') {
         throw await readNotAwakeError(context, imp);
       }
@@ -234,6 +249,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     const wake = options.wake ?? true;
     const isBuilderAllowed = options.isBuilderAllowed ?? false;
     const opened = { release: () => {} };
+    const target = options.target ?? { kind: 'name', name };
 
     const onFound = (found: ImpRecord) => {
       if (kind !== null) {
@@ -243,8 +259,8 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     try {
       const running = wake
-        ? await requireRunningImp(name, onFound, isBuilderAllowed)
-        : await requireAwake(name, onFound);
+        ? await requireRunningImp(target, onFound, isBuilderAllowed)
+        : await requireAwake(target, onFound);
 
       const imp = running.imp;
 
@@ -328,12 +344,13 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   return {
-    openExec: (name, request, feature) =>
+    openExec: (name, request, feature, target) =>
       openStream({
         name,
+        target,
         kind: 'exec',
         open: async (paths, imp): Promise<OpenedExec> => ({
-          ...(await openImpExec(parts, { name, request, feature, paths, imp })),
+          ...(await openImpExec(parts, { request, feature, paths, imp })),
           impId: imp.id,
         }),
       }),
@@ -346,16 +363,21 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         wake: true,
         isBuilderAllowed: true,
       }),
-    openAttach: (name, request) =>
+    openAttach: (name, request, target) =>
       openStream({
         name,
+        target,
         kind: 'exec',
-        open: (_paths, imp, dial) => withColdBoots(context, imp, openAttachStream(dial, request)),
+        open: async (_paths, imp, dial): Promise<OpenedExec> => ({
+          ...(await withColdBoots(context, imp, openAttachStream(dial, request))),
+          impId: imp.id,
+        }),
         wake: request.wake ?? true,
       }),
-    openDial: (name, target, kind) =>
+    openDial: (name, target, kind, imp) =>
       openStream({
         name,
+        target: imp,
         kind,
         open: (paths, _imp, dial) => {
           // An older agent dials a unix socket as root, past the socket's mode.
@@ -366,9 +388,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
           return openDialStream(dial, target);
         },
       }),
-    openListener: (name, spec, kind) =>
+    openListener: (name, spec, kind, imp) =>
       openStream({
         name,
+        target: imp,
         kind,
         open: (paths, _imp, dial) => {
           const feature = spec.network === 'ssh-agent' ? 'agent-forwarding' : 'reverse-forward';
@@ -421,10 +444,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       }),
 
     readAgent: async (name, feature) => {
-      const imp = await lock.findImp(name);
+      const imp = await lock.findImp({ kind: 'name', name });
 
       if (imp.kind === 'builder') {
-        throw buildBuilderError(imp.name);
+        throw buildBuilderError(formatImpRef(imp));
       }
 
       if (imp.state !== 'running' || lock.isLocked(imp.id)) {

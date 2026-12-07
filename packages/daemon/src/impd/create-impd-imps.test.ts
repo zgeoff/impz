@@ -36,7 +36,7 @@ test('it skips a victim whose lock another boot holds instead of waiting for it'
 
   await gate.reached;
 
-  const restoring = ctx.imps.lockImp('b', async (imp) => {
+  const restoring = ctx.imps.lockImp({ kind: 'name', name: 'b' }, async (imp) => {
     const halted = await ctx.imps.haltImp(imp);
 
     return ctx.imps.bootImp(halted);
@@ -117,7 +117,7 @@ test('it stops sleeping imps for a rejected admit once the lock of a victim is t
     unlock.resolve();
   });
 
-  const locking = ctx.imps.lockImp('b', () => {
+  const locking = ctx.imps.lockImp({ kind: 'name', name: 'b' }, () => {
     locked.resolve();
 
     return unlock.promise;

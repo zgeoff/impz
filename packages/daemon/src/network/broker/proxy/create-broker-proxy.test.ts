@@ -513,7 +513,11 @@ test('it tunnels to a host a box policy lists', async () => {
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
   await ctx.client.imps.create({ name: 'dev' });
-  await ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['plain.test'] });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['plain.test'] },
+  );
 
   const result = await ctx.guest.curl(`http://plain.test:${String(target.port)}/`, [
     '--proxytunnel',
@@ -530,7 +534,11 @@ test('it refuses a tunnel to a host a box policy does not list', async () => {
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
   await ctx.client.imps.create({ name: 'dev' });
-  await ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['other.test'] });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['other.test'] },
+  );
 
   const guest = await startStubBrokerGuestSocket(ctx.stack, {
     port: ctx.proxyPort,
@@ -557,7 +565,11 @@ test('it audits a tunnel the egress policy refuses, with the imp, the host and t
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
   await ctx.client.imps.create({ name: 'dev' });
-  await ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['other.test'] });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['other.test'] },
+  );
 
   const guest = await startStubBrokerGuestSocket(ctx.stack, {
     port: ctx.proxyPort,
@@ -661,7 +673,7 @@ test('it refuses every tunnel under a closed egress policy', async () => {
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
   await ctx.client.imps.create({ name: 'dev' });
-  await ctx.impd.egress.setPolicy('dev', { mode: 'none', allow: [] });
+  await ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'none', allow: [] });
 
   const guest = await startStubBrokerGuestSocket(ctx.stack, {
     port: ctx.proxyPort,
@@ -688,7 +700,11 @@ test('it ends the open tunnels a tighter policy denies, and keeps the rest', asy
   const target = await startStubBrokerHoldTarget(ctx.stack);
 
   await ctx.client.imps.create({ name: 'dev' });
-  await ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['keep.test', 'drop.test'] });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['keep.test', 'drop.test'] },
+  );
 
   const keep = await startStubBrokerTunnel(ctx.stack, {
     proxyPort: ctx.proxyPort,
@@ -706,7 +722,11 @@ test('it ends the open tunnels a tighter policy denies, and keeps the rest', asy
   drop.sendHead();
 
   await Promise.all([keep.established, drop.established]);
-  await ctx.impd.egress.setPolicy('dev', { mode: 'box', allow: ['keep.test'] });
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev' },
+    { mode: 'box', allow: ['keep.test'] },
+  );
 
   await drop.closed;
 
@@ -725,7 +745,7 @@ test('it gives no tunnel to a connection opened under an open policy once a tigh
     target: 'late.test:9',
   });
 
-  await ctx.impd.egress.setPolicy('dev', { mode: 'none', allow: [] });
+  await ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'none', allow: [] });
 
   early.sendHead();
 

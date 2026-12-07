@@ -1,5 +1,8 @@
-import { readImpById, readImpByName } from '../../platform/db/list-imps';
+import { formatImpRef } from '@impz/api';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
   buildMovingError,
   buildNotFoundError,
@@ -27,10 +30,10 @@ interface WithImpOptions {
 }
 
 export interface ImpLock {
-  readonly findImp: (name: string) => Promise<ImpRecord>;
+  readonly findImp: (target: ImpTarget) => Promise<ImpRecord>;
 
   readonly withImp: <T>(
-    name: string,
+    target: ImpTarget,
     action: (imp: LockedImp) => Promise<T>,
     options?: WithImpOptions,
   ) => Promise<T>;
@@ -91,17 +94,17 @@ export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): 
     const live = await checkLiveness(context, imp, true);
 
     if (live.moveState !== null && options.isMove !== true) {
-      throw buildMovingError(live.name);
+      throw buildMovingError(formatImpRef(live));
     }
 
     return { ...live, [LOCKED]: { impId: id } };
   };
 
-  const readImp = async (name: string): Promise<ImpRecord> => {
-    const imp = await readImpByName(context.db, name);
+  const readImp = async (target: ImpTarget): Promise<ImpRecord> => {
+    const imp = await readImpByTarget(context.db, target);
 
     if (imp === undefined) {
-      throw buildNotFoundError('imp', name);
+      throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
     return checkLiveness(context, imp, !mutex.isLocked(imp.id));
@@ -109,15 +112,15 @@ export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): 
 
   return {
     findImp: readImp,
-    withImp: async (name, action, options = {}) => {
-      const found = await readImp(name);
+    withImp: async (target, action, options = {}) => {
+      const found = await readImp(target);
 
       return mutex.runExclusive(found.id, () =>
         runJoined(async () => {
           const imp = await readLocked(found.id, options);
 
           if (imp === undefined) {
-            throw buildNotFoundError('imp', name);
+            throw buildNotFoundError('imp', formatImpTarget(target));
           }
 
           return runAbout(imp, action);

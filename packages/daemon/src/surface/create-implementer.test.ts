@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import type { ImpRef } from '@impz/api';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { Procedure, call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -7,7 +8,7 @@ import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { createImplementer } from './create-implementer';
 
 function setupTest() {
-  const readImpRecord = mock<(name: string) => Promise<ImpRecord | undefined>>(() =>
+  const readImpRecordByRef = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
     Promise.resolve(buildMockImpRecord({ name: 'dev-a' })),
   );
 
@@ -15,13 +16,13 @@ function setupTest() {
 
   const implementer = createImplementer({
     broker: { readSecretGeneration: () => Promise.resolve(null) },
-    imps: { readImpRecord },
+    imps: { readImpRecordByRef },
     images: { readImage: () => Promise.resolve(undefined) },
     audit: { record },
     now: () => 0,
   });
 
-  return { implementer, readImpRecord, record };
+  return { implementer, readImpRecordByRef, record };
 }
 
 test('it runs a procedure whose metadata lets the caller in', () => {
@@ -83,13 +84,13 @@ test('it reads the imp a call names once for the access check, the builder refus
   await outcome.catch(() => null);
 
   expect(outcome).rejects.toThrow();
-  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
+  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 });
 
-test('it records a failed destroy of a missing name against no imp, after one read of the name', async () => {
+test('it records a failed destroy of a missing name by that name with no imp ID, after one read of the name', async () => {
   const ctx = setupTest();
 
-  ctx.readImpRecord.mockImplementation(() => Promise.resolve(undefined));
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
   const procedure = ctx.implementer.imps.destroy.handler((): never => {
     throw new Error('the handler ran');
@@ -107,18 +108,21 @@ test('it records a failed destroy of a missing name against no imp, after one re
   await outcome.catch(() => null);
 
   expect(outcome).rejects.toThrow();
-  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
+  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 
   expect(ctx.record).toHaveBeenCalledWith(
-    expect.objectContaining({ procedure: 'imps.destroy', impName: 'dev-a', imp: null }),
+    expect.objectContaining({
+      procedure: 'imps.destroy',
+      imp: { id: null, project: null, name: 'dev-a' },
+    }),
     expect.anything(),
   );
 });
 
-test('it records a successful destroy of a name that was missing at the read against no imp, without reading the name again', async () => {
+test('it records a successful destroy of a name that was missing at the read with no imp ID, without reading the name again', async () => {
   const ctx = setupTest();
 
-  ctx.readImpRecord.mockImplementation(() => Promise.resolve(undefined));
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
   const procedure = ctx.implementer.imps.destroy.handler(() => ({}));
 
@@ -131,21 +135,23 @@ test('it records a successful destroy of a name that was missing at the read aga
     },
   );
 
-  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
+  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 
   expect(ctx.record).toHaveBeenCalledWith(
-    expect.objectContaining({ procedure: 'imps.destroy', impName: 'dev-a', imp: null }),
+    expect.objectContaining({
+      procedure: 'imps.destroy',
+      imp: { id: null, project: null, name: 'dev-a' },
+    }),
     null,
   );
 });
 
-test('it records a successful create against the imp it made, found by the ID in its output', async () => {
+test('it records a successful create against the ID in its output, not an imp that the new name reads as', async () => {
   const ctx = setupTest();
-  const made = buildMockImpRecord({ name: 'dev-a', id: 'imp-made', project: 'garden' });
 
-  ctx.readImpRecord
-    .mockImplementationOnce(() => Promise.resolve(undefined))
-    .mockImplementation(() => Promise.resolve(made));
+  ctx.readImpRecordByRef.mockImplementation(() =>
+    Promise.resolve(buildMockImpRecord({ name: 'dev-a', id: 'imp-other' })),
+  );
 
   const procedure = ctx.implementer.imps.create.handler(() =>
     buildMockImp({ name: 'dev-a', id: 'imp-made' }),
@@ -163,8 +169,138 @@ test('it records a successful create against the imp it made, found by the ID in
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({
       procedure: 'imps.create',
-      imp: { id: 'imp-made', project: 'garden' },
+      imp: { id: 'imp-made', project: null, name: 'dev-a' },
     }),
     null,
+  );
+});
+
+test('it records a successful fork against the ID in its output and the source project, with no read by that ID', async () => {
+  const ctx = setupTest();
+
+  ctx.readImpRecordByRef.mockImplementation((ref) =>
+    ref.kind === 'id'
+      ? Promise.reject(new Error('the audit read the new imp by its ID'))
+      : Promise.resolve(buildMockImpRecord({ name: ref.name, project: ref.project })),
+  );
+
+  const procedure = ctx.implementer.imps.fork.handler(() =>
+    buildMockImp({ name: 'dev', id: 'imp-made' }),
+  );
+
+  await call(
+    procedure,
+    { source: 'shop/pr-142', name: 'dev' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'fork'],
+    },
+  );
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.fork',
+      imp: { id: 'imp-made', project: 'shop', name: 'dev' },
+    }),
+    null,
+  );
+});
+
+test('it records a fork whose source read failed, by its new name in the source project, and never runs it', async () => {
+  const ctx = setupTest();
+
+  const failure = new Error('source read failed');
+
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.reject(failure));
+
+  const handler = mock(() => buildMockImp({ name: 'dev', id: 'imp-made' }));
+  const procedure = ctx.implementer.imps.fork.handler(handler);
+
+  const forking = call(
+    procedure,
+    { source: 'shop/pr-142', name: 'dev' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'fork'],
+    },
+  );
+
+  expect(forking).rejects.toThrow();
+
+  await Promise.allSettled([forking]);
+
+  expect(handler).not.toHaveBeenCalled();
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.fork',
+      imp: { id: null, project: 'shop', name: 'dev' },
+    }),
+    failure,
+  );
+});
+
+test('it records a fork whose source named by ID failed to read with no imp, not the new name with no project', async () => {
+  const ctx = setupTest();
+
+  const failure = new Error('source read failed');
+
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.reject(failure));
+
+  const handler = mock(() => buildMockImp({ name: 'dev', id: 'imp-made' }));
+  const procedure = ctx.implementer.imps.fork.handler(handler);
+
+  const forking = call(
+    procedure,
+    { source: '0b7a3f64-5717-4562-b3fc-2c963f66afa6', name: 'dev' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'fork'],
+    },
+  );
+
+  expect(forking).rejects.toThrow();
+
+  await Promise.allSettled([forking]);
+
+  expect(handler).not.toHaveBeenCalled();
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({ procedure: 'imps.fork', imp: null }),
+    failure,
+  );
+});
+
+test('it records a destroy whose read of the imp failed once, by the project and name it spells, and never runs it', async () => {
+  const ctx = setupTest();
+
+  const failure = new Error('database is locked');
+
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.reject(failure));
+
+  const handler = mock(() => ({}));
+  const procedure = ctx.implementer.imps.destroy.handler(handler);
+
+  const destroying = call(
+    procedure,
+    { name: 'orchard/plot-7' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'destroy'],
+    },
+  );
+
+  expect(destroying).rejects.toThrow();
+
+  await Promise.allSettled([destroying]);
+
+  expect(handler).not.toHaveBeenCalled();
+
+  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'imps.destroy',
+      imp: { id: null, project: 'orchard', name: 'plot-7' },
+    }),
+    failure,
   );
 });

@@ -76,7 +76,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
           throw buildForbiddenError(decision.message, decision.reason, decision.closest);
         }
 
-        await deps.imps.readImp(name);
+        await deps.imps.readImp({ kind: 'name', name });
       }
 
       const viewer = { principal, nowMs: now };

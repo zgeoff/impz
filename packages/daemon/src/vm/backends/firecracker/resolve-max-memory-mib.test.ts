@@ -448,8 +448,8 @@ test('it keeps memory.max at the plugged size across a sleep and a wake', async 
   });
 
   await ctx.impd.governed.memory.runTick();
-  await ctx.impd.imps.sleepImp('dev');
-  await ctx.impd.imps.wakeImp('dev');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await ctx.impd.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   const memoryMax = await readFile(join(root, 'imps', created.id, 'memory.max'), 'utf8');
 
@@ -487,8 +487,8 @@ test('it sets memory.max back to the memory on a cold boot after a stop', async 
   });
 
   await ctx.impd.governed.memory.runTick();
-  await ctx.impd.imps.stopImp('dev');
-  await ctx.impd.imps.startImp('dev');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+  await ctx.impd.imps.startImp({ kind: 'name', name: 'dev' });
 
   const memoryMax = await readFile(join(root, 'imps', created.id, 'memory.max'), 'utf8');
 
@@ -560,7 +560,7 @@ test('it keeps the adopted memory.max through a sleep before any tick after a re
 
   const restarted = await ctx.restartImpd();
 
-  await restarted.imps.sleepImp('dev');
+  await restarted.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const memoryMax = await readFile(join(root, 'imps', created.id, 'memory.max'), 'utf8');
 

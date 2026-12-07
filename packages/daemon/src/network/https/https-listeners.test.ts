@@ -362,7 +362,7 @@ test('it wakes no imp for plain http on the domain', async () => {
   ctx.stack.defer(() => listeners.stop());
 
   await ctx.impd.imps.createImp({ name: 'web' });
-  await ctx.impd.imps.sleepImp('web');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -780,7 +780,7 @@ test('it wakes no tailnet-only imp for a request on the public listener', async 
   ctx.stack.defer(() => listeners.stop());
 
   await ctx.impd.imps.createImp({ name: 'web' });
-  await ctx.impd.imps.sleepImp('web');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -955,7 +955,7 @@ test('it wakes no token imp for a request without its token', async () => {
     hash: buildCredentialHash('secret-credential'),
   });
 
-  await ctx.impd.imps.sleepImp('web');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -1001,7 +1001,7 @@ test('it serves a token imp given its token, without passing the token on', asyn
     hash: buildCredentialHash('secret-credential'),
   });
 
-  await ctx.impd.imps.sleepImp('web');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -1151,7 +1151,7 @@ test('it takes no open slot and no wake for plain http on the public listener', 
 
   await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
-  await ctx.impd.imps.sleepImp('web');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -1202,7 +1202,7 @@ test('it answers a WebSocket upgrade without the token with a 401', async () => 
     hash: buildCredentialHash('secret-credential'),
   });
 
-  await ctx.impd.imps.sleepImp('web');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'web' });
 
   listeners.setAddresses(['127.0.0.1']);
 

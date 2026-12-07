@@ -4,6 +4,7 @@ import type { ConnectionKind } from '../../imps/imps/activity-tracker';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { SshBackend } from '../../imps/ssh/ssh-connection-context';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { AuditActor } from '../../platform/principal/types';
 import type { DialEvent, DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
@@ -100,10 +101,10 @@ export function buildStubSshBackend() {
     name: string,
     request: AgentExecRequest,
     feature: string | undefined,
-    actor?: AuditActor,
+    caller?: Readonly<AuditActor> | Readonly<ImpTarget>,
   ): Promise<OpenedExec> => {
-    if (actor !== undefined) {
-      actors.push(actor);
+    if (caller !== undefined && 'display' in caller) {
+      actors.push(caller);
     }
 
     if (stub.execError !== null) {
