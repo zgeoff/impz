@@ -228,16 +228,23 @@ Keep it in a file only root can read, and give it no other scope.
      `svc:<prefix><label> exists and this host does not own it`. The API has no conditional write,
      so a service someone makes in the moment between that read and the write is overwritten.
   2. Writes the service, `svc:<prefix><label>`, with ports `tcp:80` and `tcp:443`.
-  3. Serves it with `tailscale serve --service`, HTTP on 80 and HTTPS on 443, both to the imp's own
-     port on loopback. That port wakes a sleeping imp, as a tailnet request to it does.
+  3. Serves it with `tailscale serve --service`, HTTP on 80 and HTTPS on 443, both to
+     `unix:<data dir>/tailnet-names/sockets/<hash>.sock`, a socket that impd serves for this imp
+     alone. A request on it wakes a sleeping imp, as a tailnet request to its port does. impd
+     rewrites a service whose stored config is not exactly those two handlers, an extra mount
+     included.
 - For a service of this host's that no imp has any more, impd takes the imp's lock, checks that no
   imp has the name, then runs `tailscale serve clear` and deletes the service. There is no
   `tailscale serve drain` first: the imp is gone, so no connection through it is left to finish.
 - Serve config for a service that is gone from the tailnet is cleared.
+- A service whose imp is gone, and whose removal failed, points at a socket that no listener serves.
+  It reaches nothing, and not the imp that takes the old imp's slot, until a pass removes it.
+- A service made before impd served sockets keeps its old target, the imp's port on loopback, until
+  the first pass after the upgrade rewrites it. Until then it reaches whichever imp holds that slot.
 - A failure (the API, a name a device holds, a missing policy) fails that name only. It never fails
   the create, and the next pass tries again.
 
-A request through a name reaches the imp like any other on its port: the Host header is the name,
+A request through a name reaches the imp like any other: the Host header is the name,
 `X-Forwarded-For` is the member's tailnet IP, and `Tailscale-User-Login` names the member. It can
 never reach impd's API, whatever its Host says.
 

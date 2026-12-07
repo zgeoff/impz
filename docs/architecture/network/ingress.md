@@ -58,12 +58,22 @@ imp never moves to another host.
 ## Per-imp tailnet names
 
 As an opt-in, each imp becomes a Tailscale Service of its own, served by the container's tailscaled
-to the imp's own proxy port, so a request through the name wakes the imp as any other does and can
-never reach impd's API. impd owns only the services it tagged and marked with this host's ID, and
-never overwrites one it does not own. A service is named by the prefix and the imp's host label, and
-an imp whose service name passes the 63 characters a tailnet allows, or ends in a hyphen, gets no
-service, which impd logs. impd makes and removes the services in a pass after every create and
-destroy, and on a timer. A failure fails that name only, never the create.
+to a Unix socket that impd serves for that imp alone, so a request through the name wakes the imp as
+any other does and can never reach impd's API. The socket is
+`<data dir>/tailnet-names/sockets/<hash>.sock`, where the hash covers the imp's ID and its full
+service name. The socket's listener reads the imp by ID on each request and answers 404 unless the
+imp is on this host and its service name still gives that path. So a service that outlives its imp,
+because impd failed to remove it, reaches nothing: the socket is gone, and no later imp takes its
+path. impd checks no Host, `X-Forwarded-Host` or path to pick the imp. Tailscale sends
+`Host: localhost` to a Unix target and keeps the client's Host in `X-Forwarded-Host`, so the socket
+listener hands that value to the imp as its Host. The slot's port on the tailnet stays for direct
+access, and its listener answers 404 once another imp holds the slot.
+
+impd owns only the services it tagged and marked with this host's ID, and never overwrites one it
+does not own. A service is named by the prefix and the imp's host label, and an imp whose service
+name passes the 63 characters a tailnet allows, or ends in a hyphen, gets no service, which impd
+logs. impd makes and removes the services in a pass after every create and destroy, and on a timer.
+A failure fails that name only, never the create.
 
 ## The SSH gateway
 
