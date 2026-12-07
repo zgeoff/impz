@@ -1544,6 +1544,7 @@ test.each([
     operation: string;
     state: string;
     vms: number;
+    vmHolders: string[];
     hasMemory: boolean;
     resumed: number;
     isOnOwnLease: boolean;
@@ -1660,11 +1661,15 @@ test.each([
           );
 
     const nics = await readAttachedNics(ctx);
+    const imps = await listImps(ctx.db);
+
+    const holders = imps.filter((held) => held.vmId !== null);
 
     outcome.push({
       operation: recovered?.state ?? 'missing',
       state: after?.state ?? 'missing',
       vms: ctx.fake.alive.size,
+      vmHolders: holders.map((held) => held.name),
       hasMemory: memoryParts.length > 0 && memoryParts.every((part) => existsSync(part)),
       resumed: ctx.fake.usedSnapshots.size,
       isOnOwnLease: nics.every(
@@ -1678,8 +1683,15 @@ test.each([
     });
   }
 
-  // a wake that failed on its lease leaves no VM of its own, and keeps its memory while its tag stands
-  expect(outcome).toStrictEqual([{ ...row.expected, isOnOwnLease: true }]);
+  // a wake that failed on its lease leaves no VM of its own, and keeps its memory while its tag
+  // stands; the one VM that lives is the other imp's
+  expect(outcome).toStrictEqual([
+    {
+      ...row.expected,
+      vmHolders: row.expected.vms === 1 ? ['other'] : ['dev', 'other'],
+      isOnOwnLease: true,
+    },
+  ]);
 });
 
 test.each(['before-commit', 'after-commit'] as const)(
