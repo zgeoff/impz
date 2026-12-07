@@ -210,13 +210,15 @@ brew install --formula /tmp/impz.rb && brew test impz    # on a machine with bre
 ## A release whose jobs failed
 
 The jobs after `release` are safe to run again: `attach` uploads only the names the release lacks,
-`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. A rerun runs
-the workflow and the step scripts of its own commit. When a job failed for a cause outside the repo,
-such as an outage, rerun the failed jobs of the run of the tagged commit. When the cause is in the
-workflow or a step script, push the fix to `main`. `attach`, `images`, `tap` and `npm-publish` act
-only in the run of the commit that the release tags, so what they failed to publish stays missing
-until the next release, which ships with the fix. A fix to the sources needs a new release. A
-published file is never replaced: when a person must replace one, delete it from the release first.
+`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. When you
+rerun more than one run, rerun the newest last, because `npm-publish` puts what it publishes under
+`latest`. A rerun runs the workflow and the step scripts of its own commit. When a job failed for a
+cause outside the repo, such as an outage, rerun the failed jobs of the run of the tagged commit.
+When the cause is in the workflow or a step script, push the fix to `main`. `attach`, `images`,
+`tap` and `npm-publish` act only in the run of the commit that the release tags, so what they failed
+to publish stays missing until the next release, which ships with the fix. A fix to the sources
+needs a new release. A published file is never replaced: when a person must replace one, delete it
+from the release first.
 
 ## A version tag that names another image
 
