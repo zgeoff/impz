@@ -15,7 +15,7 @@ export interface ImpGuard {
   readonly summary: string;
 }
 
-export interface ListedImp {
+interface ListedImp {
   readonly id: string | null;
   readonly project: string | null | undefined;
   readonly name: string;

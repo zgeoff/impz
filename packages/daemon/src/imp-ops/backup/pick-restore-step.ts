@@ -5,7 +5,7 @@ import type { BackupManifest, ManifestImp } from './backup-manifest';
 
 export type ManifestExcluded = BackupManifest['excluded'][number];
 
-export type CopiedImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'isBackedUp'>;
+type CopiedImp = Pick<ImpRecord, 'id' | 'name' | 'project' | 'isBackedUp'>;
 
 // What one snapshot says about the imp a restore names. Every disk entry records its imp's ID and
 // project; a manifest from before projects leaves the project out, which reads as none, because no
