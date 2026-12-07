@@ -16,7 +16,10 @@ export function checkSecret(olds: Props, news: Props): CheckOutcome {
   const parsed = CheckInputsSchema.safeParse(known);
 
   const failures = parsed.success
-    ? collectRebindFailures(olds, parsed.data, unknownKeys)
+    ? [
+        ...collectValueFailures(parsed.data),
+        ...collectRebindFailures(olds, parsed.data, unknownKeys),
+      ]
     : collectFailures(parsed.error, unknownKeys);
 
   // a program that sets the value without the SDK still gets it into state as a secret
@@ -26,6 +29,17 @@ export function checkSecret(olds: Props, news: Props): CheckOutcome {
     inputs: typeof value === 'string' ? { ...news, value: buildSecretValue(value) } : news,
     failures,
   };
+}
+
+// Only a github-app secret holds a PEM, which spans lines.
+function collectValueFailures(next: z.infer<typeof CheckInputsSchema>): CheckFailure[] {
+  const isGithubApp = !('preset' in next.binding) && next.binding.kind === 'github-app';
+
+  if (isGithubApp || next.value === undefined || /^[!-~]+$/u.test(next.value)) {
+    return [];
+  }
+
+  return [{ property: 'value', reason: 'must be printable ASCII without spaces' }];
 }
 
 // A value only means what its binding pairs it with. When the binding moves between static and

@@ -37,10 +37,11 @@ const BINDING_PROPERTY = {
   oneOf: [
     { $ref: '#/types/impz:index:StaticBinding' },
     { $ref: '#/types/impz:index:OAuthBinding' },
+    { $ref: '#/types/impz:index:GithubAppBinding' },
     { $ref: '#/types/impz:index:PresetBinding' },
   ],
   description:
-    'Where impd sends the secret: a static binding, an oauth binding, or a preset such as `{ preset: "github" }`.',
+    'Where impd sends the secret: a static binding, an oauth binding, a github-app binding, or a preset such as `{ preset: "github" }`.',
 } as const;
 
 // The Pulumi schema of the impz package, with the enums read from the Zod schemas that impd
@@ -136,6 +137,22 @@ export function buildSchema(version: string): Record<string, unknown> {
           oauth: { $ref: '#/types/impz:index:OAuthConfig' },
         },
         required: ['kind', 'rules', 'oauth'],
+      },
+      'impz:index:GithubAppConfig': {
+        type: 'object',
+        description: 'The GitHub App and installation that impd mints tokens for.',
+        properties: { clientId: STRING, installationId: STRING },
+        required: ['clientId', 'installationId'],
+      },
+      'impz:index:GithubAppBinding': {
+        type: 'object',
+        description:
+          "A secret that holds a GitHub App's private key, as a PEM. Set `kind` to `github-app`. impd sends installation tokens to the hosts of the `github` preset.",
+        properties: {
+          kind: STRING,
+          githubApp: { $ref: '#/types/impz:index:GithubAppConfig' },
+        },
+        required: ['kind', 'githubApp'],
       },
       'impz:index:PresetBinding': {
         type: 'object',

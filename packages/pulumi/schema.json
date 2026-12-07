@@ -184,6 +184,38 @@
         "oauth"
       ]
     },
+    "impz:index:GithubAppConfig": {
+      "type": "object",
+      "description": "The GitHub App and installation that impd mints tokens for.",
+      "properties": {
+        "clientId": {
+          "type": "string"
+        },
+        "installationId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientId",
+        "installationId"
+      ]
+    },
+    "impz:index:GithubAppBinding": {
+      "type": "object",
+      "description": "A secret that holds a GitHub App's private key, as a PEM. Set `kind` to `github-app`. impd sends installation tokens to the hosts of the `github` preset.",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "githubApp": {
+          "$ref": "#/types/impz:index:GithubAppConfig"
+        }
+      },
+      "required": [
+        "kind",
+        "githubApp"
+      ]
+    },
     "impz:index:PresetBinding": {
       "type": "object",
       "description": "The hosts and headers of a known service.",
@@ -502,10 +534,13 @@
               "$ref": "#/types/impz:index:OAuthBinding"
             },
             {
+              "$ref": "#/types/impz:index:GithubAppBinding"
+            },
+            {
               "$ref": "#/types/impz:index:PresetBinding"
             }
           ],
-          "description": "Where impd sends the secret: a static binding, an oauth binding, or a preset such as `{ preset: \"github\" }`."
+          "description": "Where impd sends the secret: a static binding, an oauth binding, a github-app binding, or a preset such as `{ preset: \"github\" }`."
         }
       },
       "requiredInputs": [
@@ -531,10 +566,13 @@
               "$ref": "#/types/impz:index:OAuthBinding"
             },
             {
+              "$ref": "#/types/impz:index:GithubAppBinding"
+            },
+            {
               "$ref": "#/types/impz:index:PresetBinding"
             }
           ],
-          "description": "Where impd sends the secret: a static binding, an oauth binding, or a preset such as `{ preset: \"github\" }`."
+          "description": "Where impd sends the secret: a static binding, an oauth binding, a github-app binding, or a preset such as `{ preset: \"github\" }`."
         },
         "ref": {
           "$ref": "#/types/impz:index:SecretRef",

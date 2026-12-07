@@ -54,6 +54,7 @@ export async function readSecret(
       ...inputs,
       ref: { name: found.name, generation: found.generation },
       ...(found.oauth !== undefined && { status: found.oauth.status }),
+      ...(found.githubApp !== undefined && { status: found.githubApp.status }),
     },
   };
 }
@@ -70,6 +71,16 @@ function buildBinding(secret: Readonly<Secret>): Props {
         tokenUrl: secret.oauth.tokenUrl,
         clientId: secret.oauth.clientId,
         tokenFormat: secret.oauth.tokenFormat,
+      },
+    };
+  }
+
+  if (secret.kind === 'github-app' && secret.githubApp !== undefined) {
+    return {
+      kind: 'github-app',
+      githubApp: {
+        clientId: secret.githubApp.clientId,
+        installationId: secret.githubApp.installationId,
       },
     };
   }

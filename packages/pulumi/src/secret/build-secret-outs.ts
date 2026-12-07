@@ -20,5 +20,6 @@ export function buildSecretOuts(
     value: buildSecretValue(inputs.value),
     ref: { name: added.name, generation: added.generation },
     ...(added.oauth !== undefined && { status: added.oauth.status }),
+    ...(added.githubApp !== undefined && { status: added.githubApp.status }),
   };
 }
