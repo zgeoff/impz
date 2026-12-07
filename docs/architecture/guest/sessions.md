@@ -40,7 +40,10 @@ generation, a boot ID and the imp's recent cold boots.
   at one offset of one generation never change.
 - **A boot ID** names one boot of the guest. A wake keeps it and a cold boot changes it. A guest
   restored from a [boot template](../lifecycle/boot-templates.md) reports a random ID drawn after
-  its claim, because every copy of a template would otherwise report the template's boot ID.
+  its claim, because every copy of a template would otherwise report the template's boot ID. A
+  serving guest that takes a new identity with `reidentify` draws a new one too, and reports it from
+  then on in the ping, in session info, in output and in the `NO_SESSION` data, because the kernel's
+  `boot_id` can't change in a running guest.
 - **The cold boots** are each imp's last few cold boots, which impd keeps with their cause: a start,
   a wake that fell back, the watchdog, a checkpoint restore, or recovery after the VM died. When
   impd learns a cause before the boot, such as at a restore of a stopped imp, it stores the cause on
