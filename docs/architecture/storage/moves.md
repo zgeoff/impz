@@ -56,10 +56,10 @@ image when the target asked for it, each checkpoint oldest first, then the disk,
 the memory snapshot. Only the blocks that hold data cross the network, so a sparse disk's holes
 never do. The target writes each checkpoint over the imp's disk block by block and checkpoints it,
 so the checkpoints share every block they shared on the source. The stream goes as a series of
-bounded POSTs, so no request body ever has to fit a whole disk. Each part is 4 MiB at most and
-carries its `Content-Digest`, and the target reads the part whole and compares the digest before any
-byte reaches the stream's reader. The target counts the bytes against the ticket and checks each
-file's hash.
+bounded POSTs, so no request body ever has to fit a whole disk. Each part carries its
+`Content-Digest`, and the target reads the part whole and compares the digest before any byte
+reaches the stream's reader. The target counts the bytes against the ticket and checks each file's
+hash.
 
 The target answers a part once it has read it, and the finish once the whole stream is on its disk,
 so an answer can stay silent for minutes on a large disk. The source therefore lifts its fetch's
