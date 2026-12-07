@@ -58,12 +58,44 @@ imp never moves to another host.
 ## Per-imp tailnet names
 
 As an opt-in, each imp becomes a Tailscale Service of its own, served by the container's tailscaled
-to the imp's own proxy port, so a request through the name wakes the imp as any other does and can
-never reach impd's API. impd owns only the services it tagged and marked with this host's ID, and
-never overwrites one it does not own. A service is named by the prefix and the imp's host label, and
-an imp whose service name passes the 63 characters a tailnet allows, or ends in a hyphen, gets no
-service, which impd logs. impd makes and removes the services in a pass after every create and
-destroy, and on a timer. A failure fails that name only, never the create.
+to a Unix socket that impd serves for that imp alone, so a request through the name wakes the imp as
+any other does and can never reach impd's API. The socket is
+`<data dir>/tailnet-names/sockets/<hash>.sock`, where the hash covers the imp's ID and its full
+service name. The socket's listener reads the imp by ID on each request and answers 404 unless the
+imp is on this host and its service name still gives that path. So a service that outlives its imp,
+because impd failed to remove it, reaches nothing: the socket is gone, and no later imp takes its
+path. impd checks no Host, `X-Forwarded-Host` or path to pick the imp. Tailscale sends
+`Host: localhost` to a Unix target and keeps the client's Host in `X-Forwarded-Host`, so the socket
+listener hands that value to the imp as its Host. The slot's port on the tailnet stays for direct
+access, and its listener answers 404 once another imp holds the slot.
+
+A pass reads the local serve config and the Tailscale API's services, then decides every step from
+both. impd writes serve config only for a service this host owns or that no one has. For a service
+that another owner holds, or that is gone from the tailnet, it only clears this host's serve config.
+
+A pass publishes a socket target with one `tailscale serve set-config` call, which replaces every
+handler of the service in one change to tailscaled. A failed write leaves the config as it was, and
+no write leaves a part of the two handlers. A service whose config is anything but those two
+handlers, such as one with an added mount or a root handler on another port, gets the same write.
+When the write fails, or the socket goes away during it, impd clears the service unless it already
+held exactly the two handlers to the imp's socket. impd only ever writes the socket of the imp that
+holds the name now, and a pass that finds any other target clears it. Another target survives only
+while its clear fails, or, for a target that is not a slot's port, while the API call fails.
+
+A service made before this change targets a slot's port and reaches whichever imp holds that slot
+until a names pass replaces its target. A pass moves the service of a current imp to that imp's
+socket in place, and clears the service of a gone imp. A service counts as made before this change
+when any one of its handlers targets a slot's port, so a config that mixes a slot target with a
+handler for another target gets the same repair. While the API call fails, a pass can't tell who
+owns a service, so it clears every service with a slot target, a current imp's too, and a pass after
+the API answers serves that imp again. If a clear fails, the old target survives until a later pass
+clears it.
+
+impd owns only the services it tagged and marked with this host's ID, and never overwrites one it
+does not own. A service is named by the prefix and the imp's host label, and an imp whose service
+name passes the 63 characters a tailnet allows, or ends in a hyphen, gets no service, which impd
+logs. impd makes and removes the services in a pass after every create and destroy, and on a timer.
+A failure fails that name only, never the create.
 
 ## The SSH gateway
 

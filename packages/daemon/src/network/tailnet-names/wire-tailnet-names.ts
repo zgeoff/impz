@@ -1,4 +1,3 @@
-import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -6,6 +5,8 @@ import { readImpByLabel } from '../../platform/db/read-imp-by-label';
 import { runChecked, runCommand } from '../../platform/process/run-command';
 import type { CommandRunner } from '../../platform/process/run-command';
 import type { NetworkConfig } from '../network-config';
+import type { WakeProxy } from '../proxy/wake-proxy';
+import { isSlotTarget } from './is-slot-target';
 import { readOAuthCredential } from './oauth-credential';
 import { createServiceServe } from './service-serve';
 import { createServicesApi } from './services-api';
@@ -16,7 +17,10 @@ import type { TailnetNamesConfig } from './tailnet-names-config';
 interface BuildTailnetNamesOptions {
   readonly names: TailnetNamesConfig;
   readonly hostId: string;
-  readonly config: Pick<NetworkConfig, 'subnet' | 'portBase'>;
+  readonly config: Pick<NetworkConfig, 'subnet' | 'portBase' | 'dataDir'>;
+  readonly proxyHolder: {
+    readonly proxy: Pick<WakeProxy, 'syncListeners' | 'readSocketPath'> | null;
+  };
   readonly db: ImpDatabase;
   readonly imps: Pick<Imps, 'tryLockImpId'>;
   readonly readTailscale: () => Promise<TailscaleStatus>;
@@ -32,9 +36,18 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
     hostId: options.hostId,
     db: options.db,
     api: createServicesApi({ readCredential: () => readOAuthCredential(names.oauthFile) }),
-    serve: createServiceServe((argv) => runChecked(argv, {}, options.runCommand ?? runCommand)),
-    findPort: (slot) => deriveSlotAddress(slot, options.config).tailnetPort,
+    serve: createServiceServe((argv, runOptions) =>
+      runChecked(argv, runOptions, options.runCommand ?? runCommand),
+    ),
+    dataDir: options.config.dataDir,
+    sockets: {
+      sync: async () => {
+        await options.proxyHolder.proxy?.syncListeners();
+      },
+      readPath: (impId) => options.proxyHolder.proxy?.readSocketPath(impId) ?? null,
+    },
 
+    isSlotTarget: (target) => isSlotTarget(target, options.config),
     isImpPresent: makePresenceCheck(options.imps, options.db),
     readSuffix: async () => {
       const status = await options.readTailscale();

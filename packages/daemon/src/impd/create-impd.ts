@@ -389,6 +389,7 @@ async function startImpdParts(
           names: config.tailnetNames,
           hostId,
           config,
+          proxyHolder,
           db,
           imps,
           readTailscale,
