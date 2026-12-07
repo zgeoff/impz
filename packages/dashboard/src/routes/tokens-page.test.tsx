@@ -77,7 +77,29 @@ test('it makes a token with only an added grant when the scope is none, and show
   ]);
 });
 
-test('it makes a token with only an added grant when the scope is left as it was', async () => {
+test('it asks for a scope or a grant when the form has only a name, and makes no token', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+  const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
+
+  await ctx.logIn(admin.secret);
+
+  const rendered = renderApp('/tokens');
+
+  const field = await rendered.findByLabelText('Name');
+
+  await user.type(field, 'ci');
+  await user.click(rendered.getByRole('button', { name: 'Make token' }));
+
+  const message = await rendered.findByText('choose a scope, or add a grant');
+  const tokens = await ctx.client.tokens.list();
+
+  expect(message).toBeInTheDocument();
+  expect(tokens.map((listed) => listed.name)).toStrictEqual(['admin']);
+});
+
+test('it sends only the added grant when the scope field is left at its default', async () => {
   const user = userEvent.setup();
 
   const ctx = await setupTest();

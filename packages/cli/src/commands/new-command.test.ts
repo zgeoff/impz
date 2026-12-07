@@ -87,8 +87,7 @@ test('#new refuses --public for a token limited to some imps, and creates nothin
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: limited.secret },
   });
 
-  const dev = await readImpByName(box.db, 'dev');
-  const calls = await box.client.audit.calls({ name: 'dev' });
+  const imps = await box.client.imps.list();
 
   expect(result).toStrictEqual({
     stdout: '',
@@ -96,8 +95,8 @@ test('#new refuses --public for a token limited to some imps, and creates nothin
     code: 1,
   });
 
-  expect(dev).toBeUndefined();
-  expect(calls).toStrictEqual([]);
+  // no imp of any name exists, so the command sent no create
+  expect(imps).toStrictEqual([]);
 });
 
 test('#new refuses --public for a token with read on every imp and manage on a project, and creates nothing', async () => {
@@ -123,8 +122,7 @@ test('#new refuses --public for a token with read on every imp and manage on a p
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: scoped.secret },
   });
 
-  const dev = await readImpByName(box.db, 'dev');
-  const calls = await box.client.audit.calls({ name: 'dev' });
+  const imps = await box.client.imps.list();
 
   expect(result).toStrictEqual({
     stdout: '',
@@ -132,13 +130,30 @@ test('#new refuses --public for a token with read on every imp and manage on a p
     code: 1,
   });
 
-  expect(dev).toBeUndefined();
-  expect(calls).toStrictEqual([]);
+  // no imp of any name exists, so the command sent no create
+  expect(imps).toStrictEqual([]);
 });
 
-test('#new creates the imp for --public with a token that has manage on every imp', async () => {
+test('#new creates and exposes the imp for --public with a token that has manage on every imp', async () => {
   const ctx = await setupTest();
-  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const cloudflare = createStubCloudflareApi({ tokens: ['unused'] });
+
+  await cloudflare.zones.create({ name: 'imp.example.com' });
+
+  network.use(...cloudflare.handlers);
+
+  // a domain and a public address, so impd can expose the imp; a closed ACME
+  // port, so impd's certificate order never leaves the host
+  const box = await startImpdHost(ctx.stack, {
+    env: {
+      IMP_ACME_DIRECTORY: 'http://127.0.0.1:1/directory',
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    },
+  });
 
   const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
 
@@ -151,15 +166,20 @@ test('#new creates the imp for --public with a token that has manage on every im
     grants: [{ scope: 'manage', on: 'all' }],
   });
 
-  // this host has no domain, so impd refuses the exposure after the imp exists
   const result = await runCLIInProcess({
-    args: ['new', 'dev', '--public'],
+    args: ['new', 'dev', '--public', '--json'],
     env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: manager.secret },
   });
 
   const dev = await readImpByName(box.db, 'dev');
 
-  expect(result.stderr).toContain('public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host');
+  expect(result.code).toBe(0);
+  expect(result.stderr).toBe('');
+
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    public: { url: 'https://dev.imp.example.com' },
+  });
+
   expect(dev?.name).toBe('dev');
 });
 

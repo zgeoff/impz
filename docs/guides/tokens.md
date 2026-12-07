@@ -81,7 +81,7 @@ grants allows.
 
 ```sh
 impz token new ci --grant exec:project=shop,label=tier=web
-impz token new ci --grant read:all --grant exec:project=shop --grant manage:name=pr-*
+impz token new ci --grant read:all --grant exec:project=shop --grant 'manage:name=pr-*'
 ```
 
 A grant is `<scope>:<selector>`. The selector is `all`, or a comma list of:
@@ -101,9 +101,12 @@ A token holds at most 32 grants, and a selector lists at most 32 entries of each
 replaces `--scope` and `--imps`, and `impz token new` refuses both together. A token never holds a
 `self` grant, which only an imp holds.
 
-You can make a token only with grants that one of your own grants covers. A grant covers another
-when its scope is at or above the other's, and it is `all`, or it lists every dimension the other
-lists with at least its values. Otherwise `tokens.create` fails with `FORBIDDEN`. Only a `manage`
+You can make a token only with grants that one of your own grants covers. One of your grants covers
+a new grant when its scope is at or above the new grant's scope, and either it is on `all`, or the
+new grant keeps every dimension that yours lists and gives each one only values that yours lists.
+The new grant may add dimensions of its own, which narrows it further. For example,
+`exec:project=shop` covers `exec:project=shop,name=pr-*`, but not `exec:name=pr-*` or
+`exec:project=shop,project=blog`. Otherwise `tokens.create` fails with `FORBIDDEN`. Only a `manage`
 grant on `all` manages tokens, so in practice the root token and its like mint tokens.
 
 A token made with grants still shows `scope` and `imps` in `impz token ls --json`: its highest
