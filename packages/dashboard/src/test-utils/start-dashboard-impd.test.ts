@@ -18,7 +18,7 @@ async function setupTest() {
 test('it answers a request to the origin of impd from the real impd', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.system.info()).rejects.toMatchObject({ status: 401 });
+  expect(ctx.client.system.info()).rejects.toMatchObject({ cause: { response: { status: 401 } } });
 });
 
 test('it sends the session cookie that impd set back to impd', async () => {
@@ -37,7 +37,9 @@ test('it stops sending the session cookie once impd clears it', async () => {
   await ctx.dashboardImpd.logIn();
   await ctx.client.auth.logout();
 
-  expect(ctx.client.tokens.whoami()).rejects.toMatchObject({ status: 401 });
+  expect(ctx.client.tokens.whoami()).rejects.toMatchObject({
+    cause: { response: { status: 401 } },
+  });
 });
 
 test('it waits until an event stream has started, so an event published after reaches it', async () => {
@@ -83,6 +85,6 @@ test('it refuses a login with a token impd does not know', async () => {
 
   expect(ctx.dashboardImpd.logIn('imp_nobody.secret')).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
-    status: 401,
+    cause: { response: { status: 401 } },
   });
 });

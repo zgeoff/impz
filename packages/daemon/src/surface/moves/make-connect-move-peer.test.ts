@@ -151,7 +151,6 @@ test('it names the status and the message of an error from a target on the contr
       body: {
         defined: false,
         code: 'CONFLICT',
-        status: 409,
         message: 'nothing to commit: the received copy is gone',
         error: 'nothing to commit: the received copy is gone',
       },
@@ -215,7 +214,6 @@ test.each([
     {
       defined: false,
       code: 'UNAUTHORIZED',
-      status: 401,
       message: 'unknown move ticket',
       error: 'unknown move ticket',
     },

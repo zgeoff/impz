@@ -376,3 +376,47 @@ test.each(['/rpc/auth/whoami', '/rpc/system/info', '/rpc/authors'])(
     expect(answered).toBeNull();
   },
 );
+
+test('#login answers a failure that carries a code of its own as an internal error, and logs it', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.loadTokens('root-secret');
+
+  const logFailure = mock<(failure: unknown) => void>();
+
+  const error = Object.assign(new Error('ENOENT: no such file, open /var/lib/impd/tokens'), {
+    code: 'ENOENT',
+  });
+
+  const sessions = createSessionHandler({
+    tokens: {
+      ...tokens,
+      authenticate: () => {
+        throw error;
+      },
+    },
+    rootToken: 'root-secret',
+    now: Date.now,
+    logFailure,
+  });
+
+  const response = await sessions.respond(
+    new Request('http://imp:7070/rpc/auth/login', {
+      method: 'POST',
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: JSON.stringify({ json: { token: 'root-secret' } }),
+    }),
+  );
+
+  invariant(response);
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 500,
+    body: {
+      json: { defined: false, code: 'INTERNAL_SERVER_ERROR', message: 'Internal server error' },
+    },
+  });
+
+  expect(logFailure).toHaveBeenCalledExactlyOnceWith(error);
+});

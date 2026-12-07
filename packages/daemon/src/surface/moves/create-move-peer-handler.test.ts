@@ -306,3 +306,81 @@ test('it answers a route the contract lacks with 404', async () => {
 
   expect(body).toStrictEqual({ error: 'not found' });
 });
+
+test('it answers a commit that fails with an error carrying a code of its own as an internal error', async () => {
+  const handler = createMovePeerHandler({
+    calls: {
+      ranges: buildPeerRanges(null),
+      requireTicket: () =>
+        Promise.resolve({
+          row: buildMockMoveTicketRow({ name: 'dev' }),
+          ticket: { id: 'ticket-id', secret: 'ticket-secret' },
+        }),
+      offer: mock(),
+      receive: mock(),
+      commit: () =>
+        Promise.reject(
+          Object.assign(new Error('ENOENT: no such file, open /var/lib/impd/moves/dev'), {
+            code: 'ENOENT',
+          }),
+        ),
+      abort: mock(),
+    },
+    audit: { record: () => {} },
+    now: () => 1_800_000_000_000,
+  });
+
+  const response = await handler.respond(
+    new Request('http://100.64.0.2:7070/move/commit', { method: 'POST' }),
+    '100.64.0.1',
+  );
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 500,
+    body: {
+      defined: false,
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal server error',
+      error: 'Internal server error',
+    },
+  });
+});
+
+test('it answers an abort the target refuses with the status of its code and no status in the body', async () => {
+  const handler = createMovePeerHandler({
+    calls: {
+      ranges: buildPeerRanges(null),
+      requireTicket: () =>
+        Promise.resolve({
+          row: buildMockMoveTicketRow({ name: 'dev' }),
+          ticket: { id: 'ticket-id', secret: 'ticket-secret' },
+        }),
+      offer: mock(),
+      receive: mock(),
+      commit: mock(),
+      abort: () =>
+        Promise.reject(new MoveRequestError('GONE', 'the commit window ended; reissue the ticket')),
+    },
+    audit: { record: () => {} },
+    now: () => 1_800_000_000_000,
+  });
+
+  const response = await handler.respond(
+    new Request('http://100.64.0.2:7070/move/abort', { method: 'POST' }),
+    '100.64.0.1',
+  );
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 410,
+    body: {
+      defined: false,
+      code: 'GONE',
+      message: 'the commit window ended; reissue the ticket',
+      error: 'the commit window ended; reissue the ticket',
+    },
+  });
+});
