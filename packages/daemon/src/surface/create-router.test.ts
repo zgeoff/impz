@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import type { ApiCall, ImpEvent, Scope } from '@impz/api';
+import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -1532,6 +1533,8 @@ test('it refuses every procedure above read scope for a token removed after the 
     'tokens.delete': { name: 'victim' },
     'tokens.addKey': { name: 'victim', key: generateEd25519Key().public },
     'tokens.removeKey': { name: 'keyed', fingerprint },
+    'hosts.trust': { name: 'cobalt', key: buildMockHostKey() },
+    'hosts.untrust': { name: 'cobalt' },
   };
 
   const aboveRead = Object.entries(PROCEDURE_ACCESS)

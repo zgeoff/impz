@@ -15,12 +15,16 @@ export const JsonOutputSchemaSchema = z
 export type JsonOutputSchema = z.infer<typeof JsonOutputSchemaSchema>;
 
 // other programs read these `--json` outputs: cloud's `db copy` and `info`,
-// and hq's capacity reads
+// hq's capacity reads, and a host's key and trust commands
 const COVERED_OUTPUTS = {
   info: 'system.info',
   'info <name>': 'imps.get',
   ls: 'imps.list',
   'db copy': 'system.copyDatabase',
+  'host key': 'hosts.readKey',
+  'host trust': 'hosts.trust',
+  'host untrust': 'hosts.untrust',
+  'host trusted': 'hosts.list',
 } as const;
 
 export function buildJsonOutputSchema(): JsonOutputSchema {

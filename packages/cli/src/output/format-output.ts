@@ -25,6 +25,7 @@ import type {
   StorageGc,
   SystemInfo,
   Token,
+  TrustedHost,
 } from '@impz/api';
 import { formatGrantSpelling } from '@impz/api';
 import { formatBytes, formatDuration, formatMib } from '@impz/shared';
@@ -285,6 +286,18 @@ export function formatTokens(tokens: readonly WithOptionalGrantable<Token>[]): s
       token.imageRefPrefix ?? '-',
       String(token.sshKeys.length),
       token.createdAt.toISOString(),
+    ]),
+  );
+}
+
+export function formatTrustedHosts(hosts: readonly TrustedHost[]): string {
+  return formatTable(
+    ['NAME', 'ISSUER', 'THUMBPRINT', 'TRUSTED'],
+    hosts.map((host) => [
+      host.name,
+      host.issuer,
+      host.thumbprints.join(','),
+      host.createdAt.toISOString(),
     ]),
   );
 }

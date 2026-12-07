@@ -85,6 +85,7 @@
     "dns-packet": "catalog:",
     "elysia": "catalog:",
     "ipaddr.js": "catalog:",
+    "jose": "catalog:",
     "kysely": "catalog:",
     "lru-cache": "catalog:",
     "nanoid": "catalog:",

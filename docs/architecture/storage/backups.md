@@ -24,8 +24,8 @@ each image with its source. It holds no tokens or secret values, and no slots or
 restore takes new ones. Each run copies the database with `VACUUM INTO`, one consistent read, and
 backs up only what that copy names. The copy stays out of the snapshot unless the owner turns on the
 [database copy](#the-database-copy), so a table added later never reaches a backup by accident. The
-root token, the connector secrets' values, the broker's CA and identity key, the TLS account and the
-restic password never reach a backup, and a test lists a snapshot to check it.
+root token, the connector secrets' values, the broker's CA and identity key, impd's host key, the
+TLS account and the restic password never reach a backup, and a test lists a snapshot to check it.
 
 ## The database copy
 
@@ -52,8 +52,9 @@ matches the grants in the manifest to the secrets by name. A token's grantable l
 secret with its generation, which the restored row keeps, and a replace of the value with the same
 rules keeps it too, so the token grants again once the secret has a value. OAuth clients and the
 grants people approved through them are not restored, so each client signs in again. A restore of
-one imp reads no copy. When the restore of the imps fails after the tokens and secrets are back, the
-tokens and secrets stay, and a second restore of every imp skips them by name.
+one imp brings back no token or secret, and reads the copy only to name a left-out imp (see
+[imps left out](#imps-left-out)). When the restore of the imps fails after the tokens and secrets
+are back, the tokens and secrets stay, and a second restore of every imp skips them by name.
 
 ## Imps left out
 

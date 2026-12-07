@@ -79,6 +79,7 @@ test('it builds a default system info', () => {
       secretGenerations: true,
       secretIdentity: true,
       tokenGrants: true,
+      hostTrust: true,
     },
   });
 
@@ -171,6 +172,7 @@ test('it applies overrides on top of the defaults', () => {
       secretGenerations: true,
       secretIdentity: true,
       tokenGrants: true,
+      hostTrust: true,
     },
   });
 });

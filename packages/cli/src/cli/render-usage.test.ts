@@ -113,6 +113,10 @@ test.each([
   ['impz host ls'],
   ['impz host use'],
   ['impz host rm'],
+  ['impz host key'],
+  ['impz host trust'],
+  ['impz host untrust'],
+  ['impz host trusted'],
   ['impz hosts'],
   ['impz completion'],
 ])('it prints a usage line and no trailing spaces in the help of %s', async (path) => {
@@ -360,6 +364,10 @@ test('it pins the help of every command in the tree', async () => {
     'impz host ls',
     'impz host use',
     'impz host rm',
+    'impz host key',
+    'impz host trust',
+    'impz host untrust',
+    'impz host trusted',
     'impz hosts',
     'impz completion',
   ]);

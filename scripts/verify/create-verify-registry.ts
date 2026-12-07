@@ -36,6 +36,7 @@ import { parseRunEndpoints } from './run-endpoints.ts';
 import { runImpCommand } from './run-imp-command.ts';
 import { sleepImpById } from './sleep-imp-by-id.ts';
 import { sleepImp } from './sleep-imp.ts';
+import { tryHostTrust } from './try-host-trust.ts';
 import { tryTokenGrants } from './try-token-grants.ts';
 import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 
@@ -48,6 +49,14 @@ const tokenGrantsData = z.strictObject({
   listed: z.array(z.string()),
   outside: z.string(),
   deleted: z.boolean(),
+});
+
+const hostTrustData = z.strictObject({
+  issuer: z.string(),
+  thumbprint: z.string(),
+  listed: z.array(z.string()),
+  refused: z.string(),
+  remaining: z.array(z.string()),
 });
 
 const checkpointInput = z.strictObject({ checkpoint: z.string().min(1) });
@@ -183,6 +192,16 @@ export function createVerifyRegistry(): Wringer {
       input: tokenGrantsInput,
       data: tokenGrantsData,
       run: (input, ctx) => tryTokenGrants(ctx.endpoints, input.covered, input.outside),
+    })
+    .action({
+      name: 'try-host-trust',
+      summary:
+        "Read this host's key, trust a new key as wv-peer, list it, be refused a second key under that name, untrust it and list none",
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: noInput,
+      data: hostTrustData,
+      run: (_input, ctx) => tryHostTrust(ctx.endpoints),
     })
     .action({
       name: 'unpin-kept-checkpoint',

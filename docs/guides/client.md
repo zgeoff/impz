@@ -199,6 +199,7 @@ features before you send a field that a later impd added:
 | `generations` on `tokens.update`                      | `secretGenerations` | 8.9.0  |
 | `create` on `images.alias`                            | `secretGenerations` | 8.9.0  |
 | `grants` on `tokens.create`, and on a token           | `tokenGrants`       | 9.0.0  |
+| `hosts.readKey`, `list`, `trust` and `untrust`        | `hostTrust`         | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
@@ -211,6 +212,9 @@ sends no `grants` on a token. Call `requireFeatures` for `tokenGrants` before yo
 summarise them: the highest scope, and the name patterns or `null`. Decide from `grants` when a
 token has them, and from `scope` and `imps` otherwise. `isManageOnAll` from `@impz/api` follows that
 rule when you ask whether an identity manages every imp.
+
+An older impd has no `hosts` calls, so each fails as an unknown procedure. Call `requireFeatures`
+for `hostTrust` before you call one.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

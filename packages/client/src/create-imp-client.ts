@@ -121,6 +121,7 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
     system: rpc.system,
     identity: rpc.identity,
     tokens: rpc.tokens,
+    hosts: rpc.hosts,
     oauth: rpc.oauth,
     auth: rpc.auth,
   } satisfies RpcClient;

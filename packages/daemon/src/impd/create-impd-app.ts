@@ -98,6 +98,7 @@ export function createImpdApp(
     checkDnsToken: parts.checkDnsToken,
     isReady: parts.isReady,
     hostId: parts.hostId,
+    trust: parts.access.trust,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
     audit: parts.services.audit,
