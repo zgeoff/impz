@@ -402,12 +402,12 @@ async function startImpdParts(
     {
       storage: stored,
       imps,
-      artifacts: governed.artifacts,
       broker,
       egress,
       audit: services.audit,
       readIdentity: () => governed.identity,
       trust: access.trust,
+      governed,
     },
     {
       readTailnetIp: async () => {

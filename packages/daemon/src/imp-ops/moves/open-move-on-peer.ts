@@ -1,0 +1,85 @@
+import { MoveOpenReplySchema } from '@impz/api';
+import type { MoveOpen, MoveOpenReply } from '@impz/api';
+import { ImpdError } from '../../platform/errors/impd-error';
+import type { PeerRanges } from './build-peer-ranges';
+import { PeerAnswerError } from './peer-answer-error';
+import { readJsonBody } from './read-json-body';
+import { requireHostUrl } from './require-host-url';
+import { sendToPeer } from './send-to-peer';
+import type { PeerDeps } from './send-to-peer';
+
+interface OpenTarget {
+  // the trusted host's issuer, and the URL that its trust recorded
+  readonly issuer: string;
+  readonly url: string | null;
+}
+
+// What each refusal of the open call tells its sender to change. A receiver words its refusals in
+// fixed text, and the answer's own words are never passed on.
+const REFUSALS: Readonly<Record<string, string>> = {
+  PRECONDITION_FAILED: 'has IMP_MOVE_SETS off: turn it on there',
+  CONFLICT: 'already has an imp or a move with this name: rename the imp, or remove that one',
+  DISK_FULL: 'has no room for this imp: free disk space there',
+  TOO_MANY_REQUESTS: 'holds too many open moves: wait for them to finish or expire',
+  UNAUTHORIZED:
+    'refused this request: check that it trusts this host, and that the two clocks agree',
+};
+
+// Asks a trusted host to open a move over a set, and returns the ticket it mints. The URL is
+// checked again here, before the dial, and the request follows no redirect.
+export async function openMoveOnPeer(
+  deps: PeerDeps & Readonly<{ ranges: Pick<PeerRanges, 'isAllowed'> }>,
+  target: Readonly<OpenTarget>,
+  input: Readonly<MoveOpen>,
+): Promise<MoveOpenReply> {
+  if (target.url === null) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `${target.issuer} has no URL on record: run impz host trust again with --url`,
+    });
+  }
+
+  const peer = requireHostUrl(deps.ranges, target.url);
+
+  const unsupported = new ImpdError('PRECONDITION_FAILED', {
+    message: `${target.issuer} does not take moves over sets: upgrade it`,
+  });
+
+  const response = await sendToPeer(deps, {
+    peer,
+    path: '/move/open',
+    issuer: target.issuer,
+    init: {
+      body: JSON.stringify(input),
+      extraHeaders: { 'content-type': 'application/json' },
+    },
+  }).catch((error: unknown) => {
+    throw error instanceof PeerAnswerError && error.status === 404 ? unsupported : error;
+  });
+
+  if (response.status === 404) {
+    throw unsupported;
+  }
+
+  const body = await readJsonBody(response);
+
+  if (!response.ok) {
+    const refusal = REFUSALS[readCode(body)];
+
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message:
+        refusal === undefined
+          ? `${target.issuer} refused to open the move (${String(response.status)})`
+          : `${target.issuer} ${refusal}`,
+    });
+  }
+
+  return MoveOpenReplySchema.parse(body);
+}
+
+function readCode(body: unknown): string {
+  if (typeof body === 'object' && body !== null && 'code' in body) {
+    return typeof body.code === 'string' ? body.code : '';
+  }
+
+  return '';
+}

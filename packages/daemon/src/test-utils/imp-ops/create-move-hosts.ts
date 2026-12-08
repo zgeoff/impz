@@ -225,8 +225,8 @@ export async function createMoveHosts(
   const sourceKey = await source.client.hosts.readKey();
   const targetKey = await target.client.hosts.readKey();
 
-  await target.client.hosts.trust({ name: 'source', key: sourceKey.key });
-  await source.client.hosts.trust({ name: 'target', key: targetKey.key });
+  await target.client.hosts.trust({ name: 'source', key: sourceKey.key, url: SOURCE_URL });
+  await source.client.hosts.trust({ name: 'target', key: targetKey.key, url: TARGET_URL });
 
   const issuers = new Map([
     [source, sourceKey.issuer],

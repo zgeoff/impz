@@ -26,6 +26,7 @@ export type MoveService = MoveSender &
 
     // opens the sender's record of a move that the receiver's ticket names
     readonly recordSendTicket: SendTickets['record'];
+    readonly recordSendTicketHash: SendTickets['recordHash'];
 
     // the receiver's signed calls on that record
     readonly sendCalls: SendCalls;
@@ -103,6 +104,7 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     readFacts: readWarm,
     requirePeerUrl: (url) => requireHostUrl(ranges, url),
     recordSendTicket: tickets.record,
+    recordSendTicketHash: tickets.recordHash,
     sendCalls: tickets.calls,
     sendExpirer: createSendTicketExpirer(tickets),
     ticketExpirer: createMoveTicketExpirer({ db: deps.db, now: deps.now }),

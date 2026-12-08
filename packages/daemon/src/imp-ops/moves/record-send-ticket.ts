@@ -30,8 +30,16 @@ export interface SendTicketInput {
   readonly ticket: string;
 }
 
-// Opens the sender's record of a move: the hash of a receiver's ticket, for an imp that is already
-// `sending` and whose set `move/<ticketId>` is published to `peer` under its own holder.
+// What a send records of a ticket that the receiver minted: its id and the hash of its secret, so
+// the secret itself never reaches this host's records
+export interface HashedSendTicketInput {
+  readonly impId: string;
+  readonly peerIssuer: string;
+  readonly ticketId: string;
+  readonly secretSha256: string;
+}
+
+// recordSendTicketHash for the plaintext ticket that the receiver minted
 export async function recordSendTicket(
   deps: RecordDeps,
   input: Readonly<SendTicketInput>,
@@ -41,6 +49,22 @@ export async function recordSendTicket(
   if (ticket === null) {
     throw new ImpdError('BAD_REQUEST', { message: 'the move ticket is not <id>.<secret>' });
   }
+
+  await recordSendTicketHash(deps, {
+    impId: input.impId,
+    peerIssuer: input.peerIssuer,
+    ticketId: ticket.id,
+    secretSha256: hashSecret(ticket.secret).toString('hex'),
+  });
+}
+
+// Opens the sender's record of a move: the hash of a receiver's ticket, for an imp that is already
+// `sending` and whose set `move/<ticketId>` is published to `peer` under its own holder.
+export async function recordSendTicketHash(
+  deps: RecordDeps,
+  input: Readonly<HashedSendTicketInput>,
+): Promise<void> {
+  const ticket = { id: input.ticketId, secretSha256: input.secretSha256 };
 
   const issuer = await requirePeerIssuer(deps.signer, input.peerIssuer);
 
@@ -85,7 +109,7 @@ export async function recordSendTicket(
       .insertInto('move_send_tickets')
       .values({
         id: ticket.id,
-        secret_sha256: hashSecret(ticket.secret).toString('hex'),
+        secret_sha256: ticket.secretSha256,
         imp_id: imp.id,
         imp_name: imp.name,
         imp_project: imp.project,
