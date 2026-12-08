@@ -442,6 +442,32 @@ test('it refuses with GONE an accept whose fetched ticket expires before the out
   }).toStrictEqual({ phase: 'fetched', outcome: null, moveState: 'sending' });
 });
 
+test('it lands no outcome when the clock reaches the expiry between the two writes of an accept, and refuses with GONE', async () => {
+  const state = { advanceAt: -1 };
+
+  const peer = await createSetPeer({
+    afterTicketClockRead: (reads) => {
+      if (reads === state.advanceAt) {
+        peer.source.clock.advance(24 * 60 * 60 * 1000);
+      }
+    },
+  });
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  // the accept's first clock read stamps the fetched write; the clock moves before the outcome write
+  state.advanceAt = peer.ticketClockReads() + 1;
+
+  const accepted = await peer.post('accept');
+  const ticket = await readSendTicket(peer.source.db, 't1');
+
+  expect({ status: accepted.status, outcome: ticket?.outcome }).toStrictEqual({
+    status: 410,
+    outcome: null,
+  });
+});
+
 test('it answers moved at accepted when the ticket expires between the two writes of an accept, and an ask moves it on', async () => {
   const holder: { advance: () => void } = { advance: () => {} };
 

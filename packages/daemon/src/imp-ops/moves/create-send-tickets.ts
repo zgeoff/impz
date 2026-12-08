@@ -117,20 +117,18 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     return readAnswer(ticket.id);
   };
 
-  // The fetched phase and the outcome land only while the ticket is unexpired at the one time the
-  // transaction reads, and a refusal of either rolls back the whole transaction, so a ticket that
-  // expires first stays as it was and the accept answers GONE.
+  // The fetched phase and the outcome each read the clock for their own write and land only while
+  // the ticket is unexpired at that time. A refusal of either rolls back the whole transaction, so a
+  // ticket that expires first stays as it was and the accept answers GONE.
   const writeAccepted = (ticket: SendTicketRecord): Promise<void> =>
     withImpTransaction(deps.db, async (trx, at) => {
-      const nowMs = deps.now();
-
       const read = await readSendTicket(trx, ticket.id);
 
       if (read === undefined) {
         throw new MoveRequestError('NOT_FOUND', 'unknown move ticket');
       }
 
-      const current = await writeSendFetched(trx, read, nowMs);
+      const current = await writeSendFetched(trx, read, deps.now());
 
       if (current.outcome === null && current.phase !== 'fetched') {
         throw new MoveRequestError(
@@ -140,7 +138,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       }
 
       const outcome = await writeSendOutcome(trx, ticket.id, 'moved', {
-        atMs: nowMs,
+        atMs: deps.now(),
         bound: 'before-expiry',
       });
 
@@ -157,6 +155,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         .set({ phase: 'accepted' })
         .where('id', '=', ticket.id)
         .where('phase', '=', 'fetched')
+        .where('expires_at', '>', deps.now())
         .execute();
 
       const imp = await readImpById(trx, ticket.imp_id);

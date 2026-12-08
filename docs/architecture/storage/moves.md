@@ -94,7 +94,8 @@ transaction and answers `410`. A read that ends after the expiry writes no row.
 conflict and then read back in the same transaction. The first writer wins, and each call that the
 [phase table](../../design/moves.md#phases) passes answers with the outcome on record. A call that
 the table refuses, such as an `accept` after `aborted` or an `abort` after `moved`, gets a `403`
-with no outcome, and the receiver then learns the outcome from `ask`. An `abort` that writes
+with no outcome, and the receiver then learns the outcome from `ask`. Expiry comes first: an
+`accept` after the ticket's expiry gets a `410`, even on an `aborted` ticket. An `abort` that writes
 `aborted` also takes the imp's `sending` mark off and releases the set in that transaction. A `done`
 on a `moved` ticket sets `done_requested_at`, removes the imp, then the set, and sets `done_at`;
 startup finishes a `done` that a restart cut short.

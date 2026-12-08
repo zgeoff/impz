@@ -75,7 +75,9 @@ sender's calls as `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask`
   ticket already has `aborted`, and an `abort` writes `aborted` unless the ticket already has
   `moved`. Each call that the phase table passes answers with the outcome on record. A call that the
   table refuses, such as an `accept` after `aborted` or an `abort` after `moved`, gets a `403` with
-  no outcome, and the receiver then learns the outcome from `ask`.
+  no outcome, and the receiver then learns the outcome from `ask`. Expiry comes first: an `accept`
+  after the ticket's expiry gets a `410`, even on an `aborted` ticket, and the receiver learns the
+  outcome from `ask`.
 - The receiver never drops its copy or runs the imp on its own judgement. After a restart in
   `fetched` or `accepted`, it calls `ask` until the sender answers. On `moved` it commits, and on
   `aborted` it drops its copy.
@@ -89,8 +91,8 @@ sender's calls as `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask`
   that restarts late learns the outcome.
 - The sender removes its record of a ticket 7 days after the ticket expires, when the outcome is
   `aborted`, or `moved` with its `done` finished. It never removes a `moved` ticket before its
-  `done` finishes, so a receiver that gets `401` for a ticket it still holds in `fetched` or
-  `accepted` can treat the move as `aborted`.
+  `done` finishes. A `401` says nothing about the ticket's phase, so a receiver that gets one keeps
+  its copy and asks again.
 
 ## Decisions
 

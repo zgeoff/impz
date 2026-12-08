@@ -42,6 +42,10 @@ interface SetPeerOptions {
   // the tailnet name release that an accept runs
   readonly releaseName?: () => Promise<void>;
 
+  // runs after each clock read of the sender's tickets, with the number of reads so far, so a test
+  // can move the clock between two reads of one call
+  readonly afterTicketClockRead?: (reads: number) => void;
+
   // the project of the source's imp, none by default
   readonly project?: string;
 }
@@ -77,6 +81,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   trustedByReceiver.push(buildTrustedRecord(senderHost, 'sender'));
 
   const impId = 'imp-a';
+  let ticketClockReads = 0;
 
   // The sender's imps boundary: removing an imp drops its row, as the removal of a real one does.
   const tickets = createSendTickets({
@@ -90,7 +95,14 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       },
     },
     releaseName: options.releaseName ?? (() => Promise.resolve()),
-    now,
+    now: () => {
+      const read = now();
+
+      ticketClockReads += 1;
+      options.afterTicketClockRead?.(ticketClockReads);
+
+      return read;
+    },
   });
 
   const audits: { call: AuditedCall; failure: unknown }[] = [];
@@ -229,6 +241,9 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     // what the sender's handler wrote to the audit log
     audits,
+
+    // how many times the sender's tickets have read the clock
+    ticketClockReads: () => ticketClockReads,
 
     // publishes a sleep as the set `move/t1` and opens the send that lets the receiver read it
     publishSleep: async () => {
