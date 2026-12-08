@@ -430,6 +430,41 @@ test('#wakeVm of a claim stops the VM when the commit of the imp fails after the
   });
 });
 
+test('#wakeVm of a claim fails, leaves no VM, and keeps the lease claiming and closed, when the write of the open lease row fails', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.sleepDev();
+
+  const request = await ctx.readClaimWake();
+  const lease = await request.setUpLease();
+
+  invariant(lease.attachment.kind === 'netns');
+
+  ctx.db.sqlite.run(
+    `CREATE TRIGGER refuse_open BEFORE UPDATE ON slot_leases
+     WHEN NEW.state = 'open' BEGIN SELECT RAISE(ABORT, 'the row write failed'); END`,
+  );
+
+  const [woken] = await Promise.allSettled([ctx.vms.wakeVm(request)]);
+  const after = await ctx.readLease();
+
+  expect({
+    woken: woken.status,
+    vms: ctx.fake.alive.size,
+    imp: await ctx.readImpState(),
+    lease: after?.state,
+    ruleset: ctx.netnsRulesets.get(lease.attachment.netns),
+  }).toStrictEqual({
+    woken: 'rejected',
+    vms: 0,
+    imp: 'sleeping',
+    lease: 'claiming',
+    ruleset: 'claiming',
+  });
+});
+
 test.each([
   {
     name: 'a claim with an open lease',
@@ -723,9 +758,13 @@ test.each(
 
     await killer.stopped;
 
-    // what the dead impd left: a lease that is open is one for a claim that the agent answered
+    // what the dead impd left: a lease row or a ruleset that is open is one for a claim that the
+    // agent answered
     const leaseAtCut = await ctx.readLease();
 
+    invariant(leaseAtCut?.attachment.kind === 'netns');
+
+    const rulesetAtCut = ctx.netnsRulesets.get(leaseAtCut.attachment.netns);
     const identityRunsAtCut = [...ctx.fake.identityRuns];
 
     await ctx.restartImpd();
@@ -733,7 +772,10 @@ test.each(
     const [claimWake] = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
     const lease = await ctx.readLease();
 
-    expect([leaseAtCut?.state, identityRunsAtCut]).not.toStrictEqual(['open', []]);
+    expect([
+      [leaseAtCut.state, identityRunsAtCut],
+      [rulesetAtCut, identityRunsAtCut],
+    ]).not.toContainEqual(['open', []]);
 
     expect({
       operation: claimWake?.state,
@@ -752,6 +794,57 @@ test.each(
     });
   },
 );
+
+test('#readBrokenInvariants accepts the open lease of a claim wake that impd dies in after its claim step committed and before the wake ended', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baselineCtx = await setupTest(baselineStack, {
+    wrapDatabase: baseline.wrap,
+  });
+
+  await baselineCtx.sleepDev();
+
+  const baselineRequest = await baselineCtx.readClaimWake();
+
+  await baselineCtx.vms.wakeVm(baselineRequest);
+
+  const wakeWrites = baseline.countWrites();
+
+  await using stack = new AsyncDisposableStack();
+
+  // the claim wake's last write ends the operation, after the claim step's commit
+  const killer = buildOperationKiller({ stopAt: wakeWrites, moment: 'before-commit' });
+
+  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
+
+  await ctx.sleepDev();
+
+  const request = await ctx.readClaimWake();
+
+  Promise.allSettled([ctx.vms.wakeVm(request)]);
+
+  await killer.stopped;
+
+  const [claimWake] = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
+  const lease = await ctx.readLease();
+
+  expect({
+    operation: claimWake?.state,
+    claimStep: claimWake?.steps.find((step) => step.name === 'claimGuest')?.state,
+    lease: lease?.state,
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    operation: 'running',
+    claimStep: 'succeeded',
+    lease: 'open',
+    broken: [],
+  });
+});
 
 test('it leaves a claim wake that impd dies in before it wrote its operation not started: the imp sleeps and the lease stays claiming', async () => {
   const baseline = buildOperationKiller({
