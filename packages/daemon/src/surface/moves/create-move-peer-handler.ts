@@ -230,8 +230,9 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
   const respondOpen = createOpenResponder({
     calls: deps.calls,
     now: deps.now,
-    record: (step, auth, startedAt, failure) =>
-      record({ step, auth, imp: null, startedAt }, failure),
+    record: (step, auth, startedAt, failure) => {
+      record({ step, auth, imp: null, startedAt }, failure);
+    },
   });
 
   const respondRouted = (step: 'offer' | 'commit' | 'abort', auth: Verified): Promise<Response> => {
