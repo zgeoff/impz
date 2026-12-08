@@ -1,5 +1,5 @@
-import { expect, test } from 'bun:test';
-import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -13,8 +13,15 @@ import { buildArtifactsDir, buildImagePaths } from '../../vm/storage/build-imp-p
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 
 async function setupTest() {
+  // /var/tmp sits on disk, where a fetched file keeps its holes; a tmpfs has none
+  const parentDir = mkdtempSync(join('/var/tmp', 'fetch-operation-test-'));
+
+  onTestFinished(() => {
+    rmSync(parentDir, { recursive: true, force: true });
+  });
+
   const memory = createMemoryArtifactRepository();
-  const options = { repositories: { registry: memory.repository } };
+  const options = { repositories: { registry: memory.repository }, parentDir };
 
   const source = await createTestArtifactSets(options);
   const target = await createTestArtifactSets(options);
@@ -381,9 +388,14 @@ test('it releases the staging of an ID that another fetch committed first', asyn
 test('it fetches a sleep through a registry with its ID, digest and bytes, and stores its memory with holes where the source has them', async () => {
   const registry = createStubRegistry();
   const repositories = { registry: registry.createRepository() };
+  const parentDir = mkdtempSync(join('/var/tmp', 'fetch-operation-test-'));
 
-  const source = await createTestArtifactSets({ repositories });
-  const target = await createTestArtifactSets({ repositories });
+  onTestFinished(() => {
+    rmSync(parentDir, { recursive: true, force: true });
+  });
+
+  const source = await createTestArtifactSets({ repositories, parentDir });
+  const target = await createTestArtifactSets({ repositories, parentDir });
 
   const pageBytes = 4096;
 

@@ -201,6 +201,24 @@ export function createPublishOperation(
     };
   };
 
+  // the caller's holder on every artifact that the set names, parents included
+  const keepHolder = async (artifactIds: readonly string[], holder: string): Promise<void> => {
+    const closure = await readClosure(artifactIds);
+
+    await withImpTransaction(deps.db, async (trx) => {
+      for (const artifact of closure) {
+        const kept = await writeHolder(trx, artifact.id, holder);
+
+        if (kept.kind === 'refused') {
+          throw new ArtifactSetError(
+            'HOLD_REFUSED',
+            `artifact ${artifact.id} cannot be published: ${kept.refusal.code}`,
+          );
+        }
+      }
+    });
+  };
+
   return defineOperation<PublishParams, ImpTransaction>({
     kind: ARTIFACT_PUBLISH_KIND,
     parseParams: (value) => PublishParamsSchema.parse(value),
@@ -294,14 +312,21 @@ export function createPublishOperation(
               await repository.putIndex(ctx.params.name, index, ctx.signal);
             } catch (error) {
               // a registry can store the index and then lose its answer, so look before failing
-              const stored = await repository
+              const lookup = await repository
                 .readIndex(ctx.params.name, ctx.signal)
-                .catch(() => null);
+                .then((stored) => ({ kind: 'read' as const, stored }))
+                .catch(() => ({ kind: 'unknown' as const }));
+
+              if (lookup.kind === 'unknown') {
+                // the index may be published, so its artifacts stay held for the caller
+                await keepHolder(ctx.params.artifactIds, ctx.params.holder);
+
+                throw error;
+              }
 
               if (
-                stored === undefined ||
-                stored === null ||
-                toSha256Digest(buildIndexText(stored)) !== indexDigest
+                lookup.stored === undefined ||
+                toSha256Digest(buildIndexText(lookup.stored)) !== indexDigest
               ) {
                 throw error;
               }
@@ -328,20 +353,7 @@ export function createPublishOperation(
         onRestart: 'rerun',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            const closure = await readClosure(ctx.params.artifactIds);
-
-            await withImpTransaction(deps.db, async (trx) => {
-              for (const artifact of closure) {
-                const kept = await writeHolder(trx, artifact.id, ctx.params.holder);
-
-                if (kept.kind === 'refused') {
-                  throw new ArtifactSetError(
-                    'HOLD_REFUSED',
-                    `artifact ${artifact.id} cannot be published: ${kept.refusal.code}`,
-                  );
-                }
-              }
-            });
+            await keepHolder(ctx.params.artifactIds, ctx.params.holder);
 
             return {};
           }),

@@ -1292,6 +1292,66 @@ test('it keeps the set holder of a publish whose registry stored the index and t
   }).toStrictEqual({ holders: ['pin:test', 'set:move/t1'], hasIndex: true });
 });
 
+test('it keeps the set holder of a publish whose registry stored the index and then failed the read-back too', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  const losing = ctx.source.createHost({
+    repositories: {
+      registry: {
+        ...ctx.memory.repository,
+        putIndex: async (name, index, signal) => {
+          await ctx.memory.repository.putIndex(name, index, signal);
+
+          throw new Error('response lost after commit');
+        },
+        readIndex: () => Promise.reject(new Error('the registry is unreachable')),
+      },
+    },
+  });
+
+  const publishing = losing.sets.publishSet({
+    name: 'move/t1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'set:move/t1',
+    annotations: {},
+  });
+
+  const [outcome] = await Promise.allSettled([publishing]);
+
+  expect({
+    outcome: outcome.status,
+    holders: await readArtifactHolders(ctx.source.db, image.id),
+    hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
+  }).toStrictEqual({
+    outcome: 'rejected',
+    holders: ['pin:test', 'set:move/t1'],
+    hasIndex: true,
+  });
+});
+
+test('it refuses a publish whose holder is not a holder before it writes the index', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  const publishing = ctx.source.sets.publishSet({
+    name: 'move/t1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:',
+    annotations: {},
+  });
+
+  const [outcome] = await Promise.allSettled([publishing]);
+
+  expect({
+    outcome: outcome.status,
+    holders: await readArtifactHolders(ctx.source.db, image.id),
+    hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
+  }).toStrictEqual({ outcome: 'rejected', holders: ['pin:test'], hasIndex: false });
+});
+
 test.each([
   ['hold', 'running'],
   ['hold', 'succeeded'],
