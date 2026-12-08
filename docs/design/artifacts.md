@@ -49,7 +49,7 @@ await artifacts.releaseArtifact(checkpoint.id, {
 // runs a durable operation that commits on its own, so it takes none: the request's tag or holder
 // keeps the new artifact until the caller commits its own row and holds.
 interface ArtifactService {
-  readonly createArtifact: (request: CreateArtifactRequest) => Promise<Artifact>; // returns once the row is committed
+  readonly createArtifact: (request: CreateArtifactRequest) => Promise<CreateArtifactResult>; // `created` with the artifact, or `refused`; returns once the row is committed
   readonly holdArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // refused with ARTIFACT_REMOVING
   readonly releaseArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // idempotent; never removes files
   readonly readTagged: (tag: Tag) => Promise<Artifact | undefined>;
@@ -111,7 +111,7 @@ interface StorageBackend {
   readonly kind: 'xfs' | 'zfs' | 'apfs';
   readonly captureDisk: (key: StorageKey, impId: string) => Promise<CapturedDisk>;
   readonly importDisk: (key: StorageKey, path: string) => Promise<CapturedDisk>; // a finished ext4 image
-  readonly openPart: (key: StorageKey, part: PartName) => Promise<ReadableStream<Uint8Array>>;
+  readonly openPart: (key: StorageKey, part: PartName) => Promise<string>; // the path of the part's file
   readonly writePart: (
     key: StorageKey,
     part: PartName,
@@ -196,9 +196,10 @@ interface ArtifactRepository {
 - Create stages the files under a name that carries its operation's ID, then commits the row, its
   tag or holder, and nothing else unsealed in one transaction. `createArtifact` returns after that
   commit.
-- After a restart, create's last step checks for the row. When the row exists, the step is done.
-  When it doesn't, the capture step fails, and its undo drops the staged files: a rerun would
-  capture a later disk with no freeze held.
+- A restart that finds create's commit step running finds no row, because the commit's transaction
+  also ends the step. The step runs again, and its rename finds the files already moved. A restart
+  in the capture step of an `imp-disk` create fails the step, and its undo drops the staged files: a
+  rerun would capture a later disk with no freeze held.
 - The files of an artifact never change after its row is committed. A diff sleep clones the previous
   memory file into a new artifact with `cloneMemory`, then writes the dirty pages.
 - The seal is a reconciler over unsealed rows. It hashes each part and writes the manifest digest,
@@ -214,8 +215,9 @@ interface ArtifactRepository {
 - The retention reconciler marks a row `removing` in the same transaction that finds no tag and no
   holder, then removes its files.
 - A child drops its `artifact:` hold on its parent only after its own files are gone.
-- A durable operation drops its `operation:` holders when it ends, by success, undo or failure. At
-  startup, impd drops every `operation:` holder whose operation isn't running.
+- A durable operation drops its `operation:` holders when it ends, by success, undo or failure,
+  except that a create that a caller waits on keeps its holder until the service has read the
+  committed row. At startup, impd drops every `operation:` holder whose operation isn't running.
 - A `set:` holder outlives the publish that wrote it, and startup leaves it. Its caller drops it
   when the set is done with: the receiver has fetched it, the move was aborted, or the ticket has
   expired.
@@ -250,7 +252,8 @@ interface ArtifactRepository {
   passed.
 - A fetch keeps each artifact's ID. It refuses an ID that exists here with another digest, and seals
   a local artifact first to compare.
-- A failed or cut fetch leaves no row. The sweep removes its staging.
+- A failed or cut fetch leaves no row. The undo of its `stage` step and the sweep remove its
+  staging.
 
 ### Storage
 
@@ -289,7 +292,7 @@ interface ArtifactRepository {
 - Sleep snapshots and boot templates are artifacts of kind `sleep` and `boot-template`.
 - Each old `StorageBackend` method stays until its last caller moves. The move and backup methods go
   when moves use sets.
-- The `tar` source feeds today's tree writer until the `mke2fs -d` writer lands, in its own part.
+- The `tar` source used the tree writer until the `mke2fs -d` writer replaced it, in its own part.
 
 ### The `mke2fs -d` writer
 

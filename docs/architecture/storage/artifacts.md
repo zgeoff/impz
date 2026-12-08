@@ -5,10 +5,10 @@ kind (`image`, `template`, `checkpoint`, `sleep`, `boot-template` or `move-disk`
 and holders, each a reason for it to stay. impd removes an artifact only when no tag, no holder and
 no child row names it.
 
-Images, templates, checkpoints, sleeps and boot templates are artifacts. An image name is a name tag
-in the `images` scope, an alias is a second tag on the same artifact that records the name it points
-at, and an imp's checkpoint label is a tag in the scope of that imp. An imp's `sleep` tag, in the
-same scope, names the snapshot its next wake loads
+Images, templates, checkpoints, sleeps, boot templates and move-disks are artifacts. An image name
+is a name tag in the `images` scope, an alias is a second tag on the same artifact that records the
+name it points at, and an imp's checkpoint label is a tag in the scope of that imp. An imp's `sleep`
+tag, in the same scope, names the snapshot its next wake loads
 ([sleep and wake](../lifecycle/sleep-and-wake.md)). A boot template is a tag in the `boot` scope,
 named by the template's key, and each imp restored from it holds it
 ([boot templates](../lifecycle/boot-templates.md)). The old `images`, `image_aliases`,
