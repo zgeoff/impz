@@ -1,21 +1,28 @@
 import { isContentDigestMatching } from '../../identity/trust/is-content-digest-matching';
-import { describePeerStatus } from './describe-peer-status';
+import { PeerAnswerError } from './peer-answer-error';
 import type { PeerSigner } from './peer-signer';
+import { MAX_PEER_ANSWER_BYTES, readBoundedAnswer } from './read-bounded-answer';
 import { readPeerMiss } from './read-peer-miss';
 import type { PeerAnswer } from './read-peer-miss';
 
 // Returns the answer, with its body read whole, when the expected issuer signed it for this
-// request: the signature covers the status, the body's digest and the request's signature, and the
-// body matches its digest. Throws with the miss otherwise.
+// request and the body matches its digest. Throws a PeerAnswerError with the status and the miss,
+// never the body: until the signature checks, the body is the peer's claim alone.
 export async function readPeerResponse(
   signer: Pick<PeerSigner, 'readIssuer'>,
   answer: Readonly<PeerAnswer>,
+  limitBytes: number = MAX_PEER_ANSWER_BYTES,
 ): Promise<Response> {
   const response = answer.response;
 
-  const buffer = await response.arrayBuffer();
+  const bytes = await readBoundedAnswer(response, limitBytes);
 
-  const bytes = new Uint8Array(buffer);
+  if (bytes === null) {
+    throw new PeerAnswerError(
+      response.status,
+      `${answer.path}: the target answered ${String(response.status)}: the body is over ${String(limitBytes)} bytes`,
+    );
+  }
 
   const miss = await readPeerMiss(signer, answer, () =>
     isContentDigestMatching(response.headers.get('content-digest'), bytes)
@@ -24,7 +31,10 @@ export async function readPeerResponse(
   );
 
   if (miss !== null) {
-    throw new Error(`${answer.path}: ${describePeerStatus(response, bytes)}: ${miss}`);
+    throw new PeerAnswerError(
+      response.status,
+      `${answer.path}: the target answered ${String(response.status)}: ${miss}`,
+    );
   }
 
   return new Response(bytes, {
