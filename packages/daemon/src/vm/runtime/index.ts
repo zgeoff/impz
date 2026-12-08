@@ -1,7 +1,7 @@
 export type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 export { createMemoryWarm } from '../backends/firecracker/create-memory-warm';
 export type { MemoryWarm } from '../backends/firecracker/create-memory-warm';
-export { TemplateRestoreError } from '../backends/firecracker/create-template-vm';
+export type { TemplateFault } from '../backends/firecracker/create-template-vm';
 export type { JailUser } from '../backends/firecracker/create-jails';
 export type { HugePages } from '../backends/firecracker/firecracker-client';
 export { dropTouchedBlocks, keepTouchedBlocks } from '../backends/firecracker/keep-touched-blocks';

@@ -33,7 +33,7 @@ export function buildLoadOptions(
 
   return {
     resumeVm: false,
-    isTrackingDirtyPages: true,
+    ...(plan.hasDirtyTracking !== false && { isTrackingDirtyPages: true }),
     ...(plan.hugePages === 'None' && { hugePages: 'None' }),
     ...overrides,
     ...vsock,

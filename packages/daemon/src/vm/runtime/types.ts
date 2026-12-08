@@ -14,7 +14,8 @@ type WakeAdmission =
   | { readonly kind: 'no-room'; readonly detail: string };
 
 interface WakeMemoryFiles {
-  readonly artifactId: string;
+  // null for a boot template's files, which no `sleep` tag names
+  readonly artifactId: string | null;
   readonly vmstate: string;
   readonly memFile: string;
 }
@@ -47,6 +48,14 @@ export interface WakeRequest extends VmPlacement {
 
   // set for the memory of a memory fork, which names the source's disk
   readonly fork?: { readonly sourceDiskPath: string } | null;
+
+  // Set for a boot template's restore, whose claim is a template claim: the jail's placeholder
+  // drive, and the size of the imp's disk once the caller has made it. It checks no memory
+  // identity and no agent version, because the template's key hashes what they cover.
+  readonly template?: {
+    readonly placeholderPath: string;
+    readonly diskReady: Promise<number>;
+  } | null;
 
   // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
   // asks for the RAM. A refusal that the caller reports as no-room is a fallback; one it throws

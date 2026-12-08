@@ -92,13 +92,22 @@ interface VmSpec {
   readonly limits: { readonly cpuPercent: number | null; readonly cpuWeight: number | null };
 }
 
-// The identity a restored guest takes, set by a wake that carries it.
-interface GuestClaim {
-  readonly claimId: string; // keys the agent's reidentify, so a repeat after a restart changes nothing
-  readonly hostname: string;
-  readonly machineId: string;
-  readonly isHostKeyReset: boolean; // new SSH host keys, then a restart of the `ssh` or `sshd` service
-}
+// The identity a restored guest takes, set by a wake that carries it. A claim stored with no
+// `kind` reads as a `reidentify`.
+type GuestClaim =
+  | {
+      readonly kind: 'reidentify';
+      readonly claimId: string; // keys the agent's reidentify, so a repeat after a restart changes nothing
+      readonly hostname: string;
+      readonly machineId: string;
+      readonly isHostKeyReset: boolean; // new SSH host keys, then a restart of the `ssh` or `sshd` service
+    }
+  | {
+      readonly kind: 'template'; // a parked boot template's claim; its ID is the imp's
+      readonly hostname: string;
+      readonly dns: readonly string[];
+      readonly isIdentityReset: boolean;
+    };
 
 interface WakeRequest {
   readonly memory: Artifact | undefined; // undefined boots fresh with code 'none'
@@ -274,7 +283,9 @@ the source's broker state fails in the fork because its lease differs.
 
 - A wake, a boot template restore, a pool claim and a fork restore all run the same steps: `launch`,
   `loadMemory`, `resume` and `waitForGuest`, then `claimGuest` when the restore takes a new
-  identity. With a claim, `waitForGuest` does not commit the row: `claimGuest` does.
+  identity. With a claim, `waitForGuest` does not commit the row. A `reidentify` claim's
+  `claimGuest` commits it. A `template` claim's `claimGuest` commits none, and the caller of
+  `wakeVm` writes the imp's boot record.
 - `bootVm`, `wakeVm` and `sleepVm` each run their `VmSteps` in a fixed order. No code outside
   `vm/runtime` calls the backend.
 - A restore that takes a new identity gets a lease in `claiming`, which admits only the agent's
@@ -288,6 +299,26 @@ the source's broker state fails in the fork because its lease differs.
   again in its undo, and a lease that a release took mid-claim is a lost lease, which boots nothing
   fresh. The memory is spent, because `resume` has started. Broker credentials in the guest's memory
   name the source lease, so they fail.
+- A boot template restore runs as the operation `vm.template-restore`, with the same five steps as
+  the claim wake and the code that they share. Only `waitForGuest` and `claimGuest` branch on the
+  claim's `kind`. Each step fails at a restart, `launch` too, because a parked agent takes its claim
+  once and nobody commits a restore that a restart cut. `launch` also fails when no disk is pending
+  for the imp, so a recovery that finds the operation queued starts no VM. `waitForGuest` waits for
+  the parked agent and sends it no version request and no `resumed`. A `template` claim's
+  `claimGuest` waits for the imp's disk, moves the guest's root drive to it, sends `claim`, writes
+  its undo and opens the lease as the claim answers, then waits for the claimed agent. A
+  `reidentify` claim's `claimGuest` is the claim wake's, and commits the imp row. A template restore
+  writes no row, so the caller of `wakeVm` does. A restore that succeeded before its row committed
+  is a cold boot that no row names, and a restart stops it. A template restore has no memory to
+  check, so it skips the compatibility, agent version and `reidentify` checks. It needs namespaces,
+  because it runs in the guest's namespace on a `claiming` lease.
+- When a template restore's `operations.run` throws, or the read of the finished operation or of its
+  result does, `makeWakeVm` shuts the lease that the claim opened, stops the restored VM, and throws
+  the error. The caller boots no kernel after that error. A VM that does not stop fails the restore
+  as the survivor, whether or not the lease closed. Otherwise a lease that does not close fails the
+  restore with both errors, and the imp's next setup closes that lease. `startColdVm` lets go of the
+  imp's hold on the template after every failed restore except a survivor, which keeps the hold
+  until the stop that ends it.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
@@ -423,7 +454,7 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
 | `probeVmAlive`, `readPid`, `readVmOwner`                                                    | `probeVm`                                     |
 | `probeAgentReady`, `readGuestUptimeMs`, `growDrive`                                         | `probeAgent`, `readGuestUptimeMs`, `growDisk` |
 | `listVms`, `readVmState`, `resumeVm`, `finishWake`, `watchUffdHandler`, `removeOrphanJails` | inside `adoptVms`                             |
-| `createTemplateVm`, `loadTemplateVm`                                                        | `templates`                                   |
+| `createTemplateVm`                                                                          | `templates`                                   |
 | `readGuestMemory`, `requestPluggedMib`                                                      | `hotplug`                                     |
 
 ## Decisions
@@ -451,8 +482,7 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
 - How `VmSpec` is built from an imp row. `VmSpec` stays a sketch: the code keeps the plan types
   `BootPlan` and `WakeRequest` with their names, and `bootVm(plan, lease)` and
   `WakeRequest.setUpLease` carry the lease as the sketches above show, the wake's by a callback.
-  `sleepVm` takes no lease, because a sleep attaches nothing, and the boot template restore takes
-  one the same way.
+  `sleepVm` takes no lease, because a sleep attaches nothing.
 - **The lease says which NIC a VM gets.** The params of a boot and of a wake carry `leaseId`, and
   each step that needs the NIC reads the lease row by that ID and takes the tap, the namespace and
   the link from it. The step fails, and the operation undoes as it does for any failed step, when

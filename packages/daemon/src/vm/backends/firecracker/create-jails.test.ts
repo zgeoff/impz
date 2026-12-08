@@ -29,6 +29,7 @@ import {
   listMountsUnder,
   setupTemplateFile,
 } from './create-jails';
+import { setupLaunchCommand } from './setup-launch-command';
 
 function setupTest() {
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-jail-'));
@@ -1163,4 +1164,72 @@ test('#setupTemplateFile makes a template file readable by all', () => {
   setupTemplateFile(mem);
 
   expect(lstatSync(mem).mode & 0o777).toBe(0o644);
+});
+
+test('#prepare leaves the template files of a restore as they were, owned by impd and readable by all', async () => {
+  const ctx = setupTest();
+  const imp = ctx.createImpDir('i1');
+  const vmstate = join(ctx.dataDir, 'template-vmstate');
+  const memFile = join(ctx.dataDir, 'template-mem');
+  const placeholder = join(ctx.dataDir, 'template-placeholder.ext4');
+
+  for (const file of [vmstate, memFile, placeholder]) {
+    writeFileSync(file, 'x');
+    setupTemplateFile(file);
+  }
+
+  await ctx.jails.prepare({
+    impId: 'i1',
+    user: ctx.user,
+    paths: imp.paths,
+    readOnlyFiles: [vmstate, memFile],
+    scratchFiles: [{ path: placeholder, sizeFrom: placeholder }],
+    isDiskLate: true,
+  });
+
+  expect(
+    [vmstate, memFile].map((file) => ({
+      mode: lstatSync(file).mode & 0o777,
+      uid: lstatSync(file).uid,
+    })),
+  ).toStrictEqual([
+    { mode: 0o644, uid: process.getuid?.() ?? 0 },
+    { mode: 0o644, uid: process.getuid?.() ?? 0 },
+  ]);
+});
+
+test('#setupLaunchCommand leaves the template files of a template launch owned by impd and readable by all', async () => {
+  const ctx = setupTest();
+  const imp = ctx.createImpDir('i1');
+  const vmstate = join(ctx.dataDir, 'template-vmstate');
+  const memFile = join(ctx.dataDir, 'template-mem');
+  const placeholder = join(ctx.dataDir, 'template-placeholder.ext4');
+
+  for (const file of [vmstate, memFile, placeholder]) {
+    writeFileSync(file, 'x');
+    setupTemplateFile(file);
+  }
+
+  await setupLaunchCommand(ctx.jails, {
+    vmId: 'v1',
+    firecrackerBin: '/usr/local/bin/firecracker',
+    paths: imp.paths,
+    cgroup: null,
+    jail: ctx.user,
+    readOnlyFiles: [vmstate, memFile],
+    hasPageHandler: false,
+    purpose: 'restore',
+    template: { placeholderPath: placeholder, memFile },
+  });
+
+  expect(
+    [vmstate, memFile, placeholder].map((file) => ({
+      mode: lstatSync(file).mode & 0o777,
+      uid: lstatSync(file).uid,
+    })),
+  ).toStrictEqual([
+    { mode: 0o644, uid: process.getuid?.() ?? 0 },
+    { mode: 0o644, uid: process.getuid?.() ?? 0 },
+    { mode: 0o644, uid: process.getuid?.() ?? 0 },
+  ]);
 });

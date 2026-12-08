@@ -4,9 +4,12 @@ A cold boot spends most of its time in the guest kernel's boot before the agent 
 template skips that: impd boots one guest per shape, parks its agent before it touches any user
 disk, and snapshots it. A later cold boot of that shape restores the snapshot while the template is
 there, and the agent takes the imp's own values from a `claim`. The cold boot boots the kernel
-instead when the imp is elastic, when the template was evicted or turned off after failures, or when
-the owner turned templates off. A boot template is unrelated to a template image, which is an image
-made from an imp's disk ([images](../storage/images.md#template-images)).
+instead when the imp is elastic, when the template was evicted or turned off after failures, when
+the owner turned templates off, or when the host runs without guest namespaces
+(`IMP_GUEST_NETNS=false`), because a restore claims inside the guest's namespace. impd logs that
+last reason once at start, and `impz explain` gives it as the reason of the boot. A boot template is
+unrelated to a template image, which is an image made from an imp's disk
+([images](../storage/images.md#template-images)).
 
 ## The key
 
@@ -53,12 +56,17 @@ VM exits.
 
 ## Restore
 
-When the shape has a template, impd starts Firecracker in the imp's cgroup and jail, loads the
-template's snapshot paused with the imp's tap and vsock socket in place of the template's, seals the
-jail and resumes the VM. A template on huge pages loads through a page handler that serves the
-template's memory file ([huge pages](./huge-pages.md#the-page-handler)). Meanwhile impd readies the
-imp's disk. Once the parked agent answers and the disk is ready, impd points the guest's root drive
-at the imp's disk, which also tells the guest its new size, and sends `claim`.
+A restore is the durable operation `vm.template-restore`, which runs the steps of a wake
+([one restore path](../../design/vm-runtime.md#one-restore-path)). When the shape has a template,
+impd takes a `claiming` lease for the imp, so its network admits only the agent's vsock. It starts
+Firecracker in the imp's cgroup and jail, loads the template's snapshot paused with the imp's tap
+and vsock socket in place of the template's and no dirty tracking, seals the jail and resumes the
+VM. A restart fails every step of a restore, so a cut restore is undone and never relaunched. A
+template on huge pages loads through a page handler that serves the template's memory file
+([huge pages](./huge-pages.md#the-page-handler)). Meanwhile impd readies the imp's disk. Once the
+parked agent answers and the disk is ready, impd points the guest's root drive at the imp's disk,
+which also tells the guest its new size, and sends `claim`. The lease opens as the claim answers,
+and impd waits for the claimed agent.
 
 The claim carries the imp's id, hostname, the addresses, gateway and MAC of its inside link, DNS
 servers, the host's clock and a random seed. The agent sets the clock first, so nothing after it
@@ -67,9 +75,11 @@ generator at once, sets its MAC, waits for the disk to report the claimed size, 
 cold boot does, in the same process. It never reads the kernel command line again, since a restored
 guest's is the template's.
 
-From there the imp is an ordinary cold-booted imp. When the load, the resume or the parked ping
-fails, impd removes that build of the template and boots the kernel, and a later cold boot of the
-shape builds it again. A failure from the claim on is the imp's own, and the template stays. impd
+From there the imp is an ordinary cold-booted imp. When the lease for the template cannot be set up,
+impd lets the template go and boots the kernel on a lease of its own. When the load, the resume or
+the parked ping fails, impd removes that build of the template and boots the kernel, and a later
+cold boot of the shape builds it again. A failure from the claim on is the imp's own, and the
+template stays. A VM that survives its undo, or a lease that a release took, boots no kernel. impd
 backs off after failed builds and failed restores, and turns off a key that keeps failing until it
 restarts. It keeps a small number of templates, and past that it takes the tag off the least
 recently restored one. Retention removes the files once no restored imp holds the artifact.

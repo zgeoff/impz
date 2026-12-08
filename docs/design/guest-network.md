@@ -181,7 +181,10 @@ move carries it in its header, and the target stores it in the imp's row.
 - `closeLease` holds the slot's lock and undoes an opening: it writes the `claiming` row first and
   loads the closed ruleset second, so a stop between the two leaves a `claiming` row that the start
   loads the closed table for. A claim wake whose commit fails after it opened the lease calls it in
-  its undo. It returns for a lease that is gone or `retiring`.
+  its undo, and so does a boot template restore's undo. A cold boot of a stopped imp, whose own
+  lease is `open`, calls it to restore into the namespace it kept. It returns for a lease that is
+  gone or `retiring`. A setup that finds a `claiming` lease on the same link calls it again, because
+  an earlier close may have written the row and failed before it loaded the closed ruleset.
 - Every setup and restore of an existing netns lease, impd's start included, loads the ruleset that
   the lease's state asks for, so a namespace that drifted does not keep another state's rules.
 - `pickSetupAction` refuses a claim whose state differs from the lease it finds for the slot, and
@@ -259,7 +262,6 @@ move carries it in its header, and the target stores it in the imp's row.
 ## Builder decides
 
 - The namespace's nft table layout, and how `slot_leases` rows are laid out.
-- Whether templates rebuild on `GUEST_LINK`.
 - How the warm-move check reads the MAC of `tap0` inside the namespace.
 - The order of the PRs. A safe order is `slot_leases` with `host-tap` leases, then namespaces behind
   the setting with old links, then `GUEST_LINK` for new imps.

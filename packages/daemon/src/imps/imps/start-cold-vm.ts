@@ -1,29 +1,40 @@
-import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import type { SlotLease } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
-import { TemplateRestoreError } from '../../vm/runtime';
 import type { HugePages } from '../../vm/runtime';
+import { findSurvivor } from '../../vm/runtime/find-survivor';
+import { UnusableMemoryError } from '../../vm/runtime/unusable-memory-error';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import type { TemplateFiles } from '../../vm/templates/boot-templates';
 import { buildPlacement } from './build-placement';
 import { formatHostStall } from './format-host-stall';
 import { formatTimings } from './format-timings';
 import type { ImpHost, ImpVms } from './imp-context';
 import type { LockedImp } from './imp-lock';
-
-// The agent wants at least 32 bytes of seed for the guest's entropy pool.
-const CLAIM_SEED_BYTES = 64;
+import { pickTemplateFault } from './pick-template-fault';
 
 interface ColdVmStart {
   readonly imp: LockedImp;
   readonly paths: ImpPaths;
 
-  // the lease that the boot's setup ended with, whose link the guest gets
+  // the lease that the boot's setup ended with, whose link the guest gets: a `claiming` one for a
+  // template, an `open` one for the kernel
   readonly lease: SlotLease;
+
+  // the boot template that the imp holds, or null to boot the kernel
+  readonly template: TemplateFiles | null;
+
+  // the kernel's lease, for a boot after a template that failed
+  readonly setUpKernelLease: () => Promise<SlotLease>;
+
+  // runs a restore in a slot of the pool that bounds how many read their memory at once
+  readonly runRestore: <T>(restore: () => Promise<T>) => Promise<T>;
+
   readonly hugePages: HugePages;
 
   readonly hostSteps: Readonly<Record<string, number>>;
@@ -37,30 +48,8 @@ export async function startColdVm(
 ): Promise<RunningVm> {
   const imp = start.imp;
   const paths = start.paths;
-  const lease = start.lease;
-  const link = lease.link;
   const hostSteps = start.hostSteps;
-
-  // A template has no hot-plug region, so an elastic imp boots the kernel.
-  const vmTemplates = context.vms.templates;
-
-  const found =
-    imp.maxMemoryMib > imp.memoryMib || vmTemplates === null
-      ? null
-      : await context.templates?.requestTemplate({
-          vcpus: imp.vcpus,
-          memoryMib: imp.memoryMib,
-          hugePages: start.hugePages,
-        });
-
-  const requested = found ?? null;
-
-  // The restored guest maps the template's memory until the imp's next sleep or stop commits, so
-  // the imp holds the template. A template that is gone by now boots the kernel.
-  const isHeld =
-    requested === null ? false : (await context.templates?.hold(requested, imp.id)) === true;
-
-  const template = isHeld ? requested : null;
+  const template = start.template;
   const disk = { isFailed: false };
 
   const readDiskBytes = async () => {
@@ -78,34 +67,11 @@ export async function startColdVm(
 
   void Promise.allSettled([diskBytes]);
 
-  if (template !== null && vmTemplates !== null) {
+  if (template !== null) {
     const restoredBefore = context.templates?.countRestored(template) ?? 0;
 
     try {
-      const vm = await vmTemplates.restore(
-        {
-          ...buildPlacement(imp),
-          vmstate: template.vmstate,
-          memFile: template.memFile,
-          hugePages: template.hugePages,
-          systemDrivePath: template.systemDrivePath,
-          placeholderPath: template.placeholderPath,
-          diskReady: diskBytes,
-          claim: {
-            id: imp.id,
-            hostname: imp.name,
-            ip: link.ip,
-            gw: link.gateway,
-            ip6: link.ip6,
-            gw6: link.gateway6,
-            dns: context.config.dns,
-            mac: link.mac,
-            seed: randomBytes(CLAIM_SEED_BYTES),
-            isIdentityReset: imp.isIdentityResetPending,
-          },
-        },
-        lease,
-      );
+      const vm = await runHeldRestore(context, start, template, diskBytes);
 
       context.templates?.reportRestored(template);
 
@@ -121,14 +87,12 @@ export async function startColdVm(
 
       return vm;
     } catch (error) {
-      // a VM that will not die may hold the disk, so no kernel boots beside it
-      if (error instanceof VmSurvivedError) {
+      // Only a restore that the runtime gave up on boots the kernel. Any other error, such as a VM
+      // that will not die, a lease that is lost or a database that fails, may leave the restored
+      // guest holding the disk, and a lost lease is not the template's fault.
+      if (!(error instanceof UnusableMemoryError)) {
         throw error;
       }
-
-      // the restored guest is gone whether or not the disk failed, so the imp lets the template go
-      // before the disk's own error ends the start
-      await context.templates?.release(template, imp.id);
 
       if (disk.isFailed) {
         await diskBytes;
@@ -141,11 +105,15 @@ export async function startColdVm(
           error: getErrorMessage(error),
         });
 
-      const fault = error instanceof TemplateRestoreError ? error.fault : null;
-
-      await context.templates?.reportFailure(template, { fault, restoredBefore });
+      await context.templates?.reportFailure(template, {
+        fault: pickTemplateFault(error.failedStep),
+        restoredBefore,
+      });
     }
   }
+
+  // a restore that failed left a claiming lease, which a kernel's boot replaces
+  const lease = template === null ? start.lease : await start.setUpKernelLease();
 
   // the boot launches while the disk is made, and its configure step waits for the disk
   const vm = await context.vms
@@ -189,6 +157,69 @@ export async function startColdVm(
     });
 
   return vm;
+}
+
+// The imp holds the template while a restored guest maps its memory. A restore that throws with no
+// VM of it alive lets the hold go, whatever it failed on, before the caller boots the kernel or ends
+// the start. A VM that survived its stop still maps the memory, and the stop that ends it lets go.
+async function runHeldRestore(
+  context: ImpHost & ImpVms,
+  start: Readonly<ColdVmStart>,
+  template: Readonly<TemplateFiles>,
+  diskBytes: Promise<number>,
+): Promise<RunningVm> {
+  try {
+    return await start.runRestore(() => restoreTemplate(context, start, template, diskBytes));
+  } catch (error) {
+    if (findSurvivor(error) === null) {
+      await context.templates?.release(template, start.imp.id).catch((releaseError: unknown) => {
+        throw new AggregateError(
+          [error, releaseError],
+          `${getErrorMessage(error)}; the hold on the template did not go: ${getErrorMessage(releaseError)}`,
+          { cause: error },
+        );
+      });
+    }
+
+    throw error;
+  }
+}
+
+// Restores the template through the runtime's wake, which fails on a template that cannot restore
+// and leaves the kernel's boot to the caller. The imp's row is the caller's to write.
+async function restoreTemplate(
+  context: ImpHost & ImpVms,
+  start: Readonly<ColdVmStart>,
+  template: Readonly<TemplateFiles>,
+  diskBytes: Promise<number>,
+): Promise<RunningVm> {
+  const imp = start.imp;
+
+  const outcome = await context.vms.wakeVm({
+    ...buildPlacement(imp),
+    readOnlyFiles: [template.systemDrivePath],
+    hugePages: template.hugePages,
+    memory: undefined,
+    memoryFiles: { artifactId: null, vmstate: template.vmstate, memFile: template.memFile },
+    onUnusableMemory: 'fail',
+    expectedAgentVersion: undefined,
+    claim: {
+      kind: 'template',
+      hostname: imp.name,
+      dns: [...context.config.dns],
+      isIdentityReset: imp.isIdentityResetPending,
+    },
+    template: { placeholderPath: template.placeholderPath, diskReady: diskBytes },
+
+    // the cold boot admitted the imp's RAM already
+    admit: () => Promise.resolve({ kind: 'admitted' }),
+    setUpLease: () => Promise.resolve(start.lease),
+    bootFresh: () => Promise.reject(new Error('a boot template restore boots nothing fresh')),
+  });
+
+  invariant(outcome.kind === 'restored', 'a restore that may not fall back restored or threw');
+
+  return outcome.vm;
 }
 
 function formatGuestSteps(steps: Readonly<Record<string, number>> | undefined): string {

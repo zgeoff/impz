@@ -1,4 +1,4 @@
-import type { OperationRunner } from '@impz/durable';
+import type { Operation, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -33,6 +33,9 @@ interface WakeDeps {
   readonly operation: WakeOperation;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly readOperation: VmOperations['readOperation'];
+
+  // the size of each imp's disk, still being made, that a template restore's claim step waits for
+  readonly pendingDisks: Map<string, Promise<number>>;
 }
 
 export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
@@ -60,6 +63,12 @@ function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
 }
 
 function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): UnusableMemory | null {
+  // a boot template's key hashes the guest kernel, system drive, Firecracker and snapshot versions,
+  // the host kernel and the CPU, so its restore checks no memory identity and no agent version
+  if (request.claim?.kind === 'template') {
+    return null;
+  }
+
   if (request.memory === undefined) {
     return { code: 'none' };
   }
@@ -88,6 +97,9 @@ function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): Unu
 // whether the load reached resume, after which the guest may have written its disk
 interface WakeProgress {
   isResumeStarted: boolean;
+
+  // the step that failed, which a restore of a boot template maps to the template's fault
+  failedStep?: string | null;
 }
 
 // What the sleep memory becomes once its restore is given up: memory that no guest resumed from
@@ -99,16 +111,18 @@ async function runFallback(
   reason: UnusableMemory,
   progress: Readonly<WakeProgress>,
 ): Promise<WakeOutcome> {
-  await deps.wake.releaseMemory(request.impId);
+  // a boot template's files are shared, and no sleep memory of the imp is spent or kept
+  const isTemplate = request.claim?.kind === 'template';
 
-  const fallback: Fallback = {
-    reason,
-    atMs: Date.now(),
-    isMemoryKept: await probeMemoryKept(deps, request.impId, progress),
-  };
+  if (!isTemplate) {
+    await deps.wake.releaseMemory(request.impId);
+  }
+
+  const isMemoryKept = isTemplate ? false : await probeMemoryKept(deps, request.impId, progress);
+  const fallback: Fallback = { reason, atMs: Date.now(), isMemoryKept };
 
   if (request.onUnusableMemory === 'fail') {
-    throw new UnusableMemoryError(fallback);
+    throw new UnusableMemoryError(fallback, progress.failedStep ?? null);
   }
 
   const vm = await request.bootFresh(fallback);
@@ -179,6 +193,8 @@ async function runRestoreOrFallback(
     throw new Error(refusal);
   }
 
+  const template = request.template ?? null;
+
   const params: WakeParams = {
     vmId: buildVmId(),
     impId: request.impId,
@@ -193,23 +209,33 @@ async function runRestoreOrFallback(
     expectedAgentVersion: request.expectedAgentVersion ?? null,
     claim: request.claim,
     fork: request.fork ?? null,
+    template: template === null ? null : { placeholderPath: template.placeholderPath },
   };
 
-  const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
-    params,
-    principal: 'impd',
-    targetId: request.impId,
-    parentId: null,
-    retryKey: null,
-  });
+  // nothing is pending after a restart, which fails a restore that it cut
+  if (template !== null) {
+    deps.pendingDisks.set(request.impId, template.diskReady);
+  }
 
   try {
-    await deps.operations.run(queued.operationId);
+    const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
+      params,
+      principal: 'impd',
+      targetId: request.impId,
+      parentId: null,
+      retryKey: null,
+    });
 
-    return await settleWake(deps, request, queued.operationId, params);
+    try {
+      await runOperation(deps, queued.operationId, params);
+
+      return await settleWake(deps, request, queued.operationId, params);
+    } finally {
+      deps.operation.removeRecords(queued.operationId);
+      deps.operation.forgetAdmitted(request.impId);
+    }
   } finally {
-    deps.operation.removeRecords(queued.operationId);
-    deps.operation.forgetAdmitted(request.impId);
+    deps.pendingDisks.delete(request.impId);
   }
 }
 
@@ -239,7 +265,68 @@ function pickWakeDefinition(
   operation: WakeOperation,
   claim: WakeRequest['claim'],
 ): WakeOperation['definition'] {
-  return claim === null ? operation.definition : operation.claimDefinition;
+  if (claim === null) {
+    return operation.definition;
+  }
+
+  return match(claim)
+    .with({ kind: 'reidentify' }, () => operation.claimDefinition)
+    .with({ kind: 'template' }, () => operation.templateDefinition)
+    .exhaustive();
+}
+
+async function runOperation(
+  deps: Readonly<WakeDeps>,
+  operationId: string,
+  params: WakeParams,
+): Promise<void> {
+  await withTemplateCleanup(deps, operationId, params, () => deps.operations.run(operationId));
+}
+
+// A throw here ends before the operation's undo, so a template restore's lease and VM go here,
+// before a kernel boots on its disk. A VM that will not stop is thrown as the survivor, and a lease
+// that will not close is thrown beside the first error, so no caller takes it for closed.
+async function withTemplateCleanup<T>(
+  deps: Readonly<WakeDeps>,
+  operationId: string,
+  params: WakeParams,
+  work: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (params.template === null) {
+      throw error;
+    }
+
+    const closeFailure = await deps.operation.undoClaim({ operationId, params }).then(
+      () => null,
+      (closeError: unknown) => closeError,
+    );
+
+    const stopFailure = await deps.operation
+      .stopGroup(buildFirecrackerHandle(params.vmId), operationId)
+      .then(
+        () => null,
+        (stopError: unknown) => stopError,
+      );
+
+    const survivor = stopFailure === null ? null : deps.operation.findSurvivor(operationId);
+
+    if (survivor !== null && survivor !== undefined) {
+      throw survivor;
+    }
+
+    if (closeFailure !== null) {
+      throw new AggregateError(
+        [error, closeFailure],
+        `${getErrorMessage(error)}; the lease that the claim opened did not close: ${getErrorMessage(closeFailure)}`,
+        { cause: error },
+      );
+    }
+
+    throw error;
+  }
 }
 
 const OomRecordSchema = z.object({ oomKills: z.number() });
@@ -251,26 +338,18 @@ async function settleWake(
   operationId: string,
   params: WakeParams,
 ): Promise<WakeOutcome> {
-  const operation = await deps.readOperation(operationId);
+  const operation = await withTemplateCleanup(deps, operationId, params, async () => {
+    const read = await deps.readOperation(operationId);
 
-  invariant(operation !== null, `the wake operation ${operationId} has no row`);
+    invariant(read !== null, `the wake operation ${operationId} has no row`);
+
+    return read;
+  });
 
   if (operation.state === 'succeeded') {
-    const guest = WakeResultSchema.parse(operation.result);
-    const run = deps.operation.readRun(operationId);
-
-    return {
-      kind: 'restored',
-      vm: {
-        handle: buildFirecrackerHandle(params.vmId),
-        hugePages: params.hugePages ?? 'None',
-        firecrackerVersion: guest.firecrackerVersion,
-        agentVersion: guest.agentVersion,
-        timings: run.timings,
-        bootId: guest.bootId ?? undefined,
-        ...(run.pageHandler !== undefined && { pageHandler: run.pageHandler }),
-      } satisfies RunningVm,
-    };
+    return withTemplateCleanup(deps, operationId, params, () =>
+      Promise.resolve(readRestored(deps, operation, operationId, params)),
+    );
   }
 
   const message = operation.error?.message ?? `the wake ended ${operation.state}`;
@@ -308,8 +387,11 @@ async function settleWake(
   const isResumeStarted = resume !== undefined && resume.state !== 'queued';
 
   // A lease that is gone before the resume says nothing about the memory, which stays asleep with
-  // its tag. After it, a guest ran from the memory, which the fallback drops.
-  if (error instanceof LeaseLostError && !isResumeStarted) {
+  // its tag. After it, a guest ran from the memory, which the fallback drops. A boot template's
+  // restore boots no kernel on a lost lease, which is the imp's and not the template's.
+  const isTemplate = request.claim?.kind === 'template';
+
+  if (error instanceof LeaseLostError && (isTemplate || !isResumeStarted)) {
     throw error;
   }
 
@@ -324,8 +406,35 @@ async function settleWake(
   });
 
   const isOomKill = kills !== null && counted.length > 0 && kills > Math.min(...counted);
+  const failedStep = operation.steps.find((step) => step.state === 'failed')?.name ?? null;
 
   return runFallback(deps, request, buildLoadFailure(error, isOomKill), {
     isResumeStarted,
+    failedStep,
   });
+}
+
+function readRestored(
+  deps: Readonly<WakeDeps>,
+  operation: Operation,
+  operationId: string,
+  params: WakeParams,
+): WakeOutcome {
+  const guest = WakeResultSchema.parse(operation.result);
+  const run = deps.operation.readRun(operationId);
+
+  return {
+    kind: 'restored',
+    vm: {
+      handle: buildFirecrackerHandle(params.vmId),
+      hugePages: params.hugePages ?? 'None',
+      firecrackerVersion: guest.firecrackerVersion,
+      agentVersion: guest.agentVersion,
+      timings: run.timings,
+      bootId: guest.bootId ?? undefined,
+      ...(guest.guestSteps !== null && { guestSteps: guest.guestSteps }),
+      ...(guest.identityReset !== null && { identityReset: guest.identityReset }),
+      ...(run.pageHandler !== undefined && { pageHandler: run.pageHandler }),
+    } satisfies RunningVm,
+  };
 }

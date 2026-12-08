@@ -9,6 +9,8 @@ import type {
   GuestReady,
   LoadPlan,
   MemoryBase,
+  ParkedClaim,
+  ParkedGuest,
   ReidentifiedGuest,
   ResumeOptions,
   StepTimings,
@@ -32,11 +34,14 @@ interface VmLaunchPlan {
   readonly jail: JailUser | null;
   readonly readOnlyFiles: readonly string[];
   readonly hasPageHandler: boolean;
-  readonly purpose: 'boot' | 'wake';
+  readonly purpose: 'boot' | 'wake' | 'restore';
   readonly netns?: string | null;
 
   // the drive file that the memory a wake restores names, which is another imp's
   readonly scratchDisk?: ScratchFile;
+
+  // a boot template's restore: its placeholder drive, and the template's memory file
+  readonly template?: { readonly placeholderPath: string; readonly memFile: string };
 
   // the memory that a wake restores, which its page handler serves and its jail's owner reaches
   readonly memory?: { readonly vmstate: string; readonly memFile: string };
@@ -61,10 +66,20 @@ export interface VmSteps {
   readonly resume: (handle: VmHandle, options?: ResumeOptions) => Promise<void>;
   readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<GuestReady>;
 
+  // waits for a restored boot template's parked agent, and sends it no `resumed`
+  readonly waitForParkedGuest: (handle: VmHandle) => Promise<ParkedGuest>;
+
   // sends the guest its new identity, then pings it: the boot ID of the answer and the one the ping
   // reports after. The caller judges them. Safe to send again: the agent answers a repeated claim
   // ID with its first answer.
   readonly claimGuest: (handle: VmHandle, identity: Reidentity) => Promise<ReidentifiedGuest>;
+
+  // Gives a parked boot template its disk and its identity: the drive moves to the disk, and the
+  // claim goes to the agent. Not safe to send again, because the agent claims once.
+  readonly claimParkedGuest: (
+    handle: VmHandle,
+    request: Readonly<ParkedClaim>,
+  ) => Promise<StepTimings>;
 
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (handle: VmHandle) => Promise<void>;
@@ -181,10 +196,20 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return runner.waitForGuest(group.record, group.paths, expect);
     },
+    waitForParkedGuest: (handle) => {
+      const group = requireGroup(handle);
+
+      return runner.waitForParkedGuest(group.paths);
+    },
     claimGuest: (handle, identity) => {
       const group = requireGroup(handle);
 
       return runner.reidentifyGuest(group.paths, identity);
+    },
+    claimParkedGuest: (handle, request) => {
+      const group = requireGroup(handle);
+
+      return runner.claimParkedGuest(group.record, group.paths, request);
     },
     checkMemory: (handle) => {
       const group = requireGroup(handle);

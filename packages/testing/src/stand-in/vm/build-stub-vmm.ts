@@ -5,11 +5,7 @@ import {
   hasFeature,
 } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
 import type { JailUser } from '@impz/daemon/host/vm/backends/firecracker/create-jails';
-import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
-import type {
-  TemplateBuildPlan,
-  TemplateRestorePlan,
-} from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
+import type { TemplateBuildPlan } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import type {
   InstanceState,
   SnapshotType,
@@ -52,8 +48,10 @@ export type StubWakePlan = Pick<
 > &
   LoadPlan;
 
+type StubGuestReady = Awaited<ReturnType<VmRunner['waitForGuest']>>;
+
 // a VM that a boot or a wake has run through every step
-export type StubStartedVm = Awaited<ReturnType<VmRunner['waitForGuest']>> & {
+export type StubStartedVm = StubGuestReady & {
   readonly pid: number;
   readonly handle: VmHandle;
   readonly hugePages: NonNullable<LoadPlan['hugePages']> | 'None';
@@ -70,6 +68,23 @@ export type StubVmRunner = VmRunner & {
     target: SnapshotTarget,
   ) => Promise<Readonly<Record<string, number>>>;
 };
+
+// What a boot template's restore was given, as the stub saw it launch: the files and the drive that
+// the jail bound in, who runs it, and what its load and claim named once they ran
+export interface StubRestorePlan {
+  readonly vmId: string;
+  readonly impId: string;
+  readonly jail: LaunchPlan['jail'];
+  readonly cgroup: LaunchPlan['cgroup'];
+  readonly netns: string | null;
+  readonly systemDrivePath: string | undefined;
+  readonly vmstate: string | undefined;
+  readonly memFile: string;
+  readonly placeholderPath: string;
+  tap?: string | undefined;
+  vsockPath?: string | undefined;
+  hasDirtyTracking?: boolean | undefined;
+}
 
 export const STUB_AGENT_VERSION = '0.1.0';
 const IMPD_OWNER: VmOwner = { uid: process.getuid?.() ?? 0, cgroup: null };
@@ -110,7 +125,9 @@ export type VmCall =
   | 'loadMemory'
   | 'resume'
   | 'waitForGuest'
+  | 'waitForParkedGuest'
   | 'reidentifyGuest'
+  | 'claimParkedGuest'
   | 'copyMemoryBase'
   | 'pause'
   | 'writeMemory'
@@ -199,7 +216,13 @@ export function buildStubVmm() {
 
   const orphanJails = new Set<string>();
 
-  const restorePlans: TemplateRestorePlan[] = [];
+  const restorePlans: StubRestorePlan[] = [];
+
+  const restoredVms = new Set<string>();
+  const restorePlanByVm = new Map<string, StubRestorePlan>();
+  const claimCounts = new Map<string, number>();
+  const restoreResets = new Map<string, boolean>();
+
   const bootPlans: StubBootPlan[] = [];
 
   const launchPlans = new Map<string, LaunchPlan>();
@@ -409,8 +432,8 @@ export function buildStubVmm() {
 
     pidFiles.set(paths.pidFile, pid);
 
-    const launchedStage = step === 'wake' ? 'launched' : undefined;
-    const launchedState = step === 'wake' ? 'Not started' : 'Running';
+    const launchedStage = step === 'boot' ? undefined : 'launched';
+    const launchedState = step === 'boot' ? 'Running' : 'Not started';
 
     // as production's launch does, the record keeps the jail that the VM runs in
     writeStubVmId(paths, pid, vmId, { stage: launchedStage, jailUid: jail?.uid ?? null });
@@ -469,6 +492,30 @@ export function buildStubVmm() {
     return { group: requireStubGroup(paths), timings: {} };
   };
 
+  const launchRestoredVm = async (plan: LaunchPlan) => {
+    invariant(plan.template !== undefined, 'a restore launches with its template');
+
+    const record: StubRestorePlan = {
+      vmId: plan.vmId,
+      impId: plan.paths.impId,
+      jail: plan.jail,
+      cgroup: plan.cgroup,
+      netns: plan.netns ?? null,
+      systemDrivePath: plan.readOnlyFiles[0],
+      vmstate: plan.readOnlyFiles[1],
+      memFile: plan.template.memFile,
+      placeholderPath: plan.template.placeholderPath,
+    };
+
+    restorePlans.push(record);
+    restorePlanByVm.set(plan.vmId, record);
+    restoredVms.add(plan.vmId);
+
+    await startFakeVm('restore', plan.paths, plan.vmId, plan.jail);
+
+    return { group: requireStubGroup(plan.paths), timings: {} };
+  };
+
   const buildRunner = (generation: number): StubVmRunner => {
     const parkedBuild = Promise.withResolvers<void>();
 
@@ -523,6 +570,7 @@ export function buildStubVmm() {
           return match(plan.purpose)
             .with('boot', () => launchBootVm(plan))
             .with('wake', () => launchWokenVm(plan))
+            .with('restore', () => launchRestoredVm(plan))
             .exhaustive();
         }),
       configureBoot: (group, _paths, config) =>
@@ -554,6 +602,31 @@ export function buildStubVmm() {
         }),
       loadMemory: (group, paths, plan) =>
         runCall('loadMemory', async () => {
+          const restore = restorePlanByVm.get(group.vmId);
+
+          // a boot template's load fails with its launch, in the `restore` step
+          if (restore !== undefined) {
+            restore.tap = plan.tap;
+            restore.vsockPath = plan.vsockPath;
+            restore.hasDirtyTracking = plan.hasDirtyTracking;
+
+            attachments.set(group.vmId, { netns: restore.netns, tap: plan.tap ?? null });
+
+            if (plan.vsockPath !== undefined) {
+              vsockOverrides.set(group.vmId, plan.vsockPath);
+            }
+
+            const restored = findServing(paths);
+
+            if (restored !== undefined) {
+              restored.state = 'Paused';
+            }
+
+            setStubStage(paths, 'loaded');
+
+            return;
+          }
+
           const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
           const launched = attachments.get(group.vmId);
           const snapshotTap = plan.tap === undefined ? snapshotTaps.get(paths.impId) : undefined;
@@ -601,6 +674,19 @@ export function buildStubVmm() {
         }),
       resume: (group, paths, options) =>
         runCall('resume', async () => {
+          // a boot template's guest runs from its load, as a parked agent that answers only a ping
+          if (restoredVms.has(group.vmId)) {
+            const restored = findServing(paths);
+
+            if (restored !== undefined) {
+              restored.state = 'Running';
+            }
+
+            setStubStage(paths, 'started');
+
+            return;
+          }
+
           if ((await chooseOutcome('guestResume')) !== 'ok') {
             throw new StubVmError('resume failed');
           }
@@ -631,8 +717,19 @@ export function buildStubVmm() {
           }
         }),
       waitForGuest: (group, paths, expect) =>
-        runCall('waitForGuest', () =>
+        runCall<StubGuestReady>('waitForGuest', () =>
           match(expect)
+            .with({ kind: 'claimed' }, () =>
+              Promise.resolve({
+                firecrackerVersion: 'v1.17.0',
+                agentVersion: agent.version,
+                timings: {},
+                guestSteps: guest.bootSteps,
+                ...(restoreResets.get(group.vmId) === true && {
+                  identityReset: guest.identityReset,
+                }),
+              }),
+            )
             .with({ kind: 'wake' }, (wake) =>
               Promise.resolve({
                 firecrackerVersion: 'v1.17.0',
@@ -699,6 +796,42 @@ export function buildStubVmm() {
             answeredBootId: answered,
             pingedBootId: bootIds.get(paths.apiSocket),
           });
+        }),
+      waitForParkedGuest: () =>
+        runCall('waitForParkedGuest', async () => {
+          if ((await chooseOutcome('parkedAgent')) !== 'ok') {
+            throw new StubVmError('the parked agent never answered');
+          }
+
+          return { timings: {} };
+        }),
+      claimParkedGuest: (group, _paths, request) =>
+        runCall('claimParkedGuest', async () => {
+          const restore = restorePlanByVm.get(group.vmId);
+
+          invariant(restore !== undefined, `VM ${group.vmId} is no boot template restore`);
+
+          claimCounts.set(group.vmId, (claimCounts.get(group.vmId) ?? 0) + 1);
+
+          if ((await chooseOutcome('claim')) !== 'ok') {
+            // a VM that survives its kill leaves the failed restore's undo a survivor to find
+            if ((await chooseOutcome('restoreKill')) !== 'ok') {
+              survivors.add(readGroupPid(group));
+            }
+
+            throw new StubVmError('claim failed');
+          }
+
+          patchedDisks.set(group.vmId, request.diskPath);
+          restoreResets.set(group.vmId, request.claim.isIdentityReset);
+
+          restores.push({
+            hostname: request.claim.hostname,
+            isIdentityReset: request.claim.isIdentityReset,
+            memFile: restore.memFile,
+          });
+
+          return {};
         }),
       pause: (group) =>
         runCall('pause', () => {
@@ -915,53 +1048,6 @@ export function buildStubVmm() {
           buildPlans.push(plan);
         }, parkedBuild.resolve),
 
-      loadTemplateVm: (plan) =>
-        runInGeneration(async () => {
-          restorePlans.push(plan);
-
-          const vm = await startFakeVm('restore', plan.paths).catch((error: unknown) => {
-            throw new TemplateRestoreError('restore failed', 'load', error);
-          });
-
-          attachments.set(vm.handle.vmId, { netns: plan.netns ?? null, tap: plan.tap ?? null });
-
-          if ((await chooseOutcome('parkedAgent')) !== 'ok') {
-            alive.delete(vm.pid);
-            throw new TemplateRestoreError('the parked agent never answered', 'agent', null);
-          }
-
-          await plan.diskReady.catch((error: unknown) => {
-            alive.delete(vm.pid);
-            throw new TemplateRestoreError('disk failed', null, error);
-          });
-
-          if ((await chooseOutcome('claim')) !== 'ok') {
-            if ((await chooseOutcome('restoreKill')) !== 'ok') {
-              survivors.add(vm.pid);
-
-              throw new VmSurvivedError(
-                vm.pid,
-                'the restored VM survived its kill',
-                vm.handle.vmId,
-              );
-            }
-
-            alive.delete(vm.pid);
-            throw new TemplateRestoreError('claim failed', null, null);
-          }
-
-          restores.push({
-            hostname: plan.claim.hostname,
-            isIdentityReset: plan.claim.isIdentityReset,
-            memFile: plan.memFile,
-          });
-
-          const claimed = { ...vm, hugePages: plan.hugePages, guestSteps: guest.bootSteps };
-
-          return plan.claim.isIdentityReset
-            ? { ...claimed, identityReset: guest.identityReset }
-            : claimed;
-        }),
       readGuestMemory: (paths) =>
         runInGeneration(() => {
           const memory = readFakeGuestMemory(paths.directory);
@@ -1116,6 +1202,7 @@ export function buildStubVmm() {
     buildPlans,
     handlerWatches,
     restorePlans,
+    claimCounts,
     wakeJails,
     removedJails,
     sweeps,

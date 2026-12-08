@@ -1,14 +1,15 @@
 import { readOpenOperations } from '@impz/durable';
 import type { DurableQueries } from '@impz/durable';
-import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
+import { CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
 import type { WakeParams } from './wake-params';
 
-// The params of the wakes that are open, a claim wake and an undoing one included: each holds the
-// memory that it restores and the VM that it launched.
+// The params of the wakes that are open, a claim wake, a boot template's restore and an undoing
+// one included: each holds the memory that it restores and the VM that it launched.
 export async function readOpenWakes(db: DurableQueries): Promise<readonly WakeParams[]> {
   const open = [
     ...(await readOpenOperations(db, { kind: WAKE_KIND })),
     ...(await readOpenOperations(db, { kind: CLAIM_WAKE_KIND })),
+    ...(await readOpenOperations(db, { kind: TEMPLATE_RESTORE_KIND })),
   ];
 
   return open.flatMap((operation) => {

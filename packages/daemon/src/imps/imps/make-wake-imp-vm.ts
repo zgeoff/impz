@@ -82,6 +82,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       forkMeta === undefined
         ? null
         : {
+            kind: 'reidentify' as const,
             claimId: memory?.artifact.id ?? '',
             hostname: imp.name,
             machineId: forkMeta.machineId,

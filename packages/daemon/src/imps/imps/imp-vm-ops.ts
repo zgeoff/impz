@@ -2,15 +2,9 @@ import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
-import { pickColdBootSetup } from '../../host-net/leases/pick-cold-boot-setup';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
-import {
-  removeIdentityReset,
-  updateImpActivity,
-  updateImpAddress,
-  updateImpDisk,
-} from '../../platform/db/list-imps';
+import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
 import { requireTransition } from '../../platform/db/require-transition';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import {
@@ -32,6 +26,7 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
+import { holdColdTemplate } from './hold-cold-template';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
@@ -39,10 +34,14 @@ import { makeSleepImpVm } from './make-sleep-imp-vm';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { makeWakeImpVm } from './make-wake-imp-vm';
 import { pickHugePages, readPageSettings } from './pick-huge-pages';
+import { pickTemplatesOffReason } from './pick-templates-off-reason';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
+import { setUpBootLease } from './set-up-boot-lease';
+import { setUpColdBootLease } from './set-up-cold-boot-lease';
+import type { ColdBootLeasePurpose } from './set-up-cold-boot-lease';
 import { startColdVm } from './start-cold-vm';
 import { updateLockedImpState } from './update-locked-imp-state';
 
@@ -98,29 +97,13 @@ export interface ImpVmOps {
   readonly stopVmStarts: () => void;
 }
 
-export function createImpVmOps(host: ImpContext): ImpVmOps {
+export function createImpVmOps(context: ImpContext): ImpVmOps {
   const sleepSlots = createSemaphore(SLEEP_CONCURRENCY);
 
   // A wake that falls back to a template boot holds its wake slot while it
   // waits for a template slot, so the two pools stay apart.
   const wakeSlots = createSemaphore(RESTORE_CONCURRENCY);
   const templateSlots = createSemaphore(RESTORE_CONCURRENCY);
-  const templates = host.vms.templates;
-
-  const context: ImpContext = {
-    ...host,
-    vms: {
-      ...host.vms,
-      templates:
-        templates === null
-          ? null
-          : {
-              ...templates,
-              restore: (plan, lease) => templateSlots.run(() => templates.restore(plan, lease)),
-            },
-    },
-  };
-
   let isStopping = false;
 
   const updateState = async (
@@ -207,38 +190,25 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     const isNetnsOn = context.config.guestNetns !== null;
     const link = pickColdBootLink(isNetnsOn, admitted.address.guestIp6 !== null, admitted.address);
 
-    const lease = await context.guestNetwork.readImpLease(imp.id);
+    // the template is chosen before the lease, because a restore needs a `claiming` one
+    const template = await holdColdTemplate(context, imp, admitted.hugePages);
 
-    const setup = pickColdBootSetup(isNetnsOn, lease, link, admitted.address);
-
-    if (setup === 'replace' && lease !== null) {
-      await context.guestNetwork.releaseSlot(lease);
-    }
-
-    // The guest boots on the slot's address, which a changed IMP_SUBNET moves; the host's egress
-    // rules read the row's.
-    const hasOldAddress = imp.ip !== admitted.address.guestIp;
-
-    if (hasOldAddress) {
-      await updateImpAddress(context.db, imp.id, admitted.address.guestIp);
-    }
-
-    // The drains clear the slot's egress rules, so the slot's firewall goes up again. A slot with
-    // no lease may be one whose earlier boot released it and failed before this write.
-    if (lease === null || setup === 'replace' || hasOldAddress) {
-      await context.egress.addSlot(imp.slot);
-    }
+    const setUpLease = (purpose: ColdBootLeasePurpose) =>
+      setUpColdBootLease(context, imp, { purpose, link, address: admitted.address });
 
     // the boot attaches to the lease that this setup ends with: the one it kept or the one it made
-    const held =
-      setup === 'keep' && lease !== null
-        ? lease
-        : await context.guestNetwork.setupSlot({
-            slot: imp.slot,
-            impId: imp.id,
-            link,
-            state: 'open',
-          });
+    const booting = await setUpBootLease(
+      {
+        releaseTemplate: async (files) => {
+          await context.templates?.release(files, imp.id);
+        },
+      },
+      imp,
+      template,
+      setUpLease,
+    );
+
+    const held = booting.lease;
 
     const hostSteps = {
       admit: Math.round(setupStarted - admitted.admitStarted),
@@ -253,6 +223,9 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       imp,
       paths: admitted.paths,
       lease: held,
+      template: booting.template,
+      setUpKernelLease: () => setUpLease('kernel'),
+      runRestore: templateSlots.run,
       hugePages: admitted.hugePages,
       hostSteps,
       loadBefore,
@@ -343,7 +316,11 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
       const vm = await runAdmittedBoot(imp, admitted, options.diskReady ?? Promise.resolve());
 
-      return await writeColdBootRecord(imp, vm, { cause, reason, fallback: null });
+      return await writeColdBootRecord(imp, vm, {
+        cause,
+        reason: reason ?? pickTemplatesOffReason(context.config),
+        fallback: null,
+      });
     } catch (error) {
       await writeColdBootFailure(imp, error);
 

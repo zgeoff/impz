@@ -58,7 +58,7 @@ const MIB = 1024 * 1024;
 const MIN_MISSES = 2;
 const MAX_TEMPLATES = 4;
 
-interface TemplateFiles {
+export interface TemplateFiles {
   readonly key: string;
 
   // the artifact whose `mem` part a restored guest maps

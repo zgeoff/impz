@@ -24,6 +24,8 @@ function setupTest() {
     loadMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     resume: () => Promise.reject(new Error('the step call is not stubbed')),
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
+    waitForParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
+    claimParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     claimGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),

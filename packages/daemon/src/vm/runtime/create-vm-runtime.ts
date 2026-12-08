@@ -1,7 +1,5 @@
 import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
-import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -11,7 +9,7 @@ import type { JailUser } from '../backends/firecracker/create-jails';
 import { createVsockDial } from '../backends/firecracker/create-vsock-dial';
 import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
-import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
+import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
 import { buildVmId } from '../imps-contract/vm-handle';
 import type { ArtifactService } from '../storage/artifacts/types';
@@ -41,7 +39,7 @@ import { stopStrays } from './stop-strays';
 import { trackAgentStreams } from './track-agent-streams';
 import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
-import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
+import type { AdoptedVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
 import { createVmSteps } from './vm-steps';
 
 interface ImpRow {
@@ -162,6 +160,9 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   // restart, which a boot cut by one fails anyway.
   const pendingDisks = new Map<string, Promise<unknown>>();
 
+  // the sizes of the disks that a template restore's caller is still creating, by imp ID
+  const templateDisks = new Map<string, Promise<number>>();
+
   const boot = createBootOperation({
     steps,
     groups: deps.groups,
@@ -186,6 +187,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     wake: deps.wake,
     now: deps.operations.now,
     setupCgroup: takeCgroup,
+    awaitDisk: (impId) => requirePendingDisk(templateDisks, impId),
+    isDiskPending: (impId) => templateDisks.has(impId),
     readLease: deps.readLease,
     openLease: deps.openLease,
     closeLease: deps.closeLease,
@@ -231,6 +234,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     boot.definition,
     wake.definition,
     wake.claimDefinition,
+    wake.templateDefinition,
     sleep.definition,
     fork.definition,
   ];
@@ -394,6 +398,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       operation: wake,
       operations,
       readOperation: deps.operations.readOperation,
+      pendingDisks: templateDisks,
     }),
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
@@ -537,42 +542,25 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       : null,
     templates: {
       create: (plan) => runner.createTemplateVm(plan),
-      restore: async (plan, lease) => {
-        requireLeasePlacement(plan, lease);
-
-        const cgroup = setupCgroup(plan);
-        const paths = prepareLaunchPaths(plan.impId);
-        const nic = pickGuestNic(lease);
-
-        const started = await runner.loadTemplateVm({
-          firecrackerBin: deps.firecrackerBin,
-          paths,
-          vmstate: plan.vmstate,
-          memFile: plan.memFile,
-          hugePages: plan.hugePages,
-          systemDrivePath: plan.systemDrivePath,
-          placeholderPath: plan.placeholderPath,
-          jail: findJail(plan),
-          diskPath: resolve(paths.disk),
-          ...nic,
-          cgroup,
-          diskReady: plan.diskReady,
-          claim: plan.claim,
-        });
-
-        return toRunningVm(started);
-      },
     },
   };
+}
+
+// the disk that the caller of a template restore makes; none is pending after a restart
+function requirePendingDisk(
+  disks: ReadonlyMap<string, Promise<number>>,
+  impId: string,
+): Promise<number> {
+  const pending = disks.get(impId);
+
+  if (pending === undefined) {
+    return Promise.reject(new Error(`no disk of imp ${impId} is pending for its restore`));
+  }
+
+  return pending;
 }
 
 // the process that the record names, then the one the pid file names, then the oldest
 function pickPrimary(pids: readonly number[], named: readonly (number | null | undefined)[]) {
   return named.find((pid) => pid !== null && pid !== undefined && pids.includes(pid)) ?? pids[0];
-}
-
-function toRunningVm(started: StartedVm): RunningVm {
-  const { pid: _pid, ...running } = started;
-
-  return running;
 }

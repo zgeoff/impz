@@ -11,7 +11,6 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
-import { buildMockTemplateRestorePlan } from '../../../test-utils/vm/build-mock-template-restore-plan';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { makeRecordingFirecrackerClient } from '../../../test-utils/vm/make-recording-firecracker-client';
@@ -195,43 +194,50 @@ test('#createTemplateVm builds a template through the client the runner is given
   ]);
 });
 
-test('#loadTemplateVm restores a template through the client the runner is given', async () => {
+test('#claimParkedGuest patches the drive through the client the runner is given', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('i1');
   const calls: string[] = [];
 
-  const stub = buildStubJails({
-    argv: buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath }),
-  });
+  startStubFirecrackerApi(paths.apiSocket);
 
-  const runner = createVmRunner(stub.jails, {
+  await startStubParkedAgent(paths.vsockSocket);
+
+  const runner = createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
     createClient: makeRecordingFirecrackerClient(calls),
   });
 
-  const restoring = runner.loadTemplateVm(
-    buildMockTemplateRestorePlan({ paths, jail: { uid: 900_001, gid: 900_001 } }),
+  await runner.claimParkedGuest(
+    {
+      impId: 'i1',
+      vmId: 'v1',
+      jailUid: null,
+      vmm: { pid: 1, startTicks: 0 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    },
+    paths,
+    {
+      claim: {
+        id: 'i1',
+        hostname: 'alpha',
+        ip: '10.100.0.2',
+        gw: '10.100.0.1',
+        ip6: null,
+        gw6: null,
+        dns: [],
+        mac: '06:00:0a:64:00:02',
+        seed: new Uint8Array(32),
+        isIdentityReset: false,
+      },
+      diskPath: paths.disk,
+      diskBytes: 0,
+    },
   );
 
-  await waitFor(() => {
-    expect(existsSync(paths.apiSocket)).toBeTrue();
-  });
-
-  const pid = Number(readFileSync(paths.pidFile, 'utf8'));
-
-  onTestFinished(() => {
-    stopPid(pid);
-  });
-
-  await startStubParkedAgent(paths.vsockSocket);
-  await restoring;
-
-  expect(calls).toStrictEqual([
-    `${paths.apiSocket} loadSnapshot`,
-    `${paths.apiSocket} resume`,
-    `${paths.apiSocket} patchDrive`,
-    `${paths.apiSocket} readVersion`,
-  ]);
+  expect(calls).toStrictEqual([`${paths.apiSocket} patchDrive`]);
 });
 
 test('#listVms lists the firecrackers in the /proc the runner is given', () => {
@@ -442,10 +448,17 @@ test('#stopVm keeps the record and the jail of a running VM when the process it 
   const stub = buildStubJails();
 
   const stray = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
-  const running = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  // A second stub would fail to bind the socket the stray holds, so the running VM is a process that
+  // only names the socket in its arguments, which is all the liveness probe reads.
+  const running = Bun.spawn(['sh', '-c', 'sleep 60; true', '--api-sock', paths.apiSocket], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  });
 
   onTestFinished(() => {
-    stopPid(running.pid);
+    running.kill('SIGKILL');
   });
 
   const record = {

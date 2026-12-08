@@ -13,6 +13,7 @@ import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
 import { buildGroupNamedFailure } from './build-group-named-failure';
 import { buildLoadOptions } from './build-load-options';
+import { claimParkedGuest } from './claim-parked-guest';
 import { commitVmMemory, finishVmMemory } from './commit-vm-memory';
 import { copyMemoryBase } from './copy-memory-base';
 import { createGroupIndex } from './create-group-index';
@@ -20,8 +21,8 @@ import type { GroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
 import type { GroupLaunch } from './create-group-launch';
 import type { Jails } from './create-jails';
-import { createTemplateVm, loadTemplateVm } from './create-template-vm';
-import type { TemplateBuildPlan, TemplateRestorePlan } from './create-template-vm';
+import { createTemplateVm } from './create-template-vm';
+import type { TemplateBuildPlan } from './create-template-vm';
 import { createUffdWatch } from './create-uffd-watch';
 import { createVmStopper } from './create-vm-stopper';
 import { createVsockDial } from './create-vsock-dial';
@@ -40,10 +41,10 @@ import { pickResumeAction } from './pick-resume-action';
 import { readDirtyTracking } from './read-dirty-tracking';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { sendIdentityToGuest } from './send-identity-to-guest';
+import { setupLaunchCommand } from './setup-launch-command';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
 import {
-  buildFirecrackerCommand,
   listFirecrackers,
   probeProcessAlive,
   readLogTail,
@@ -67,11 +68,13 @@ import type {
   LaunchPlan,
   LoadPlan,
   MemoryBase,
+  ParkedClaim,
+  ParkedGuest,
   ProcessGroup,
   ResumeOptions,
   StepTimings,
 } from './types';
-import { waitForGuest, waitForWokenGuest } from './wait-for-guest';
+import { waitForGuest, waitForParkedGuest, waitForWokenGuest } from './wait-for-guest';
 import { writeVmMemory } from './write-vm-memory';
 
 const UFFD_WATCH_INTERVAL_MS = 100;
@@ -129,6 +132,10 @@ export interface VmRunner {
     paths: ImpVmPaths,
     expect: GuestExpectation,
   ) => Promise<GuestReady>;
+
+  // Waits for the agent of a restored boot template, which answers only `ping` and `claim` until it
+  // is claimed. It sends the agent no `resumed`.
+  readonly waitForParkedGuest: (paths: ImpVmPaths) => Promise<ParkedGuest>;
 
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (paths: ImpVmPaths) => void;
@@ -195,8 +202,15 @@ export interface VmRunner {
 
   // sends the guest its new identity, then pings it
   readonly reidentifyGuest: typeof sendIdentityToGuest;
+
+  // Moves the parked boot template's root drive to the imp's disk, which the jail's user owns first,
+  // then sends the guest its claim. The timings are the marks of the drive patch and the claim.
+  readonly claimParkedGuest: (
+    group: ProcessGroup,
+    paths: ImpVmPaths,
+    request: Readonly<ParkedClaim>,
+  ) => Promise<StepTimings>;
   readonly createTemplateVm: (plan: TemplateBuildPlan) => Promise<void>;
-  readonly loadTemplateVm: (plan: TemplateRestorePlan) => Promise<StartedVm>;
   readonly readGuestMemory: (paths: ImpVmPaths) => Promise<GuestMemory>;
   readonly requestPluggedMib: (paths: ImpVmPaths, mib: number) => Promise<void>;
 
@@ -274,23 +288,6 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     }
   };
 
-  const setupVmCommand = async (plan: Readonly<LaunchPlan>): Promise<readonly string[]> => {
-    if (plan.jail !== null) {
-      return jails.prepare({
-        impId: plan.paths.impId,
-        user: plan.jail,
-        paths: plan.paths,
-        readOnlyFiles: plan.readOnlyFiles,
-        scratchFiles: plan.scratchDisk === undefined ? [] : [plan.scratchDisk],
-        netns: plan.netns ?? null,
-      });
-    }
-
-    await jails.sweepRunDir(plan.paths);
-
-    return buildFirecrackerCommand(plan.firecrackerBin, plan.paths.apiSocket);
-  };
-
   const startVmProcess = async (
     plan: Readonly<LaunchPlan>,
     group: GroupLaunch,
@@ -298,7 +295,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     const paths = plan.paths;
 
     try {
-      const argv = await setupVmCommand(plan);
+      const argv = await setupLaunchCommand(jails, plan);
 
       removeUffdFiles(paths);
 
@@ -364,7 +361,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         const handlerPid = await startUffdHandler({
           handlerBin: requireHandlerBin(uffdHandlerBin),
           paths: plan.paths,
-          memFile: plan.paths.memFile,
+          memFile: plan.template?.memFile ?? plan.paths.memFile,
           jail: plan.jail,
           cgroup: plan.cgroup,
         });
@@ -455,6 +452,9 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     waitForGuest: (_group, paths, expect) =>
       waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
+    waitForParkedGuest: (paths) => waitForParkedGuest(paths),
+    claimParkedGuest: (group, paths, request) =>
+      claimParkedGuest({ createClient, jails }, group, paths, request),
     checkMemory: makeMemoryCheck(procRoot),
     readDirtyTracking: (paths) => readDirtyTracking(createClient(paths.apiSocket)),
     copyMemoryBase: (paths, target, cloneBase) =>
@@ -565,7 +565,6 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     reidentifyGuest: sendIdentityToGuest,
     createTemplateVm: (plan) => createTemplateVm(plan, jails, templates),
-    loadTemplateVm: (plan) => loadTemplateVm(plan, jails, templates),
     adoptVm: (paths, pid, jailUid) => adoptGroup(groups, paths, { pid, jailUid }, procRoot),
     watchUffdHandler: uffdWatch.watch,
   };

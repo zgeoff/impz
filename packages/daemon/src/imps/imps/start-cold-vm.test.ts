@@ -2,25 +2,36 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readOperationsOfKind } from '@impz/durable';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { readNextBootCause } from '../../platform/db/list-cold-boots';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { createStubHostLoad } from '../../test-utils/platform/create-stub-host-load';
 import { seedImpIdentityResetPending } from '../../test-utils/platform/seed-imp-identity-reset-pending';
+import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
+import { TEMPLATE_RESTORE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { buildTemplateKey } from '../../vm/templates/build-template-key';
+
+type Failure = ReturnType<typeof buildTransactionFailure>;
 
 async function setupTest(
   config: Readonly<{
     isJailed?: boolean;
+    wrapDatabase?: NonNullable<Parameters<typeof startTestImpd>[1]>['wrapDatabase'];
   }> = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -42,8 +53,10 @@ async function setupTest(
     ...(isJailed && { cgroups: cgroups.cgroups }),
     env: {
       IMP_BOOT_TEMPLATES: 'true',
+      IMP_GUEST_NETNS: 'true',
       IMP_JAILER: String(isJailed),
     },
+    ...(config.wrapDatabase !== undefined && { wrapDatabase: config.wrapDatabase }),
     cloneDisk: disk.cloneDisk,
     growFilesystem: disk.growFilesystem,
   });
@@ -71,6 +84,31 @@ async function setupTest(
     };
   };
 
+  const readLease = async (name: string) => {
+    const imp = await readImpByName(harness.db, name);
+
+    invariant(imp, `no imp is named ${name}`);
+
+    return harness.imps.guestNetwork.readImpLease(imp.id);
+  };
+
+  // the table that the namespace of the imp's lease holds now
+  const readRuleset = async (name: string) => {
+    const lease = await readLease(name);
+
+    return lease?.attachment.kind === 'netns'
+      ? harness.netnsRulesets.get(lease.attachment.netns)
+      : undefined;
+  };
+
+  // an impd that holds a template for the shape, and builds no more
+  const prepareShape = async () => {
+    await harness.createTestImage('ubuntu');
+    await harness.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+    await harness.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+    await templates.stop();
+  };
+
   return Object.assign(harness, {
     templates,
     disk,
@@ -78,6 +116,9 @@ async function setupTest(
     procRoot,
     readTemplateKeys,
     readTemplateFiles,
+    readLease,
+    readRuleset,
+    prepareShape,
   });
 }
 
@@ -309,12 +350,13 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
   expect(keys).not.toContain(key);
 });
 
-test('it boots no kernel beside a restored VM that survives its kill', async () => {
+test('it boots no kernel beside a restored VM that survives its kill, and keeps the template held for it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
-  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('claim', 'fail');
   ctx.fake.queue('restoreKill', 'fail');
@@ -328,7 +370,8 @@ test('it boots no kernel beside a restored VM that survives its kill', async () 
   expect({
     state: second?.state,
     boots: ctx.fake.boots.map((boot) => boot.hostname),
-  }).toStrictEqual({ state: 'error', boots: ['first'] });
+    holders: await readArtifactHolders(ctx.db, built.artifactId),
+  }).toStrictEqual({ state: 'error', boots: ['first'], holders: [`imp:${second?.id}`] });
 });
 
 test('it counts the template a build left ready in the host info', async () => {
@@ -571,11 +614,11 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
     `ENOENT: no such file or directory, stat '${join(ctx.dataDir, 'imps', fourth.id, 'disk.ext4')}'`,
   );
 
-  expect(ctx.fake.restorePlans.map((plan) => plan.claim.hostname)).toStrictEqual([
-    'second',
-    'third',
-    'fourth',
-    'fifth',
+  expect(ctx.fake.restorePlans.map((plan) => plan.impId)).toStrictEqual([
+    second.id,
+    third.id,
+    fourth.id,
+    expect.any(String),
   ]);
 
   expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
@@ -952,4 +995,785 @@ test('it lets the template go when the disk grow after its restore fails', async
   const holders = await readArtifactHolders(ctx.db, built.artifactId);
 
   expect(holders).toStrictEqual([]);
+});
+
+// The restore's operation writes are numbered from the first after the template is built: 11 in
+// all. Each write is cut once before its commit and once after it.
+test.each([
+  { moment: 'before-commit', stop: 1, operations: [], lease: 'claiming' },
+  { moment: 'before-commit', stop: 2, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 3, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 4, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 5, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 6, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 7, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 8, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 9, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 10, operations: ['failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 11, operations: ['succeeded'], lease: 'open' },
+  { moment: 'after-commit', stop: 1, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 2, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 3, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 4, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 5, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 6, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 7, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 8, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 9, operations: ['failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 10, operations: ['succeeded'], lease: 'open' },
+  { moment: 'after-commit', stop: 11, operations: ['succeeded'], lease: 'open' },
+] as const)(
+  'it settles a creating imp whose template restore impd dies in at write $stop $moment: the restore ends failed unless every step committed, and no claim opens a lease early',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await baselineCtx.prepareShape();
+
+    const setupWrites = baseline.countWrites();
+
+    await baselineCtx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    const killer = buildOperationKiller({
+      stopAt: setupWrites + row.stop,
+      moment: row.moment,
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.prepareShape();
+
+    void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+
+    await killer.stopped;
+
+    // what the dead impd left: a lease row or a ruleset that is open is one for a claim that the
+    // agent answered
+    const leaseAtCut = await ctx.readLease('second');
+    const rulesetAtCut = await ctx.readRuleset('second');
+
+    const claimsAtCut = ctx.fake.restores.length;
+    const plansAtCut = ctx.fake.restorePlans.length;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const operations = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+    const imp = await readImpByName(ctx.db, 'second');
+    const lease = await ctx.readLease('second');
+    const templateKeys = await ctx.readTemplateKeys();
+
+    expect([
+      [leaseAtCut?.state, claimsAtCut],
+      [rulesetAtCut, claimsAtCut],
+    ]).not.toContainEqual(['open', 0]);
+
+    expect({
+      operations: operations.map((operation) => operation.state),
+      restoredVms: operations.map((operation) =>
+        ctx.fake.findPid(WakeParamsSchema.parse(operation.params).vmId),
+      ),
+      launchesAfterRestart: ctx.fake.restorePlans.length - plansAtCut,
+      claimsPerVm: [...ctx.fake.claimCounts.values()],
+      imp: imp?.state,
+      lease: lease?.state,
+      templates: templateKeys.length,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({
+      operations: [...row.operations],
+      restoredVms: expect.toSatisfyAll((pid: number | null) => pid === null),
+      launchesAfterRestart: 0,
+      claimsPerVm: expect.toSatisfyAll((count: number) => count <= 1),
+      imp: 'error',
+      lease: row.lease,
+      templates: 1,
+      broken: [],
+    });
+  },
+);
+
+test('it boots the kernel and builds no template while namespaces are off', async () => {
+  const stack = new AsyncDisposableStack();
+
+  const disk = buildStubDiskTools();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, {
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'false' },
+    cloneDisk: disk.cloneDisk,
+    growFilesystem: disk.growFilesystem,
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'one', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'two', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'three', vcpus: 1, memoryMib: 256 });
+
+  expect({
+    boots: ctx.fake.boots.map((boot) => boot.hostname),
+    restores: ctx.fake.restores,
+    builds: ctx.fake.templateBuilds,
+    hasTemplates: ctx.imps.bootTemplates !== null,
+  }).toStrictEqual({
+    boots: ['one', 'two', 'three'],
+    restores: [],
+    builds: [],
+    hasTemplates: false,
+  });
+});
+
+test('it boots a stopped imp again through a restore on the namespace it kept', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.templates.stop();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+  await ctx.client.imps.start({ name: 'second' });
+
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({
+    restores: ctx.fake.restores.map((restore) => restore.hostname),
+    broken,
+  }).toStrictEqual({ restores: ['second', 'second'], broken: [] });
+});
+
+// The restore of a stopped imp writes the same 11 operation writes, cut before and after each commit.
+// A later start restores the imp again, once.
+test.each([
+  { moment: 'before-commit', stop: 1, operations: ['succeeded'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 2, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 3, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 4, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 5, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 6, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 7, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 8, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 9, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 10, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'before-commit', stop: 11, operations: ['succeeded', 'succeeded'], lease: 'open' },
+  { moment: 'after-commit', stop: 1, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 2, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 3, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 4, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 5, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 6, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 7, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 8, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 9, operations: ['succeeded', 'failed'], lease: 'claiming' },
+  { moment: 'after-commit', stop: 10, operations: ['succeeded', 'succeeded'], lease: 'open' },
+  { moment: 'after-commit', stop: 11, operations: ['succeeded', 'succeeded'], lease: 'open' },
+] as const)(
+  'it settles the template restore of a stopped imp that impd dies in at write $stop $moment, and a later start restores once',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await baselineCtx.prepareShape();
+    await baselineCtx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await baselineCtx.client.imps.stop({ name: 'second' });
+
+    const setupWrites = baseline.countWrites();
+
+    await baselineCtx.client.imps.start({ name: 'second' });
+
+    const killer = buildOperationKiller({
+      stopAt: setupWrites + row.stop,
+      moment: row.moment,
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.prepareShape();
+    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.stop({ name: 'second' });
+
+    const claimsBefore = ctx.fake.restores.length;
+
+    void Promise.allSettled([ctx.client.imps.start({ name: 'second' })]);
+
+    await killer.stopped;
+
+    // what the dead impd left: a lease row or a ruleset that is open is one for a claim that the
+    // agent answered
+    const leaseAtCut = await ctx.readLease('second');
+    const rulesetAtCut = await ctx.readRuleset('second');
+
+    const claimsAtCut = ctx.fake.restores.length - claimsBefore;
+    const plansAtCut = ctx.fake.restorePlans.length;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const operations = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+    const stopped = await readImpByName(ctx.db, 'second');
+    const lease = await ctx.readLease('second');
+    const templateKeys = await ctx.readTemplateKeys();
+
+    expect([
+      [leaseAtCut?.state, claimsAtCut],
+      [rulesetAtCut, claimsAtCut],
+    ]).not.toContainEqual(['open', 0]);
+
+    expect({
+      operations: operations.map((operation) => operation.state),
+      restoredVms: operations.map((operation) =>
+        ctx.fake.findPid(WakeParamsSchema.parse(operation.params).vmId),
+      ),
+      launchesAfterRestart: ctx.fake.restorePlans.length - plansAtCut,
+      claimsPerVm: [...ctx.fake.claimCounts.values()],
+      imp: stopped?.state,
+      lease: lease?.state,
+      templates: templateKeys.length,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({
+      operations: [...row.operations],
+      restoredVms: expect.toSatisfyAll((pid: number | null) => pid === null),
+      launchesAfterRestart: 0,
+      claimsPerVm: expect.toSatisfyAll((count: number) => count <= 1),
+      imp: 'stopped',
+      lease: row.lease,
+      templates: 1,
+      broken: [],
+    });
+
+    const restoresBeforeStart = ctx.fake.restores.length;
+
+    await ctx.client.imps.start({ name: 'second' });
+
+    const started = await readImpByName(ctx.db, 'second');
+    const restartedLease = await ctx.readLease('second');
+
+    expect({
+      restores: ctx.fake.restores.length - restoresBeforeStart,
+      imp: started?.state,
+      lease: restartedLease?.state,
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ restores: 1, imp: 'running', lease: 'open', broken: [] });
+  },
+);
+
+test('it fails a creating imp whose template restore is cut after its claim answered and before its step commits, and the lease shuts, the VM goes and the imp errors', async () => {
+  const ctx = await setupTest();
+
+  await ctx.prepareShape();
+
+  const hold = ctx.fake.holdCall('claimParkedGuest', 'after');
+
+  void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+
+  await hold.reached;
+
+  const leaseAtCut = await ctx.readLease('second');
+
+  const atCut = {
+    claims: ctx.fake.restores.length,
+    lease: leaseAtCut?.state,
+    ruleset: await ctx.readRuleset('second'),
+  };
+
+  await ctx.restartImpd();
+
+  hold.release();
+
+  await ctx.imps.waitForLifecycle();
+
+  const [restore] = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+  const imp = await readImpByName(ctx.db, 'second');
+  const lease = await ctx.readLease('second');
+
+  expect({
+    atCut,
+    operation: restore?.state,
+    claimStep: restore?.steps.find((step) => step.name === 'claimGuest')?.state,
+    vm: ctx.fake.findPid(WakeParamsSchema.parse(restore?.params).vmId),
+    imp: imp?.state,
+    lease: lease?.state,
+    ruleset: await ctx.readRuleset('second'),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    atCut: { claims: 1, lease: 'claiming', ruleset: 'claiming' },
+    operation: 'failed',
+    claimStep: 'failed',
+    vm: null,
+    imp: 'error',
+    lease: 'claiming',
+    ruleset: 'claiming',
+    broken: [],
+  });
+});
+
+test('it fails the restore of a stopped imp cut after its claim answered and before its step commits, and its next start restores again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.prepareShape();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+
+  const hold = ctx.fake.holdCall('claimParkedGuest', 'after');
+
+  void Promise.allSettled([ctx.client.imps.start({ name: 'second' })]);
+
+  await hold.reached;
+
+  await ctx.restartImpd();
+
+  hold.release();
+
+  await ctx.imps.waitForLifecycle();
+
+  const stopped = await readImpByName(ctx.db, 'second');
+  const lease = await ctx.readLease('second');
+
+  const restoresBeforeStart = ctx.fake.restores.length;
+
+  await ctx.client.imps.start({ name: 'second' });
+
+  const started = await readImpByName(ctx.db, 'second');
+
+  expect({
+    stopped: { imp: stopped?.state, lease: lease?.state },
+    restores: ctx.fake.restores.length - restoresBeforeStart,
+    started: started?.state,
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    stopped: { imp: 'stopped', lease: 'claiming' },
+    restores: 1,
+    started: 'running',
+    broken: [],
+  });
+});
+
+test('it fails a template restore that a restart cut before its launch, and launches nothing, whatever params it stored', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+  await baselineCtx.prepareShape();
+
+  const setupWrites = baseline.countWrites();
+  const killer = buildOperationKiller({ stopAt: setupWrites + 1, moment: 'after-commit' });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  await ctx.prepareShape();
+
+  void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+
+  await killer.stopped;
+
+  const [cut] = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+
+  invariant(cut);
+
+  await seedOperationParams(ctx.db, cut.id, {
+    ...WakeParamsSchema.parse(cut.params),
+    claim: { kind: 'template', hostname: 'stored', dns: [], isIdentityReset: false },
+  });
+
+  const plansAtCut = ctx.fake.restorePlans.length;
+
+  await ctx.restartImpd();
+  await ctx.imps.waitForLifecycle();
+
+  const [recovered] = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+  const imp = await readImpByName(ctx.db, 'second');
+  const lease = await ctx.readLease('second');
+
+  expect({
+    steps: recovered?.steps.map((step) => `${step.name} ${step.state}`),
+    launches: ctx.fake.restorePlans.length - plansAtCut,
+    claims: ctx.fake.restores,
+    imp: imp?.state,
+    lease: lease?.state,
+    ruleset: await ctx.readRuleset('second'),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    steps: [
+      'launch failed',
+      'loadMemory queued',
+      'resume queued',
+      'waitForGuest queued',
+      'claimGuest queued',
+    ],
+    launches: 0,
+    claims: [],
+    imp: 'error',
+    lease: 'claiming',
+    ruleset: 'claiming',
+    broken: [],
+  });
+});
+
+test.each([
+  {
+    name: 'the run of a template restore fails',
+    arm: (failure: Failure) => {
+      failure.arm();
+    },
+  },
+  {
+    name: 'the read of its finished operation fails',
+    arm: (failure: Failure) => {
+      failure.armRead('operations');
+    },
+  },
+])(
+  'it stops the restored VM, shuts its lease, lets the template go and boots no kernel when $name after its claim answered',
+  async (row) => {
+    const failure = buildTransactionFailure();
+
+    const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+    await ctx.prepareShape();
+
+    const [template] = await readBootTemplates(ctx.db);
+
+    invariant(template, 'the shape has no template');
+
+    // the claim step's own commit is the next transaction after the claimed agent is awaited
+    const hold = ctx.fake.holdCall('waitForGuest', 'before');
+    const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    await hold.reached;
+
+    const bootsBefore = ctx.fake.boots.length;
+    const aliveBefore = ctx.fake.alive.size;
+
+    row.arm(failure);
+    hold.release();
+
+    const outcome = await waitForOutcome(creating, 5000);
+    const imp = await readImpByName(ctx.db, 'second');
+    const lease = await ctx.readLease('second');
+
+    expect({
+      outcome,
+      bootsAfter: ctx.fake.boots.length - bootsBefore,
+      aliveAfter: ctx.fake.alive.size - aliveBefore,
+      imp: imp?.state,
+      lease: lease?.state,
+      ruleset: await ctx.readRuleset('second'),
+      holders: await readArtifactHolders(ctx.db, template.artifact.id),
+    }).toStrictEqual({
+      outcome: 'failed',
+      bootsAfter: 0,
+      aliveAfter: -1,
+      imp: 'error',
+      lease: 'claiming',
+      ruleset: 'claiming',
+      holders: [],
+    });
+  },
+);
+
+test.each([
+  { name: 'the run fails', skip: 0, error: /did not close: cannot load the closed ruleset/u },
+  { name: 'the claim commit fails', skip: 1, error: /^cannot load the closed ruleset/u },
+])(
+  'it fails the start with the close error and lets the template go when $name and the lease will not close',
+  async (row) => {
+    const failure = buildTransactionFailure();
+
+    const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+    await ctx.prepareShape();
+
+    const [template] = await readBootTemplates(ctx.db);
+
+    invariant(template, 'the shape has no template');
+
+    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.stop({ name: 'second' });
+
+    const hold = ctx.fake.holdCall('waitForGuest', 'before');
+    const starting = ctx.client.imps.start({ name: 'second' });
+
+    await hold.reached;
+
+    // the first transaction reads whether a cancel is pending, and the claim step's commit is next
+    failure.arm(row.skip);
+
+    ctx.closedRulesetFailure.isArmed = true;
+
+    hold.release();
+
+    const outcome = await waitForOutcome(starting, 5000);
+    const imp = await readImpByName(ctx.db, 'second');
+    const lease = await ctx.readLease('second');
+
+    expect({
+      outcome,
+      imp: imp?.state,
+      error: imp?.error,
+      lease: lease?.state,
+      ruleset: await ctx.readRuleset('second'),
+      holders: await readArtifactHolders(ctx.db, template.artifact.id),
+    }).toStrictEqual({
+      outcome: 'failed',
+      imp: 'error',
+      error: expect.stringMatching(row.error),
+      lease: 'claiming',
+      ruleset: 'open',
+      holders: [],
+    });
+  },
+);
+
+test('it keeps the close error of the lease when the first stop of the VM fails and the retry succeeds', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+  await ctx.prepareShape();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+
+  const hold = ctx.fake.holdCall('waitForGuest', 'before');
+  const starting = ctx.client.imps.start({ name: 'second' });
+
+  await hold.reached;
+
+  const aliveBefore = ctx.fake.alive.size;
+
+  failure.arm();
+
+  ctx.closedRulesetFailure.isArmed = true;
+
+  ctx.fake.queue('stop', 'fail');
+  hold.release();
+
+  const outcome = await waitForOutcome(starting, 5000);
+  const imp = await readImpByName(ctx.db, 'second');
+
+  expect({
+    outcome,
+    imp: imp?.state,
+    error: imp?.error,
+    aliveAfter: ctx.fake.alive.size - aliveBefore,
+  }).toStrictEqual({
+    outcome: 'failed',
+    imp: 'error',
+    error: expect.stringMatching(/did not close: cannot load the closed ruleset/u),
+    aliveAfter: -1,
+  });
+});
+
+test.each([
+  { name: 'the run fails', skip: 0 },
+  { name: 'the claim commit fails', skip: 1 },
+])(
+  'it loads the closed ruleset at the next start of an imp whose failed template restore could not close its lease when $name',
+  async (row) => {
+    const failure = buildTransactionFailure();
+
+    const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+    await ctx.prepareShape();
+    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.stop({ name: 'second' });
+
+    const failedHold = ctx.fake.holdCall('waitForGuest', 'before');
+    const failing = ctx.client.imps.start({ name: 'second' });
+
+    await failedHold.reached;
+
+    // the first transaction reads whether a cancel is pending, and the claim step's commit is next
+    failure.arm(row.skip);
+
+    ctx.closedRulesetFailure.isArmed = true;
+
+    failedHold.release();
+
+    await Promise.allSettled([failing]);
+
+    const hold = ctx.fake.holdCall('claimParkedGuest', 'before');
+    const starting = ctx.client.imps.start({ name: 'second' });
+
+    await hold.reached;
+
+    const rulesetAtClaim = await ctx.readRuleset('second');
+
+    hold.release();
+
+    await starting;
+
+    const imp = await readImpByName(ctx.db, 'second');
+
+    expect({
+      rulesetAtClaim,
+      imp: imp?.state,
+      ruleset: await ctx.readRuleset('second'),
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ rulesetAtClaim: 'claiming', imp: 'running', ruleset: 'open', broken: [] });
+  },
+);
+
+test('it shuts the lease that a template restore opened, and stops the VM, when impd restarts before the claim step commits', async () => {
+  const ctx = await setupTest();
+
+  await ctx.prepareShape();
+
+  const hold = ctx.fake.holdCall('waitForGuest', 'before');
+
+  void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+
+  await hold.reached;
+
+  const leaseAtCut = await ctx.readLease('second');
+
+  const atCut = { lease: leaseAtCut?.state, ruleset: await ctx.readRuleset('second') };
+
+  await ctx.restartImpd();
+
+  hold.release();
+
+  await ctx.imps.waitForLifecycle();
+
+  const [restore] = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+  const imp = await readImpByName(ctx.db, 'second');
+  const lease = await ctx.readLease('second');
+
+  expect({
+    atCut,
+    operation: restore?.state,
+    vm: ctx.fake.findPid(WakeParamsSchema.parse(restore?.params).vmId),
+    imp: imp?.state,
+    lease: lease?.state,
+    ruleset: await ctx.readRuleset('second'),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    atCut: { lease: 'open', ruleset: 'open' },
+    operation: 'failed',
+    vm: null,
+    imp: 'error',
+    lease: 'claiming',
+    ruleset: 'claiming',
+    broken: [],
+  });
+});
+
+// A sleeping imp whose memory no longer fits the host gives the wake up before any load, so the
+// row stays `sleeping` while a template restore boots it. The restore's last write is the operation
+// that ends, and impd dies there, before the boot record of the imp commits.
+test('it stops the VM that a wake fallback restored, and stops the still-sleeping imp for a wake_fallback boot, when impd restarts before the boot record commits', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  const sleepOnIncompatibleMemory = async (ctx: Awaited<ReturnType<typeof setupTest>>) => {
+    await ctx.prepareShape();
+    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.sleep({ name: 'second' });
+
+    const imp = await readImpByName(ctx.db, 'second');
+
+    invariant(imp);
+
+    const meta = await readSleepMeta(ctx.db, imp.id);
+
+    invariant(meta);
+
+    await seedSleepMeta(ctx.db, imp.id, { ...meta, snapshotVersion: '0.0.1' });
+
+    return imp.id;
+  };
+
+  const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+  await sleepOnIncompatibleMemory(baselineCtx);
+
+  await baselineCtx.client.imps.wake({ name: 'second' });
+
+  const killer = buildOperationKiller({
+    stopAt: baseline.countWrites(),
+    moment: 'after-commit',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+  const impId = await sleepOnIncompatibleMemory(ctx);
+
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'second' })]);
+
+  await killer.stopped;
+
+  const restores = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+
+  const restore = restores.at(-1);
+  const restoredVm = WakeParamsSchema.parse(restore?.params).vmId;
+
+  const impAtCut = await readImpByName(ctx.db, 'second');
+
+  const atCut = {
+    operation: restore?.state,
+    isVmAlive: ctx.fake.findPid(restoredVm) !== null,
+    imp: impAtCut?.state,
+  };
+
+  await ctx.restartImpd();
+  await ctx.imps.waitForLifecycle();
+
+  const impAfter = await readImpByName(ctx.db, 'second');
+
+  expect({
+    atCut,
+    isVmAlive: ctx.fake.findPid(restoredVm) !== null,
+    imp: { state: impAfter?.state, next_boot_cause: await readNextBootCause(ctx.db, impId) },
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    atCut: { operation: 'succeeded', isVmAlive: true, imp: 'sleeping' },
+    isVmAlive: false,
+    imp: { state: 'stopped', next_boot_cause: 'wake_fallback' },
+    broken: [],
+  });
+});
+
+test('it loads the closed ruleset again for a stopped imp whose lease a failed close left claiming', async () => {
+  const ctx = await setupTest();
+
+  await ctx.prepareShape();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+
+  const open = await ctx.readLease('second');
+
+  invariant(open?.attachment.kind === 'netns');
+
+  // a close that wrote its row and failed before it loaded the closed table
+  await ctx.imps.guestNetwork.closeLease(open);
+
+  ctx.netnsRulesets.set(open.attachment.netns, 'open');
+
+  const hold = ctx.fake.holdCall('claimParkedGuest', 'before');
+  const starting = ctx.client.imps.start({ name: 'second' });
+
+  await hold.reached;
+
+  const rulesetAtClaim = await ctx.readRuleset('second');
+
+  hold.release();
+
+  await starting;
+
+  expect({
+    rulesetAtClaim,
+    ruleset: await ctx.readRuleset('second'),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({ rulesetAtClaim: 'claiming', ruleset: 'open', broken: [] });
 });

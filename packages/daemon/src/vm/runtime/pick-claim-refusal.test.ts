@@ -4,6 +4,7 @@ import { pickClaimRefusal } from './pick-claim-refusal';
 function setupTest() {
   return {
     claim: {
+      kind: 'reidentify' as const,
       claimId: 'claim-1',
       hostname: 'forked',
       machineId: 'ab'.repeat(16),
