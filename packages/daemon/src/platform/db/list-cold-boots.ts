@@ -82,6 +82,19 @@ export async function removeNextBootCause(db: ImpDatabase, impId: string): Promi
   await db.updateTable('imps').set({ next_boot_cause: null }).where('id', '=', impId).execute();
 }
 
+export async function readNextBootCause(
+  db: ImpDatabase,
+  impId: string,
+): Promise<ColdBootCause | null> {
+  const row = await db
+    .selectFrom('imps')
+    .select('next_boot_cause')
+    .where('id', '=', impId)
+    .executeTakeFirst();
+
+  return row?.next_boot_cause ?? null;
+}
+
 export async function listColdBoots(db: ImpDatabase, impId: string): Promise<ColdBoot[]> {
   const rows = await db
     .selectFrom('imp_cold_boots')

@@ -8,6 +8,7 @@ import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { readNextBootCause } from '../../platform/db/list-cold-boots';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
@@ -1714,16 +1715,12 @@ test('it stops the VM that a wake fallback restored, and stops the still-sleepin
   await ctx.restartImpd();
   await ctx.imps.waitForLifecycle();
 
-  const imp = await ctx.db
-    .selectFrom('imps')
-    .select(['state', 'next_boot_cause'])
-    .where('id', '=', impId)
-    .executeTakeFirst();
+  const impAfter = await readImpByName(ctx.db, 'second');
 
   expect({
     atCut,
     isVmAlive: ctx.fake.findPid(restoredVm) !== null,
-    imp,
+    imp: { state: impAfter?.state, next_boot_cause: await readNextBootCause(ctx.db, impId) },
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
     atCut: { operation: 'succeeded', isVmAlive: true, imp: 'sleeping' },
