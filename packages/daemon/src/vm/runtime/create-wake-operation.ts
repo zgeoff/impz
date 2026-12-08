@@ -8,7 +8,6 @@ import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { writeUnknownBootRow } from '../../platform/db/list-cold-boots';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { isAgentError } from '../agent-client/is-agent-error';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
@@ -28,6 +27,7 @@ import { pickCommittingStep } from './pick-committing-step';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
 import { requireWakeMemory } from './require-wake-memory';
+import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
 import { toWakePlacement } from './to-wake-placement';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
@@ -35,6 +35,7 @@ import type { VmSteps } from './vm-steps';
 import { CLAIM_WAKE_KIND, SeenGuestSchema, WAKE_KIND, WakeParamsSchema } from './wake-params';
 import type { WakeParams } from './wake-params';
 import { writeWakeRunning } from './write-wake-running';
+import { WrongGuestError } from './wrong-guest-error';
 
 export interface WakeOperationDeps {
   readonly steps: VmSteps;
@@ -67,11 +68,6 @@ type WakeStep = StepDefinition<WakeParams, ImpTransaction>;
 
 // the agent asks for at least 32 bytes of seed
 const CLAIM_SEED_BYTES = 64;
-
-// the agent of a woken guest that is not the one of the sleep memory
-export class WrongGuestError extends Error {
-  override name = 'WrongGuestError';
-}
 
 interface WakeRun {
   readonly timings: Readonly<Record<string, number>>;
@@ -554,14 +550,23 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           },
         };
       }),
+
+    // a guest never runs on an open ruleset that this undo could not close: a failure stops the
+    // VM first, which the launch step's undo, behind this one, would only reach on a retry
     undo: async (ctx) => {
       const params = ctx.params;
       const by = params.leaseId === null ? { slot: params.slot } : { leaseId: params.leaseId };
 
-      const lease = await deps.readLease(by);
+      const stopAndRethrow = async (error: unknown): Promise<never> => {
+        await stopGroup(buildFirecrackerHandle(params.vmId), ctx.operationId);
+
+        throw error;
+      };
+
+      const lease = await deps.readLease(by).catch(stopAndRethrow);
 
       if (lease?.impId === params.impId) {
-        await deps.closeLease(lease);
+        await deps.closeLease(lease).catch(stopAndRethrow);
       }
     },
   };
@@ -603,16 +608,4 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       cgroups.delete(operationId);
     },
   };
-}
-
-// An agent that answers `reidentify` with an unknown op is one that cannot take a new identity,
-// which makes the memory another guest's.
-function rethrowOutdatedAgentAsWrongGuest(error: unknown): never {
-  const cause = error instanceof Error ? error.cause : undefined;
-
-  if (isAgentError(cause, 'AGENT_OUTDATED')) {
-    throw new WrongGuestError(cause.message, { cause });
-  }
-
-  throw error;
 }

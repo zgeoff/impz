@@ -9,8 +9,9 @@ interface OperationSeed {
   readonly targetId: string | null;
 
   // queued: not started; undoing: its step failed and its undo keeps failing, so it stays open;
-  // ended: its step failed and the operation ended failed at nowMs
-  readonly state: 'queued' | 'undoing' | 'ended';
+  // ended: its step failed and the operation ended failed at nowMs; answered: its claimGuest step
+  // committed, and a step after it fails and keeps failing its undo, so the operation stays open
+  readonly state: 'queued' | 'undoing' | 'ended' | 'answered';
   readonly nowMs: number;
 }
 
@@ -24,10 +25,17 @@ export async function seedOperation(
     kind: seed.kind,
     parseParams: () => structuredClone(seed.params),
     steps: {
+      ...(seed.state === 'answered' && {
+        claimGuest: {
+          onRestart: 'fail',
+          run: () => Promise.resolve({ result: {} }),
+          undo: () => Promise.resolve(),
+        },
+      }),
       run: {
         onRestart: 'fail',
         run: async (ctx) => {
-          if (seed.state === 'undoing') {
+          if (seed.state === 'undoing' || seed.state === 'answered') {
             await ctx.writeUndo({});
           }
 

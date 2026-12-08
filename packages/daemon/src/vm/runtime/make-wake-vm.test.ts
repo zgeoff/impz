@@ -394,6 +394,42 @@ test('#wakeVm of a claim shuts the lease again, and leaves the imp asleep, when 
   });
 });
 
+test('#wakeVm of a claim stops the VM when the commit of the imp fails after the lease opened and shutting the lease fails too', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.sleepDev();
+
+  const request = await ctx.readClaimWake();
+
+  await request.setUpLease();
+
+  const hold = ctx.fake.holdCall('reidentifyGuest', 'after');
+  const waking = ctx.vms.wakeVm(request);
+
+  await hold.reached;
+
+  await updateImpState(ctx.db, request.impId, {
+    reason: 'stopped',
+    state: 'stopped',
+  });
+
+  ctx.db.sqlite.run(
+    `CREATE TRIGGER refuse_close BEFORE UPDATE ON slot_leases
+     WHEN NEW.state = 'claiming' BEGIN SELECT RAISE(ABORT, 'the row write failed'); END`,
+  );
+
+  hold.release();
+
+  const [woken] = await Promise.allSettled([waking]);
+
+  expect({ woken: woken.status, vms: ctx.fake.alive.size }).toStrictEqual({
+    woken: 'rejected',
+    vms: 0,
+  });
+});
+
 test.each([
   {
     name: 'a claim with an open lease',
@@ -612,12 +648,23 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
     claim: { ...ctx.claim, claimId: 'claim-stored' },
   });
 
-  await ctx.restartImpd();
+  // the replay stops at its claim, so what the start left shows before the claim opens the lease
+  const hold = ctx.fake.holdCall('reidentifyGuest', 'before');
+  const restarting = ctx.restartImpd();
+
+  await hold.reached;
+
+  const rulesetAtReplay = ctx.netnsRulesets.get(lease.attachment.netns);
+
+  hold.release();
+
+  await restarting;
 
   const [recovered] = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
   const opened = await ctx.readLease();
 
   expect({
+    rulesetAtReplay,
     operation: recovered?.state,
     lease: opened?.state,
     ruleset: ctx.netnsRulesets.get(lease.attachment.netns),
@@ -625,6 +672,7 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
     claims: ctx.fake.reidentifies.map((sent) => sent.claimId),
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
+    rulesetAtReplay: 'claiming',
     operation: 'succeeded',
     lease: 'open',
     ruleset: 'open',
@@ -675,22 +723,31 @@ test.each(
 
     await killer.stopped;
 
+    // what the dead impd left: a lease that is open is one for a claim that the agent answered
+    const leaseAtCut = await ctx.readLease();
+
+    const identityRunsAtCut = [...ctx.fake.identityRuns];
+
     await ctx.restartImpd();
 
     const [claimWake] = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
     const lease = await ctx.readLease();
+
+    expect([leaseAtCut?.state, identityRunsAtCut]).not.toStrictEqual(['open', []]);
 
     expect({
       operation: claimWake?.state,
       imp: await ctx.readImpState(),
       lease: lease?.state,
       bootIds: await ctx.readBootIds(),
+      identityRuns: ctx.fake.identityRuns,
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
       operation: 'succeeded',
       imp: 'running',
       lease: 'open',
       bootIds: ['00000000-0000-4000-9000-000000000001', expect.any(String)],
+      identityRuns: ['claim-1'],
       broken: [],
     });
   },

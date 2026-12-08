@@ -12,7 +12,6 @@ import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { Group } from './create-group-finder';
-import { WrongGuestError } from './create-wake-operation';
 import type { WakeOperation } from './create-wake-operation';
 import { findSurvivor } from './find-survivor';
 import { LeaseLostError } from './lease-lost-error';
@@ -25,6 +24,7 @@ import type { VmOperations } from './vm-operations';
 import type { RunningVm, VmRuntime } from './vm-runtime';
 import { WakeResultSchema } from './wake-params';
 import type { WakeParams } from './wake-params';
+import { WrongGuestError } from './wrong-guest-error';
 
 interface WakeDeps {
   readonly backend: VmBackend;

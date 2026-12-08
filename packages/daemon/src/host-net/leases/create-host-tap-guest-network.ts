@@ -273,7 +273,7 @@ export function createHostTapGuestNetwork(
 
     // Loads the open table first and writes the row second: a stop between the two leaves a
     // claiming row, and the call again opens it. A row write that fails loads the closed table
-    // again, so the failure leaves no open table behind a claiming row.
+    // again; if that fails too, the error carries both, and closeLease can load it once more.
     openLease: (lease) =>
       slotLocks.runExclusive(String(lease.slot), async () => {
         const current = await readSlotLease(deps.db, { leaseId: lease.leaseId });
@@ -291,13 +291,19 @@ export function createHostTapGuestNetwork(
         if (current.state === 'claiming') {
           await driver.open(opened);
 
-          const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'open').catch(
-            async (error: unknown) => {
-              await driver.open(current);
+          const isHeld = await deps.db
+            .transaction()
+            .execute((trx) => writeLeaseState(trx, lease.leaseId, 'open'))
+            .catch(async (error: unknown) => {
+              await driver.open(current).catch((rollbackError: unknown) => {
+                throw new AggregateError(
+                  [error, rollbackError],
+                  `the lease of slot ${String(lease.slot)} stays open: its row write failed, and so did loading the closed table`,
+                );
+              });
 
               throw error;
-            },
-          );
+            });
 
           if (!isHeld) {
             throw new Error(`the lease of slot ${String(lease.slot)} is gone`);
@@ -322,7 +328,9 @@ export function createHostTapGuestNetwork(
         openLeases.delete(current.leaseId);
 
         if (current.state === 'open') {
-          await writeLeaseState(deps.db, lease.leaseId, 'claiming');
+          await deps.db
+            .transaction()
+            .execute((trx) => writeLeaseState(trx, lease.leaseId, 'claiming'));
         }
 
         await driver.open({ ...current, state: 'claiming' });

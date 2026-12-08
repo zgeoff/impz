@@ -228,3 +228,40 @@ test.each([
     ]);
   },
 );
+
+test('#readBrokenInvariants accepts an open lease whose claim wake committed its claim step and has yet to end', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack);
+
+  await harness.createTestImage('ubuntu');
+
+  const created = await harness.imps.createImp({ name: 'dev' });
+  const lease = await harness.imps.guestNetwork.readImpLease(created.id);
+
+  invariant(lease);
+
+  await seedOperation(harness.db, {
+    kind: CLAIM_WAKE_KIND,
+    params: buildMockWakeParams({
+      impId: created.id,
+      slot: lease.slot,
+      leaseId: lease.leaseId,
+      claim: {
+        claimId: 'claim-1',
+        hostname: 'dev',
+        machineId: 'a'.repeat(32),
+        isHostKeyReset: false,
+      },
+    }),
+    targetId: created.id,
+    state: 'answered',
+    nowMs: harness.now(),
+  });
+
+  const broken = await readBrokenInvariants(harness, true);
+
+  expect(broken).toStrictEqual([]);
+});

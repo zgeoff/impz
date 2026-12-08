@@ -146,15 +146,19 @@ export async function readBrokenInvariants(
     }
   }
 
-  // a lease opens only for a claim that finished: one that is queued, running, undoing, failed or
-  // cancelled has no answer that the host took
+  // a lease opens only for a claim whose answer the host took: one that is queued, failed,
+  // cancelled, or undoing or running before its claim step committed has none
   const claims = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
 
   for (const claim of claims) {
     const params = WakeParamsSchema.parse(claim.params);
     const lease = leases.find((held) => held.leaseId === params.leaseId);
 
-    if (lease?.state === 'open' && claim.state !== 'succeeded') {
+    const isAnswered = claim.steps.some(
+      (step) => step.name === 'claimGuest' && step.state === 'succeeded',
+    );
+
+    if (lease?.state === 'open' && claim.state !== 'succeeded' && !isAnswered) {
       broken.push(
         `imp ${params.impId}: lease ${lease.leaseId} is open, and the claim wake that wanted it is ${claim.state}`,
       );
