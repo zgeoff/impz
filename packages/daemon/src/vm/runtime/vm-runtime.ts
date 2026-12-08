@@ -139,7 +139,7 @@ export interface MemoryHotplug {
 
 // What a memory fork of a running guest is given. The runtime mints what only the fork's guest
 // holds, such as its machine ID.
-export interface ForkPlan extends VmPlacement {
+interface ForkPlan extends VmPlacement {
   // the imp that the fork makes, a row that is `creating` with a lock the caller holds, and its jail
   // user's gid
   readonly forkId: string;
@@ -156,7 +156,7 @@ export interface ForkPlan extends VmPlacement {
 
 // Forks a running guest's memory and disk into a new imp that sleeps with them. The source pauses
 // for the copy and runs again. Null when the host cannot fork memory.
-export interface MemoryForks {
+interface MemoryForks {
   readonly forkVm: (handle: VmHandle, plan: ForkPlan) => Promise<Readonly<Record<string, number>>>;
 }
 

@@ -22,8 +22,7 @@ import { readSleepRamMib } from './read-sleep-ram-mib';
 import { requireFeature } from './require-feature';
 
 const SERVICES_FOR_FORK_MS = 1000;
-
-export const MEMORY_FORK_TRIGGER = 'memory fork';
+const MEMORY_FORK_TRIGGER = 'memory fork';
 
 export interface MemoryFork {
   // refuses a fork that cannot run, before anything changes; the source's lock is held
