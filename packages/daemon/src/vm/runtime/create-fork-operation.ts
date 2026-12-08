@@ -3,12 +3,14 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import * as z from 'zod';
+import { removeMemoryForkPending } from '../../platform/db/list-imps';
 import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import { createMarks } from '../backends/firecracker/setup-vm';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { SnapshotMetaSchema } from '../sleep/snapshot-meta';
 import type { ArtifactService } from '../storage/artifacts/types';
@@ -18,6 +20,7 @@ import { buildSleepStageKey } from '../storage/build-sleep-stage-key';
 import type { StorageBackend } from '../storage/storage-backend';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { baseLostFile } from './base-lost-file';
+import { findSurvivor } from './find-survivor';
 import { FORK_KIND, ForkParamsSchema } from './fork-params';
 import type { ForkParams } from './fork-params';
 import { snapshotTypeFile } from './snapshot-type-file';
@@ -49,6 +52,9 @@ interface ForkOperation {
   // the error that a step threw, which only this process knows
   readonly findFailure: (operationId: string) => Error | undefined;
 
+  // the VM that would not resume and would not stop, whichever way the operation ended
+  readonly findSurvivor: (operationId: string) => VmSurvivedError | undefined;
+
   // the source of a live fork holds its admission and its cgroup, so the undo of the pause resumes
   // the VM without asking admission again
   readonly markLive: (impId: string, cgroup: ImpCgroup | null) => void;
@@ -64,6 +70,7 @@ const OomRecordSchema = z.object({ oomKills: z.number() });
 export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOperation {
   const timers = new Map<string, ReturnType<typeof createMarks>>();
   const failures = new Map<string, Error>();
+  const survivors = new Map<string, VmSurvivedError>();
   const cgroups = new Map<string, ImpCgroup | null>();
   const live = new Map<string, ImpCgroup | null>();
 
@@ -151,18 +158,18 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
     return buildSnapshotPaths(stage);
   };
 
-  // Resumes the source, asking admission first unless this process holds it. A refusal or a failed
-  // resume leaves the VM paused, for the startup reconcile to resume.
-  const resumeSource = async (params: ForkParams): Promise<boolean> => {
+  // Resumes the source, asking admission first unless this process holds it. A refusal leaves the
+  // VM paused, for the startup reconcile to resume; a resume that Firecracker refuses is a failure.
+  const resumeSource = async (params: ForkParams): Promise<'resumed' | 'paused' | 'failed'> => {
     const handle = buildFirecrackerHandle(params.vmId);
 
     if ((await deps.steps.inspect(handle)) === 'gone') {
-      return false;
+      return 'paused';
     }
 
     // an imp that is not running keeps its VM paused, so no guest writes its disk
     if (!(await deps.wake.probeRunningVm(params.impId, params.vmId))) {
-      return false;
+      return 'paused';
     }
 
     if (!live.has(params.impId)) {
@@ -175,7 +182,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
             error: getErrorMessage(error),
           });
 
-        return false;
+        return 'paused';
       }
     }
 
@@ -184,14 +191,37 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: params.impId })
-        .warning('could not resume its paused VM: {error}; it stays paused', {
-          error: getErrorMessage(error),
-        });
+        .warning('could not resume its paused VM: {error}', { error: getErrorMessage(error) });
 
-      return false;
+      return 'failed';
     }
 
-    return true;
+    return 'resumed';
+  };
+
+  // a VM that neither resumes nor stops is a survivor, and its imp's row names it
+  const stopVm = async (operationId: string, params: ForkParams): Promise<void> => {
+    const handle = buildFirecrackerHandle(params.vmId);
+
+    try {
+      await deps.steps.stop(handle, { isGraceful: false });
+
+      // a retry that stops the VM ends the survivor that an earlier stop left
+      survivors.delete(operationId);
+    } catch (error) {
+      const survivor = findSurvivor(error);
+
+      survivors.set(
+        operationId,
+        new VmSurvivedError(
+          survivor?.pid ?? 0,
+          survivor?.message ?? getErrorMessage(error),
+          handle.vmId,
+        ),
+      );
+
+      throw error;
+    }
   };
 
   const definition = defineOperation<ForkParams, ImpTransaction>({
@@ -294,7 +324,12 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
             return {};
           }),
         undo: async (ctx) => {
-          await resumeSource(ctx.params);
+          const outcome = await resumeSource(ctx.params);
+
+          // the resume that failed in its step fails again here: the guest cannot run, so it stops
+          if (outcome === 'failed') {
+            await stopVm(ctx.operationId, ctx.params);
+          }
         },
       },
 
@@ -374,7 +409,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
 
             await ctx.writeUndo({});
 
-            if (!(await resumeSource(params))) {
+            if ((await resumeSource(params)) !== 'resumed') {
               throw new Error(`the source of imp ${params.forkId} did not resume`);
             }
 
@@ -466,6 +501,8 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
                 if (changed === null) {
                   throw new Error(`imp ${params.forkId} changed while its memory was forked`);
                 }
+
+                await removeMemoryForkPending(trx, params.forkId);
               },
             };
           }),
@@ -477,6 +514,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
     definition,
     readTimings: (operationId) => ({ ...timers.get(operationId)?.marks }),
     findFailure: (operationId) => failures.get(operationId),
+    findSurvivor: (operationId) => survivors.get(operationId),
     markLive: (impId, cgroup) => {
       live.set(impId, cgroup);
     },
@@ -486,6 +524,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
     removeRecords: (operationId) => {
       timers.delete(operationId);
       failures.delete(operationId);
+      survivors.delete(operationId);
       cgroups.delete(operationId);
     },
   };

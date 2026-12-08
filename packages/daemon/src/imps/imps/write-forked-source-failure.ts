@@ -1,0 +1,63 @@
+import { getErrorMessage } from '@impz/shared';
+import type { ImpStateChange } from '../../platform/db/update-imp-state';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import { dropSleepMemory } from './drop-sleep-memory';
+import type { ImpContext } from './imp-context';
+import type { LockedImp } from './imp-lock';
+
+interface FailureParts {
+  readonly context: ImpContext;
+  readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
+}
+
+// What a failed memory fork leaves of its source's row. A source that resumed keeps running. One
+// that would neither resume nor stop may hold the disk, so its row goes to error with the VM. One
+// whose VM the fork's undo stopped is a stopped imp.
+export async function writeForkedSourceFailure(
+  parts: Readonly<FailureParts>,
+  source: LockedImp,
+  handle: VmHandle,
+  error: unknown,
+): Promise<void> {
+  const context = parts.context;
+
+  if (error instanceof VmSurvivedError) {
+    const message = error.message.split('\n')[0] ?? '';
+
+    getImpdLogger('imps')
+      .with({ imp: source.name })
+      .warning('could not stop the VM after a failed fork: {message}', { message });
+
+    await parts.updateState(source, {
+      reason: 'failed',
+      state: 'error',
+      vmId: error.vmId,
+      error: `could not stop: ${message}`,
+    });
+
+    return;
+  }
+
+  const isAlive = await context.vms.probeVm(handle);
+
+  if (isAlive) {
+    return;
+  }
+
+  getImpdLogger('imps')
+    .with({ imp: source.name })
+    .warning('its VM stopped after a failed fork: {error}', { error: getErrorMessage(error) });
+
+  await dropSleepMemory(context, source.id);
+
+  context.admission.release(source.id);
+
+  await parts.updateState(source, {
+    reason: 'stopped',
+    detail: { trigger: 'memory fork' },
+    state: 'stopped',
+    vmId: null,
+  });
+}

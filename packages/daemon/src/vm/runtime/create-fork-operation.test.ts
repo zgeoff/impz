@@ -107,7 +107,7 @@ test('it runs every step of a fork and leaves no holder and an unpaused source',
 
 test.each(
   (['before-commit', 'after-commit'] as const).flatMap((moment) =>
-    Array.from({ length: 16 }, (_, index) => ({ moment, stop: index + 1 })),
+    Array.from({ length: 15 }, (_, index) => ({ moment, stop: index + 1 })),
   ),
 )(
   'it leaves a fork that impd dies in at write $stop $moment whole or removed, with the source running',
@@ -141,7 +141,11 @@ test.each(
 
     const forking = Promise.allSettled([ctx.forkDev()]);
 
-    await Promise.race([killer.stopped, forking]);
+    const ended = await Promise.race([
+      killer.stopped.then(() => 'cut' as const),
+      forking.then(() => 'finished' as const),
+    ]);
+
     await ctx.restartImpd();
 
     const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
@@ -151,29 +155,34 @@ test.each(
       (step) => step.name === 'writeMemory' && step.state !== 'queued',
     );
 
-    expect(forkWrites).toBeGreaterThan(0);
-
-    // a death before the operation is queued leaves the creating row, which the restart ends as an
-    // error: no fork made it
-    const expectedCopy =
-      operation === undefined ? 'error' : expect.stringMatching(/^(?:none|sleeping)$/u);
-
     const sourceAfter = await ctx.readSource();
+    const hasMarker = await ctx.readMarker(source.id);
 
     expect({
+      forkWrites,
+      ended,
       source: sourceAfter.state,
       vm: await ctx.readSourceVmState(),
       isGrouped: ctx.cgroups.readGroup(source.id) !== null,
+
+      // a restart leaves the fork whole, or no row of it, even when impd died before the operation
+      // was queued
       copy: copy?.state ?? 'none',
-      hasMarker: await ctx.readMarker(source.id),
+
+      // the marker comes before the transaction that starts the write, which a death can roll back
+      isMarkerLost: hasWriteBegun === true && !hasMarker,
+      isMarkerUnexplained: hasMarker && hasWriteBegun !== true && row.moment === 'after-commit',
       holders: await ctx.readOperationHolders(),
       broken: await readBrokenInvariants(ctx, true),
     }).toStrictEqual({
+      forkWrites: 15,
+      ended: 'cut',
       source: 'running',
       vm: 'Running',
       isGrouped: true,
-      copy: expectedCopy,
-      hasMarker: hasWriteBegun === true,
+      copy: expect.stringMatching(/^(?:none|sleeping)$/u),
+      isMarkerLost: false,
+      isMarkerUnexplained: false,
       holders: [],
       broken: [],
     });
@@ -222,8 +231,8 @@ test('it leaves the creating row of a fork to its operation on the restart that 
     copy: copy?.state ?? 'none',
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
-    operation: expect.stringMatching(/^(?:succeeded|failed|cancelled)$/u),
-    copy: expect.stringMatching(/^(?:none|sleeping)$/u),
+    operation: 'succeeded',
+    copy: 'sleeping',
     broken: [],
   });
 });

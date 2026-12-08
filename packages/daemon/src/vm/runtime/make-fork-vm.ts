@@ -67,19 +67,34 @@ export function makeForkVm(deps: Readonly<ForkDeps>): NonNullable<VmRuntime['for
       try {
         await deps.operations.run(queued.operationId);
 
-        const settled = await settleFork(
+        return await settleFork(
           { operations: deps.readOperation, fork: deps.fork },
           queued.operationId,
         );
-
-        deps.closeAgentStreams(handle.vmId);
-
-        return settled;
       } finally {
+        // a snapshot that began reset the vsock whether or not the fork went on, and the source
+        // resumes after a failed fork too
+        const isSnapshotBegun = await probeSnapshotBegun(deps.readOperation, queued.operationId);
+
+        if (isSnapshotBegun) {
+          deps.closeAgentStreams(handle.vmId);
+        }
+
         deps.fork.removeRecords(queued.operationId);
       }
     } finally {
       deps.fork.forgetLive(plan.impId);
     }
   };
+}
+
+async function probeSnapshotBegun(
+  operations: Pick<VmOperations, 'readOperation'>,
+  operationId: string,
+): Promise<boolean> {
+  const operation = await operations.readOperation(operationId);
+
+  return (
+    operation?.steps.some((step) => step.name === 'writeMemory' && step.state !== 'queued') === true
+  );
 }

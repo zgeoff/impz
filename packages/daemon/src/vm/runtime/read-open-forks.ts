@@ -1,4 +1,4 @@
-import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
+import { readOpenOperations } from '@impz/durable';
 import type { DurableQueries } from '@impz/durable';
 import { FORK_KIND, ForkParamsSchema } from './fork-params';
 import type { ForkParams } from './fork-params';
@@ -13,22 +13,4 @@ export async function readOpenForks(db: DurableQueries): Promise<readonly ForkPa
 
     return params.success ? [params.data] : [];
   });
-}
-
-// The IDs of the imps that a memory fork made or tried to make, whether its operation is open or
-// has ended.
-export async function readForkedImpIds(db: DurableQueries): Promise<ReadonlySet<string>> {
-  const forks = await readOperationsOfKind(db, FORK_KIND);
-
-  const ids = new Set<string>();
-
-  for (const fork of forks) {
-    const params = ForkParamsSchema.safeParse(fork.params);
-
-    if (params.success) {
-      ids.add(params.data.forkId);
-    }
-  }
-
-  return ids;
 }

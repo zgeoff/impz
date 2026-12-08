@@ -103,8 +103,9 @@ A fork of a running imp with `memory: true` takes a snapshot as a sleep does, bu
 running: impd pauses it, writes the memory into a `sleep` artifact of the new imp, clones its disk,
 and resumes it. The new imp ends the operation `sleeping`, and its first wake is a claim wake that
 gives the guest a new identity ([memory forks](../../design/vm-runtime.md#memory-forks)). The
-snapshot costs the source its vsock connections and the dirty page log, so its next sleep takes a
-full snapshot.
+snapshot costs the source its vsock connections. A source that tracks dirty pages also loses its
+dirty page log, so its next sleep takes a full snapshot. A source on 2 MiB pages tracks none, and
+its next sleep takes a diff.
 
 ### The sleep of a woken VM
 

@@ -13,6 +13,7 @@ import type { Principal } from '../../platform/principal/types';
 import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
 import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
+import type { LockedImp } from './imp-lock';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 import { resolveImpName } from './resolve-imp-name';
 
@@ -34,6 +35,9 @@ interface NewImpInput {
   readonly cpuLimit?: number | null | undefined;
   readonly cpuWeight?: number | undefined;
   readonly isIdentityResetPending?: boolean;
+
+  // set for a memory fork's imp, whose operation turns its `creating` row into a sleeping one
+  readonly memoryFork?: (imp: LockedImp) => Promise<void>;
   readonly isBackedUp?: boolean | undefined;
   readonly networkIds?: readonly string[] | undefined;
   readonly moveState?: 'receiving' | undefined;
@@ -88,6 +92,7 @@ export async function createImpRecord(
         ...(input.labels !== undefined && { labels: input.labels }),
         cpu,
         ...(input.isIdentityResetPending === true && { isIdentityResetPending: true }),
+        ...(input.memoryFork !== undefined && { isMemoryForkPending: true }),
         ...(input.isBackedUp === false && { isBackedUp: false }),
       },
       {

@@ -7,7 +7,8 @@ interface SettleDeps {
   readonly fork: ReturnType<typeof createForkOperation>;
 }
 
-// what the finished fork says: its timings, or the error of the step that ended it
+// what the finished fork says: its timings, the VM that would not stop, or the error of the step that
+// ended it
 export async function settleFork(
   deps: Readonly<SettleDeps>,
   operationId: string,
@@ -18,6 +19,14 @@ export async function settleFork(
 
   if (operation.state === 'succeeded') {
     return deps.fork.readTimings(operationId);
+  }
+
+  // a VM that would not stop keeps its VM ID, whichever way the operation ended, so the imp's row
+  // names it
+  const survivor = deps.fork.findSurvivor(operationId);
+
+  if (survivor !== undefined) {
+    throw survivor;
   }
 
   const message = operation.error?.message ?? `the fork ended ${operation.state}`;

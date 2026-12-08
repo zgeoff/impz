@@ -340,6 +340,18 @@ the source's broker state fails in the fork because its lease differs.
   with the imp's name as the hostname and a new machine ID and host keys. Every later wake is a
   plain wake.
 - A first wake on a host whose jail or namespaces are off boots fresh and never loads the memory.
+  The launch step checks the jail and the namespace again, so a wake that a restart resumed under
+  new settings fails before it loads the memory.
+- The fork reserves disk room for the memory file until the snapshot is written, and the new imp
+  owns the artifact for its disk usage, because it holds the artifact's `sleep` tag.
+- A fork that fails after the snapshot resumes the source and closes its agent connections. A source
+  that Firecracker refuses to resume twice is stopped, and its imp stops, or goes to `error` with
+  the VM's ID when the VM will not die.
+- The claim step of the fork's first wake commits the running row and clears the imp's pending
+  identity reset in one transaction, so a restart after it never resets the identity a second time.
+- The fork's `creating` row carries a memory fork flag until the `commit` step makes it `sleeping`.
+  A restart that finds the flag on a `creating` row with no open fork operation removes the row, its
+  slot and its files, so a death before the operation queued leaves no imp that holds the name.
 - A warm move of a fork whose first wake has not run is refused; `impz move --stop` moves it cold.
 - A wake whose lease is lost after its `resume` started ends the imp `stopped` with the cause
   `wake_fallback`, and drops the memory, because a guest ran from it.

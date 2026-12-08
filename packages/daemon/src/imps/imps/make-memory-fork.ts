@@ -20,6 +20,7 @@ import type { ImpVmOps } from './imp-vm-ops';
 import { readPluggedMib } from './read-plugged-mib';
 import { readSleepRamMib } from './read-sleep-ram-mib';
 import { requireFeature } from './require-feature';
+import { writeForkedSourceFailure } from './write-forked-source-failure';
 
 const SERVICES_FOR_FORK_MS = 1000;
 const MEMORY_FORK_TRIGGER = 'memory fork';
@@ -35,7 +36,7 @@ export interface MemoryFork {
 
 export function makeMemoryFork(
   context: ImpContext,
-  ops: Pick<ImpVmOps, 'withSleepSlot'>,
+  ops: Pick<ImpVmOps, 'withSleepSlot' | 'updateState'>,
 ): MemoryFork {
   const requireForkable = async (source: LockedImp): Promise<SlotLease> => {
     if (source.state !== 'running') {
@@ -65,23 +66,22 @@ export function makeMemoryFork(
         : error;
     }
 
-    const handle = findImpHandle(source);
-
-    if (handle === null) {
-      throw new Error(`imp ${source.name} is running without a VM`);
-    }
-
-    // the memory file is written in full before its holes are dug
-    const memFileMib = source.memoryMib + (await readPluggedMib(context, source, handle));
-
-    await context.diskBudget.requireRoom(memFileMib * 1024 * 1024);
-
     return lease;
   };
 
   return {
     require: async (source) => {
       await requireForkable(source);
+
+      const handle = findImpHandle(source);
+
+      if (handle === null) {
+        throw new Error(`imp ${source.name} is running without a VM`);
+      }
+
+      const pluggedMib = await readPluggedMib(context, source, handle);
+
+      await context.diskBudget.requireRoom(buildMemFileBytes(source, pluggedMib));
     },
     run: async (source, fork) => {
       const lease = await requireForkable(source);
@@ -124,19 +124,34 @@ export function makeMemoryFork(
 
       await writeGuestLink(context.db, fork.id, lease.link);
 
-      await ops.withSleepSlot(() =>
-        forks.forkVm(handle, {
-          ...buildPlacement(source),
-          forkId: fork.id,
-          forkJailUid: fork.jailUid,
-          ...(base !== null && {
-            base: { artifactId: base.artifact.id, storageKey: base.artifact.storageKey },
-          }),
-          ...(pluggedMib > 0 && { pluggedMib }),
-          trigger: MEMORY_FORK_TRIGGER,
-          meta,
-        }),
-      );
+      // the room stays reserved until the fork has written its memory, so a sleep or a second fork
+      // that checks the disk meanwhile counts it
+      try {
+        await context.diskBudget.withRoom(buildMemFileBytes(source, pluggedMib), () =>
+          ops.withSleepSlot(() =>
+            forks.forkVm(handle, {
+              ...buildPlacement(source),
+              forkId: fork.id,
+              forkJailUid: fork.jailUid,
+              ...(base !== null && {
+                base: { artifactId: base.artifact.id, storageKey: base.artifact.storageKey },
+              }),
+              ...(pluggedMib > 0 && { pluggedMib }),
+              trigger: MEMORY_FORK_TRIGGER,
+              meta,
+            }),
+          ),
+        );
+      } catch (error) {
+        await writeForkedSourceFailure(
+          { context, updateState: ops.updateState },
+          source,
+          handle,
+          error,
+        );
+
+        throw error;
+      }
 
       // the snapshot reset the source's vsock connections
       context.inners.forget(source.id);
@@ -157,4 +172,11 @@ function isForkableLease(lease: Readonly<SlotLease> | null): lease is SlotLease 
     isDeepStrictEqual(link, GUEST_LINK) ||
     isDeepStrictEqual(link, { ...GUEST_LINK, ip6: null, gateway6: null })
   );
+}
+
+const MIB = 1024 * 1024;
+
+// the memory file is written in full before its holes are dug
+function buildMemFileBytes(source: Pick<LockedImp, 'memoryMib'>, pluggedMib: number): number {
+  return (source.memoryMib + pluggedMib) * MIB;
 }

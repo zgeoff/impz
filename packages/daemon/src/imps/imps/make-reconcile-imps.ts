@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -8,7 +8,7 @@ import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { readBootedVmIds } from '../../vm/runtime/read-booted-vm-ids';
 import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
-import { readForkedImpIds, readOpenForks } from '../../vm/runtime/read-open-forks';
+import { readOpenForks } from '../../vm/runtime/read-open-forks';
 import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
@@ -114,7 +114,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
 
-    const forkedImpIds = await readForkedImpIds(context.db);
+    const pendingForkIds = await readMemoryForkPendingIds(context.db);
 
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
@@ -197,8 +197,9 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            // a fork that ended with no memory for its imp leaves nothing of it
-            if (forkedImpIds.has(imp.id)) {
+            // a fork that ended, or died before its operation queued, with no memory for its imp
+            // leaves nothing of it
+            if (pendingForkIds.has(imp.id)) {
               await removeFailedFork(context, imp);
 
               return;

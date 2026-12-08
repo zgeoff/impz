@@ -1,12 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import {
-  readImpById,
-  removeIdentityReset,
-  removeTrustPending,
-  updateImpActivity,
-} from '../../platform/db/list-imps';
+import { readImpById, removeTrustPending, updateImpActivity } from '../../platform/db/list-imps';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -242,11 +237,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
     if (hugePages === 'None') {
       writeHostPagesIdentity(imp, paths);
-    }
-
-    // the claim gave the guest the new identity that its image's first boot would have
-    if (claim !== null) {
-      await removeIdentityReset(context.db, imp.id);
     }
 
     await startCounting(context, imp, woken.handle);
