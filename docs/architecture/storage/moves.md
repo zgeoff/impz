@@ -80,8 +80,15 @@ The ticket's phase moves only on what the sender does:
   same transaction as that read's row.
 - **fetched to accepted:** an `accept`, in the transaction that writes the outcome `moved` and marks
   the imp `moved`.
-- **accepted to committed:** a second write, as the `accept` builds its answer. A restart between
-  the two writes leaves `accepted`, and the next `ask` answers `moved` and writes the second.
+- **accepted to committed:** a second write, as the `accept` builds its answer. A restart or the
+  ticket's expiry between the two writes leaves `accepted`, and the next `ask` answers `moved` and
+  writes the second.
+
+No write lands on a ticket past `expires_at`, except the writes of `ask` and `done`, and an
+`aborted` from the expiry or from an `abort` through the API. Each bounded write checks `expires_at`
+in its own statement, so time can't pass between the check and the write. When an `accept` or an
+`abort` can't write its outcome, or an `accept` can't write `fetched`, the call rolls back its
+transaction and answers `410`. A read that ends after the expiry writes no row.
 
 `move_send_outcomes` holds one outcome per ticket, written with an insert that does nothing on
 conflict and then read back in the same transaction. The first writer wins, and each call answers

@@ -65,7 +65,7 @@ interface MovePeerHandlerDeps {
   // the receiver's calls on the ticket that this host holds as the sender
   readonly sends: Pick<
     SendCalls,
-    'requireTicket' | 'writeFetched' | 'accept' | 'abort' | 'ask' | 'done'
+    'requireTicket' | 'readFetched' | 'accept' | 'abort' | 'ask' | 'done'
   >;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly signer: PeerSigner;
@@ -316,12 +316,9 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         throw new MoveRequestError('BAD_REQUEST', `a ${call} has no body`);
       }
 
-      // the accept settles the fetch, so an expired ticket is refused before that write
-      if (call === 'accept' && deps.now() >= checked.row.expires_at) {
-        throw new MoveRequestError('GONE', describeExpiry(call));
-      }
-
-      const current = call === 'accept' ? await deps.sends.writeFetched(checked) : checked;
+      // every check runs before the call's first write, and each write that the expiry bounds
+      // checks it again in its own statement, so no refusal follows a write
+      const current = call === 'accept' ? await deps.sends.readFetched(checked) : checked;
 
       requireMoveAllowed(
         call,

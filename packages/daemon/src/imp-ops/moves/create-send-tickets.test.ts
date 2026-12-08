@@ -26,6 +26,7 @@ async function setupTest() {
     readImp: () => readImpById(peer.source.db, peer.impId),
     readSets: () => runSql(peer.source.db, 'SELECT name FROM set_indexes'),
     readOutcomes: () => runSql(peer.source.db, 'SELECT outcome FROM move_send_outcomes'),
+    readReads: () => runSql(peer.source.db, 'SELECT digest FROM move_send_reads ORDER BY digest'),
 
     // makes the write that the name gives fail, as a kill at that write would
     kill: (at: 'committed' | 'imp-removal' | 'done-mark') =>
@@ -158,7 +159,7 @@ test.each([
 
     const ticket = await ctx.readTicket();
 
-    invariant(ticket !== null, 'the ticket exists');
+    invariant(ticket !== undefined, 'the ticket exists');
 
     const progress = await readSendProgress(ctx.peer.source.db, ticket);
 
@@ -389,4 +390,132 @@ test('it answers an accept with moved when the tailnet name stays', async () => 
   const accepted = await peer.post('accept');
 
   expect(accepted).toStrictEqual({ status: 200, body: { outcome: 'moved', phase: 'committed' } });
+});
+
+test('it refuses with GONE an accept whose ticket expires before it settles the fetch, and writes no phase', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+
+  const checked = await ctx.requireChecked();
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000);
+
+  const accepting = ctx.peer.tickets.calls.accept(checked);
+
+  expect(accepting).rejects.toMatchObject({ code: 'GONE' });
+
+  await Promise.allSettled([accepting]);
+
+  const ticket = await ctx.readTicket();
+
+  expect({ phase: ticket?.phase, outcome: ticket?.outcome }).toStrictEqual({
+    phase: 'open',
+    outcome: null,
+  });
+});
+
+test('it refuses with GONE an accept whose fetched ticket expires before the outcome, and writes no outcome', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000);
+
+  const accepting = ctx.peer.tickets.calls.accept(checked);
+
+  expect(accepting).rejects.toMatchObject({ code: 'GONE' });
+
+  await Promise.allSettled([accepting]);
+
+  const ticket = await ctx.readTicket();
+  const imp = await ctx.readImp();
+
+  expect({
+    phase: ticket?.phase,
+    outcome: ticket?.outcome,
+    moveState: imp?.moveState,
+  }).toStrictEqual({ phase: 'fetched', outcome: null, moveState: 'sending' });
+});
+
+test('it answers moved at accepted when the ticket expires between the two writes of an accept, and an ask moves it on', async () => {
+  const holder: { advance: () => void } = { advance: () => {} };
+
+  const peer = await createSetPeer({
+    releaseName: () => {
+      holder.advance();
+
+      return Promise.resolve();
+    },
+  });
+
+  holder.advance = () => {
+    peer.source.clock.advance(24 * 60 * 60 * 1000);
+  };
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  const accepted = await peer.post('accept');
+  const asked = await peer.post('ask');
+
+  expect({ accepted, asked }).toStrictEqual({
+    accepted: { status: 200, body: { outcome: 'moved', phase: 'accepted' } },
+    asked: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
+  });
+});
+
+test("it refuses with GONE the receiver's abort when the ticket expires before the outcome, and keeps the send", async () => {
+  const ctx = await setupTest();
+  const checked = await ctx.requireChecked();
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000);
+
+  const aborting = ctx.peer.tickets.calls.abort(checked);
+
+  expect(aborting).rejects.toMatchObject({ code: 'GONE' });
+
+  await Promise.allSettled([aborting]);
+
+  const outcomes = await ctx.readOutcomes();
+  const imp = await ctx.readImp();
+  const sets = await ctx.readSets();
+
+  expect({ outcomes, moveState: imp?.moveState, sets }).toStrictEqual({
+    outcomes: [],
+    moveState: 'sending',
+    sets: [{ name: 'move/t1' }],
+  });
+});
+
+test('it writes no read row for a read that ends once the ticket expired', async () => {
+  const ctx = await setupTest();
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000);
+
+  await ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest);
+
+  const reads = await ctx.readReads();
+
+  expect(reads).toStrictEqual([]);
+});
+
+test('it keeps an expired ticket open when a repeated read would complete its fetch', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000);
+
+  await ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest);
+
+  const ticket = await ctx.readTicket();
+
+  expect(ticket?.phase).toBe('open');
 });

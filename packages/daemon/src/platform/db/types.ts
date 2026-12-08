@@ -20,3 +20,7 @@ export type SendPhase = 'open' | 'fetched' | 'accepted' | 'committed';
 
 // the sender's one answer for a ticket, written once
 export type SendOutcome = 'moved' | 'aborted';
+
+// whether a write to a sender's ticket lands only while the ticket is unexpired, or at any time,
+// as the writes of `ask`, `done` and the expiry itself do
+export type SendWriteBound = 'before-expiry' | 'any-time';

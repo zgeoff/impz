@@ -32,6 +32,18 @@ test('it frees an imp whose ticket has no outcome', async () => {
   expect(imp?.moveState).toBeNull();
 });
 
+test('it frees an imp whose ticket expired before the expiry recorded an outcome', async () => {
+  const ctx = await setupTest();
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  await ctx.abort();
+
+  const imp = await readImpById(ctx.peer.source.db, ctx.peer.impId);
+
+  expect(imp?.moveState).toBeNull();
+});
+
 test('it refuses an imp whose ticket has moved, and leaves it moved', async () => {
   const ctx = await setupTest();
 

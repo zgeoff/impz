@@ -1,60 +1,33 @@
 import type { ImpQueries } from '../../platform/db/open-database';
-import { readSendTicket } from '../../platform/db/read-send-ticket';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
-import { readSendProgress } from './read-send-progress';
+import { MoveRequestError } from './move-request-error';
+import { readSendFetched } from './read-send-fetched';
 
-// The sender cannot tell a part that the receiver skips from one it has not reached yet, so only
-// the receiver's accept runs this, after its fetch ended.
+// Moves an open ticket to `fetched` once its reads make a whole fetch, and answers the ticket as it
+// stands. The update itself skips a ticket expired at `nowMs`, and that refusal answers GONE. Run
+// it in the accept's transaction.
 export async function writeSendFetched(
   db: ImpQueries,
   ticket: Readonly<SendTicketRecord>,
+  nowMs: number,
 ): Promise<SendTicketRecord> {
-  if (ticket.phase !== 'open' || ticket.outcome !== null) {
-    return ticket;
+  const settled = await readSendFetched(db, ticket);
+
+  if (settled.phase === ticket.phase) {
+    return settled;
   }
 
-  const progress = await readSendProgress(db, ticket);
-
-  if (progress === null) {
-    return ticket;
-  }
-
-  for (const blob of progress.closure.values()) {
-    if (blob.origin.kind === 'text' && !progress.read.has(blob.digest)) {
-      return ticket;
-    }
-  }
-
-  // an artifact that the receiver holds has none of its parts read, except a part that it shares
-  // with an artifact that the receiver read to its end
-  const readInFull = progress.artifactParts.filter((parts) =>
-    [...parts].every((digest) => progress.read.has(digest)),
-  );
-
-  const covered = new Set<string>();
-
-  for (const parts of readInFull) {
-    for (const digest of parts) {
-      covered.add(digest);
-    }
-  }
-
-  const isSettled = progress.artifactParts.every((parts) =>
-    [...parts].every((digest) => !progress.read.has(digest) || covered.has(digest)),
-  );
-
-  if (!isSettled) {
-    return ticket;
-  }
-
-  await db
+  const written = await db
     .updateTable('move_send_tickets')
     .set({ phase: 'fetched' })
     .where('id', '=', ticket.id)
     .where('phase', '=', 'open')
-    .execute();
+    .where('expires_at', '>', nowMs)
+    .executeTakeFirst();
 
-  const settled = await readSendTicket(db, ticket.id);
+  if (written.numUpdatedRows === 0n) {
+    throw new MoveRequestError('GONE', 'this move ticket expired before its fetch was settled');
+  }
 
-  return settled ?? ticket;
+  return settled;
 }

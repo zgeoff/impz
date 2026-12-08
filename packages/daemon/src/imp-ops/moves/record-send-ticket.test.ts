@@ -139,7 +139,7 @@ test('it records a new ticket for an imp whose earlier ticket was aborted', asyn
 
   invariant(earlier, 'the ticket is open');
 
-  await ctx.peer.tickets.abortTicket(earlier);
+  await ctx.peer.tickets.abortTicket(earlier, 'any-time');
   await ctx.markSending();
   await ctx.record({ ticket: 't2.other' });
 

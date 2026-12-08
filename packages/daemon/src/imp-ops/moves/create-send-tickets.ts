@@ -9,6 +9,7 @@ import {
   readSendTicket,
 } from '../../platform/db/read-send-ticket';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
+import type { SendWriteBound } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { isImpdError } from '../../platform/errors/impd-error';
@@ -19,6 +20,7 @@ import { removeSetIndex } from '../artifact-sets/remove-set-index';
 import { isSameHash, readTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import type { PeerSigner } from './peer-signer';
+import { readSendFetched } from './read-send-fetched';
 import { recordSendTicket } from './record-send-ticket';
 import type { SendTicketInput } from './record-send-ticket';
 import type { CheckedSendTicket, SendAnswer, SetReader } from './types';
@@ -37,9 +39,9 @@ export interface SendTicketsDeps {
 export interface SendCalls {
   readonly requireTicket: (request: Request) => Promise<CheckedSendTicket>;
 
-  // moves the ticket to `fetched` when what the receiver read makes a whole fetch, and answers
-  // the ticket as it stands; the receiver's accept runs it after its fetch ended
-  readonly writeFetched: (checked: CheckedSendTicket) => Promise<CheckedSendTicket>;
+  // the ticket with the phase that what the receiver read gives it, `fetched` once its reads make
+  // a whole fetch; it writes nothing, and the accept writes that phase
+  readonly readFetched: (checked: CheckedSendTicket) => Promise<CheckedSendTicket>;
   readonly accept: (checked: CheckedSendTicket) => Promise<SendAnswer>;
   readonly abort: (checked: CheckedSendTicket) => Promise<SendAnswer>;
   readonly ask: (checked: CheckedSendTicket) => Promise<SendAnswer>;
@@ -58,7 +60,7 @@ export interface SendTickets {
   readonly readImpTicket: (impId: string) => Promise<SendTicketRecord | undefined>;
 
   // writes `aborted` for the ticket unless it has `moved`, and answers with the outcome on record
-  readonly abortTicket: (ticket: SendTicketRecord) => Promise<SendAnswer>;
+  readonly abortTicket: (ticket: SendTicketRecord, bound: SendWriteBound) => Promise<SendAnswer>;
 
   // aborts each ticket past its expiry that has no outcome; the number of tickets it aborted
   readonly expire: () => Promise<number>;
@@ -78,9 +80,19 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     return { outcome: ticket.outcome, phase: ticket.phase };
   };
 
-  const abortTicket = async (ticket: SendTicketRecord): Promise<SendAnswer> => {
+  const abortTicket = async (
+    ticket: SendTicketRecord,
+    bound: SendWriteBound,
+  ): Promise<SendAnswer> => {
     await withImpTransaction(deps.db, async (trx, at) => {
-      const outcome = await writeSendOutcome(trx, ticket.id, 'aborted', deps.now());
+      const outcome = await writeSendOutcome(trx, ticket.id, 'aborted', {
+        atMs: deps.now(),
+        bound,
+      });
+
+      if (outcome === null) {
+        throw new MoveRequestError('GONE', 'the move ticket has expired');
+      }
 
       if (outcome !== 'aborted') {
         return;
@@ -98,18 +110,36 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     return readAnswer(ticket.id);
   };
 
+  // The fetched phase and the outcome land only while the ticket is unexpired at the one time the
+  // transaction reads, and a refusal of either rolls back the whole transaction, so a ticket that
+  // expires first stays as it was and the accept answers GONE.
   const writeAccepted = (ticket: SendTicketRecord): Promise<void> =>
     withImpTransaction(deps.db, async (trx, at) => {
-      const current = await readSendTicket(trx, ticket.id);
+      const nowMs = deps.now();
 
-      if (current?.outcome === null && current.phase !== 'fetched') {
+      const read = await readSendTicket(trx, ticket.id);
+
+      if (read === undefined) {
+        throw new MoveRequestError('NOT_FOUND', 'unknown move ticket');
+      }
+
+      const current = await writeSendFetched(trx, read, nowMs);
+
+      if (current.outcome === null && current.phase !== 'fetched') {
         throw new MoveRequestError(
           'CONFLICT',
           `an accept needs a fetched ticket, not ${current.phase}`,
         );
       }
 
-      const outcome = await writeSendOutcome(trx, ticket.id, 'moved', deps.now());
+      const outcome = await writeSendOutcome(trx, ticket.id, 'moved', {
+        atMs: nowMs,
+        bound: 'before-expiry',
+      });
+
+      if (outcome === null) {
+        throw new MoveRequestError('GONE', 'the move ticket has expired');
+      }
 
       if (outcome !== 'moved') {
         return;
@@ -129,12 +159,16 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       }
     });
 
-  const writeCommitted = async (ticketId: string): Promise<void> => {
+  // An accept's own step lands only before the expiry; after it, the next `ask` takes the step.
+  const writeCommitted = async (ticketId: string, bound: SendWriteBound): Promise<void> => {
+    const nowMs = deps.now();
+
     await deps.db
       .updateTable('move_send_tickets')
       .set({ phase: 'committed' })
       .where('id', '=', ticketId)
       .where('phase', '=', 'accepted')
+      .$if(bound === 'before-expiry', (update) => update.where('expires_at', '>', nowMs))
       .execute();
   };
 
@@ -154,7 +188,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       });
     });
 
-    await writeCommitted(checked.row.id);
+    await writeCommitted(checked.row.id, 'before-expiry');
 
     return readAnswer(checked.row.id);
   };
@@ -163,7 +197,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     const answer = await readAnswer(checked.row.id);
 
     if (answer.outcome === 'moved' && answer.phase === 'accepted') {
-      await writeCommitted(checked.row.id);
+      await writeCommitted(checked.row.id, 'any-time');
 
       return readAnswer(checked.row.id);
     }
@@ -240,12 +274,12 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
         return { row, ticket };
       },
-      writeFetched: async (checked) => ({
+      readFetched: async (checked) => ({
         ...checked,
-        row: await writeSendFetched(deps.db, checked.row),
+        row: await readSendFetched(deps.db, checked.row),
       }),
       accept,
-      abort: (checked) => abortTicket(checked.row),
+      abort: (checked) => abortTicket(checked.row, 'before-expiry'),
       ask,
       done,
 
@@ -269,7 +303,9 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         };
       },
       recordRead: (ticketId, digest) =>
-        deps.db.transaction().execute((trx) => writeSendRead(trx, ticketId, digest)),
+        deps.db
+          .transaction()
+          .execute((trx) => writeSendRead(trx, { ticketId, digest, nowMs: deps.now() })),
     },
 
     record: (input) => recordSendTicket(deps, input),
@@ -282,7 +318,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       const expired = await listExpiredSendTickets(deps.db, deps.now());
 
       for (const ticket of expired) {
-        await abortTicket(ticket);
+        await abortTicket(ticket, 'any-time');
       }
 
       return expired.length;
