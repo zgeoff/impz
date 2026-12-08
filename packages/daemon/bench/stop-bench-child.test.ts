@@ -14,6 +14,22 @@ function setupTest() {
 
   return {
     folder,
+    buildFakeChild: (end: () => unknown) => {
+      const exit = Promise.withResolvers<number>();
+      const killCalls: number[] = [];
+
+      return {
+        killCalls,
+        child: {
+          stdin: { end },
+          exited: exit.promise,
+          kill: () => {
+            killCalls.push(1);
+            exit.resolve(143);
+          },
+        },
+      };
+    },
     startChild: (source: string) => {
       const script = join(folder, 'child.ts');
 
@@ -59,4 +75,22 @@ setInterval(() => {}, 1000);
   await stopBenchChild(child, 200);
 
   expect(child.signalCode).toBe('SIGTERM');
+});
+
+test('it kills a child after the grace period when closing its stdin never settles', async () => {
+  const ctx = setupTest();
+  const fake = ctx.buildFakeChild(() => new Promise<void>(() => {}));
+
+  await stopBenchChild(fake.child, 50);
+
+  expect(fake.killCalls).toHaveLength(1);
+});
+
+test('it kills a child after the grace period when closing its stdin fails', async () => {
+  const ctx = setupTest();
+  const fake = ctx.buildFakeChild(() => Promise.reject(new Error('stdin closed')));
+
+  await stopBenchChild(fake.child, 50);
+
+  expect(fake.killCalls).toHaveLength(1);
 });
