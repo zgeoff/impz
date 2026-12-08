@@ -19,6 +19,7 @@ import {
 } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { listAuditEntries } from '../../../platform/db/write-audit-entry';
+import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
@@ -1657,6 +1658,248 @@ test('it gives no credential for a secret with no access token', async () => {
   });
 
   expect(ctx.seen).toStrictEqual([]);
+});
+
+test.each([
+  ['api.github.com', 'Bearer ghs_fake'],
+  ['uploads.github.com', 'Bearer ghs_fake'],
+  ['github.com', 'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX2Zha2U='],
+] as const)(
+  'it sends a github-app secret’s installation token to %s as the github preset says',
+  async (host, authorization) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    await writeFile(
+      ctx.upstreamsFile,
+      JSON.stringify({
+        ca: ctx.upstreamCaPem,
+        upstreams: { 'api.github.com': ctx.upstreamOrigin, [host]: ctx.upstreamOrigin },
+      }),
+    );
+
+    ctx.answers.set('/app/installations/4242/access_tokens', () =>
+      Response.json(
+        { token: 'ghs_fake', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
+        { status: 201 },
+      ),
+    );
+
+    ctx.answers.set('/thing', () => new Response('from upstream'));
+
+    await ctx.client.imps.create({ name: 'dev' });
+
+    await ctx.impd.broker.addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: buildMockGithubAppKey().privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
+
+    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+    const result = await ctx.guest.curl(`https://${host}/thing`);
+
+    expect(result).toStrictEqual({ code: 0, stdout: 'from upstream', stderr: '' });
+
+    expect(ctx.seen.filter((entry) => entry.path === '/thing')).toStrictEqual([
+      { method: 'GET', path: '/thing', authorization, bodyBytes: 0 },
+    ]);
+  },
+);
+
+test.each([
+  ['GET', '/octo/repo.git/info/refs?service=git-upload-pack', '/octo/repo.git/info/refs', []],
+  ['POST', '/octo/repo.git/git-upload-pack', '/octo/repo.git/git-upload-pack', ['--data', 'want']],
+] as const)(
+  'it sends a github-app secret’s installation token on git smart-HTTP %s %s',
+  async (method, target, path, extra) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('base');
+
+    await writeFile(
+      ctx.upstreamsFile,
+      JSON.stringify({
+        ca: ctx.upstreamCaPem,
+        upstreams: { 'api.github.com': ctx.upstreamOrigin, 'github.com': ctx.upstreamOrigin },
+      }),
+    );
+
+    ctx.answers.set('/app/installations/4242/access_tokens', () =>
+      Response.json(
+        { token: 'ghs_fake', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
+        { status: 201 },
+      ),
+    );
+
+    ctx.answers.set(path, () => new Response('from git'));
+
+    await ctx.client.imps.create({ name: 'dev' });
+
+    await ctx.impd.broker.addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: buildMockGithubAppKey().privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
+
+    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+    const result = await ctx.guest.curl(`https://github.com${target}`, ['-X', method, ...extra]);
+
+    expect(result).toStrictEqual({ code: 0, stdout: 'from git', stderr: '' });
+
+    expect(ctx.seen.filter((entry) => entry.path === path)).toStrictEqual([
+      {
+        method,
+        path,
+        authorization: 'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX2Zha2U=',
+        bodyBytes: method === 'POST' ? 4 : 0,
+      },
+    ]);
+  },
+);
+
+test('it holds a github-app secret to its grant’s filter, sending the token inside it and refusing outside it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/app/installations/4242/access_tokens', () =>
+    Response.json(
+      { token: 'ghs_fake', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
+      { status: 201 },
+    ),
+  );
+
+  ctx.answers.set('/repos/a/b/issues', () => new Response('the issues'));
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] },
+  });
+
+  const allowed = await ctx.guest.curl('https://api.github.com/repos/a/b/issues');
+  const refused = await ctx.guest.curl('https://api.github.com/repos/a/b/collaborators');
+
+  expect(allowed).toStrictEqual({ code: 0, stdout: 'the issues', stderr: '' });
+
+  expect(refused.stdout).toBe(
+    'the grant for api.github.com does not cover GET /repos/a/b/collaborators\n',
+  );
+
+  expect(ctx.seen.filter((entry) => entry.path.startsWith('/repos'))).toStrictEqual([
+    { method: 'GET', path: '/repos/a/b/issues', authorization: 'Bearer ghs_fake', bodyBytes: 0 },
+  ]);
+});
+
+test('it records no key, JWT or token in the audit of a request sent with a github-app token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/app/installations/4242/access_tokens', () =>
+    Response.json(
+      { token: 'ghs_fake', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
+      { status: 201 },
+    ),
+  );
+
+  ctx.answers.set('/user', () => new Response('from upstream'));
+
+  const key = buildMockGithubAppKey();
+
+  const dev = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key.privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.guest.curl('https://api.github.com/user');
+
+  const rows = await waitFor(async () => {
+    const found = await listAuditEntries(ctx.db, dev.id, 10, null);
+
+    expect(found).toHaveLength(1);
+
+    return found;
+  });
+
+  const audit = JSON.stringify(rows);
+
+  expect(audit).toInclude('"secret":"app"');
+  expect(audit).not.toInclude('ghs_fake');
+  expect(audit).not.toInclude('PRIVATE KEY');
+  expect(audit).not.toInclude('Bearer');
+});
+
+test('it sends no credential for a github-app secret whose token expired and could not be minted again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/app/installations/4242/access_tokens', () =>
+    Response.json(
+      { token: 'ghs_fake', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
+      { status: 201 },
+    ),
+  );
+
+  ctx.answers.set('/v1', () => new Response('from the api'));
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  ctx.clock.nowMs += 2 * 3_600_000;
+
+  const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  expect(result).toStrictEqual({
+    code: 0,
+    stdout: 'no credential is granted for api.github.com\n403',
+    stderr: '',
+  });
+
+  expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([]);
 });
 
 test('it keeps sending the valid access token of a secret that needs a new sign-in', async () => {

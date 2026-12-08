@@ -1,5 +1,12 @@
 import { SECRET_PRESETS } from '@impz/api';
-import type { BrokerRule, OAuthConfig, SecretAdd, SecretKind, SecretPreset } from '@impz/api';
+import type {
+  BrokerRule,
+  GithubAppConfig,
+  OAuthConfig,
+  SecretAdd,
+  SecretKind,
+  SecretPreset,
+} from '@impz/api';
 import { P, match } from 'ts-pattern';
 
 export interface StoredBinding {
@@ -7,6 +14,7 @@ export interface StoredBinding {
   readonly rules: readonly BrokerRule[];
   readonly env: readonly string[];
   readonly oauth: OAuthConfig | null;
+  readonly githubApp?: GithubAppConfig;
 }
 
 export function buildStoredBinding(input: Readonly<SecretAdd>): StoredBinding {
@@ -23,6 +31,13 @@ export function buildStoredBinding(input: Readonly<SecretAdd>): StoredBinding {
       rules: given.rules,
       env: given.env ?? [],
       oauth: given.oauth,
+    }))
+    .with({ kind: 'github-app' }, (given) => ({
+      kind: 'github-app',
+      rules: SECRET_PRESETS.github.rules,
+      env: SECRET_PRESETS.github.env,
+      oauth: null,
+      githubApp: given.githubApp,
     }))
     .with({ preset: P.string }, (given) => buildPresetBinding(given.preset))
     .with({ kind: 'custom' }, (given) => ({

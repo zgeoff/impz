@@ -67,7 +67,7 @@ import { loadOrCreateIdentity } from './identity/load-or-create-identity';
 import { createBrokerProxy } from './proxy/create-broker-proxy';
 import { createSecretStore } from './secrets/create-secret-store';
 import { createOAuthRefresher } from './secrets/oauth-refresher';
-import type { OAuthFetch } from './secrets/oauth-refresher';
+import type { OAuthFetch } from './secrets/post-for-answer';
 import { removeStaleSecretFiles } from './secrets/remove-stale-secret-files';
 import { PLACEHOLDER, listPlaceholderEnv } from './secrets/render-credential';
 import { createSecretFiles } from './secrets/secret-files';
@@ -301,6 +301,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     refresher,
     applyGrants,
     isIdentityOn: identity !== null,
+    now,
   });
 
   return {

@@ -100,3 +100,58 @@ test('it counts a change of the rules, the kind or the oauth settings as a rebin
     isRebind(base, asStatic),
   ]).toStrictEqual([true, true, true]);
 });
+
+test('it expands a github-app binding to the github preset’s rules and env, with its App and installation', () => {
+  const ctx = setupTest();
+
+  const binding = ctx.parseBinding({
+    kind: 'github-app',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  expect(binding).toMatchObject({
+    kind: 'github-app',
+    env: ['GH_TOKEN', 'GITHUB_TOKEN'],
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  expect(binding.rules.map((rule) => rule.host)).toStrictEqual([
+    'api.github.com',
+    'github.com',
+    'uploads.github.com',
+  ]);
+});
+
+test('it counts a change of the installation or the client as a rebind', () => {
+  const ctx = setupTest();
+
+  const before = ctx.parseBinding({
+    kind: 'github-app',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const otherInstallation = ctx.parseBinding({
+    kind: 'github-app',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '9999' },
+  });
+
+  const otherClient = ctx.parseBinding({
+    kind: 'github-app',
+    githubApp: { clientId: 'Iv1.otherclient', installationId: '4242' },
+  });
+
+  expect(isRebind(before, otherInstallation)).toBe(true);
+  expect(isRebind(before, otherClient)).toBe(true);
+  expect(isRebind(before, before)).toBe(false);
+});
+
+test('it tells a github-app binding from the github preset', () => {
+  const ctx = setupTest();
+
+  const app = ctx.parseBinding({
+    kind: 'github-app',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  expect(isRebind(app, ctx.parseBinding({ preset: 'github' }))).toBe(true);
+});

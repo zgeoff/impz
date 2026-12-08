@@ -1,4 +1,4 @@
-import type { OAuthConfig } from '@impz/api';
+import type { GithubAppConfig, OAuthConfig } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { listSecrets, readSecret } from '../../../platform/db/create-checked-grant';
 import type { SecretRecord } from '../../../platform/db/create-checked-grant';
@@ -12,22 +12,17 @@ import { startTicker } from '../../../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../../../platform/process/ticker';
 import type { ResolveUpstream } from '../tls/create-forwarder';
 import { isDue } from './is-due';
+import { GITHUB_APP_REFRESH_LEAD_MS, isGithubAppDue } from './is-github-app-due';
+import { isRefreshedSecret } from './is-refreshed-secret';
+import { parseInstallationTokenAnswer } from './parse-installation-token-answer';
 import { formatOAuthState, parseOAuthState, readJwtExpiry } from './parse-oauth-state';
 import type { OAuthStateFile } from './parse-oauth-state';
 import { parseTokenAnswer } from './parse-token-answer';
 import type { Classified, TokenResponse } from './parse-token-answer';
+import { postForAnswer } from './post-for-answer';
+import type { OAuthFetch, PostTarget } from './post-for-answer';
 import type { SecretFiles } from './secret-files';
-
-interface OAuthRequest {
-  readonly method: 'POST';
-  readonly headers: Headers;
-  readonly body: string;
-  readonly redirect: 'manual';
-  readonly signal: AbortSignal;
-  readonly tls?: { readonly ca: readonly string[] };
-}
-
-export type OAuthFetch = (url: string, init: OAuthRequest) => Promise<Response>;
+import { signAppJwt } from './sign-app-jwt';
 
 type RefreshOutcome =
   | { readonly kind: 'refreshed'; readonly rotated: boolean }
@@ -74,8 +69,13 @@ const REJECTION_FLOOR_MS = 5 * 60_000;
 
 export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const now = deps.now ?? Date.now;
-  const send = deps.fetch ?? sendWithCA;
-  const timeoutMs = deps.timeoutMs ?? 30_000;
+
+  const target: PostTarget = {
+    send: deps.fetch ?? sendWithCA,
+    resolveUpstream: deps.resolveUpstream,
+    timeoutMs: deps.timeoutMs ?? 30_000,
+  };
+
   const locks = buildKeyedMutex();
   const inflight = createSingleFlight<RefreshOutcome>();
 
@@ -84,6 +84,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   // a result whose write failed is kept: a rotated refresh token in it may be
   // the only live one
   const unsaved = new Map<string, { valueFile: string; state: OAuthStateFile }>();
+
+  // work for a secret whose lock another task holds runs apart from the pass, so the pass ends
+  const detached = new Map<string, Promise<void>>();
 
   const lifecycle = { stopping: false };
   const timer: { ticker: Ticker | null } = { ticker: null };
@@ -127,10 +130,6 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     config: Readonly<OAuthConfig>,
     refreshToken: string,
   ): Promise<Classified> => {
-    const url = new URL(config.tokenUrl);
-
-    const upstream = deps.resolveUpstream(url.host);
-
     const fields = {
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
@@ -151,29 +150,59 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       body = new URLSearchParams(fields).toString();
     }
 
-    let response: Response;
-    let text: string;
+    const answer = await postForAnswer(target, new URL(config.tokenUrl), headers, body);
+
+    if ('error' in answer) {
+      return { kind: 'transient', error: answer.error };
+    }
+
+    return parseTokenAnswer(answer.status, answer.text);
+  };
+
+  const sendInstallationRequest = async (
+    config: Readonly<GithubAppConfig>,
+    privateKey: string,
+  ): Promise<Classified> => {
+    let jwt: string;
 
     try {
-      response = await send(`${upstream.origin}${url.pathname}${url.search}`, {
-        method: 'POST',
-        headers,
-        body,
-        redirect: 'manual',
-        signal: AbortSignal.timeout(timeoutMs),
-        ...(upstream.ca !== null && { tls: { ca: upstream.ca } }),
-      });
-
-      text = await response.text();
+      jwt = signAppJwt(privateKey, config.clientId, now());
     } catch (error) {
       return {
         kind: 'transient',
-        error:
-          error instanceof Error && error.name === 'TimeoutError' ? 'timeout' : 'network error',
+        error: `could not sign with the private key: ${getErrorMessage(error)}`.slice(0, 200),
       };
     }
 
-    return parseTokenAnswer(response.status, text);
+    const headers = new Headers({
+      authorization: `Bearer ${jwt}`,
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+    });
+
+    const url = new URL(
+      `https://api.github.com/app/installations/${config.installationId}/access_tokens`,
+    );
+
+    const answer = await postForAnswer(target, url, headers, undefined);
+
+    if ('error' in answer) {
+      return { kind: 'transient', error: answer.error };
+    }
+
+    return parseInstallationTokenAnswer(answer.status, answer.text, now());
+  };
+
+  const sendMintRequest = (secret: Readonly<SecretRecord>, key: string): Promise<Classified> => {
+    if (secret.githubApp !== null) {
+      return sendInstallationRequest(secret.githubApp, key);
+    }
+
+    if (secret.oauth === null) {
+      return Promise.resolve({ kind: 'transient', error: 'no binding' });
+    }
+
+    return sendTokenRequest(secret.oauth, key);
   };
 
   // `check` runs after the reads and before the first write or the provider call, so a credential
@@ -185,7 +214,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   ): Promise<RefreshOutcome> => {
     const secret = await readSecret(deps.db, name);
 
-    if (secret?.kind !== 'oauth' || secret.oauth === null) {
+    if (!isRefreshedSecret(secret)) {
       unsaved.delete(name);
       backoff.delete(name);
 
@@ -212,7 +241,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       return { kind: 'needs-login', error: state.error ?? 'needs login' };
     }
 
-    const classified = await sendTokenRequest(secret.oauth, state.refreshToken);
+    const classified = await sendMintRequest(secret, state.refreshToken);
     const current = await readSecret(deps.db, name);
 
     if (current?.valueFile !== secret.valueFile || current.generation !== secret.generation) {
@@ -256,6 +285,8 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     if (tokens.accessToken === null) {
       expiresAt = state.expiresAt;
+    } else if (tokens.expiresAt !== undefined) {
+      expiresAt = tokens.expiresAt;
     } else if (tokens.expiresInMs === null) {
       expiresAt = readJwtExpiry(accessToken);
     } else {
@@ -264,6 +295,12 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
     if (expiresAt !== null && !isValidTime(expiresAt)) {
       expiresAt = null;
+    }
+
+    const minted = tokens.expiresAt !== undefined;
+
+    if (minted && !isWorthStoring(expiresAt, state, at)) {
+      return writeTransient(name, secret, state, 'invalid response');
     }
 
     const next: OAuthStateFile = {
@@ -278,9 +315,17 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       error: null,
     };
 
-    backoff.delete(name);
+    const saved = writeState(name, secret.valueFile, next);
 
-    writeState(name, secret.valueFile, next);
+    if (minted && !saved) {
+      return writeTransient(name, secret, state, 'value file not writable');
+    }
+
+    if (minted && !isWorthStoring(expiresAt, state, now())) {
+      return writeTransient(name, secret, state, 'minted token expires too soon');
+    }
+
+    backoff.delete(name);
 
     const rotated = refreshToken !== state.refreshToken;
 
@@ -377,7 +422,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   ): Promise<RefreshOutcome> => {
     const secret = await readSecret(deps.db, name);
 
-    if (secret?.kind !== 'oauth' || secret.oauth === null) {
+    if (!isRefreshedSecret(secret)) {
       return { kind: 'gone' };
     }
 
@@ -449,7 +494,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
         const current = await readSecret(deps.db, name);
 
-        if (current?.kind !== 'oauth' || current.valueFile !== kept.valueFile) {
+        if (!isRefreshedSecret(current) || current.valueFile !== kept.valueFile) {
           unsaved.delete(name);
 
           return;
@@ -465,10 +510,20 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     }
   };
 
+  const refreshQuietly = async (name: string): Promise<void> => {
+    try {
+      await startRefresh(name, false);
+    } catch (error) {
+      getImpdLogger('broker').warning('oauth secret {name}: {error}', {
+        name,
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
+  // A secret whose lock is held finishes in the background, so it does not stall the pass.
   const runDueRefreshes = async (): Promise<void> => {
     try {
-      const at = now();
-
       const listed = await listSecrets(deps.db);
 
       for (const entry of listed) {
@@ -478,31 +533,30 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
           break;
         }
 
-        if (secret.kind !== 'oauth' || secret.oauth === null) {
+        if (!isRefreshedSecret(secret)) {
           continue;
         }
 
-        await writeUnsaved(secret.name);
+        if (detached.has(secret.name)) {
+          continue;
+        }
 
+        const held = locks.isLocked(secret.name);
+        const work: Promise<void>[] = [writeUnsaved(secret.name)];
+        const at = now();
         const wait = backoff.get(secret.name);
 
-        if (wait !== undefined && wait.nextAt > at) {
-          continue;
+        const state =
+          wait !== undefined && wait.nextAt > at ? null : loadState(secret.name, secret);
+
+        if (state !== null && (secret.kind === 'github-app' ? isGithubAppDue : isDue)(state, at)) {
+          work.push(refreshQuietly(secret.name));
         }
 
-        const state = loadState(secret.name, secret);
-
-        if (state === null || !isDue(state, at)) {
-          continue;
-        }
-
-        try {
-          await startRefresh(secret.name, false);
-        } catch (error) {
-          getImpdLogger('broker').warning('oauth secret {name}: {error}', {
-            name: secret.name,
-            error: getErrorMessage(error),
-          });
+        if (held) {
+          detachWork(secret.name, work);
+        } else {
+          await Promise.all(work);
         }
       }
     } catch (error) {
@@ -510,6 +564,16 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
         error: getErrorMessage(error),
       });
     }
+  };
+
+  const detachWork = (name: string, work: readonly Promise<void>[]): void => {
+    const settle = async (): Promise<void> => {
+      await Promise.all(work);
+
+      detached.delete(name);
+    };
+
+    detached.set(name, settle());
   };
 
   return {
@@ -531,6 +595,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
       await timer.ticker?.stop();
       await inflight.waitForAll();
+      await Promise.all(detached.values());
       await Promise.allSettled([...unsaved.keys()].map((name) => writeUnsaved(name)));
     },
   };
@@ -538,4 +603,20 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
 function isValidTime(durationMs: number): boolean {
   return Number.isFinite(durationMs) && !Number.isNaN(new Date(durationMs).getTime());
+}
+
+function isWorthStoring(
+  expiresAt: number | null,
+  state: Readonly<OAuthStateFile>,
+  at: number,
+): boolean {
+  if (expiresAt === null || expiresAt <= at) {
+    return false;
+  }
+
+  if (expiresAt - at >= GITHUB_APP_REFRESH_LEAD_MS) {
+    return true;
+  }
+
+  return state.accessToken === null || (state.expiresAt !== null && state.expiresAt <= at);
 }

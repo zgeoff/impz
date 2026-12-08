@@ -266,7 +266,7 @@ test('#BrokerHostSchema rejects a host longer than 253 characters', () => {
   expect(result.error?.issues).toPartiallyContain({ path: [], code: 'too_big' });
 });
 
-test.each(['static', 'oauth'])('#SecretKindSchema accepts the kind %s', (kind) => {
+test.each(['static', 'oauth', 'github-app'])('#SecretKindSchema accepts the kind %s', (kind) => {
   expect(SecretKindSchema.safeParse(kind).data).toBe(kind);
 });
 

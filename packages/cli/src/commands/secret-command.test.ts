@@ -3,9 +3,11 @@ import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
   buildImagePaths,
+  buildMockGithubAppKey,
   buildMockNewImage,
   createImage,
   createStubBrokerTokenEndpoint,
+  createStubGithubAppEndpoint,
   startStubImpdRelease,
 } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
@@ -53,7 +55,7 @@ test.each([
   [
     'an unknown kind',
     ['--kind', 'gitlab'],
-    'impz: --kind must be one of static, oauth, github, anthropic, npm, custom',
+    'impz: --kind must be one of static, oauth, github-app, github, anthropic, npm, custom',
   ],
   [
     'an unknown preset',
@@ -163,6 +165,72 @@ test.each([
     'oauth flags on a custom kind',
     ['--kind', 'custom', '--hosts', 'api.example.com', '--client-id', 'c'],
     'impz: --kind custom takes no --token-url and --client-id',
+  ],
+  [
+    'a github-app kind without its App and installation',
+    ['--kind', 'github-app'],
+    'impz: --client-id and --installation-id: needs a client id and an installation id',
+  ],
+  [
+    'a github-app kind without an installation',
+    ['--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
+    'impz: --installation-id: Invalid input: expected string, received undefined',
+  ],
+  [
+    'a github-app kind with an installation that is not digits',
+    ['--kind', 'github-app', '--client-id', 'Iv1.fakeclient', '--installation-id', 'abc'],
+    'impz: --installation-id: must be the installation ID, digits only',
+  ],
+  [
+    'hosts on a github-app kind',
+    [
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+      '--hosts',
+      'api.github.com',
+    ],
+    'impz: --kind github-app takes no --hosts',
+  ],
+  [
+    'oauth flags on a github-app kind',
+    [
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+      '--token-url',
+      'https://a.example.com/t',
+      '--token-format',
+      'json',
+    ],
+    'impz: --kind github-app takes no --token-url, --token-format',
+  ],
+  [
+    'an installation on a github preset',
+    ['--preset', 'github', '--installation-id', '4242'],
+    'impz: --preset github takes no --installation-id',
+  ],
+  [
+    'an installation on an oauth kind',
+    [
+      '--kind',
+      'oauth',
+      '--hosts',
+      'api.example.com',
+      '--token-url',
+      'https://a.example.com/t',
+      '--client-id',
+      'c',
+      '--installation-id',
+      '4242',
+    ],
+    'impz: --kind oauth takes no --installation-id',
   ],
   [
     'an address as a host',
@@ -284,6 +352,21 @@ test.each([
     ],
     'oauthSecrets',
     'has no oauth secrets and would refuse the oauth kind',
+  ],
+  [
+    [
+      'secret',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+    ],
+    'githubAppSecrets',
+    'has no github-app secrets and would refuse the github-app kind',
   ],
   [
     ['secret', 'refresh', 'codex'],
@@ -547,6 +630,163 @@ test('it says until when an added oauth secret’s access token is valid', async
     stderr: 'impz: codex signed in, access token valid until 2030-01-01T00:00:00.000Z\n',
     code: 0,
   });
+});
+
+test('it adds a github-app secret from a PEM on stdin and says until when its token is valid', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const now = Date.UTC(2029, 11, 31, 23);
+  const rootToken = faker.string.alphanumeric(32);
+
+  const harness = await startTestImpd(stack, { rootToken, brokerNow: () => now });
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.UTC(2030, 0, 1));
+
+  const result = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+    ],
+    env: { IMP_URL: harness.url, IMP_TOKEN: rootToken },
+    stdin: key.privateKeyPem,
+  });
+
+  expect(result).toStrictEqual({
+    stdout: [
+      'NAME  KIND        STATE                                 HOSTS                                         IMPS',
+      'app   github-app  ready until 2030-01-01T00:00:00.000Z  github.com,api.github.com,uploads.github.com  -',
+      '',
+    ].join('\n'),
+    stderr: 'impz: app signed in, access token valid until 2030-01-01T00:00:00.000Z\n',
+    code: 0,
+  });
+});
+
+test('it replaces a github-app secret’s key and rebinds it to another installation', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(app.handler);
+  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
+  app.issue('ghs_fake2', () => Date.now() + 3_600_000);
+  app.issue('ghs_fake3', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: key.privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const rotated = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+      '--replace',
+    ],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: buildMockGithubAppKey().privateKeyPem,
+  });
+
+  expect(rotated.code).toBe(0);
+
+  const refused = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '9999',
+      '--replace',
+    ],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: key.privateKeyPem,
+  });
+
+  expect(refused.code).toBe(1);
+  expect(refused.stderr).toInclude('a rebind (--rebind) drops its grants');
+
+  const rebound = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '9999',
+      '--replace',
+      '--rebind',
+    ],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: key.privateKeyPem,
+  });
+
+  expect(rebound.code).toBe(0);
+
+  expect(app.requests.map((request) => request.installationId)).toStrictEqual([
+    '4242',
+    '4242',
+    '9999',
+  ]);
+});
+
+test('it stores nothing when stdin gives no github-app private key', async () => {
+  const ctx = await setupTest();
+
+  const result = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+    ],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: '\n',
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: no value given; nothing stored\n',
+    code: 2,
+  });
+
+  const secrets = await ctx.client.secrets.list();
+
+  expect(secrets).toBeEmpty();
 });
 
 test('it says why an added oauth secret failed its sign-in', async () => {

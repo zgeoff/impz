@@ -18,6 +18,22 @@ export interface BrokerRuleArgs {
 }
 
 /**
+ * A secret that holds a GitHub App's private key, as a PEM. Set `kind` to `github-app`. impd sends installation tokens to the hosts of the `github` preset.
+ */
+export interface GithubAppBindingArgs {
+    githubApp: pulumi.Input<inputs.GithubAppConfigArgs>;
+    kind: pulumi.Input<string>;
+}
+
+/**
+ * The GitHub App and installation that impd mints tokens for.
+ */
+export interface GithubAppConfigArgs {
+    clientId: pulumi.Input<string>;
+    installationId: pulumi.Input<string>;
+}
+
+/**
  * The requests that a grant allows. Name methods, paths or both.
  */
 export interface GrantFilterArgs {

@@ -179,6 +179,8 @@ export type { Network, NetworkJoin } from './schemas/network-schema';
 export {
   BROKER_ENV_NAMES,
   BrokerRuleSchema,
+  GithubAppConfigSchema,
+  GithubAppKeySchema,
   GrantFilterSchema,
   IDENTITY_HEADER,
   METHOD_OVERRIDE_HEADERS,
@@ -213,6 +215,7 @@ export type {
   AuditEntry,
   AuditRefusal,
   BrokerRule,
+  GithubAppConfig,
   Grant,
   GrantFilter,
   OAuthConfig,

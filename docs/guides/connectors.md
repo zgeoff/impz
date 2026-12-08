@@ -1,13 +1,12 @@
 # Credential connectors
 
-When you run impd, let an imp's agent use API tokens without holding them: add the token with
-`impz secret add`, grant it with `impz grant`, and check its use with `impz audit`.
+Let an imp's agent use API tokens without holding them. Add the token with `impz secret add`, grant
+it with `impz grant`, and check its use with `impz audit`.
 
 A coding agent in an imp needs API tokens for GitHub, Anthropic or npm. If the guest holds them,
 anything that runs there can read them and send them anywhere. With connectors, impd holds the
-token. You grant it to an imp, and a broker on the host adds it to the imp's requests for that
-service. The guest holds only a placeholder, and so do its disk, its memory snapshots, its
-checkpoints and its forks.
+token, and a broker on the host adds it to the imp's requests for that service. The guest holds only
+a placeholder, and so do its disk, its memory snapshots, its checkpoints and its forks.
 
 ```sh
 impz secret add gh --preset github    # paste the token at the prompt, or pipe it in
@@ -18,68 +17,71 @@ impz audit box                        # what the broker sent with the token
 impz revoke box gh
 ```
 
-Fly's [tokenizer](https://github.com/superfly/tokenizer) and
-[Deno Sandbox](https://docs.deno.com/sandbox/security/) use the same pattern. Modal, e2b and Daytona
-put secrets into the sandbox as environment variables.
-
 ## Secrets and grants
 
-| Command                                                    | What it does                                                                                                                                                               |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `impz secret add <name> --preset <preset>`                 | Stores a secret with a [preset's](#kinds-and-presets) hosts. The value comes from stdin or a prompt that does not echo, never from a flag.                                 |
-| `impz secret add <name> --kind <kind> --hosts <hosts>`     | Stores a `static` or `oauth` secret for the hosts you name ([kinds and presets](#kinds-and-presets)).                                                                      |
-| `impz secret add <name> ... --identity`                    | Also adds a signed `Imp-Identity` header that names the imp ([imp identity](./imp-identity.md)).                                                                           |
-| `impz secret add <name> ... --replace`                     | Replaces the value of a secret that exists, for a rotation. Other hosts or headers need `--rebind` too ([rotate or rebind](#rotate-or-rebind)).                            |
-| `impz secret ls`                                           | Lists each secret's kind, state, hosts and imps. It never shows a value.                                                                                                   |
-| `impz secret refresh <name>`                               | Refreshes an [oauth secret](#oauth-secrets) now, and exits 1 unless it is ready after it.                                                                                  |
-| `impz secret rm <name>`                                    | Deletes a secret and revokes it from every imp.                                                                                                                            |
-| `impz grant <imp> <secret>`                                | Lets the imp use the secret.                                                                                                                                               |
-| `impz grant <imp> <secret> --methods GET --paths '/v1/**'` | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                          |
-| `impz revoke <imp> <secret>`                               | Takes it away. A request under way finishes and an open WebSocket closes; every later request, on any connection, gets no credential: a 403 or a plain tunnel (see below). |
-| `impz grants <imp>`                                        | Lists the secrets granted to the imp.                                                                                                                                      |
-| `impz grants <imp> --filters`                              | Lists them with the methods and paths each one covers.                                                                                                                     |
-| `impz audit [imp] [--limit n]`                             | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)).      |
-| `impz audit [imp] --kind refused`                          | Lists the requests the broker refused, newest first, each with its reason.                                                                                                 |
+| Command                                                                            | What it does                                                                                                                                                          |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `impz secret add <name> --preset <preset>`                                         | Stores a secret with a [preset's](#kinds-and-presets) hosts. The value comes from stdin or a prompt that does not echo, never from a flag.                            |
+| `impz secret add <name> --kind <kind> --hosts <hosts>`                             | Stores a `static` or `oauth` secret for the hosts you name ([kinds and presets](#kinds-and-presets)).                                                                 |
+| `impz secret add <name> ... --identity`                                            | Also adds a signed `Imp-Identity` header that names the imp ([imp identity](./imp-identity.md)).                                                                      |
+| `impz secret add <name> ... --replace`                                             | Replaces the value of a secret that exists, for a rotation. Other hosts or headers need `--rebind` too ([rotate or rebind](#rotate-or-rebind)).                       |
+| `impz secret add <name> --kind github-app --client-id <id> --installation-id <id>` | Stores a GitHub App's private key, which comes from stdin. impd mints GitHub installation tokens from it ([GitHub App secrets](#github-app-secrets)).                 |
+| `impz secret ls`                                                                   | Lists each secret's kind, state, hosts and imps. It never shows a value.                                                                                              |
+| `impz secret refresh <name>`                                                       | Refreshes an [oauth](#oauth-secrets) secret, or mints a [GitHub App](#github-app-secrets) secret's token, now. It exits 1 unless the secret is `ready` afterwards.    |
+| `impz secret rm <name>`                                                            | Deletes a secret and revokes it from every imp.                                                                                                                       |
+| `impz grant <imp> <secret>`                                                        | Lets the imp use the secret.                                                                                                                                          |
+| `impz grant <imp> <secret> --methods GET --paths '/v1/**'`                         | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                     |
+| `impz revoke <imp> <secret>`                                                       | Takes it away. A request under way finishes, and every later request gets no credential ([after a revoke](#after-a-revoke)).                                          |
+| `impz grants <imp>`                                                                | Lists the secrets granted to the imp.                                                                                                                                 |
+| `impz grants <imp> --filters`                                                      | Lists them with the methods and paths each one covers.                                                                                                                |
+| `impz audit [imp] [--limit n]`                                                     | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)). |
+| `impz audit [imp] --kind refused`                                                  | Lists the requests the broker refused, newest first, each with its reason.                                                                                            |
 
-A secret name has the same form as an imp name. The value must be printable ASCII without spaces,
-which every API token is. An imp may hold one credential per host, so two grants that cover the same
-host conflict. impd checks for the clash and makes the grant in one transaction, so two grants at
-once cannot both pass. `impz rm` takes the imp's grants with it. Its audit rows stay under its name,
-and so does the row of a request that ends after the imp is gone. `impz audit` with no imp lists
-them.
+A secret name is a lowercase letter followed by up to 30 lowercase letters, digits or hyphens, as an
+imp name is. The value of a `static` or `oauth` secret, a preset included, is printable ASCII
+without spaces, which every API token and refresh token is. The value of a `github-app` secret is
+the App's private key, a PEM file of several lines ([GitHub App secrets](#github-app-secrets)).
+
+An imp holds one credential per host, so impd refuses a grant for a host that another of the imp's
+grants covers. impd checks for the clash and makes the grant in one transaction, so two grants at
+once cannot both pass.
+
+`impz rm` takes the imp's grants with it. Its audit rows stay under its name, and so does the row of
+a request that ends after the imp is gone. `impz audit` with no imp lists them.
 
 A fork copies the grants of its source, as it copies the disk, from the live disk or from a
 checkpoint alike. What it copies depends on who forks:
 
 - A host-wide caller (the root token, or a token with no imp patterns) copies every grant of the
   source.
-- A token with imp patterns copies only the grants it could make itself: the secrets on its
-  grantable list, at the generation the list holds, while the token still exists
-  ([granting secrets](./tokens.md#granting-secrets)). A token with a grantable list may not fork
-  today, so every scoped token that forks has an empty list, and its fork copies no grant.
+- A token with imp patterns copies only the grants it could make itself, and that is none. A token
+  with no grantable list can grant none, and a token with one cannot fork
+  ([granting secrets](./tokens.md#granting-secrets)).
 
 impd checks each grant, and the clash with what the fork holds by then, in the one transaction that
-copies them. The fork's answer names each grant it did not get in `grantsNotCopied`, with the reason
+copies them. The fork's answer lists each grant it did not get in `grantsNotCopied`, with the reason
 `not-grantable`, `clash` or `no-secret`. When the copy fails as a whole, the fork still exists with
 none of the grants, and `grantsError` says so; impd logs the cause. `impz fork` prints each one as a
 warning and exits 0, as the fork exists. A copied grant is the fork's own: a revoke on the source
 does not reach its forks, so revoke the secret from each fork too (`impz grants <fork>` lists them).
 
-Grants are host-wide: only a `manage` token with no imp patterns makes them, unless the token was
+Only a host-wide token, a `manage` token with no imp patterns, makes grants, unless the token was
 given a list of secrets to grant to its imps ([granting secrets](./tokens.md#granting-secrets)).
 
+### After a revoke
+
 The broker decides each request on its own: it looks up the grant, the rule and the value file when
-the request arrives, not when the connection opens. After a revoke, the broker stops the terminator
-for that imp and host. A request already under way on it finishes, then its connections close, and
-the next request opens a new one: a plain tunnel, with no credential. A request that reaches a
-terminator between the revoke and its stop finds no grant and gets a 403
-`no credential is granted for <host>`.
+the request arrives, not when the connection opens. After a revoke, the broker stops the TLS
+terminator (see [how it works](#how-it-works)) for that imp and host. A request already under way on
+it finishes, then its connections close, and the next request opens a new one: a plain tunnel, with
+no credential. A request that reaches a terminator between the revoke and its stop finds no grant
+and gets a 403 `no credential is granted for <host>`.
 
 ### Narrow a grant
 
 A grant covers every method and path on its secret's hosts unless it carries a filter. With a
 filter, the broker adds the credential only to a request whose method is one of the filter's methods
-and whose path matches one of its path patterns. A filter may name methods, paths or both, and a
+and whose path matches one of its path patterns. A filter may hold methods, paths or both, and a
 list it leaves out allows any method or any path.
 
 ```sh
@@ -97,17 +99,20 @@ A path pattern matches whole segments of the request's path, never part of one:
 - A plain segment matches only itself, so `/v1/messages` matches neither `/v1/messages/` nor
   `/v1/messages-batch`.
 - `*` matches any one non-empty segment, so `/repos/*/*/issues` matches `/repos/a/b/issues`.
-- A last `/**` matches the rest of the path, none included, so `/v1/**` matches `/v1` and `/v1/a/b`.
+- A last `/**` matches the rest of the path, which may be empty, so `/v1/**` matches `/v1` and
+  `/v1/a/b`.
 
 The broker matches the path after the URL parser has resolved its dot segments, and that path is the
 one it sends upstream. A request on a filtered grant whose path holds an encoded `/` or `\` (`%2F`,
 `%5C`) is refused, because the service could decode it into a segment break that the pattern never
-saw. On a filtered grant the broker drops the `X-HTTP-Method-Override`, `X-HTTP-Method` and
+saw.
+
+On a filtered grant the broker drops the `X-HTTP-Method-Override`, `X-HTTP-Method` and
 `X-Method-Override` headers, so a service that honours them cannot run a method the filter refused.
 impd refuses a secret whose `--header` is one of these 3 names, because the credential would then
 override the method.
 
-A path filter narrows neither a GraphQL endpoint nor the query string. A GraphQL service takes every
+A path filter does not narrow a GraphQL endpoint or the query string. A GraphQL service takes every
 query and mutation on one path, so a grant for `POST /graphql` lets the imp send any operation the
 credential allows. The broker never matches the query string, so a filter narrows what the
 credential can do but not what data can leave on an allowed request.
@@ -117,9 +122,7 @@ the broker never sends it upstream. The refusal is in `impz audit --kind refused
 `outside-filter`. The broker reads the filter with the grant on each request, so a changed filter
 applies from the next request.
 
-A client that knows no filters cannot widen a grant by granting it again, because leaving `filter`
-out keeps the grant's filter. To widen a filtered grant to the whole host, send `filter: null`. A
-fork copies each grant with its filter, and a move and a backup carry it. A filtered grant travels
+A fork copies each grant with its filter, and a move and a backup carry it. A filtered grant travels
 apart from the others, so an impd from before filters drops it on a move or a restore rather than
 grant the whole host.
 
@@ -130,9 +133,14 @@ anything.
 
 ### Rotate or rebind
 
-A secret's binding is its kind and its rules: hosts, headers, schemes, users and upstreams, and for
-an [oauth secret](#oauth-secrets) its token URL, client id and token format. impd compares the rules
-in host order, so the same rules in another order are the same binding.
+A secret's binding is its kind and its rules: hosts, headers, schemes, users and upstreams. The
+binding of an [oauth secret](#oauth-secrets) also holds its token URL, client ID and token format,
+and that of a [GitHub App secret](#github-app-secrets) also holds its client ID and installation ID.
+impd compares the rules in host order, so the same rules in another order are the same binding.
+
+impd gives each secret a generation, a value that a rebind changes. Each grant records the
+generation of the secret it was made for, and the broker uses a grant only while the two match.
+`secrets.list` shows each secret's `generation`.
 
 - `--replace` with the same binding is a rotation. Only the value changes; grants and the
   [grantable lists](./tokens.md#granting-secrets) of tokens keep working.
@@ -142,8 +150,7 @@ in host order, so the same rules in another order are the same binding.
   (`droppedGrants`). Grant it again where it belongs; a token's list entry from before the rebind no
   longer covers it.
 
-Each grant records the secret's generation, and the broker uses a grant only while the two match.
-`secrets.list` shows each secret's `generation`: a rebind changes it, and a rotation keeps it.
+A rotation keeps the generation.
 
 `grants.add` takes the `generation` you last read. When the secret's generation differs, it fails
 with `CONFLICT` and grants nothing, so a rebind made since you read the secret never gets a grant
@@ -154,62 +161,73 @@ preset such as `github`, a plain `--replace` with that preset fails with `bindin
 `--rebind`. The placeholder variables are not part of the binding: a replace stores the ones it
 gives and keeps the grants.
 
-The split between rotation and rebind needs impd 0.27.0 or later. An older impd drops `rebind`
-unread, takes a changed binding with a plain replace, and keeps every grant. Before your client
-sends `replace` or `rebind`, check that `system.info()` has `features.secretRebind`.
-`impz secret add --replace` does that check, with or without `--rebind`, and against an older impd
-it fails before it stores anything.
+An impd without `system.info().features.secretRebind` drops `rebind` unread, takes a changed binding
+with a plain replace, and keeps every grant. `impz secret add --replace` checks that feature, with
+or without `--rebind`, and against such an impd it fails before it stores anything.
 
 ### Value files
 
 Each value is a file of its own, named `<name>.<random>`, that impd never writes again. The one
-exception is the file of an [oauth secret](#oauth-secrets): it holds the tokens as JSON, and each
-refresh rewrites that same file in place through a temp file, an fsync, a rename and an fsync of the
-directory, so a crash leaves the old state or the new one. The secret's row names the file, and a
-replace or a rebind switches the row to a new one in the transaction that changes the rules. A
-request reads the row and then exactly that file: it gets the old rules with the old value, or the
-new with the new. If the file is gone by then, the request gets no credential (a 403); the broker
-never falls back to another file.
+exception is the file of an [oauth](#oauth-secrets) or [GitHub App](#github-app-secrets) secret: it
+holds the refresh token or key and the access token as JSON, and each refresh rewrites that same
+file in place through a temp file, an fsync, a rename and an fsync of the directory, so a crash
+leaves the old state or the new one. The secret's row holds the file's name, and a replace or a
+rebind switches the row to a new one in the transaction that changes the rules. A request reads the
+row and then exactly that file: it gets the old rules with the old value, or the new with the new.
+If the file is gone by then, the request gets no credential (a 403); the broker never falls back to
+another file.
 
 impd removes the file a replace or a delete displaced once the transaction commits, and only that
 file, so a deleted secret's value does not stay on disk. The transaction also records that file, and
 the record goes once the file does: if impd stops in between, or the removal fails, the next start
 removes the file. A failed commit removes its new file and leaves the old one in place.
 
-At start, impd never deletes a value file that no row and no such record names. It moves each one,
-temp files a crash left included, into `<data>/secrets/.orphaned/<start time>/` (mode 0700) and logs
+When impd starts, it never deletes a value file that no row and no removal record names. It moves
+each one, temp files a crash left included, into `<data>/secrets/.orphaned/<start time>/`
+(mode 0700) and logs
 `INFO impd.broker kept secret value file <file>, which no database row names, in <dir>`. Such a file
 is the value of a secret added after the database copy a restore put back, or of an add or a replace
 that impd stopped in before its commit: that value was never stored, but its file was written. impd
 does not read these files again. `impz gc` lists each directory as kind `secrets`, with how many
-files it holds, and `impz gc --orphans` leaves them.
+files it holds, and `impz gc --orphans` does not delete them without `--secret-files`.
 
-**CAUTION:** after a database restore, these files may hold the only copy of a secret's value.
-Recover the values first: check each file, and add back with `impz secret add` any value you still
-need. Only then run `impz gc --orphans --secret-files`, which deletes the directories and cannot be
-undone ([storage cleanup](./operations.md#storage-cleanup)).
+After a database restore, recover the values first, because these files may hold the only copy of a
+secret's value. Check each file, and add back with `impz secret add` any value you still need. Only
+then run `impz gc --orphans --secret-files`, which deletes the directories and cannot be undone
+([storage cleanup](./operations.md#storage-cleanup)).
 
 ### Restores
 
 - A checkpoint restore, a sleep and a wake keep the grants the host has now: a grant revoked or
   rebound after the checkpoint stays gone.
-- A backup restore still re-creates the grants a backup lists, as fresh host-authorized grants
-  against the current secrets: each one takes the secret's generation now, keeps its filter, and
-  passes the clash check. A grant revoked after the backup is created again, so revoke it again if
-  needed.
+- A backup restore re-creates the grants a backup lists, as fresh host-authorized grants against the
+  current secrets: each one takes the secret's current generation, keeps its filter, and passes the
+  clash check. A grant revoked after the backup is created again, so revoke it again if needed.
 - Restoring the whole host database rolls back revocations. impz has no anti-rollback mechanism. The
   values of secrets added after the copy are kept aside at the next start
   ([value files](#value-files)), not deleted.
 
 ### Kinds and presets
 
-A secret has one of two kinds. A preset is a named set of hosts and variables that impd expands into
-a `static` secret when you add it, so `impz secret ls` lists that secret as `static`.
+A secret has one of three kinds, which `impz secret ls` shows: `static`, `oauth` and `github-app`.
 
-| Kind     | Hosts and headers                                                                                                                                                                                           | Placeholder variables |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `static` | `--hosts a.example.com,b.example.com`, with `--header` (default `authorization`), `--scheme bearer\|basic\|raw`, `--user` and, for one host, `--upstream` ([no public name](#services-with-no-public-name)) | `--env`, if any       |
-| `oauth`  | As `static`, but with no `--upstream`, and the value is a refresh token ([oauth secrets](#oauth-secrets))                                                                                                   | `--env`, if any       |
+A placeholder variable is an environment variable that the guest gets for each secret granted to it,
+set to `imp-broker-placeholder`. Some tools refuse to run without a token: `gh` with none stops at
+`gh auth login`. The broker drops whatever the guest sends in the header and sets the real value.
+impd refuses an `--env` name that the broker sets itself, such as `HTTPS_PROXY`, because the
+placeholder would replace it.
+
+- A `static` secret takes `--hosts a.example.com,b.example.com`, with `--header` (default
+  `authorization`), `--scheme bearer|basic|raw`, `--user`, `--env` (the placeholder variables, if
+  any) and, for one host, `--upstream` ([no public name](#services-with-no-public-name)).
+- An `oauth` secret takes the flags of `static` except `--upstream`, and its value is a refresh
+  token ([oauth secrets](#oauth-secrets)).
+- A `github-app` secret takes the hosts and headers of the `github` preset, and its value is a
+  GitHub App's private key ([GitHub App secrets](#github-app-secrets)). The kind fixes its
+  placeholder variables, `GH_TOKEN` and `GITHUB_TOKEN`, and takes no `--env`.
+
+A preset is a named set of hosts and variables. When you add a secret with a preset, impd expands it
+into a `static` secret, so `impz secret ls` lists that secret as `static`.
 
 | Preset      | Hosts and headers                                                                                                            | Placeholder variables      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
@@ -218,14 +236,9 @@ a `static` secret when you add it, so `impz secret ls` lists that secret as `sta
 | `npm`       | `registry.npmjs.org`: `Bearer`                                                                                               | `NPM_TOKEN`                |
 
 A preset takes no `--hosts`, `--header`, `--scheme`, `--user`, `--upstream` or `--env`, and impd
-refuses one given with any of them. The older kind names `github`, `anthropic` and `npm` add the
-preset of that name, and `custom` adds a `static` secret, so `--kind github` stores the same secret
-as `--preset github`.
-
-Some tools refuse to run without a token: `gh` with none stops at `gh auth login`. So the guest gets
-the placeholder variables of each secret granted to it, set to `imp-broker-placeholder`. The broker
-drops whatever the guest sends in the header and sets the real value. impd refuses an `--env` name
-that the broker sets itself, such as `HTTPS_PROXY`, because the placeholder would replace it.
+refuses one given with any of them. `--kind` also takes the preset names and `custom`: `github`,
+`anthropic` and `npm` add the preset of that name, and `custom` adds a `static` secret. So
+`--kind github` stores the same secret as `--preset github`.
 
 An impd without `system.info().features.secretPresets` refuses a preset and a `static` secret, and
 drops `--env` unread, so `impz secret add` checks first and fails before it stores anything.
@@ -238,8 +251,8 @@ matches it from the `CONNECT`, gives it a leaf certificate from the host CA and 
 as for any granted host. The origin is `http` or `https` with an optional port, and no user name,
 path, query or fragment; `https` is verified against the system roots.
 
-1Password Connect runs on the host's machine behind a relay on the docker bridge. Add it, and grant
-it:
+1Password Connect runs on the machine that runs impd, behind a relay on the docker bridge. Add it,
+and grant it:
 
 ```sh
 impz secret add op-connect --kind static --hosts op-connect.imp.internal \
@@ -278,7 +291,7 @@ For example, Codex signed in with a ChatGPT account keeps its refresh token in `
 
 ```sh
 jq -r .tokens.refresh_token auth.json | impz secret add codex --kind oauth --hosts chatgpt.com \
-  --token-url https://auth.openai.com/oauth/token --client-id <Codex client id> --token-format json
+  --token-url https://auth.openai.com/oauth/token --client-id <Codex client ID> --token-format json
 impz grant dev codex
 ```
 
@@ -313,11 +326,11 @@ A granted host's 401 can also trigger a refresh ([refresh after a 401](#refresh-
 a refresh already running is the one it waits for. A refresh and a replace or a delete of the same
 secret never run together.
 
-| State         | Meaning                                                                                                                                                     |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ready`       | There is an access token. `impz secret ls` shows `ready until <time>`.                                                                                      |
-| `pending`     | No refresh has worked yet. A transient error (a 5xx, a network error, a timeout, an answer impd cannot read) is retried after 1, 2, 4 ... up to 30 minutes. |
-| `needs_login` | The endpoint refused the refresh token for good: HTTP 401, `invalid_grant`, `refresh_token_expired`, `refresh_token_reused` or `refresh_token_invalidated`. |
+| State         | Meaning                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`       | There is an access token. `impz secret ls` shows `ready until <time>`.                                                                                                                      |
+| `pending`     | No refresh has worked yet. A transient error (a 5xx, a network error, a timeout, an answer impd cannot read) is retried after 1 minute, then 2, 4, 8 and 16 minutes, then every 30 minutes. |
+| `needs_login` | The endpoint refused the refresh token for good: HTTP 401, `invalid_grant`, `refresh_token_expired`, `refresh_token_reused` or `refresh_token_invalidated`.                                 |
 
 A transient error on a `ready` secret keeps the secret `ready` and its tokens, and sets the error.
 After a permanent error impd stops refreshing; a `needs_login` secret whose access token is still
@@ -332,12 +345,11 @@ response body.
 A restore of an older database or value file brings back a refresh token the endpoint has already
 rotated. It shows as `needs_login`; add the secret again with `--replace`.
 
-The API shows an oauth secret's token URL, client id, status, expiry, last refresh and error, and
+The API shows an oauth secret's token URL, client ID, status, expiry, last refresh and error, and
 `idClaims`: the payload of the ID token, without `at_hash`, `c_hash`, `nonce`, `sid` and `jti`.
 These are identifiers such as an email or an account id, not credentials, but any token that can
-list secrets (even a read token) sees them. No token value is ever in the API, the CLI output, the
-database or the logs; a log line says only whether the refresh token rotated and when the access
-token expires.
+list secrets (even a read token) sees them. A log line about a refresh says only whether the refresh
+token rotated and when the access token expires.
 
 ### Refresh after a 401
 
@@ -346,14 +358,67 @@ a Codex token days before the expiry it was issued with. The guest's own client 
 because it holds only the placeholder, so impd refreshes for it.
 
 When a granted host answers 401 to an oauth secret's access token, the broker asks impd to refresh
-the secret. impd refreshes only a `ready` secret whose current access token is the one the host
-refused, that is at least 5 minutes old, and that no transient error holds back. So a guest cannot
-drive refreshes: a secret gets at most one such refresh every 5 minutes, whatever the guest sends.
+the secret. impd refreshes the secret only when three things hold: the secret is `ready`, no
+transient error holds it back, and the access token the host refused is the secret's current one and
+is at least 5 minutes old. A guest cannot drive refreshes this way: a secret gets at most one such
+refresh every 5 minutes, whatever the guest sends.
 
 When a request without a body got the 401 and a new token is in place, the broker sends the request
 again once, with the new token, and the guest sees only that answer. The broker streamed the body of
 any other request upstream and cannot send it again, so the guest gets the 401, and its next request
 carries the new token. `impz audit` lists each send as its own row.
+
+## GitHub App secrets
+
+To let an imp use a GitHub App, add the App's private key as a `github-app` secret, then grant the
+secret as for any other. The broker sets an installation token on the hosts of the `github` preset,
+as it does for `--preset github`.
+
+An installation token is the token that GitHub issues for one installation of the App. It expires
+after 1 hour, so a `static` secret that holds one goes stale within the hour. A `github-app` secret
+holds the key instead. impd signs a short-lived JSON Web Token (JWT) with the key, trades the JWT at
+`api.github.com` for an installation token, and mints the next token before the current one expires.
+
+Find the client ID on the App's settings page on GitHub, and the installation ID at the end of the
+URL of the installation's settings page. Add the key from stdin, then grant the secret:
+
+```sh
+impz secret add ci-app --kind github-app --client-id Iv1.0123456789abcdef --installation-id 4242 \
+  < app-private-key.pem
+impz grant dev ci-app
+```
+
+To limit the imp to reading one repository, grant the secret with a filter instead. A grant that
+exists takes the new filter ([narrow a grant](#narrow-a-grant)):
+
+```sh
+impz grant dev ci-app --methods GET --paths '/repos/acme/widgets/**'
+```
+
+| Flag                | Meaning                                                   |
+| ------------------- | --------------------------------------------------------- |
+| `--client-id`       | The App's client ID, which impd sets as the JWT's issuer. |
+| `--installation-id` | The installation to mint tokens for, digits only.         |
+
+The kind fixes the hosts, header and placeholder variables, so `impz secret add` refuses `--hosts`,
+`--header`, `--scheme`, `--user`, `--upstream`, `--identity` and `--env` for it. The value is a
+PEM-encoded private key, piped on stdin. `--replace` rotates the key. To change the client ID or the
+installation ID, add `--replace --rebind`.
+
+When you add the secret, impd stores it, mints the first token and answers when that ends. If the
+mint fails, impd keeps the secret: `impz secret add` prints `pending` and the reason on stderr, such
+as `HTTP 401` for a key that GitHub refuses.
+
+impd mints the next token when less than 10 minutes of the current one remain, and keeps each token
+in the secret's value file ([value files](#value-files)), so a restart keeps it. A failed mint keeps
+the current token until it expires. impd retries the mint 1 minute after the first failure, then 2,
+4, 8 and 16 minutes after the next ones, then every 30 minutes. Once the token has expired, the
+broker sends no credential. No failure moves the secret to `needs_login`. Fix the key or the
+installation, then run `impz secret add <name> ... --replace` or `impz secret refresh <name>`.
+`impz secret ls` shows `ready until <time>`, or `pending` with a short reason.
+
+`impz secret add --kind github-app` fails before it stores anything when impd lacks the kind, which
+`system.info().features.githubAppSecrets` reports. Upgrade impd, then add the secret.
 
 ## How it works
 
@@ -371,8 +436,10 @@ carries the new token. `impz audit` lists each send as its own row.
 1. **The front port.** The broker listens on `IMP_BROKER_PORT` (default 7081) in the host container.
    Each guest reaches it on its own gateway address. The broker finds the imp from the connection's
    two ends: the peer must be a slot's guest address, and it must have dialled that slot's gateway.
-   A guest that dials another imp's gateway gets nothing. Strict reverse-path filtering on the taps
-   stops a guest from sending with another imp's address.
+   A [slot](../architecture/network/networking.md#addressing) is the block of addresses that impd
+   gives one imp. A guest that dials another imp's gateway gets nothing. Each imp has its own tap,
+   the host's end of its network link, and strict reverse-path filtering on the taps drops a packet
+   whose source address is not the sending imp's.
 2. **Granted hosts.** A `CONNECT` to port 443 of a host that a grant covers goes to a TLS terminator
    for that imp and that host. It is a Bun server on a unix socket in `<data>/broker/run`, with a
    leaf certificate for the host. The terminator sends the request to `https://<host>` (or the
@@ -380,47 +447,53 @@ carries the new token. `impz audit` lists each send as its own row.
    host from the `Host` header or from the request line, and it refuses a `Host` header for another
    name. Responses come back as they are, compressed or not, and a redirect goes back to the guest.
 3. **Other hosts.** A `CONNECT` to any other host is a plain TCP tunnel, with no TLS termination and
-   no credential. The broker resolves the name once, checks every answer, and dials the address it
-   checked, so a DNS rebind cannot swap it. It refuses loopback, private, shared (`100.64/10`, which
-   holds the tailnet), link-local, multicast and reserved ranges, the
-   [blocked IPv6 ranges](../architecture/network/networking.md#ipv6), and every address of the host
-   container. It dials IPv6 only when the host gives imps IPv6. Without these checks, a tunnel would
-   start inside the host container and reach impd's API, the wake proxy and other imps' ports. The
-   imp's [egress policy](../architecture/network/egress.md) decides which hosts get a tunnel: `open`
-   and `public` any, `box` those its list allows, `none` none. A `public` imp's tunnel is also
-   refused what its firewall refuses: the container's IPv4 networks, `IMP_EGRESS_DENY`, the networks
-   of `IMP_HOST_ADDRESSES`, the IPv6 documentation ranges, and an address the host container routes
-   out by another interface than a default route's. A tighter policy closes the tunnels it denies.
+   no credential.
+   - The broker resolves the name once, checks every answer, and dials the address it checked, so a
+     DNS rebind cannot swap it.
+   - It refuses loopback, private, shared (`100.64/10`, which holds the tailnet), link-local,
+     multicast and reserved ranges, the
+     [blocked IPv6 ranges](../architecture/network/networking.md#ipv6), and every address of the
+     host container. It dials IPv6 only when the host gives imps IPv6. Without these checks, a
+     tunnel would start inside the host container and reach impd's API, the wake proxy and other
+     imps' ports.
+   - The imp's [egress policy](../architecture/network/egress.md) decides which hosts get a tunnel:
+     `open` and `public` any, `box` those its list allows, `none` none. A tighter policy closes the
+     tunnels it denies.
+   - For a `public` imp, the broker refuses the addresses the imp's firewall refuses: the
+     container's IPv4 networks, `IMP_EGRESS_DENY`, the networks of `IMP_HOST_ADDRESSES`, the IPv6
+     documentation ranges, and an address that the host container reaches through an interface other
+     than the default route's.
 4. **The guest's variables.** Every exec in the container of an imp with a grant, and every command,
    shell and SFTP server that the [SSH gateway](./ssh.md) starts, gets `HTTPS_PROXY` and
    `https_proxy`, `NO_PROXY` for loopback, `NODE_USE_ENV_PROXY=1`, and `SSL_CERT_FILE`,
    `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO`, `REQUESTS_CA_BUNDLE` and `CURL_CA_BUNDLE`, all pointing
-   at `/etc/imp/broker-ca.pem`. An `outer` exec gets none. Variables the caller sets win. impd adds
-   these on the host side, so the agent protocol does not change.
+   at `/etc/imp/broker-ca.pem`. An `outer` exec, which runs in the agent instead of the imp's
+   container, gets none. Variables the caller sets win. impd adds these on the host side, so the
+   agent protocol does not change.
 5. **The CA bundle.** Before the first exec of each boot or wake, impd runs one exec as root that
    builds the bundle in the guest: the guest's own root bundle (`/etc/ssl/certs/ca-certificates.crt`
-   or the distro's path, CAs the guest added included) plus the broker CA. A guest with no root
-   bundle gets the host's roots instead. The exec leaves the file alone when it already holds that
-   bundle. If it fails (an image with no `/bin/sh`), that exec runs without the broker's variables
-   instead of with a CA nothing trusts, impd logs why, and the next exec tries again. An exec that
-   [requires the broker](#requiring-the-broker) is refused instead.
+   or the distro's path, with any certificate authorities the guest added) plus the broker CA. A
+   guest with no root bundle gets the host's roots instead. The exec leaves the file alone when it
+   already holds that bundle. If it fails (an image with no `/bin/sh`), that exec runs without the
+   broker's variables instead of with a CA nothing trusts, impd logs why, and the next exec tries
+   again. An exec that [requires the broker](#requiring-the-broker) is refused instead.
 
-### One CA for the host
+### The host CA
 
-impd uses one CA for the host. impd holds every CA key either way, so a CA per imp would isolate
-nothing. One CA also needs no lifecycle: a fork, a restore and a wake keep a CA they still trust.
-The per-imp boundary is the terminator: each (imp, host) pair has its own server, and it serves only
-the credential granted to that imp. The CA is `<data>/broker/ca/ca.pem`, with its key in `ca.key`
-(0600, in a 0700 directory). Leaves last one year and are issued again 30 days before they end. Each
-leaf has a SAN, `serverAuth` and the CA's key id, so strict verifiers such as Python 3.13 accept it.
+impd uses one CA for the host. A CA per imp would isolate nothing, because impd would hold every CA
+key. One CA also needs no lifecycle: a fork, a restore and a wake keep a CA they still trust. The
+per-imp boundary is the terminator: each (imp, host) pair has its own server, and it serves only the
+credential granted to that imp. The CA is `<data>/broker/ca/ca.pem`, with its key in `ca.key` (0600,
+in a 0700 directory). Leaves last one year and are issued again 30 days before they end. Each leaf
+has a SAN, `serverAuth` and the CA's key id, so strict verifiers such as Python 3.13 accept it.
 
 ### Requiring the broker
 
 An exec without the broker's variables still keeps the credential out of the guest, but its command
 then runs with no credential at all. A caller that must never start a command without the broker
-sets `require: ['broker']` on the `/exec` `start`: `impz exec --require broker`, the SDK's
-`openExec(name, argv, { require: ['broker'] })`, or `require` on the MCP `imp_exec` tool. The SSH
-gateway takes no requirement.
+sets `require: ['broker']` on the `start` message that opens an exec over the `/exec` WebSocket:
+`impz exec --require broker`, the SDK's `openExec(name, argv, { require: ['broker'] })`, or
+`require` on the MCP `imp_exec` tool. The SSH gateway takes no requirement.
 
 impd checks it at each exec, after the CA bundle step and before the command starts, in the same
 step that adds the variables. It refuses the exec with `PRECONDITION_FAILED`,
@@ -435,12 +508,12 @@ step that adds the variables. It refuses the exec with `PRECONDITION_FAILED`,
 - it is an exec in the agent (`outer`), which never gets the broker's variables. The protocol
   refuses `require` with `outer` or a `tool` before that.
 
-The command never starts then. impd mints a boot id when the imp runs under a new Firecracker
-process, and drops it when the imp stops, sleeps or halts, so a pid the kernel hands out again is
-still a new boot. After a wake, a snapshot restore or a checkpoint restore, the next exec runs the
-bundle step again. impd holds the imp's lock from the bundle step until the agent starts the
-command, so no restore, reboot or sleep can replace the guest in between. Such an exec can wait
-behind a locked operation, such as a restore under way.
+The command never starts in these cases. "This boot" means one boot id, which impd mints when the
+imp runs under a new Firecracker process and drops when the imp stops, sleeps or halts, so a pid
+that the kernel hands out again is still a new boot. After a wake, a snapshot restore or a
+checkpoint restore, the next exec runs the bundle step again. impd holds the imp's lock from the
+bundle step until the agent starts the command, so no restore, reboot or sleep can replace the guest
+in between. Such an exec can wait behind a locked operation, such as a restore under way.
 
 A `start` that names a session that already runs attaches to it, and one whose `resumeFrom` names an
 exited run that the agent still holds attaches to that run. With `require: ['broker']`, the attach
@@ -453,33 +526,38 @@ before output offsets, which names no generation, and one an imp brought from an
 pass.
 
 impd reads the agent's session list before it opens anything, so a refused attach almost never
-reaches the agent and the client attached to the session keeps it. One race remains: a plain exec
+reaches the agent, and the client attached to the session keeps it. One race remains. A plain exec
 takes no imp lock, so it can start that session between impd's list and its open, and the refused
-attach then takes the new session from its viewer; a start in the agent that only creates a session,
-and fails if one runs, would close it.
+attach then takes the new session from the client that was viewing it. A start in the agent that
+only creates a session, and fails if one runs, would close the race. impd does not use one.
 
 The requirement proves only that impd set the broker's variables and the CA bundle for this boot
 before it started the command. It does not prove that the process uses them: a command can unset
 `HTTPS_PROXY`, or ignore it, and then it reaches the network without the broker, and without the
 credential.
 
-`system.info().features.execRequire` is `true` on an impd that checks requirements (0.30.0). An
-older impd drops `require` unread and runs the command, so the CLI and every SDK exec call check the
-feature first. Without it they fail with `PRECONDITION_FAILED` and `data.reason: 'impd_outdated'`
-(upgrade impd) without starting anything, where `broker_not_ready` means the broker is not ready on
-an impd that checks. A client that sends the `start` itself must check the same.
+`system.info().features.execRequire` is `true` on an impd that checks requirements. An impd without
+it drops `require` unread and runs the command, so the CLI and every SDK exec call check the feature
+first. Without it they fail with `PRECONDITION_FAILED` and `data.reason: 'impd_outdated'` (upgrade
+impd) without starting anything, where `broker_not_ready` means the broker is not ready on an impd
+that checks. A client that sends the `start` itself must check the same.
 
 ## Where secrets are
 
-| Place                            | What is there                                                                                                                                                                              |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `<data>/secrets/<name>.<random>` | The value, mode 0600 in a 0700 directory, written by a temp file and a rename ([value files](#value-files)); an older impd's file is `<name>`. Never in an imp's disk, snapshot or backup. |
-| The database                     | The name, kind, hosts and grants, and an oauth secret's token URL and client id. Never a value.                                                                                            |
-| The API, the CLI, logs           | Never a value. A failed `impz secret add` logs the error but not the value.                                                                                                                |
-| The guest, its snapshots         | The placeholder and the public CA bundle only.                                                                                                                                             |
-| `impz audit`                     | Time, imp, secret, method, host, path without the query, status, bytes, time. Never a header or a body.                                                                                    |
+- impd keeps each value in `<data>/secrets/<name>.<random>`, mode 0600 in a 0700 directory, written
+  by a temp file and a rename ([value files](#value-files)). An older impd's file is `<name>`. The
+  value is never in an imp's disk, snapshot or backup. The file of an oauth or GitHub App secret
+  also holds its access token or installation token.
+- The database holds each secret's name, kind, hosts and grants, an oauth secret's token URL and
+  client ID, and a GitHub App secret's client ID and installation ID. It never holds a value.
+- The API, the CLI output, the audit log, events, errors and the logs never show a secret's value, a
+  JWT, or a token that impd minted or exchanged from it. A failed `impz secret add` logs the error
+  but not the value.
+- The guest and its snapshots hold the placeholder and the public CA bundle only.
+- `impz audit` records the time, imp, secret, method, host, path without the query, status, bytes
+  and duration. It never records a header or a body.
 
-Values are not encrypted at rest: the key would sit on the same disk.
+impd does not encrypt values at rest, because the key would sit on the same disk.
 
 A WebSocket gets two rows in `impz audit`, both with status 101 and the same imp, secret, method,
 host and path. The broker writes the first when the service accepts the connection, with no bytes

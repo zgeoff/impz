@@ -9,6 +9,7 @@ import { requireFeatures } from '@impz/client';
 import { choice, integer } from 'gunshi/combinators';
 import type * as z from 'zod';
 import { jsonArg, nameArg } from '../args/name-arg';
+import type { CommandIO } from '../cli/command-io';
 import { defineCommand, defineGroup } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
@@ -27,6 +28,8 @@ const secretArg = { type: 'positional', description: 'secret name', required: tr
 const FIELD_FLAGS: Readonly<Record<string, string>> = {
   rules: '--hosts',
   oauth: '--token-url and --client-id',
+  githubApp: '--client-id and --installation-id',
+  installationId: '--installation-id',
   env: '--env',
   host: '--hosts',
   header: '--header',
@@ -46,7 +49,7 @@ const addCommand = defineCommand({
     name: secretArg,
     kind: choice(SecretAddKindSchema.options, {
       description:
-        'static or oauth, both with --hosts; github, anthropic, npm and custom are the older names of --preset and static',
+        'static or oauth, both with --hosts; github-app, with --client-id and --installation-id; github, anthropic, npm and custom are the older names of --preset and static',
     }),
     preset: choice(SecretPresetSchema.options, {
       description: 'github, anthropic or npm: a static secret with its hosts and variables',
@@ -79,7 +82,14 @@ const addCommand = defineCommand({
         'static, oauth: the variables a granted imp gets set to a placeholder, comma-separated',
     },
     'token-url': { type: 'string', description: 'oauth: the https token endpoint' },
-    'client-id': { type: 'string', description: 'oauth: the client the refresh token is for' },
+    'client-id': {
+      type: 'string',
+      description: 'oauth: the client the refresh token is for; github-app: the App client ID',
+    },
+    'installation-id': {
+      type: 'string',
+      description: 'github-app: the installation to mint tokens for',
+    },
     'token-format': {
       type: 'string',
       description: 'oauth: form (default) or json, the token request body',
@@ -98,10 +108,12 @@ const addCommand = defineCommand({
         ...ctx.values,
         tokenUrl: ctx.values['token-url'],
         clientId: ctx.values['client-id'],
+        installationId: ctx.values['installation-id'],
         tokenFormat: ctx.values['token-format'],
       });
 
       const isOAuth = binding.kind === 'oauth';
+      const isGithubApp = binding.kind === 'github-app';
 
       if (ctx.values.rebind === true && ctx.values.replace !== true) {
         throw new UsageError('--rebind needs --replace');
@@ -121,17 +133,18 @@ const addCommand = defineCommand({
           secretIdentity: 'send the service no token that names the imp',
         }),
         ...(isOAuth && { oauthSecrets: 'refuse the oauth kind' }),
+        ...(isGithubApp && { githubAppSecrets: 'refuse the github-app kind' }),
         ...(isNewBinding(binding) && {
           secretPresets: 'refuse a preset or a static secret, and drop --env unread',
         }),
       });
 
-      const prompt = isOAuth ? 'refresh token' : 'value';
-
-      const value = await readToken(
-        `${prompt} for ${ctx.values.name}: `,
-        buildTokenTerminal(ctx.extensions.impz.io),
-      );
+      const value = isGithubApp
+        ? await readPrivateKey(ctx.extensions.impz.io)
+        : await readToken(
+            `${isOAuth ? 'refresh token' : 'value'} for ${ctx.values.name}: `,
+            buildTokenTerminal(ctx.extensions.impz.io),
+          );
 
       if (value === '') {
         throw new UsageError('no value given; nothing stored');
@@ -151,7 +164,7 @@ const addCommand = defineCommand({
         );
       }
 
-      const outcome = formatOAuthOutcome(secret);
+      const outcome = formatRefreshedOutcome(secret);
 
       if (outcome !== null) {
         ctx.extensions.impz.io.printError(outcome);
@@ -226,6 +239,7 @@ interface BindingArgs {
   readonly tokenUrl?: string | undefined;
   readonly clientId?: string | undefined;
   readonly tokenFormat?: string | undefined;
+  readonly installationId?: string | undefined;
 }
 
 function buildSecretBinding(args: BindingArgs): SecretBinding {
@@ -237,8 +251,24 @@ function buildSecretBinding(args: BindingArgs): SecretBinding {
     throw new UsageError('--identity needs --kind static or oauth; a preset takes none');
   }
 
+  const isGithubApp = args.kind === 'github-app';
+  const named = args.kind === undefined ? `--preset ${args.preset ?? ''}` : `--kind ${args.kind}`;
+
+  const flagsOfAnotherKind = isGithubApp
+    ? { '--token-url': args.tokenUrl, '--token-format': args.tokenFormat }
+    : { '--installation-id': args.installationId };
+
+  const strayFlags = Object.entries(flagsOfAnotherKind)
+    .filter(([, value]) => value !== undefined)
+    .map(([flag]) => flag);
+
+  if (strayFlags.length > 0) {
+    throw new UsageError(`${named} takes no ${strayFlags.join(', ')}`);
+  }
+
   const rules = buildRuleFlags(args);
-  const oauth = buildOAuthFlags(args);
+  const oauth = isGithubApp ? undefined : buildOAuthFlags(args);
+  const githubApp = isGithubApp ? buildGithubAppFlags(args) : undefined;
   const env = args.env?.split(',').map((name) => name.trim());
 
   const parsed = SecretBindingSchema.safeParse({
@@ -246,12 +276,11 @@ function buildSecretBinding(args: BindingArgs): SecretBinding {
     ...(args.preset !== undefined && { preset: args.preset }),
     ...(rules !== undefined && { rules }),
     ...(oauth !== undefined && { oauth }),
+    ...(githubApp !== undefined && { githubApp }),
     ...(env !== undefined && { env }),
   });
 
   if (!parsed.success) {
-    const named = args.kind === undefined ? `--preset ${args.preset ?? ''}` : `--kind ${args.kind}`;
-
     throw new UsageError(
       parsed.error.issues.map((issue) => formatBindingIssue(issue, named)).join('; '),
     );
@@ -304,6 +333,17 @@ function buildOAuthFlags(args: BindingArgs): Record<string, string> | undefined 
   };
 }
 
+function buildGithubAppFlags(args: BindingArgs): Record<string, string> | undefined {
+  if ([args.clientId, args.installationId].every((arg) => arg === undefined)) {
+    return undefined;
+  }
+
+  return {
+    ...(args.clientId !== undefined && { clientId: args.clientId }),
+    ...(args.installationId !== undefined && { installationId: args.installationId }),
+  };
+}
+
 function formatBindingIssue(issue: Readonly<z.core.$ZodIssue>, named: string): string {
   if (issue.code === 'unrecognized_keys') {
     const flags = issue.keys.map((key) => FIELD_FLAGS[key] ?? key);
@@ -325,8 +365,19 @@ function isNewBinding(binding: Readonly<SecretBinding>): boolean {
   );
 }
 
-function formatOAuthOutcome(secret: Readonly<Secret>): string | null {
-  const oauth = secret.oauth;
+// a PEM spans lines, which a typed prompt and a first-line read both cut short
+async function readPrivateKey(io: Readonly<CommandIO>): Promise<string> {
+  if (io.isStdinTerminal) {
+    throw new UsageError('pipe the private key (PEM) on stdin');
+  }
+
+  const text = await io.readStdin();
+
+  return text.trim();
+}
+
+function formatRefreshedOutcome(secret: Readonly<Secret>): string | null {
+  const oauth = secret.oauth ?? secret.githubApp;
 
   if (oauth === undefined) {
     return null;
@@ -345,10 +396,10 @@ function formatOAuthOutcome(secret: Readonly<Secret>): string | null {
 }
 
 function formatRefreshFailure(secret: Readonly<Secret>): string | null {
-  const oauth = secret.oauth;
+  const oauth = secret.oauth ?? secret.githubApp;
 
   if (oauth === undefined) {
-    return `${secret.name} is not an oauth secret`;
+    return `${secret.name} is not an oauth or github-app secret`;
   }
 
   if (oauth.status === 'ready') {

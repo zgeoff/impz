@@ -32,6 +32,10 @@ export function buildSecretAdd(inputs: SecretInputs, flags: AddFlags): SecretAdd
     };
   }
 
+  if (binding.kind === 'github-app') {
+    return { ...base, kind: 'github-app', githubApp: binding.githubApp };
+  }
+
   if (binding.kind === 'static') {
     return {
       ...base,
@@ -41,5 +45,5 @@ export function buildSecretAdd(inputs: SecretInputs, flags: AddFlags): SecretAdd
     };
   }
 
-  throw new Error('the binding is neither static, oauth nor a preset');
+  throw new Error('the binding is neither static, oauth, github-app nor a preset');
 }

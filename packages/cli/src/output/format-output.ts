@@ -516,7 +516,7 @@ function formatRule(rule: Readonly<BrokerRule>): string {
 }
 
 function formatSecretState(secret: Readonly<Secret>): string {
-  const oauth = secret.oauth;
+  const oauth = secret.oauth ?? secret.githubApp;
 
   if (oauth === undefined) {
     return '-';

@@ -20,7 +20,7 @@ for dockerfile in images/examples/*/Dockerfile; do
 
   froms=$(grep -iE '^FROM[[:space:]]' <<< "$code" || true)
   if ! grep -qxE 'FROM ghcr\.io/zgeoff/imp-base:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}' <<< "$froms" ||
-    [ "$(wc -l <<< "$froms")" != 1 ]; then
+    [ "$(wc -l <<< "$froms" | tr -d " ")" != 1 ]; then
     fail "$dockerfile must have one FROM, ghcr.io/zgeoff/imp-base:<tag>@sha256:<digest>"
   fi
 

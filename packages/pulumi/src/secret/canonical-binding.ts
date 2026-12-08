@@ -2,7 +2,7 @@ import { SECRET_PRESETS } from '@impz/api';
 import type { BrokerRule, Secret, SecretBinding } from '@impz/api';
 
 export interface CanonicalBinding {
-  readonly kind: 'static' | 'oauth';
+  readonly kind: 'static' | 'oauth' | 'github-app';
   readonly rules: readonly CanonicalRule[];
   readonly env: readonly string[];
   readonly oauth: {
@@ -10,6 +10,7 @@ export interface CanonicalBinding {
     readonly clientId: string;
     readonly tokenFormat: string;
   } | null;
+  readonly githubApp: { readonly clientId: string; readonly installationId: string } | null;
 }
 
 interface CanonicalRule {
@@ -32,6 +33,19 @@ export function buildCanonicalBinding(binding: SecretBinding): CanonicalBinding 
       rules: buildCanonicalRules(preset.rules),
       env: [...preset.env].toSorted(),
       oauth: null,
+      githubApp: null,
+    };
+  }
+
+  if (binding.kind === 'github-app') {
+    const preset = SECRET_PRESETS.github;
+
+    return {
+      kind: 'github-app',
+      rules: buildCanonicalRules(preset.rules),
+      env: [...preset.env].toSorted(),
+      oauth: null,
+      githubApp: { ...binding.githubApp },
     };
   }
 
@@ -41,6 +55,7 @@ export function buildCanonicalBinding(binding: SecretBinding): CanonicalBinding 
       rules: buildCanonicalRules(binding.rules),
       env: [...(binding.env ?? [])].toSorted(),
       oauth: { ...binding.oauth },
+      githubApp: null,
     };
   }
 
@@ -49,6 +64,7 @@ export function buildCanonicalBinding(binding: SecretBinding): CanonicalBinding 
     rules: 'rules' in binding ? buildCanonicalRules(binding.rules) : [],
     env: 'env' in binding ? [...(binding.env ?? [])].toSorted() : [],
     oauth: null,
+    githubApp: null,
   };
 }
 
@@ -64,6 +80,13 @@ export function buildCanonicalSecret(secret: Readonly<Secret>): CanonicalBinding
             tokenUrl: secret.oauth.tokenUrl,
             clientId: secret.oauth.clientId,
             tokenFormat: secret.oauth.tokenFormat,
+          },
+    githubApp:
+      secret.githubApp === undefined
+        ? null
+        : {
+            clientId: secret.githubApp.clientId,
+            installationId: secret.githubApp.installationId,
           },
   };
 }

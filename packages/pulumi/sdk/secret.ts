@@ -47,9 +47,9 @@ export class Secret extends pulumi.CustomResource {
     }
 
     /**
-     * Where impd sends the secret: a static binding, an oauth binding, or a preset such as `{ preset: "github" }`.
+     * Where impd sends the secret: a static binding, an oauth binding, a github-app binding, or a preset such as `{ preset: "github" }`.
      */
-    declare public readonly binding: pulumi.Output<outputs.StaticBinding | outputs.OAuthBinding | outputs.PresetBinding>;
+    declare public readonly binding: pulumi.Output<outputs.StaticBinding | outputs.OAuthBinding | outputs.GithubAppBinding | outputs.PresetBinding>;
     declare public readonly name: pulumi.Output<string>;
     /**
      * Pass it to a Token or a Grant, so a rebind reaches them in the same apply.
@@ -108,9 +108,9 @@ export class Secret extends pulumi.CustomResource {
  */
 export interface SecretArgs {
     /**
-     * Where impd sends the secret: a static binding, an oauth binding, or a preset such as `{ preset: "github" }`.
+     * Where impd sends the secret: a static binding, an oauth binding, a github-app binding, or a preset such as `{ preset: "github" }`.
      */
-    binding: pulumi.Input<inputs.StaticBindingArgs | inputs.OAuthBindingArgs | inputs.PresetBindingArgs>;
+    binding: pulumi.Input<inputs.StaticBindingArgs | inputs.OAuthBindingArgs | inputs.GithubAppBindingArgs | inputs.PresetBindingArgs>;
     name: pulumi.Input<string>;
     value: pulumi.Input<string>;
 }

@@ -21,6 +21,7 @@
     "./host/imps/imps/kernel-oops-watch": "./src/imps/imps/kernel-oops-watch.ts",
     "./host/network/broker/guest/guest-trust": "./src/network/broker/guest/guest-trust.ts",
     "./host/network/broker/secrets/oauth-refresher": "./src/network/broker/secrets/oauth-refresher.ts",
+    "./host/network/broker/secrets/post-for-answer": "./src/network/broker/secrets/post-for-answer.ts",
     "./host/platform/db/create-image": "./src/platform/db/create-image.ts",
     "./host/platform/db/list-imps": "./src/platform/db/list-imps.ts",
     "./host/platform/db/open-database": "./src/platform/db/open-database.ts",

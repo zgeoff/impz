@@ -6,6 +6,9 @@ export interface TokenResponse {
   readonly refreshToken: string | null;
   readonly idToken: string | null;
   readonly expiresInMs: number | null;
+
+  // an expiry the provider gave as a point in time, which needs no clock reading to place
+  readonly expiresAt?: number;
 }
 
 export type Classified =

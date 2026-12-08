@@ -17,7 +17,7 @@ import {
   NO_KERNEL_OOPS,
   createKernelOopsWatch,
 } from '@impz/daemon/host/imps/imps/kernel-oops-watch';
-import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/oauth-refresher';
+import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/post-for-answer';
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
 import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';

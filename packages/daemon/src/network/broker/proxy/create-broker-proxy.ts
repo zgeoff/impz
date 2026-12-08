@@ -124,7 +124,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     const credential =
       granted === undefined || stored === null
         ? null
-        : SECRET_KINDS[granted.kind].findCredential(stored);
+        : SECRET_KINDS[granted.kind].findCredential(stored, now());
 
     if (granted === undefined || credential === null) {
       return null;

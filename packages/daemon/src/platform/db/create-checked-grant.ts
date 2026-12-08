@@ -1,15 +1,24 @@
 import { randomBytes } from 'node:crypto';
 import {
   BrokerRuleSchema,
+  GithubAppConfigSchema,
   GrantFilterSchema,
   OAuthConfigSchema,
   SecretKindSchema,
 } from '@impz/api';
-import type { BrokerRule, Grant, GrantFilter, OAuthConfig, SecretKind } from '@impz/api';
+import type {
+  BrokerRule,
+  GithubAppConfig,
+  Grant,
+  GrantFilter,
+  OAuthConfig,
+  SecretKind,
+} from '@impz/api';
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
 import { requireAllowed } from '../principal/require-allowed';
 import type { DB } from './db';
+import { formatBindingColumns } from './format-binding-columns';
 import { readTokenGrantable } from './list-token-records';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { requireGrantAllowed } from './require-grant-allowed';
@@ -24,6 +33,7 @@ export interface NewSecret {
   readonly env?: readonly string[] | undefined;
 
   readonly oauth?: OAuthConfig | null | undefined;
+  readonly githubApp?: GithubAppConfig | null | undefined;
 
   // written before the row, so a row never names a file that is not there
   readonly valueFile: string;
@@ -99,7 +109,7 @@ export async function createSecret(
       kind: secret.kind,
       rules: JSON.stringify(secret.rules),
       env: JSON.stringify(secret.env ?? []),
-      oauth: formatOAuthConfig(secret.oauth),
+      ...formatBindingColumns(secret),
       generation: createGeneration(),
       value_file: secret.valueFile,
       created_at: Date.now(),
@@ -152,7 +162,7 @@ export function upsertSecret(
         kind: secret.kind,
         rules: JSON.stringify(secret.rules),
         env: JSON.stringify(secret.env ?? []),
-        oauth: formatOAuthConfig(secret.oauth),
+        ...formatBindingColumns(secret),
         value_file: secret.valueFile,
         ...(!isRotation && { generation: createGeneration() }),
       })
@@ -452,6 +462,7 @@ export interface SecretRecord {
   readonly env: readonly string[];
 
   readonly oauth: OAuthConfig | null;
+  readonly githubApp: GithubAppConfig | null;
 
   readonly generation: string;
 
@@ -517,24 +528,18 @@ function createGeneration(): string {
 }
 
 function isSameBinding(
-  left: Readonly<Pick<NewSecret, 'kind' | 'rules' | 'oauth'>>,
-  right: Readonly<Pick<NewSecret, 'kind' | 'rules' | 'oauth'>>,
+  left: Readonly<Pick<NewSecret, 'kind' | 'rules' | 'oauth' | 'githubApp'>>,
+  right: Readonly<Pick<NewSecret, 'kind' | 'rules' | 'oauth' | 'githubApp'>>,
 ): boolean {
   return (
     left.kind === right.kind &&
     toBindingKey(left.rules) === toBindingKey(right.rules) &&
-    formatOAuthConfig(left.oauth) === formatOAuthConfig(right.oauth)
+    JSON.stringify(formatBindingColumns(left)) === JSON.stringify(formatBindingColumns(right))
   );
 }
 
-function formatOAuthConfig(oauth: Readonly<OAuthConfig> | null | undefined): string | null {
-  return oauth === null || oauth === undefined
-    ? null
-    : JSON.stringify({
-        tokenUrl: oauth.tokenUrl,
-        clientId: oauth.clientId,
-        tokenFormat: oauth.tokenFormat,
-      });
+function parseGithubApp(json: string | null): GithubAppConfig | null {
+  return json === null ? null : GithubAppConfigSchema.parse(JSON.parse(json));
 }
 
 function parseOAuth(json: string | null): OAuthConfig | null {
@@ -566,6 +571,7 @@ function toSecretRecord(row: Readonly<SecretRow>): SecretRecord {
     rules: parseRules(row.rules),
     env: parseEnv(row.env),
     oauth: parseOAuth(row.oauth),
+    githubApp: parseGithubApp(row.github_app),
     generation: row.generation,
     valueFile: row.value_file,
     createdAt: new Date(row.created_at),

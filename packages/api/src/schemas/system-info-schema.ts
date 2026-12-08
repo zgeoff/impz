@@ -133,6 +133,9 @@ const SystemFeaturesSchema = z.object({
   // An impd without this drops `project` and `labels` on `imps.create` and `imps.fork`, and on
   // `imps.update`, unread, so the call makes or changes an imp with no project or labels.
   projects: z.boolean().optional(),
+
+  // An impd without this refuses the `github-app` secret kind.
+  githubAppSecrets: z.boolean().optional(),
 });
 
 const GuestInfoSchema = z.object({

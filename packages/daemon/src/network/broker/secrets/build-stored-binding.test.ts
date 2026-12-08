@@ -129,3 +129,24 @@ test('it keeps an oauth secret’s token endpoint', () => {
     },
   });
 });
+
+test('it gives a github-app secret the github preset’s rules and variables and keeps its App', () => {
+  expect(
+    buildStoredBinding({
+      name: 'app',
+      kind: 'github-app',
+      value: '-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n',
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    }),
+  ).toStrictEqual({
+    kind: 'github-app',
+    rules: [
+      { host: 'github.com', header: 'authorization', scheme: 'basic', user: 'x-access-token' },
+      { host: 'api.github.com', header: 'authorization', scheme: 'bearer' },
+      { host: 'uploads.github.com', header: 'authorization', scheme: 'bearer' },
+    ],
+    env: ['GH_TOKEN', 'GITHUB_TOKEN'],
+    oauth: null,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+});

@@ -451,6 +451,7 @@ export interface Secrets {
   created_at: number;
   env: Generated<string>;
   generation: Generated<string>;
+  github_app: string | null;
   kind: string;
   name: string;
   oauth: string | null;
