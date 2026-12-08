@@ -26,8 +26,6 @@ jobs:
   breaking-change:
     uses: zgeoff/tools/.github/workflows/breaking-change.yml@224a6e0fc70d68bc0c9e1a95704fb4eb5ef101c8 # main
     with:
-      # sed drops the comma after a list entry, so a new last entry of a list changes no line
-      compare:
-        sed -E 's/^( *"[^"]*"),$/\1/' packages/api/protocol-schema.json
-        packages/cli/json-output-schema.json
+      # sed drops the comma at the end of each line, so a new last entry or key changes no line
+      compare: sed 's/,$//' packages/api/protocol-schema.json packages/cli/json-output-schema.json
       against: base
