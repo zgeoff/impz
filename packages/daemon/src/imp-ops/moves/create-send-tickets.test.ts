@@ -4,11 +4,11 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
-import { ImpdError } from '../../platform/errors/impd-error';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { buildTicketHeader } from './build-ticket-header';
+import { MoveRequestError } from './move-request-error';
 import { readSendProgress } from './read-send-progress';
 
 async function setupTest() {
@@ -887,7 +887,7 @@ test('it keeps every outcome beside a phase that agrees with it, whatever calls 
           try {
             await runOp(op);
           } catch (error) {
-            if (!(error instanceof ImpdError) || !refusals.has(error.code)) {
+            if (!(error instanceof MoveRequestError) || !refusals.has(error.code)) {
               throw error;
             }
           }
