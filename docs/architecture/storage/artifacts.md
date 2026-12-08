@@ -372,7 +372,8 @@ A fetch from `peer` reads the index and each blob with signed GETs, signed as th
 reader checks each answer's signature, and for a blob checks that its `Content-Digest` names the
 digest it asked for, then hashes the bytes as the fetch writes them. A signed `404` of the index
 fails the fetch with `SET_MISSING`, and a signed `404` of a blob with `BLOB_MISSING`. An answer with
-no signature, or no byte for 60 seconds, fails the fetch with no row and no staged folder.
+no signature, or a body that stalls past the idle limit, fails the fetch with no row and no staged
+folder.
 
 The sender serves only blobs in the closure of the index: the manifests it names, their configs and
 their parts. It rebuilds each manifest and config from the row and its `part_digests`, and serves
