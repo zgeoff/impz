@@ -38,7 +38,11 @@ export function buildTransactionFailure() {
                 throw new Error('the database failed');
               }
 
-              return Reflect.apply(Reflect.get(target, property, target), target, [table]);
+              const query: unknown = Reflect.apply(Reflect.get(target, property, target), target, [
+                table,
+              ]);
+
+              return query;
             };
           }
 

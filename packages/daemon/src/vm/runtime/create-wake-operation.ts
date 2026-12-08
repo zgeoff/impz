@@ -374,15 +374,13 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         await readStepLease(deps.readLease, ctx.params);
 
         // a boot template's files are shared, and no `sleep` tag names them
-        if (artifactId === null) {
-          return;
-        }
-
-        return async (trx: ImpTransaction) => {
-          await removeHold(trx, artifactId, {
-            tag: buildSleepTag(ctx.params.impId),
-          });
-        };
+        return artifactId === null
+          ? undefined
+          : async (trx: ImpTransaction) => {
+              await removeHold(trx, artifactId, {
+                tag: buildSleepTag(ctx.params.impId),
+              });
+            };
       }),
     run: (ctx) =>
       keepFailure(ctx.operationId, async () => {

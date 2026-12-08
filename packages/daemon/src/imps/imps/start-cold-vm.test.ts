@@ -1420,10 +1420,17 @@ test('it fails a template restore that a restart cut before its launch, and laun
 });
 
 test.each([
-  { name: 'the run of a template restore fails', arm: (failure: Failure) => failure.arm() },
+  {
+    name: 'the run of a template restore fails',
+    arm: (failure: Failure) => {
+      failure.arm();
+    },
+  },
   {
     name: 'the read of its finished operation fails',
-    arm: (failure: Failure) => failure.armRead('operations'),
+    arm: (failure: Failure) => {
+      failure.armRead('operations');
+    },
   },
 ])(
   'it stops the restored VM, shuts its lease, lets the template go and boots no kernel when $name after its claim answered',
