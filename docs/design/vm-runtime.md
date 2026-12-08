@@ -283,10 +283,11 @@ the source's broker state fails in the fork because its lease differs.
   the boot ID changed from the one `waitForGuest` saw. It then opens the lease, and only then
   commits the imp row to running, and records the new boot ID in the same transaction. An agent that
   predates `Reidentify` or answers it with an unknown op, an answer with no boot ID, or a boot ID
-  that did not change, ends the wake as `wrong-guest` with the lease still `claiming`. A claim that
-  fails after it opened the lease shuts it again in its undo, and a lease that a release took
-  mid-claim is a lost lease, which boots nothing fresh. The memory is spent, because `resume` has
-  started. Broker credentials in the guest's memory name the source lease, so they fail.
+  that did not change, fails the claim as `wrong-guest` with the lease still `claiming`, and the
+  wake falls back as any failed wake does. A claim that fails after it opened the lease shuts it
+  again in its undo, and a lease that a release took mid-claim is a lost lease, which boots nothing
+  fresh. The memory is spent, because `resume` has started. Broker credentials in the guest's memory
+  name the source lease, so they fail.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
@@ -321,14 +322,14 @@ the source's broker state fails in the fork because its lease differs.
   and resumes the source. The new imp's `creating` row becomes `sleeping` in the `commit` step's
   transaction. `commitStaged` runs in a transaction of its own, so a restart after it replays the
   step, and the replay finds the artifact and goes on.
-- A source of a fork refuses it before anything changes when it is not `running` (`INVALID_STATE`),
-  when its lease is not an open namespace lease on the shared guest link (`PRECONDITION_FAILED`),
-  when its agent predates `reidentify` (`AGENT_OUTDATED`), or when the disk has no room for the
-  memory file (`DISK_FULL`).
-- A snapshot clears Firecracker's dirty page log, so a source that tracks dirty pages gets the
-  `mem.base-lost` marker before `writeMemory` runs, and is never cleared: the next snapshot of that
-  source, a second fork or its sleep, is a full one. A source on 2 MiB pages tracks none and takes a
-  diff.
+- impd refuses a memory fork before it changes anything when the source is not `running`
+  (`INVALID_STATE`), when its lease is not an open namespace lease on the shared guest link
+  (`PRECONDITION_FAILED`), when its agent predates `reidentify` (`AGENT_OUTDATED`), or when the disk
+  has no room for the memory file (`DISK_FULL`).
+- A snapshot clears Firecracker's dirty page log, even when it succeeds, so a source that tracks
+  dirty pages gets the `mem.base-lost` marker before `writeMemory` runs, and impd never clears it:
+  the next snapshot of that source, a second fork or its sleep, is a full one. A source on 2 MiB
+  pages tracks none and takes a diff.
 - A snapshot sends the guest a vsock transport reset. The source loses its exec streams, sessions
   and reverse forwards, as it does on a sleep. Firecracker resets only the guest's side of each
   connection, so impd closes the host's side of every agent connection it holds to the source, and

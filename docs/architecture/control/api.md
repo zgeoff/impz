@@ -26,7 +26,8 @@ procedure's path with 404, even one that carries a valid token.
 
 `imps.fork` takes `memory: true` to fork a running imp with its memory. impd refuses it with
 `PRECONDITION_FAILED` while `IMP_MEMORY_FORKS` is off, or when the jail or namespaces are off, and
-with `BAD_REQUEST` when the call also names a checkpoint.
+with `BAD_REQUEST` when the call also names a checkpoint
+([memory forks](../../design/vm-runtime.md#memory-forks)).
 
 A checkpoint create that would pass the imp's checkpoint count or byte budget fails with
 `CHECKPOINT_BUDGET_EXCEEDED` before anything is captured. Its data names the budget, the limit, what

@@ -13,8 +13,8 @@ A snapshot is a `sleep` artifact: the VM state and the memory file as its parts,
 of the snapshot's identity, sessions and services. The imp's `sleep` tag names the artifact that a
 wake loads, and the tag moves to a new artifact in the same transaction that creates it, so a crash
 leaves the imp with the old snapshot or the new one, never a mix. A wake takes the tag off when its
-`resume` step starts ([Wake](#wake)). A sleep sets no parent, because each sleep's memory file is
-whole and shares blocks with the previous one when the filesystem can.
+`resume` step starts ([Wake](#wake)). A sleep artifact has no `parentId`, because each sleep's
+memory file is whole and shares blocks with the previous one when the filesystem can.
 
 1. Under the imp's lock, impd first holds room on the disk for the whole memory, since the memory
    file is written at full size before its zero pages become holes. When the disk cannot take it,
@@ -124,10 +124,11 @@ snapshot, with one exception: a guest on huge pages tracks none either, but find
 another way and takes a diff ([huge pages](./huge-pages.md#sleep)). If the copy fails, impd also
 takes a full snapshot, which writes every page over what the copy left.
 
-A diff snapshot can fail after Firecracker has cleared its dirty page log, and a later diff would
-then miss the pages that log held. So when any snapshot fails, impd writes `mem.base-lost` for the
-artifact the VM woke from before it resumes the VM. The next sleep sees the marker, copies nothing
-and takes a full snapshot.
+A snapshot clears Firecracker's dirty page log, and a later diff would miss the pages that log held.
+A diff snapshot can fail after the log is cleared, and a memory fork's snapshot clears it from a
+source that tracks dirty pages even when it succeeds. So when any snapshot fails, and before a
+memory fork snapshots such a source, impd writes `mem.base-lost` for the artifact the VM woke from,
+before it resumes the VM. The next sleep sees the marker, copies nothing and takes a full snapshot.
 
 ## Wake
 
@@ -161,8 +162,8 @@ A wake that carries a claim, a new identity for the guest, runs as the operation
 a `claiming` lease. Its first four steps are the wake's, except that `waitForGuest` keeps the boot
 ID it saw and does not set the row to `running`. A fifth step, `claimGuest`, sends the agent
 `Reidentify`, checks that the boot ID changed, opens the lease, and only then sets the row to
-`running`. A guest that keeps its old boot ID fails the wake as `wrong-guest`, and the lease stays
-`claiming`.
+`running`. A guest that keeps its old boot ID fails the claim as `wrong-guest`: the lease stays
+`claiming`, and the wake falls back as the next paragraph says.
 
 If the load, the jail's seal or the agent fails, impd kills the new VM and boots the disk cold. When
 the failure came after the resume started, impd drops the snapshot: the guest may have run and
@@ -299,7 +300,8 @@ these:
 - a host-side connection: an exec or attached console, a proxied request, an SSH connection or a
   tunnel ([the lifecycle](./lifecycle.md#what-keeps-an-imp-awake));
 - an established TCP connection in the guest, from the agent's activity report, loopback aside;
-- Firecracker CPU above a threshold of one core, against the near-zero an idle guest uses;
+- Firecracker CPU above `IMP_IDLE_CPU_PERCENT` of one core (10 by default), against the near-zero an
+  idle guest uses;
 - a live lease or hold.
 
 An imp with none of these for the idle timeout goes to sleep, unless it turned active or held by the
