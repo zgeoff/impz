@@ -191,14 +191,22 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
     // a second `done` that finished first leaves no row to mark
     await withSendTicketTransaction(deps, async (trx, nowMs) => {
+      const current = await requireSendTicket(trx, ticket.id);
+
       await removeSetIndex(trx, ticket.set_name);
 
-      await trx
+      if (current.done_at !== null) {
+        return;
+      }
+
+      const written = await trx
         .updateTable('move_send_tickets')
         .set({ done_at: nowMs })
         .where('id', '=', ticket.id)
         .where('done_at', 'is', null)
-        .execute();
+        .executeTakeFirst();
+
+      invariant(written.numUpdatedRows === 1n, `ticket ${ticket.id}: its done wrote no finish`);
     });
   };
 

@@ -4,6 +4,7 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
+import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
@@ -712,6 +713,135 @@ test.each([
   await ctx.runAfterAccept[row.call]();
 
   expect(ctx.peer.ticketClockReads() - startReads).toBe(row.reads);
+});
+
+test('it reads the clock once per batch of a prune that takes several batches', async () => {
+  const ctx = await setupTest();
+
+  for (let start = 0; start < 501; start += 100) {
+    const ids = Array.from(
+      { length: Math.min(100, 501 - start) },
+      (_, index) => `p${start + index}`,
+    );
+
+    await ctx.peer.source.db
+      .insertInto('move_send_tickets')
+      .values(
+        ids.map((id) => ({
+          id,
+          secret_sha256: `secret-${id}`,
+          imp_id: 'imp-other',
+          imp_name: 'other',
+          imp_project: null,
+          peer_issuer: 'issuer',
+          set_name: 'set',
+          phase: 'open' as const,
+          issued_at: 1,
+          expires_at: 10,
+          done_requested_at: null,
+          done_at: null,
+        })),
+      )
+      .execute();
+
+    for (const id of ids) {
+      await writeSendOutcome(ctx.peer.source.db, id, 'aborted', { atMs: 5, bound: 'any-time' });
+    }
+  }
+
+  ctx.peer.source.clock.advance(8 * 24 * 60 * 60 * 1000);
+
+  const startReads = ctx.peer.ticketClockReads();
+
+  const removed = await ctx.peer.tickets.removeFinished();
+
+  expect({ removed, reads: ctx.peer.ticketClockReads() - startReads }).toStrictEqual({
+    removed: 501,
+    reads: 2,
+  });
+});
+
+test('it rolls back a done whose final write marks no ticket and keeps its set', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+
+  await runSql(
+    ctx.peer.source.db,
+    `CREATE TRIGGER skip_done_mark BEFORE UPDATE OF done_at ON move_send_tickets
+      BEGIN SELECT RAISE(IGNORE); END`,
+  );
+
+  const finishing = ctx.peer.tickets.calls.done(checked);
+
+  expect(finishing).rejects.toThrow();
+
+  await Promise.allSettled([finishing]);
+
+  const ticket = await ctx.readTicket();
+  const sets = await ctx.readSets();
+
+  expect({ doneAt: ticket?.done_at, sets }).toStrictEqual({
+    doneAt: null,
+    sets: [{ name: 'move/t1' }],
+  });
+});
+
+test('it rolls back a read whose insert writes no row', async () => {
+  const ctx = await setupTest();
+
+  await runSql(
+    ctx.peer.source.db,
+    `CREATE TRIGGER skip_read BEFORE INSERT ON move_send_reads
+      BEGIN SELECT RAISE(IGNORE); END`,
+  );
+
+  const recording = ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest);
+
+  expect(recording).rejects.toThrow();
+
+  await Promise.allSettled([recording]);
+});
+
+test('it records a repeated read once and does not fail', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest);
+  await ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest);
+
+  const reads = await ctx.readReads();
+
+  expect(reads).toStrictEqual([{ digest: ctx.memDigest }]);
+});
+
+test('it keeps a ticket open when the delete of its set index writes no row', async () => {
+  const ctx = await setupTest();
+
+  await runSql(
+    ctx.peer.source.db,
+    `CREATE TRIGGER skip_set_delete BEFORE DELETE ON set_indexes
+      BEGIN SELECT RAISE(IGNORE); END`,
+  );
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  const expiring = ctx.peer.tickets.expire();
+
+  expect(expiring).rejects.toThrow();
+
+  await Promise.allSettled([expiring]);
+
+  const outcomes = await ctx.readOutcomes();
+  const imp = await ctx.readImp();
+
+  expect({ outcomes, moveState: imp?.moveState }).toStrictEqual({
+    outcomes: [],
+    moveState: 'sending',
+  });
 });
 
 test('it answers moved at accepted when the ticket expires between the two writes of an accept, and an ask moves it on', async () => {

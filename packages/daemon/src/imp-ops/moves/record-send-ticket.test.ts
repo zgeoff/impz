@@ -5,6 +5,7 @@ import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { runSql } from '../../test-utils/platform/run-sql';
 
 async function setupTest() {
   const peer = await createSetPeer();
@@ -157,6 +158,25 @@ test('it refuses a ticket that is not <id>.<secret>', async () => {
   const recording = ctx.record({ ticket: 'nodot' });
 
   expect(recording).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+  await Promise.allSettled([recording]);
+});
+
+test('it records no ticket when the insert writes no row', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp();
+  await ctx.markSending();
+  await ctx.publishSet('move/t1');
+
+  await runSql(
+    ctx.peer.source.db,
+    'CREATE TRIGGER skip_ticket BEFORE INSERT ON move_send_tickets BEGIN SELECT RAISE(IGNORE); END',
+  );
+
+  const recording = ctx.record();
+
+  expect(recording).rejects.toThrow();
 
   await Promise.allSettled([recording]);
 });

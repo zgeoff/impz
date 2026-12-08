@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { removeFinishedSendTickets } from './remove-finished-send-tickets';
 
 async function setupTest() {
@@ -39,6 +40,16 @@ async function setupTest() {
           .execute();
       }
     },
+    skipDeletesOf: (table: 'move_send_outcomes' | 'move_send_tickets') =>
+      runSql(
+        sets.db,
+        `CREATE TRIGGER skip_delete BEFORE DELETE ON ${table} BEGIN SELECT RAISE(IGNORE); END`,
+      ),
+    countOutcomes: async () => {
+      const outcomes = await sets.db.selectFrom('move_send_outcomes').select('ticket_id').execute();
+
+      return outcomes.length;
+    },
     countTickets: async () => {
       const tickets = await sets.db.selectFrom('move_send_tickets').select('id').execute();
 
@@ -56,3 +67,24 @@ test('it removes every finished ticket of a backlog larger than the variable lim
 
   expect({ removed, left: await ctx.countTickets() }).toStrictEqual({ removed: 250_001, left: 0 });
 });
+
+test.each([{ table: 'move_send_outcomes' as const }, { table: 'move_send_tickets' as const }])(
+  'it rolls the batch back when its delete from $table removes no row',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.insertAbortedTickets(3);
+    await ctx.skipDeletesOf(row.table);
+
+    const removing = removeFinishedSendTickets(ctx.db, () => 100);
+
+    expect(removing).rejects.toThrow();
+
+    await Promise.allSettled([removing]);
+
+    expect({
+      tickets: await ctx.countTickets(),
+      outcomes: await ctx.countOutcomes(),
+    }).toStrictEqual({ tickets: 3, outcomes: 3 });
+  },
+);

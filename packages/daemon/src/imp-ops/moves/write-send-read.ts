@@ -16,11 +16,24 @@ export async function writeSendRead(
     return;
   }
 
-  await db
-    .insertInto('move_send_reads')
-    .values({ ticket_id: ticket.id, digest: read.digest })
-    .onConflict((conflict) => conflict.columns(['ticket_id', 'digest']).doNothing())
-    .execute();
+  const known = await db
+    .selectFrom('move_send_reads')
+    .select('digest')
+    .where('ticket_id', '=', ticket.id)
+    .where('digest', '=', read.digest)
+    .executeTakeFirst();
+
+  if (known === undefined) {
+    const inserted = await db
+      .insertInto('move_send_reads')
+      .values({ ticket_id: ticket.id, digest: read.digest })
+      .executeTakeFirst();
+
+    invariant(
+      inserted.numInsertedOrUpdatedRows === 1n,
+      `ticket ${ticket.id}: its read was not recorded`,
+    );
+  }
 
   if (ticket.phase !== 'open' || ticket.outcome !== null) {
     return;

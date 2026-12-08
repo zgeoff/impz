@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readMoveSend } from '../../platform/db/read-move-send';
@@ -80,7 +81,7 @@ export async function recordSendTicket(
       });
     }
 
-    await trx
+    const inserted = await trx
       .insertInto('move_send_tickets')
       .values({
         id: ticket.id,
@@ -96,6 +97,8 @@ export async function recordSendTicket(
         done_requested_at: null,
         done_at: null,
       })
-      .execute();
+      .executeTakeFirst();
+
+    invariant(inserted.numInsertedOrUpdatedRows === 1n, `ticket ${ticket.id}: it was not recorded`);
   });
 }

@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import type { ImpQueries } from '../../platform/db/open-database';
 import { removeSetHolds } from './remove-set-holds';
 
@@ -13,6 +14,8 @@ export async function removeSetIndex(db: ImpQueries, name: string): Promise<void
   if (index !== undefined) {
     await removeSetHolds(db, index);
 
-    await db.deleteFrom('set_indexes').where('name', '=', name).execute();
+    const removed = await db.deleteFrom('set_indexes').where('name', '=', name).executeTakeFirst();
+
+    invariant(removed.numDeletedRows === 1n, `set ${name}: its index was not removed`);
   }
 }

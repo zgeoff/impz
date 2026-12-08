@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import type { ImpQueries } from './open-database';
 
 // Each delete names its tickets in an `in (...)` list, and SQLite refuses a statement with too many
@@ -51,9 +52,35 @@ function removeBatch(db: ImpQueries, readCutoffMs: () => number): Promise<number
       return 0;
     }
 
-    await trx.deleteFrom('move_send_reads').where('ticket_id', 'in', ids).execute();
-    await trx.deleteFrom('move_send_outcomes').where('ticket_id', 'in', ids).execute();
-    await trx.deleteFrom('move_send_tickets').where('id', 'in', ids).execute();
+    const reads = await trx
+      .selectFrom('move_send_reads')
+      .select((eb) => eb.fn.countAll().as('count'))
+      .where('ticket_id', 'in', ids)
+      .executeTakeFirstOrThrow();
+
+    const readsRemoved = await trx
+      .deleteFrom('move_send_reads')
+      .where('ticket_id', 'in', ids)
+      .executeTakeFirst();
+
+    const outcomesRemoved = await trx
+      .deleteFrom('move_send_outcomes')
+      .where('ticket_id', 'in', ids)
+      .executeTakeFirst();
+
+    const ticketsRemoved = await trx
+      .deleteFrom('move_send_tickets')
+      .where('id', 'in', ids)
+      .executeTakeFirst();
+
+    invariant(readsRemoved.numDeletedRows === BigInt(reads.count), 'a prune left reads behind');
+
+    invariant(
+      outcomesRemoved.numDeletedRows === BigInt(ids.length),
+      'a prune left outcomes behind',
+    );
+
+    invariant(ticketsRemoved.numDeletedRows === BigInt(ids.length), 'a prune left tickets behind');
 
     return ids.length;
   });
