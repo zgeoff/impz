@@ -456,6 +456,8 @@ test('it lands no outcome when the clock reaches the expiry between the two writ
   await peer.publishSleep();
   await peer.readSet();
 
+  await runSql(peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+
   // the accept's first clock read stamps the fetched write; the clock moves before the outcome write
   state.advanceAt = peer.ticketClockReads() + 1;
 

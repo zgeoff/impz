@@ -128,7 +128,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         throw new MoveRequestError('NOT_FOUND', 'unknown move ticket');
       }
 
-      const current = await writeSendFetched(trx, read, deps.now());
+      const current = await writeSendFetched(trx, read, deps.now);
 
       if (current.outcome === null && current.phase !== 'fetched') {
         throw new MoveRequestError(

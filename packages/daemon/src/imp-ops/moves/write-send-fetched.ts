@@ -4,18 +4,20 @@ import { MoveRequestError } from './move-request-error';
 import { readSendFetched } from './read-send-fetched';
 
 // Moves an open ticket to `fetched` once its reads make a whole fetch, and answers the ticket as it
-// stands. The update itself skips a ticket expired at `nowMs`, and that refusal answers GONE. Run
-// it in the accept's transaction.
+// stands. It reads `now` after its own read, just before the update, and the update skips a ticket
+// expired at that time; that refusal answers GONE. Run it in the accept's transaction.
 export async function writeSendFetched(
   db: ImpQueries,
   ticket: Readonly<SendTicketRecord>,
-  nowMs: number,
+  now: () => number,
 ): Promise<SendTicketRecord> {
   const settled = await readSendFetched(db, ticket);
 
   if (settled.phase === ticket.phase) {
     return settled;
   }
+
+  const nowMs = now();
 
   const written = await db
     .updateTable('move_send_tickets')
