@@ -3,8 +3,9 @@
 <!-- Generated from imp/agent/v1/agent.proto by bun run gen:proto. Edit the schema, not this file. -->
 
 The message bodies of the agent protocol, which impd and the guest agent speak over vsock
-(docs/architecture/guest/protocol.md). This file is the source of truth: `bun run gen:proto` writes
-the Go types, impd's TypeScript types and the reference in docs/reference/agent-protocol.md from it.
+(docs/architecture/guest/protocol.md). The proto schema is the source of truth: `bun run gen:proto`
+writes the Go types, impd's TypeScript types and this reference from it. Read it when you write or
+review a client or an agent for the guest protocol and need a message's fields.
 
 The wire stays JSON: each side writes the proto3 JSON form with the field names below, and reads it
 back ignoring the fields it does not know. Frames, the type byte and the length prefix, stay
@@ -157,16 +158,16 @@ stands.
 
 The RESPONSE to ping.
 
-| Field            | Type                          | Presence | Description                                                                                                                                                                  |
-| ---------------- | ----------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ok`             | bool                          | always   |                                                                                                                                                                              |
-| `version`        | string                        | always   | the agent protocol version                                                                                                                                                   |
-| `uptime_ms`      | double                        | when set | unset when the guest clock cannot be read: impd then skips its young-guest wait before a sleep                                                                               |
-| `identity_reset` | string                        | when set | set on a boot that reset a template copy's identity: ok, or failed when impd must ask again on the next boot                                                                 |
-| `stage`          | string                        | when set | "template" while the agent waits for a claim; unset once it serves                                                                                                           |
-| `inner`          | [InnerStatus](#innerstatus)   | when set | the inner container's state; unset by an agent before 0.14.0                                                                                                                 |
-| `boot_id`        | string                        | when set | the guest kernel's boot_id: a wake from memory keeps it, every cold boot changes it                                                                                          |
-| `boot_steps`     | list of [BootStep](#bootstep) | list     | how long each step of this boot took, in order, for impd's log: from the claim on a boot template, from the agent's start on a cold boot. Empty from an agent before 0.21.0. |
+| Field            | Type                          | Presence | Description                                                                                                                                                                                             |
+| ---------------- | ----------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ok`             | bool                          | always   |                                                                                                                                                                                                         |
+| `version`        | string                        | always   | the agent protocol version                                                                                                                                                                              |
+| `uptime_ms`      | double                        | when set | unset when the guest clock cannot be read: impd then skips its young-guest wait before a sleep                                                                                                          |
+| `identity_reset` | string                        | when set | set on a boot that reset a template copy's identity: ok, or failed when impd must ask again on the next boot                                                                                            |
+| `stage`          | string                        | when set | "template" while the agent waits for a claim; unset once it serves                                                                                                                                      |
+| `inner`          | [InnerStatus](#innerstatus)   | when set | the inner container's state; unset by an agent before 0.14.0                                                                                                                                            |
+| `boot_id`        | string                        | when set | the boot ID the agent reports: a wake from memory keeps it, every cold boot changes it, and a claim or a reidentify draws a new one, because the guest kernel's boot_id can't change in a running guest |
+| `boot_steps`     | list of [BootStep](#bootstep) | list     | how long each step of this boot took, in order, for impd's log: from the claim on a boot template, from the agent's start on a cold boot. Empty from an agent before 0.21.0.                            |
 
 ## BootStep
 

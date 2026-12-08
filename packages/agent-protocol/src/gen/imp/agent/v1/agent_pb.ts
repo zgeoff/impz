@@ -1,8 +1,9 @@
 // The message bodies of the agent protocol, which impd and the guest agent
-// speak over vsock (docs/architecture/guest/protocol.md). This file is the
-// source of truth: `bun run gen:proto` writes the Go types, impd's
-// TypeScript types and the reference in
-// docs/reference/agent-protocol.md from it.
+// speak over vsock (docs/architecture/guest/protocol.md). The proto schema is
+// the source of truth: `bun run gen:proto` writes the Go types, impd's
+// TypeScript types and this reference from it. Read it when you write or
+// review a client or an agent for the guest protocol and need a message's
+// fields.
 //
 // The wire stays JSON: each side writes the proto3 JSON form with the field
 // names below, and reads it back ignoring the fields it does not know. Frames,
@@ -1084,8 +1085,9 @@ export type Ping = Message<"imp.agent.v1.Ping"> & {
   inner?: InnerStatus | undefined;
 
   /**
-   * the guest kernel's boot_id: a wake from memory keeps it, every cold boot
-   * changes it
+   * the boot ID the agent reports: a wake from memory keeps it, every cold
+   * boot changes it, and a claim or a reidentify draws a new one, because the
+   * guest kernel's boot_id can't change in a running guest
    *
    * @generated from field: optional string boot_id = 7;
    */
@@ -1150,8 +1152,9 @@ export type PingJson = {
   inner?: InnerStatusJson;
 
   /**
-   * the guest kernel's boot_id: a wake from memory keeps it, every cold boot
-   * changes it
+   * the boot ID the agent reports: a wake from memory keeps it, every cold
+   * boot changes it, and a claim or a reidentify draws a new one, because the
+   * guest kernel's boot_id can't change in a running guest
    *
    * @generated from field: optional string boot_id = 7;
    */
