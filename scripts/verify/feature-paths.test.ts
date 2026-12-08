@@ -84,7 +84,7 @@ test.each([
   },
   {
     path: 'packages/mcp/src/tools/imp-tools.ts',
-    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads'],
+    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'checkpoint-restore-fork'],
   },
   {
     path: 'packages/daemon/src/surface/mcp/create-mcp-endpoint.ts',

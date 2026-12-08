@@ -234,6 +234,7 @@ features before you send a field that a later impd added:
 | `from` on `moves.receive` and `reissue`, `peer` on `moves.send` and `resume` | `signedMoves`       | 9.0.0  |
 | `project`, `labels` on `imps.create`, `imps.fork`                            | `projects`          | 9.0.0  |
 | `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
+| `memory` on `imps.fork`                                                      | `memoryForks`       | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
@@ -258,6 +259,10 @@ first ([hosts guide](./hosts.md#trusting-a-host)). An impd with `signedMoves` re
 An older impd drops `project` and `labels` unread, so a create or fork makes an imp outside the
 project you named, and an update changes nothing of the two. Call `requireFeatures` for `projects`
 before you send either.
+
+An older impd drops `memory` on `imps.fork` unread and copies the disk. Call `requireFeatures` for
+`memoryForks` before you send `memory: true`. The flag says the impd reads `memory`, not that the
+host has memory forks on: a host with `IMP_MEMORY_FORKS` off still refuses the call.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

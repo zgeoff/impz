@@ -83,7 +83,8 @@ const ownPaths = {
 
     // `impz checkpoint pin` and `impz explain`, and the daemon code that pins, keeps and releases
     // a checkpoint
-    'packages/cli/src/commands/{checkpoints-command,explain-command,read-last-boot}.ts',
+    'packages/cli/src/commands/{checkpoints-command,explain-command,ls-command,read-last-boot}.ts',
+    'packages/mcp/src/tools/imp-tools.ts',
     'packages/cli/src/output/{build-explanation,format-explain,pick-last-boot}.ts',
     'packages/daemon/src/surface/create-checkpoint-routes.ts',
     'packages/daemon/src/platform/db/checkpoint-record.ts',

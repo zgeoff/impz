@@ -7,8 +7,10 @@ there, and the agent takes the imp's own values from a `claim`. The cold boot bo
 instead when the imp is elastic, when the template was evicted or turned off after failures, when
 the owner turned templates off, or when the host runs without guest namespaces
 (`IMP_GUEST_NETNS=false`), because a restore claims inside the guest's namespace. impd logs that
-last reason once at start, and `impz explain` gives it as the reason of the boot. A boot template is
-unrelated to a template image, which is an image made from an imp's disk
+last reason once at start, and `impz explain` gives it as the reason of the boot. A create that
+restores a template writes `restoredFrom: 'template'` in the detail of its `booted` event, and
+`impz explain` says the last boot restored from a boot template. A boot template is unrelated to a
+template image, which is an image made from an imp's disk
 ([images](../storage/images.md#template-images)).
 
 ## The key
