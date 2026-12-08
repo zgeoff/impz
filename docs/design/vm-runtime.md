@@ -312,12 +312,13 @@ the source's broker state fails in the fork because its lease differs.
   is a cold boot that no row names, and a restart stops it. A template restore has no memory to
   check, so it skips the compatibility, agent version and `reidentify` checks. It needs namespaces,
   because it runs in the guest's namespace on a `claiming` lease.
-- When a template restore's `operations.run` throws, or the read of the finished operation does,
-  `makeWakeVm` shuts the lease that the claim opened, stops the restored VM, and throws the error.
-  The caller boots no kernel after that error. A lease that does not close fails the restore with
-  both errors, and the imp's next setup closes that lease. A VM that does not stop fails the restore
-  as the survivor. `startColdVm` lets go of the imp's hold on the template after every failed
-  restore except a survivor, which keeps the hold until the stop that ends it.
+- When a template restore's `operations.run` throws, or the read of the finished operation or of its
+  result does, `makeWakeVm` shuts the lease that the claim opened, stops the restored VM, and throws
+  the error. The caller boots no kernel after that error. A VM that does not stop fails the restore
+  as the survivor, whether or not the lease closed. Otherwise a lease that does not close fails the
+  restore with both errors, and the imp's next setup closes that lease. `startColdVm` lets go of the
+  imp's hold on the template after every failed restore except a survivor, which keeps the hold
+  until the stop that ends it.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on

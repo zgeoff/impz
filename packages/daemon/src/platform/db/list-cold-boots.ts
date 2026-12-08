@@ -82,6 +82,7 @@ export async function removeNextBootCause(db: ImpDatabase, impId: string): Promi
   await db.updateTable('imps').set({ next_boot_cause: null }).where('id', '=', impId).execute();
 }
 
+/* @internal */
 export async function readNextBootCause(
   db: ImpDatabase,
   impId: string,

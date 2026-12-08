@@ -304,9 +304,18 @@ async function withTemplateCleanup<T>(
       (closeError: unknown) => closeError,
     );
 
-    await deps.operation.stopGroup(buildFirecrackerHandle(params.vmId), operationId).catch(() => {
-      throw deps.operation.findSurvivor(operationId) ?? error;
-    });
+    const stopFailure = await deps.operation
+      .stopGroup(buildFirecrackerHandle(params.vmId), operationId)
+      .then(
+        () => null,
+        (stopError: unknown) => stopError,
+      );
+
+    const survivor = stopFailure === null ? null : deps.operation.findSurvivor(operationId);
+
+    if (survivor !== null && survivor !== undefined) {
+      throw survivor;
+    }
 
     if (closeFailure !== null) {
       throw new AggregateError(
