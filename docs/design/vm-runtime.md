@@ -2,6 +2,8 @@
 
 - **Status:** draft
 
+Read this before you build or change the `vm/` layer of impd, or review the agent's `Reidentify`.
+
 Code outside `vm/` starts, wakes, sleeps and stops VMs through one `VmRuntime`, and holds a
 `VmHandle` in place of a pid or a Firecracker path. The runtime holds the logic that every
 hypervisor shares, written once: the restore path, the fallback to a fresh boot when a wake can't
