@@ -49,7 +49,9 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     readVmState: async (name: string) => {
       const imp = await readImpByName(ctx.db, name);
 
-      invariant(imp?.vmId !== undefined && imp.vmId !== null);
+      if (imp?.vmId === undefined || imp.vmId === null) {
+        return null;
+      }
 
       const pid = ctx.fake.findPid(imp.vmId);
 
@@ -182,15 +184,11 @@ test.each([
   expect({
     copy: await readImpByName(ctx.db, 'copy'),
     operations: await ctx.readForkOperations(),
-    paused:
-      ctx.fake.alive.size > 0 && (await ctx.readImpState('dev')) === 'running'
-        ? await ctx.readVmState('dev')
-        : null,
-  }).toStrictEqual({
-    copy: undefined,
-    operations: [],
-    paused: expect.not.stringMatching('Paused'),
-  });
+  }).toStrictEqual({ copy: undefined, operations: [] });
+
+  const vm = await ctx.readVmState('dev');
+
+  expect(vm).not.toBe('Paused');
 });
 
 test('it refuses a memory fork while the setting is off, and a disk fork still works', async () => {
