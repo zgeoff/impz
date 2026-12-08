@@ -61,7 +61,11 @@ async function setupTest() {
           return result;
         });
       } catch (error) {
-        return error === rollback ? host.stop() : Promise.reject(error);
+        if (error !== rollback) {
+          throw error;
+        }
+
+        return host.stop();
       }
     };
 
@@ -1246,7 +1250,10 @@ test('it refuses a publish under a holder that another publish holds until that 
     annotations: {},
   });
 
-  const [secondOutcome] = await Promise.allSettled([second]);
+  expect(second).rejects.toMatchObject({ code: 'HOLD_REFUSED' });
+
+  await Promise.allSettled([second]);
+
   const holdersWhileFirstRuns = await readArtifactHolders(ctx.source.db, image.id);
 
   resume.resolve();
@@ -1254,14 +1261,12 @@ test('it refuses a publish under a holder that another publish holds until that 
   const [firstOutcome] = await Promise.allSettled([first]);
 
   expect({
-    second: secondOutcome.status === 'rejected' ? secondOutcome.reason : null,
     holdersWhileFirstRuns: holdersWhileFirstRuns.filter((holder) => holder.startsWith('set:')),
     first: firstOutcome.status,
     holders: await readArtifactHolders(ctx.source.db, image.id),
     hasFirstIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
     hasSecondIndex: (await ctx.memory.repository.readIndex('move/t2', ctx.signal)) !== undefined,
   }).toStrictEqual({
-    second: expect.objectContaining({ code: 'HOLD_REFUSED' }),
     holdersWhileFirstRuns: ['set:move/t1'],
     first: 'rejected',
     holders: ['pin:test'],
