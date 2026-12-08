@@ -24,7 +24,7 @@ permissions:
 jobs:
   # runs on every edit: a skipped run would replace a failed one, and GitHub counts skipped as passed
   breaking-change:
-    uses: zgeoff/tools/.github/workflows/breaking-change.yml@224a6e0fc70d68bc0c9e1a95704fb4eb5ef101c8 # main
+    uses: zgeoff/tools/.github/workflows/breaking-change.yml@81b9d74ac9af93bfa514096fd91c422fd9e158ec # main
     with:
       # sed drops the comma after a list entry, so a new last entry of a list changes no line
       compare:
