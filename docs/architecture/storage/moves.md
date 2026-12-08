@@ -91,11 +91,13 @@ in its own statement, so time can't pass between the check and the write. When a
 transaction and answers `410`. A read that ends after the expiry writes no row.
 
 `move_send_outcomes` holds one outcome per ticket, written with an insert that does nothing on
-conflict and then read back in the same transaction. The first writer wins, and each call answers
-with the outcome on record. An `abort` that writes `aborted` also takes the imp's `sending` mark off
-and releases the set in that transaction. A `done` on a `moved` ticket sets `done_requested_at`,
-removes the imp, then the set, and sets `done_at`; startup finishes a `done` that a restart cut
-short.
+conflict and then read back in the same transaction. The first writer wins, and each call that the
+[phase table](../../design/moves.md#phases) passes answers with the outcome on record. A call that
+the table refuses, such as an `accept` after `aborted` or an `abort` after `moved`, gets a `403`
+with no outcome, and the receiver then learns the outcome from `ask`. An `abort` that writes
+`aborted` also takes the imp's `sending` mark off and releases the set in that transaction. A `done`
+on a `moved` ticket sets `done_requested_at`, removes the imp, then the set, and sets `done_at`;
+startup finishes a `done` that a restart cut short.
 
 While an imp has a ticket that is neither `aborted` nor done, only that ticket's calls change its
 move state. Startup recovery leaves the imp alone, and `prepare`, `send` and `resume` refuse it. An

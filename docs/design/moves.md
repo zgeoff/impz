@@ -73,7 +73,9 @@ sender's calls as `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask`
 - The receiver writes the imp's row as `arriving` and doesn't run it until `committed`.
 - The sender writes exactly one `SenderOutcome` per ticket. An `accept` writes `moved` unless the
   ticket already has `aborted`, and an `abort` writes `aborted` unless the ticket already has
-  `moved`. Each call answers with the outcome on record.
+  `moved`. Each call that the phase table passes answers with the outcome on record. A call that the
+  table refuses, such as an `accept` after `aborted` or an `abort` after `moved`, gets a `403` with
+  no outcome, and the receiver then learns the outcome from `ask`.
 - The receiver never drops its copy or runs the imp on its own judgement. After a restart in
   `fetched` or `accepted`, it calls `ask` until the sender answers. On `moved` it commits, and on
   `aborted` it drops its copy.
