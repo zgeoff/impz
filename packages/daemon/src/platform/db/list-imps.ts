@@ -382,31 +382,39 @@ export function updateImpMove(
   id: string,
   moveState: MoveState | null,
 ): Promise<ImpRecord> {
-  return withImpTransaction(db, async (trx, at) => {
-    const current = await trx
-      .selectFrom('imps')
-      .select('move_state')
-      .where('id', '=', id)
-      .executeTakeFirstOrThrow();
+  return withImpTransaction(db, (trx, at) => writeImpMove(trx, at, id, moveState));
+}
 
-    const from = current.move_state;
-    const isListed = MOVE_TRANSITIONS.some(([each, next]) => each === from && next === moveState);
+// updateImpMove inside a transaction that the caller owns, so a move mark goes with other writes
+export async function writeImpMove(
+  trx: ImpTransaction,
+  at: number,
+  id: string,
+  moveState: MoveState | null,
+): Promise<ImpRecord> {
+  const current = await trx
+    .selectFrom('imps')
+    .select('move_state')
+    .where('id', '=', id)
+    .executeTakeFirstOrThrow();
 
-    if (from !== moveState && !isListed) {
-      throw new Error(
-        `imp ${id}: the move mark cannot go from ${String(from)} to ${String(moveState)}`,
-      );
-    }
+  const from = current.move_state;
+  const isListed = MOVE_TRANSITIONS.some(([each, next]) => each === from && next === moveState);
 
-    const row = await trx
-      .updateTable('imps')
-      .set({ move_state: moveState })
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
+  if (from !== moveState && !isListed) {
+    throw new Error(
+      `imp ${id}: the move mark cannot go from ${String(from)} to ${String(moveState)}`,
+    );
+  }
 
-    return appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
-  });
+  const row = await trx
+    .updateTable('imps')
+    .set({ move_state: moveState })
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  return appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
 }
 
 export async function updateImpActivity(db: ImpDatabase, id: string, at: Date): Promise<void> {

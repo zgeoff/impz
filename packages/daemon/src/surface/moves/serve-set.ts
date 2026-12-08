@@ -1,0 +1,71 @@
+import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
+import { SET_READ_PATHS } from '../../imp-ops/artifact-sets/set-read-paths';
+import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
+import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
+import { signPeerStream } from '../../imp-ops/moves/sign-peer-stream';
+import type { SetReader } from '../../imp-ops/moves/types';
+import { createEndWatchedStream } from './create-end-watched-stream';
+import type { SetRoute, Verified } from './types';
+
+interface ServeSetDeps {
+  readonly sets: Readonly<{
+    readonly recordRead: (ticketId: string, digest: string) => Promise<void>;
+    readonly reads: SetReads;
+  }>;
+  readonly signer: PeerSigner;
+}
+
+// The signed answer to a read of a set's index or of one of its blobs. A blob's answer is signed
+// before its body, from the digest that the route names, and the body streams unread: its end
+// is recorded once the receiver has read it to the last byte.
+export async function serveSet(
+  deps: ServeSetDeps,
+  route: SetRoute,
+  reader: SetReader,
+  auth: Verified,
+): Promise<Response> {
+  const setName = reader.setName;
+
+  const message = {
+    method: auth.request.method,
+    targetUri: auth.targetUri,
+    headers: auth.request.headers,
+  };
+
+  if (route.kind === 'index') {
+    const stored = await deps.sets.reads.readIndex(setName);
+
+    if (stored === undefined) {
+      throw new MoveRequestError('NOT_FOUND', 'this ticket has no set');
+    }
+
+    // signed from the digest that the publish stored, so a read hashes nothing
+    return signPeerStream(
+      deps.signer,
+      message,
+      new Response(stored.text, { headers: { 'content-type': 'application/json' } }),
+      stored.digest.slice('sha256:'.length),
+    );
+  }
+
+  const blob = SET_READ_PATHS.blobHex.test(route.hex)
+    ? await deps.sets.reads.readBlob(setName, route.hex)
+    : null;
+
+  if (blob === null) {
+    throw new MoveRequestError('NOT_FOUND', 'the set holds no such blob');
+  }
+
+  const digest = `sha256:${route.hex}`;
+
+  const body = createEndWatchedStream(blob.open(), () =>
+    deps.sets.recordRead(reader.ticketId, digest),
+  );
+
+  return signPeerStream(
+    deps.signer,
+    message,
+    new Response(body, { headers: { 'content-type': 'application/octet-stream' } }),
+    route.hex,
+  );
+}

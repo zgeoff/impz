@@ -4,18 +4,19 @@ import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { createSetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
 import { buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
-import { createSetReader } from '../../imp-ops/moves/create-set-reader';
+import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import type { SetReader } from '../../imp-ops/moves/types';
-import { writeMoveSend } from '../../platform/db/read-move-send';
+import type { AuditedCall } from '../../platform/audit/api-audit';
+import { createImp, removeImp, updateImpMove } from '../../platform/db/list-imps';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { createMovePeerHandler } from '../../surface/moves/create-move-peer-handler';
+import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { runSql } from '../platform/run-sql';
 import { readPartDigest } from '../vm/read-part-digest';
-import { buildMockMoveSendRow } from './build-mock-move-send-row';
 import { buildTrustedRecord, createStubPeerHost } from './create-stub-peer-host';
 import { createTestArtifactSets } from './create-test-artifact-sets';
 
@@ -37,9 +38,20 @@ interface SetPeerOptions {
     ticket: OpaqueToken,
     receiverIssuer: string,
   ) => Promise<SetReader | null>;
+
+  // the tailnet name release that an accept runs
+  readonly releaseName?: () => Promise<void>;
+
+  // runs after each clock read of the sender's tickets, with the number of reads so far, so a test
+  // can move the clock between two reads of one call
+  readonly afterTicketClockRead?: (reads: number) => void;
+
+  // the project of the source's imp, none by default
+  readonly project?: string;
 }
 
 interface RequestOptions {
+  readonly method?: 'GET' | 'POST';
   readonly ticket?: string;
   readonly by?: Awaited<ReturnType<typeof createStubPeerHost>>;
   readonly atMs?: number;
@@ -68,6 +80,33 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
   trustedByReceiver.push(buildTrustedRecord(senderHost, 'sender'));
 
+  const impId = 'imp-a';
+  let ticketClockReads = 0;
+
+  // The sender's imps boundary: removing an imp drops its row, as the removal of a real one does.
+  const tickets = createSendTickets({
+    db: source.db,
+    signer: senderHost.signer,
+    imps: {
+      destroyImp: async (target) => {
+        if (target.kind === 'resolved') {
+          await removeImp(source.db, target.imp.id);
+        }
+      },
+    },
+    releaseName: options.releaseName ?? (() => Promise.resolve()),
+    now: () => {
+      const read = now();
+
+      ticketClockReads += 1;
+      options.afterTicketClockRead?.(ticketClockReads);
+
+      return read;
+    },
+  });
+
+  const audits: { call: AuditedCall; failure: unknown }[] = [];
+
   const handler = createMovePeerHandler({
     calls: {
       ranges: buildPeerRanges(null),
@@ -81,14 +120,20 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       commit: () => Promise.reject(new Error('unused')),
       abort: () => Promise.reject(new Error('unused')),
     },
+    sends: tickets.calls,
     sets: {
       readSetReader: (ticket) =>
         options.readSetReader === undefined
-          ? createSetReader(source.db)(ticket)
+          ? tickets.calls.readSetReader(ticket)
           : options.readSetReader(ticket, receiverHost.issuer),
+      recordRead: tickets.calls.recordRead,
       reads: options.reads ?? createSetReads({ db: source.db, storage: source.storage }),
     },
-    audit: { record: () => {} },
+    audit: {
+      record: (call, failure) => {
+        audits.push({ call, failure });
+      },
+    },
     signer: senderHost.signer,
     now,
   });
@@ -120,21 +165,95 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     ticket,
   });
 
-  const openSend = (ticket: string, issuer: string = receiverHost.issuer) =>
-    writeMoveSend(
-      source.db,
-      buildMockMoveSendRow({ ticket, peer_issuer: issuer, created_at: now() }),
-    );
+  // marks the source's imp as sending, publishes an empty set for the ticket when no test has
+  // published one, and records the ticket that lets the receiver read the set
+  const openSend = async (ticket: string, issuer: string = receiverHost.issuer) => {
+    const [first] = ticket.split('.');
+    const setName = `move/${first ?? ''}`;
+
+    const imps = await source.db.selectFrom('imps').select('id').execute();
+
+    if (imps.length === 0) {
+      await createImp(
+        source.db,
+        buildMockNewImp({ id: impId, name: impId, project: options.project ?? null }),
+      );
+
+      await updateImpMove(source.db, impId, 'sending');
+    }
+
+    const sets = await source.db
+      .selectFrom('set_indexes')
+      .select('name')
+      .where('name', '=', setName)
+      .execute();
+
+    if (sets.length === 0) {
+      await source.sets.publishSet({
+        name: setName,
+        repository: 'peer',
+        artifactIds: [],
+        holder: `set:${setName}`,
+        annotations: {},
+      });
+    }
+
+    await tickets.record({ impId, peerIssuer: issuer, ticket });
+  };
 
   const ticket = 't1.secret';
+
+  // a request of a route, signed by a host as the receiver would
+  const buildRequest = (path: string, init: Readonly<RequestOptions> = {}): Request => {
+    const url = `${SET_PEER_URL}${path}`;
+    const by = init.by ?? receiverHost;
+
+    const headers = signPeerRequest(
+      { issuer: by.issuer, sign: by.signer.sign, now: () => init.atMs ?? now() },
+      {
+        method: init.method ?? 'GET',
+        url,
+        headers: init.ticket === undefined ? {} : buildTicketHeader(init.ticket),
+      },
+    );
+
+    return new Request(url, { method: init.method ?? 'GET', headers });
+  };
+
+  // reads an answer as the receiver does, which also proves that the sender signed it
+  const readAnswer = (request: Request, answer: Response) =>
+    readPeerResponse(
+      { readIssuer: receiverHost.signer.readIssuer },
+      {
+        path: new URL(request.url).pathname,
+        issuer: senderHost.issuer,
+        request: { method: request.method, targetUri: request.url, headers: request.headers },
+        response: answer,
+      },
+    );
 
   return {
     source,
     target,
     ticket,
+    impId,
+    tickets,
+
+    // what the sender's handler wrote to the audit log
+    audits,
+
+    // how many times the sender's tickets have read the clock
+    ticketClockReads: () => ticketClockReads,
 
     // publishes a sleep as the set `move/t1` and opens the send that lets the receiver read it
     publishSleep: async () => {
+      await createImp(
+        source.db,
+        buildMockNewImp({ id: impId, name: impId, project: options.project ?? null }),
+      );
+
+      await updateImpMove(source.db, impId, 'sending');
+
       const sleep = await source.createSleep('imp-a', {
         vmstate: 'the vm state',
         mem: 'the memory',
@@ -148,7 +267,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
         annotations: {},
       });
 
-      await openSend(ticket);
+      await tickets.record({ impId, peerIssuer: receiverHost.issuer, ticket });
 
       const memDigest = await readPartDigest(source.db, sleep.id, 'mem');
 
@@ -171,17 +290,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     countNonces: () => runSql(source.db, 'SELECT count(*) AS count FROM peer_nonces'),
 
-    // reads an answer as the receiver does, which also proves that the sender signed it
-    readAnswer: (request: Request, answer: Response) =>
-      readPeerResponse(
-        { readIssuer: receiverHost.signer.readIssuer },
-        {
-          path: new URL(request.url).pathname,
-          issuer: senderHost.issuer,
-          request: { method: 'GET', targetUri: request.url, headers: request.headers },
-          response: answer,
-        },
-      ),
+    readAnswer,
 
     senderHost,
     receiverHost,
@@ -198,21 +307,27 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     // the sender's open send that holds the ticket, for the receiver's issuer
     openSend,
 
-    // a GET of a route, signed by a host as the receiver would
-    buildRequest: (path: string, init: Readonly<RequestOptions> = {}): Request => {
-      const url = `${SET_PEER_URL}${path}`;
-      const by = init.by ?? receiverHost;
+    buildRequest,
 
-      const headers = signPeerRequest(
-        { issuer: by.issuer, sign: by.signer.sign, now: () => init.atMs ?? now() },
-        {
-          method: 'GET',
-          url,
-          headers: init.ticket === undefined ? {} : buildTicketHeader(init.ticket),
-        },
-      );
+    // the receiver reads the whole set from the sender, as a fetch of a move does
+    readSet: () =>
+      target.sets.fetchSet({
+        name: 'move/t1',
+        repository: { kind: 'peer', ...readTarget(ticket) },
+        holder: 'set:move/t1',
+        tags: 'drop',
+      }),
 
-      return new Request(url, { method: 'GET', headers });
+    // a signed POST of one of the receiver's calls on the ticket, with the status of the answer and
+    // its body once the signature has been checked
+    post: async (call: string, init: Readonly<RequestOptions> = {}) => {
+      const request = buildRequest(`/move/send/${call}`, { method: 'POST', ticket, ...init });
+
+      const answer = await respond(request);
+      const read = await readAnswer(request, answer);
+      const body: unknown = await read.json();
+
+      return { status: read.status, body };
     },
   };
 }

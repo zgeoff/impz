@@ -1,5 +1,5 @@
 // The sender of the peer fetch bench: a test impd that publishes a set of random bytes to `peer`,
-// opens the send that lets the receiver read it, and serves the signed routes from its own API
+// records the send ticket that lets the receiver read it, and serves the signed routes from its own API
 // server until the parent writes a line to its stdin. The parent, measure-peer-fetch.ts, starts it.
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
-import { writeMoveSend } from '../src/platform/db/read-move-send';
-import { buildMockMoveSendRow } from '../src/test-utils/imp-ops/build-mock-move-send-row';
+import { createImp, updateImpMove } from '../src/platform/db/list-imps';
+import { buildMockNewImp } from '../src/test-utils/imps/build-mock-new-imp';
 import { PEER_BENCH_MESSAGES } from './peer-bench-messages';
 import { readBenchEnv } from './read-bench-env';
 import { readJsonLines } from './read-json-lines';
@@ -56,6 +56,10 @@ const host = await startTestImpd(stack, {
 });
 
 await host.client.hosts.trust({ name: 'receiver', key: receiver.key });
+
+await createImp(host.db, buildMockNewImp({ id: 'imp-a', name: 'imp-a' }));
+await updateImpMove(host.db, 'imp-a', 'sending');
+
 await host.storage.createImpDisk('imp-a', { kind: 'empty' });
 
 writeRandomFile(
@@ -80,10 +84,7 @@ await host.impd.governed.artifactSets.publishSet({
   annotations: {},
 });
 
-await writeMoveSend(
-  host.db,
-  buildMockMoveSendRow({ ticket: TICKET, peer_issuer: receiver.issuer, created_at: host.now() }),
-);
+await host.moves.recordSendTicket({ impId: 'imp-a', peerIssuer: receiver.issuer, ticket: TICKET });
 
 const own = await host.client.hosts.readKey();
 

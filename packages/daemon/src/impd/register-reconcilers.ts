@@ -31,6 +31,7 @@ interface ReconcilerDeps extends OperationDeps {
   readonly operations: OperationRunner<ImpTransaction>;
   readonly retention: ReconcilerDefinition<ImpTransaction>;
   readonly artifactSealer: Pick<ArtifactSealer, 'reconciler'>;
+  readonly sendExpirer: ReconcilerDefinition<ImpTransaction>;
   readonly startTimer: StartTimer;
 }
 
@@ -60,6 +61,7 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
       createLeaseReleaser(deps.network),
       deps.retention,
       deps.artifactSealer.reconciler,
+      deps.sendExpirer,
     ],
     withTransaction,
     startOperation: deps.operations.start,

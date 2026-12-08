@@ -211,8 +211,8 @@ type Target =
       readonly secret: { readonly name: string; readonly generation: string | null };
     }
   // A peer's move call. `isAllowedNow` comes from the move's own phase table, and `survivesExpiry`
-  // is true for the calls that run on an expired ticket: an `abort`, and a `commit` that already took
-  // effect.
+  // is true for the calls that run on an expired ticket. The receiver's ticket passes an `abort`,
+  // and a `commit` that already took effect. The sender's ticket passes `ask` and `done`.
   | {
       readonly on: 'move';
       readonly peer: PrincipalId;
@@ -257,7 +257,8 @@ declare function decide(request: AccessRequest): Decision;
   may add an image only from a ref, and its target never sets `sourceImp`. When `sourceImp` is set,
   the caller needs a grant that covers that imp too.
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
-  the ticket hasn't expired or the call is an `abort`, or a `commit` that already took effect. See
+  the ticket hasn't expired or the call is one that outlives its ticket: the receiver's `abort`, a
+  `commit` that already took effect, and the sender's `ask` and `done`. See
   [Moves](./moves.md#phases) for the calls each phase allows.
 - `decide()` also runs the `grantable` check, the rule that `oauth` and `service` callers may not
   grant secrets, and the rule that a caller with `grantable` may not fork or move, which covers a
@@ -505,19 +506,27 @@ The host key and the trust list:
   `X-Imp-Move-Finish` when the request carries them. A request that fails here gets an unsigned
   answer and writes no nonce, so a host that is not trusted cannot fill the nonce table.
 - **A sender serves its set over two more signed routes.** `GET /move/set/index` and
-  `GET /move/set/blob/<sha256 hex>` answer the host that an open send names, for the set
+  `GET /move/set/blob/<sha256 hex>` answer the host that the sender's ticket names, for the set
   `move/<ticketId>`, under the same signature, ticket and nonce checks as the four routes, and
-  `decide()` with the `fetch` call. A read of a blob outside the index's closure gets a signed
-  `404`. A read more than a day after the send was made gets a signed `410`. A blob's answer is
-  signed before its body, with a `Content-Digest` that comes from the digest in the path, and the
-  reader hashes the bytes it takes. A reader that gets no byte for 60 seconds fails the fetch.
+  `decide()` with the `fetch` call, which the ticket's phase allows only while it is `open`. A read
+  of a blob outside the index's closure gets a signed `404`. A read more than a day after the send
+  was made gets a signed `410`. A blob's answer is signed before its body, with a `Content-Digest`
+  that comes from the digest in the path, and the reader hashes the bytes it takes. A reader that
+  gets no byte for 60 seconds fails the fetch.
+- **A sender answers four more signed calls on its own ticket.** `POST /move/send/accept`,
+  `/move/send/abort`, `/move/send/ask` and `/move/send/done` take an empty body and the
+  `Imp-Move-Ticket` header, and check the ticket against the sender's `move_send_tickets` in place
+  of the receiver's `move_tickets`. Each answers `{ outcome, phase }`, signed. `decide()` takes
+  `isAllowedNow` from the phase table in [Moves](./moves.md#phases), and `survivesExpiry` is true
+  for `ask` and `done`. A call the phase does not allow gets a signed `403`, and a call on an
+  expired ticket that does not outlive it gets a signed `410`.
 - **The checks run in this order:** the tailnet address, the signature, that the path is one of the
-  four peer routes or the two set reads (an unknown one gets a signed `404`), the ticket's secret,
-  the ticket's issuer against the signer, the nonce, the body against its `Content-Digest`, then
-  `decide()`. The signature is checked against this host's own peer URL with the request's path and
-  query, never the URL the server saw, which a proxy can rewrite. A repeated nonce is refused with
-  `CONFLICT`. impd keeps at most 20,000 live nonces per issuer, and refuses more with
-  `TOO_MANY_REQUESTS`.
+  four peer routes, the four sender calls or the two set reads (an unknown one gets a signed `404`),
+  the ticket's secret, the ticket's issuer against the signer, the nonce, the body against its
+  `Content-Digest`, then `decide()`. The signature is checked against this host's own peer URL with
+  the request's path and query, never the URL the server saw, which a proxy can rewrite. A repeated
+  nonce is refused with `CONFLICT`. impd keeps at most 20,000 live nonces per issuer, and refuses
+  more with `TOO_MANY_REQUESTS`.
 - **A ticket belongs to one host and one project.** `moves.receive` takes the sender's issuer as
   `from`, and `moves.send` and `moves.resume` take the target's as `peer`. A trusted host that
   presents a ticket made for another host is refused, and so is a stream whose header names another

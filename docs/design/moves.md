@@ -15,7 +15,7 @@ host at any time, and at least one host keeps its files until the other has comm
 sequenceDiagram
   participant S as sender
   participant R as receiver
-  S->>S: stop imp, state moving, publish set
+  S->>S: stop imp, state sending, publish set
   R->>S: fetch set, or the move stream (signed)
   R->>R: write imp as arriving
   R->>S: accept (signed)
@@ -29,7 +29,7 @@ sequenceDiagram
 ## Contracts
 
 ```ts
-await impz.moves.send({ imp: 'shop/pr-142', to: 'cobalt' });
+await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 // → { ticketId: 'mt-0193…', phase: 'committed' }
 ```
 
@@ -60,27 +60,40 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 | `committed` | a runnable imp                            | `ask`, `done`            |
 
 On the sender, `decide()` passes only the calls in the table's row for the sender's phase of the
-ticket. For a ticket whose outcome is `aborted`, it passes only `ask`.
+ticket. For a ticket whose outcome is `aborted`, it passes only `ask`. The receiver makes the
+sender's calls as `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask` and
+`/move/send/done`, and each answers `{ outcome, phase }`. The sender counts the receiver's reads
+before it decides an `accept`: when they make a whole fetch, an `open` ticket counts as `fetched`.
+The sender keeps its record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`,
+which [the storage doc](../architecture/storage/moves.md#the-senders-tickets) describes.
 
 ## Constraints
 
-- The sender stops the imp and sets it to `moving` before it publishes. An imp in `moving` doesn't
+- The sender stops the imp and sets it to `sending` before it publishes. An imp in `sending` doesn't
   run.
 - The receiver writes the imp's row as `arriving` and doesn't run it until `committed`.
 - The sender writes exactly one `SenderOutcome` per ticket. An `accept` writes `moved` unless the
   ticket already has `aborted`, and an `abort` writes `aborted` unless the ticket already has
-  `moved`. Each call answers with the outcome on record.
+  `moved`. Each call that the phase table passes answers with the outcome on record. A call that the
+  table refuses, such as an `accept` after `aborted` or an `abort` after `moved`, gets a `403` with
+  no outcome, and the receiver then learns the outcome from `ask`. Expiry comes first: an `accept`
+  after the ticket's expiry gets a `410`, even on an `aborted` ticket, and the receiver learns the
+  outcome from `ask`.
 - The receiver never drops its copy or runs the imp on its own judgement. After a restart in
   `fetched` or `accepted`, it calls `ask` until the sender answers. On `moved` it commits, and on
   `aborted` it drops its copy.
 - A receiver in `fetched` that wants to give up calls `abort`, and drops its copy only when the
   answer is `aborted`.
-- On `aborted`, the sender's imp leaves `moving`.
+- On `aborted`, the sender's imp leaves `sending`.
 - The sender keeps its files until a `done` arrives, and after a restart answers `ask` and `done`
   from its record.
 - A ticket expires 24 h after it was issued. At expiry, the sender records `aborted` for a ticket
   with no outcome yet. `decide()` still passes `ask` and `done` for an expired ticket, so a receiver
   that restarts late learns the outcome.
+- The sender removes its record of a ticket 7 days after the ticket expires, when the outcome is
+  `aborted`, or `moved` with its `done` finished. It never removes a `moved` ticket before its
+  `done` finishes. A `401` says nothing about the ticket's phase, so a receiver that gets one keeps
+  its copy and asks again.
 
 ## Decisions
 
@@ -92,7 +105,7 @@ ticket. For a ticket whose outcome is `aborted`, it passes only `ask`.
 
 ## Builder decides
 
-- The route paths and the retry backoff for `ask`.
+- The retry backoff for `ask`.
 - How `imp-ops/moves` is rewritten over `ArtifactSets`. The ticket table, `require-move-ticket` and
   the warm-host checks stay.
 
@@ -108,4 +121,4 @@ ticket. For a ticket whose outcome is `aborted`, it passes only `ask`.
   restart, the imp runs on at most one host, and one host still has its files.
 - Run a chaos case that delays an `accept` until the receiver has restarted and asked. The sender
   records one outcome, and the host it names has a runnable imp.
-- `explain` on a moving imp shows the ticket, its phase and the sender's outcome.
+- `explain` on an imp that is `sending` shows the ticket, its phase and the sender's outcome.

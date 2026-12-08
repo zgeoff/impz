@@ -1,3 +1,6 @@
+import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
+import type { SendOutcome, SendPhase } from '../../platform/db/types';
+import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { Receipt } from './build-ticket-header';
 
 export type ReceivedPart =
@@ -10,7 +13,33 @@ export interface PeerCaller {
   readonly keyX: string;
 }
 
-export type PeerStep = 'offer' | 'first-part' | 'part' | 'finish' | 'commit' | 'abort' | 'fetch';
+export type PeerStep =
+  | 'offer'
+  | 'first-part'
+  | 'part'
+  | 'finish'
+  | 'commit'
+  | 'abort'
+  | 'fetch'
+  | 'accept'
+  | 'ask'
+  | 'done';
+
+// The calls that the receiver makes on a ticket that the sender holds
+export type SendCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
+
+// What the sender answers to each call on a ticket: the outcome on record, or null when it has
+// none, and the ticket's phase
+export interface SendAnswer {
+  readonly outcome: SendOutcome | null;
+  readonly phase: SendPhase;
+}
+
+// A sender's ticket whose secret matched the one in the request
+export interface CheckedSendTicket {
+  readonly row: SendTicketRecord;
+  readonly ticket: OpaqueToken;
+}
 
 // What a peer's read of a set needs to know of the open send that holds the set
 export interface SetReader {
@@ -20,6 +49,12 @@ export interface SetReader {
   // the one host that may read it
   readonly issuer: string;
   readonly expiresAtMs: number;
+
+  // the ticket's phase and outcome as the record holds them, for the phase table
+  readonly phase: SendTicketRecord['phase'];
+  readonly outcome: SendTicketRecord['outcome'];
+
+  readonly ticketId: string;
 }
 
 // What a stream request carries: the part's number, its body when its digest matched, and whether

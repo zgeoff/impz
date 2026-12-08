@@ -6,7 +6,6 @@ import { match } from 'ts-pattern';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { EgressService } from '../../network/egress/egress-service';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps, readImpById, updateImpMove } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -17,7 +16,6 @@ import {
   removeMoveSend,
   updateMoveSend,
   updateMoveSendStep,
-  writeMoveSend,
 } from '../../platform/db/read-move-send';
 import type { LiveGuard } from '../../platform/db/types';
 import {
@@ -28,38 +26,33 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { SleepMemory } from '../../vm/sleep/types';
-import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
+import { abortTicketedImp } from './abort-ticketed-imp';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
 import { findReceiptImpId } from './build-ticket-header';
 import { buildUnsignedSendError } from './build-unsigned-send-error';
-import { checkWarmMove } from './check-warm-move';
-import { countMoveBytes } from './count-move-bytes';
+import type { SendTickets } from './create-send-tickets';
 import type { ConnectMovePeer } from './move-peer';
 import { OfferRefusalError } from './offer-refusal-error';
 import type { PeerSigner } from './peer-signer';
 import { pickSendRecovery } from './pick-send-recovery';
 import { removeSentCopy } from './remove-sent-copy';
+import { requireNoSendTicket } from './require-no-send-ticket';
 import { requirePeerAddress } from './require-peer-address';
 import { requirePeerIssuer } from './require-peer-issuer';
 import { requireRecordedIssuer } from './require-recorded-issuer';
 import { requireSignedSend } from './require-signed-send';
-import { requireSleepMemory } from './require-sleep-memory';
 import { runMoveSend } from './run-move-send';
 import type { SendTarget } from './run-move-send';
 import { sendMoveAbort } from './send-move-abort';
 import { startHaltedAgain } from './start-halted-again';
 import { withPeerError } from './with-peer-error';
 import { writeHaltedMark } from './write-halted-mark';
-
-interface PrepareOptions {
-  readonly stop: boolean;
-  readonly force: boolean;
-  readonly targetStorage: 'xfs' | 'zfs';
-  readonly target: WarmHost | null;
-}
+import { writeSendPlan } from './write-send-plan';
+import type { PrepareOptions } from './write-send-plan';
 
 export interface MoveSender {
   readonly prepare: (target: ImpTarget, options: PrepareOptions) => Promise<MovePlan>;
@@ -110,6 +103,9 @@ export interface MoveSenderDeps {
   readonly grants: Pick<ImpGrants, 'listGrantDetails'>;
   readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
   readonly ranges: PeerRanges;
+
+  // the sender's tickets, which hold the imps that they name apart from the stream path
+  readonly tickets: Pick<SendTickets, 'readImpTicket' | 'abortTicket'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
   readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
@@ -341,43 +337,11 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     options: PrepareOptions,
     marks: Readonly<{ isWarm: boolean; isHalted: boolean }>,
   ): Promise<MovePlan> => {
-    const isWarm = marks.isWarm;
-    const memory = isWarm ? await requireSleepMemory(deps, imp) : null;
-
-    const warm =
-      memory === null ? null : await checkWarmMove(deps, imp, memory.meta, options.target);
-
-    const isZfs = deps.storage.kind === 'zfs' && options.targetStorage === 'zfs';
-    const mode: MoveMode = isZfs ? 'zfs' : 'files';
-
-    const bytes = await countMoveBytes(deps, imp, mode, memory);
-
-    await writeMoveSend(deps.db, {
-      imp_id: imp.id,
-      peer_url: null,
-      ticket: null,
-      total_bytes: bytes,
-      mode,
-      warm: isWarm ? 1 : 0,
-      halted: marks.isHalted ? 1 : 0,
-      receipt: null,
-      error: null,
-      created_at: deps.now(),
-    });
-
-    const marked = await updateImpMove(deps.db, imp.id, 'sending');
-
-    if (marked.publicAuth !== null) {
-      await removeMark(imp);
-
-      throw buildPublicError(imp.name);
-    }
+    const plan = await writeSendPlan(deps, imp, options, marks);
 
     finished.delete(imp.id);
 
-    const checkpoints = await listCheckpoints(deps.db, imp.id);
-
-    return { bytes, checkpoints: checkpoints.length, warm };
+    return plan;
   };
 
   const recovery: { last: Promise<void> } = { last: Promise.resolve() };
@@ -385,6 +349,16 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
   const runRecover = async (): Promise<void> => {
     try {
       for (const imp of await listImps(deps.db)) {
+        const ticket = await deps.tickets.readImpTicket(imp.id);
+
+        if (ticket !== undefined) {
+          getImpdLogger('move')
+            .with({ imp: imp.name })
+            .info('a ticketed send is left to its ticket after a restart');
+
+          continue;
+        }
+
         const row = await readMoveSend(deps.db, imp.id);
 
         await recoverSend(imp, row);
@@ -438,8 +412,14 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
   };
 
   return {
-    prepare: (target, options) =>
-      deps.imps.lockImp(target, async (imp) => {
+    prepare: async (target, options) => {
+      const existing = await readImpByTarget(deps.db, target);
+
+      if (existing !== undefined) {
+        await requireNoSendTicket(deps.tickets, existing);
+      }
+
+      return deps.imps.lockImp(target, async (imp) => {
         if (imp.publicAuth !== null) {
           throw buildPublicError(formatImpRef(imp));
         }
@@ -469,7 +449,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
           writeMark: (isHalted) => writeSendMark(stopped, options, { isWarm: false, isHalted }),
           removeMark: () => removeMark(imp),
         });
-      }),
+      });
+    },
 
     send: async (target, to, ticket, options) => {
       const peerIssuer = options.peer;
@@ -478,6 +459,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
       const issuer = await requirePeerIssuer(deps.signer, peerIssuer);
       const imp = await requireImp(target);
+
+      await requireNoSendTicket(deps.tickets, imp);
 
       const name = formatImpRef(imp);
 
@@ -513,6 +496,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
     resume: async (target, ticket, peerIssuer, guard) => {
       const imp = await requireImp(target);
+
+      await requireNoSendTicket(deps.tickets, imp);
 
       const name = formatImpRef(imp);
 
@@ -563,6 +548,16 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
     abort: async (target, guard) => {
       const imp = await requireImp(target);
+      const sendTicket = await deps.tickets.readImpTicket(imp.id);
+
+      if (sendTicket !== undefined) {
+        await guard?.();
+        await abortTicketedImp(deps.tickets, imp, sendTicket);
+
+        const aborted = await readImpById(deps.db, imp.id);
+
+        return readStatusOf(aborted ?? imp);
+      }
 
       const task = tasks.get(imp.id);
 

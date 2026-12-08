@@ -12,11 +12,6 @@ export function readMoveSend(db: ImpQueries, impId: string): Promise<MoveSendRow
   return db.selectFrom('move_sends').selectAll().where('imp_id', '=', impId).executeTakeFirst();
 }
 
-// the sends that hold a ticket, which a peer may present to read the set the send holds
-export function listOpenMoveSends(db: ImpQueries): Promise<MoveSendRow[]> {
-  return db.selectFrom('move_sends').selectAll().where('ticket', 'is not', null).execute();
-}
-
 export async function writeMoveSend(
   db: ImpQueries,
   row: Omit<Insertable<DB['move_sends']>, 'step'>,

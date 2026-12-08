@@ -23,6 +23,9 @@ export async function seedPidReleaseImp(
   await sql`DROP TABLE IF EXISTS peer_nonces`.execute(db);
   await sql`DROP TABLE IF EXISTS trusted_issuers`.execute(db);
   await sql`DROP TABLE IF EXISTS slot_leases`.execute(db);
+  await sql`DROP TABLE IF EXISTS move_send_reads`.execute(db);
+  await sql`DROP TABLE IF EXISTS move_send_outcomes`.execute(db);
+  await sql`DROP TABLE IF EXISTS move_send_tickets`.execute(db);
   await sql`DROP TABLE IF EXISTS set_indexes`.execute(db);
   await sql`DROP TABLE IF EXISTS artifact_holders`.execute(db);
   await sql`DROP TABLE IF EXISTS artifact_tags`.execute(db);

@@ -5,17 +5,23 @@ import { implement } from '@orpc/server';
 import { match } from 'ts-pattern';
 import { findSigningKey } from '../../identity/trust/find-signing-key';
 import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
-import { SET_READ_PATHS } from '../../imp-ops/artifact-sets/set-read-paths';
 import { readTicketHeader } from '../../imp-ops/moves/build-ticket-header';
+import type { SendCalls } from '../../imp-ops/moves/create-send-tickets';
 import { MOVE_FINISH_HEADER, MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
 import type { CheckedTicket } from '../../imp-ops/moves/require-move-ticket';
 import { signPeerAnswer } from '../../imp-ops/moves/sign-peer-answer';
-import { signPeerStream } from '../../imp-ops/moves/sign-peer-stream';
-import type { PartRequest, PeerCaller, PeerStep, SetReader } from '../../imp-ops/moves/types';
-import type { ApiAudit } from '../../platform/audit/api-audit';
+import type {
+  CheckedSendTicket,
+  PartRequest,
+  PeerCaller,
+  PeerStep,
+  SendCall,
+  SetReader,
+} from '../../imp-ops/moves/types';
+import type { ApiAudit, AuditedImp } from '../../platform/audit/api-audit';
 import { buildHostPrincipal } from '../../platform/principal/build-host-principal';
 import { decide } from '../../platform/principal/decide';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -27,15 +33,17 @@ import { describeExpiry } from './describe-expiry';
 import { describeNonceRefusal } from './describe-nonce-refusal';
 import { encodePeerError } from './encode-peer-error';
 import { isBodyMatching } from './is-body-matching';
+import { isSendCallAllowed } from './is-send-call-allowed';
 import { parsePeerClaim } from './parse-peer-claim';
 import type { PeerClaim } from './parse-peer-claim';
 import { readBoundedBody } from './read-bounded-body';
 import { readRoutedFailure } from './read-routed-failure';
+import { readSetRoute } from './read-set-route';
 import { requireTicketHost } from './require-ticket-host';
+import { serveSet } from './serve-set';
 import { toPeerError } from './to-peer-error';
 import { toTicketImp } from './to-ticket-imp';
-
-type SetRoute = { readonly kind: 'index' } | { readonly kind: 'blob'; readonly hex: string };
+import type { SetRoute, StepContext, Verified } from './types';
 
 export interface MovePeerHandler {
   readonly respond: (request: Request, peer: string | null) => Promise<Response>;
@@ -46,43 +54,34 @@ interface MovePeerHandlerDeps {
 
   // the signed reads of a set that this host sent
   readonly sets: Readonly<{
-    // the open send that carries this ticket, or null when none does
+    // the sender's ticket that this secret opens, or null when none does
     readonly readSetReader: (ticket: OpaqueToken) => Promise<SetReader | null>;
+
+    // writes that the receiver read the blob of a ticket to its end
+    readonly recordRead: (ticketId: string, digest: string) => Promise<void>;
     readonly reads: SetReads;
   }>;
+
+  // the receiver's calls on the ticket that this host holds as the sender
+  readonly sends: Pick<
+    SendCalls,
+    'requireTicket' | 'readFetched' | 'accept' | 'abort' | 'ask' | 'done'
+  >;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly signer: PeerSigner;
   readonly now: () => number;
 }
 
-// A request that a trusted key signed, which nothing else has checked yet
-interface Verified {
-  readonly request: Request;
-  readonly caller: PeerCaller;
-  readonly claim: PeerClaim;
-
-  // the URL the request was signed for: this host's own peer URL, with the request's path and query
-  readonly targetUri: string;
-
-  // the name this host trusts the issuer under
-  readonly name: string;
-}
-
-interface StepContext {
-  readonly verified: Verified;
-  readonly checked: CheckedTicket;
-  readonly body: Uint8Array<ArrayBuffer> | null;
-  readonly isBodyValid: boolean;
-}
-
 type Step = 'offer' | 'receive' | 'commit' | 'abort';
+
+type SendStep = Extract<SendCall, 'accept' | 'abort' | 'ask' | 'done'>;
 
 export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandler {
   const record = (
     audited: Readonly<{
       step: string;
       auth: Verified;
-      checked: CheckedTicket | null;
+      imp: AuditedImp | null;
       startedAt: number;
     }>,
     failure: unknown,
@@ -91,7 +90,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       {
         procedure: `move.${audited.step}`,
         actor: { kind: 'host', display: audited.auth.name },
-        imp: toTicketImp(audited.checked),
+        imp: audited.imp,
         startedAt: audited.startedAt,
       },
       failure,
@@ -135,11 +134,14 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
       const failure = await step.readFailure?.(result);
 
-      record({ step: step.name, auth, checked: found.checked, startedAt }, failure ?? null);
+      record(
+        { step: step.name, auth, imp: toTicketImp(found.checked), startedAt },
+        failure ?? null,
+      );
 
       return result;
     } catch (error) {
-      record({ step: step.name, auth, checked: found.checked, startedAt }, error);
+      record({ step: step.name, auth, imp: toTicketImp(found.checked), startedAt }, error);
       throw error;
     }
   };
@@ -166,12 +168,15 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
   ): Promise<void> => {
     const deadline = await deps.calls.readDeadline(checked, peerStep);
 
-    requireMoveAllowed(peerStep, deadline, checked.row.peer_issuer, { caller, name });
+    requireMoveAllowed(peerStep, { ...deadline, isAllowedNow: true }, checked.row.peer_issuer, {
+      caller,
+      name,
+    });
   };
 
   const requireMoveAllowed = (
     peerStep: PeerStep,
-    deadline: Readonly<{ expiresAt: number; survivesExpiry: boolean }>,
+    deadline: Readonly<{ expiresAt: number; survivesExpiry: boolean; isAllowedNow: boolean }>,
     ticketIssuer: string | null,
     who: Readonly<{ caller: PeerCaller; name: string }>,
   ): void => {
@@ -188,7 +193,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         peer: { iss: who.caller.issuer, sub: 'host' },
         ticketPeer: { iss: ticketIssuer ?? '', sub: 'host' },
         expiresAt: deadline.expiresAt,
-        isAllowedNow: true,
+        isAllowedNow: deadline.isAllowedNow,
         survivesExpiry: deadline.survivesExpiry,
       },
     });
@@ -270,6 +275,73 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     );
   };
 
+  // Answers a call of the receiver on the ticket that this host holds as the sender, with the
+  // checks of the receiver's steps in the same order. The ticket's phase and outcome decide which
+  // calls pass.
+  const respondSend = async (call: SendStep, auth: Verified): Promise<Response> => {
+    const startedAt = deps.now();
+    const found: { checked: CheckedSendTicket | null } = { checked: null };
+
+    const audited = (failure: unknown): void => {
+      const row = found.checked?.row;
+
+      record(
+        {
+          step: `send.${call}`,
+          auth,
+          imp:
+            row === undefined
+              ? null
+              : { id: row.imp_id, project: row.imp_project, name: row.imp_name },
+          startedAt,
+        },
+        failure,
+      );
+    };
+
+    try {
+      const checked = await deps.sends.requireTicket(auth.request);
+
+      found.checked = checked;
+
+      if (checked.row.peer_issuer !== auth.caller.issuer) {
+        throw new MoveRequestError('FORBIDDEN', 'this move ticket was not made for this host');
+      }
+
+      await requireNewNonce(auth.claim);
+
+      const body = await readBoundedBody(auth.request);
+
+      if (body !== null && body.length > 0) {
+        throw new MoveRequestError('BAD_REQUEST', `a ${call} has no body`);
+      }
+
+      // every check runs before the call's first write, and each write that the expiry bounds
+      // checks it again in its own statement, so no refusal follows a write
+      const current = call === 'accept' ? await deps.sends.readFetched(checked) : checked;
+
+      requireMoveAllowed(
+        call,
+        {
+          expiresAt: current.row.expires_at,
+          survivesExpiry: call === 'ask' || call === 'done',
+          isAllowedNow: isSendCallAllowed(current.row.phase, current.row.outcome, call),
+        },
+        current.row.peer_issuer,
+        auth,
+      );
+
+      const answer = await deps.sends[call](current);
+
+      audited(null);
+
+      return Response.json(answer);
+    } catch (error) {
+      audited(error);
+      throw error;
+    }
+  };
+
   const respondReceive = async (auth: Verified): Promise<Response> => {
     const headers = auth.request.headers;
     const isFinish = headers.get(MOVE_FINISH_HEADER) === '1';
@@ -307,6 +379,10 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     return match(step)
       .with('receive', () => respondReceive(auth))
       .with('offer', 'commit', 'abort', (routed) => respondRouted(routed, auth))
+      .with('send/accept', () => respondSend('accept', auth))
+      .with('send/abort', () => respondSend('abort', auth))
+      .with('send/ask', () => respondSend('ask', auth))
+      .with('send/done', () => respondSend('done', auth))
       .otherwise(() => {
         throw new MoveRequestError('NOT_FOUND', 'no such move step');
       });
@@ -415,7 +491,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     const startedAt = deps.now();
 
     const audited = (failure: unknown): void => {
-      record({ step: 'fetch', auth, checked: null, startedAt }, failure);
+      record({ step: 'fetch', auth, imp: null, startedAt }, failure);
     };
 
     try {
@@ -449,12 +525,16 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
       requireMoveAllowed(
         'fetch',
-        { expiresAt: reader.expiresAtMs, survivesExpiry: false },
+        {
+          expiresAt: reader.expiresAtMs,
+          survivesExpiry: false,
+          isAllowedNow: isSendCallAllowed(reader.phase, reader.outcome, 'fetch'),
+        },
         reader.issuer,
         auth,
       );
 
-      const answered = await serveSet(route, reader.setName, auth);
+      const answered = await serveSet(deps, route, reader, auth);
 
       audited(null);
 
@@ -463,39 +543,6 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       audited(error);
       throw error;
     }
-  };
-
-  const serveSet = async (route: SetRoute, setName: string, auth: Verified): Promise<Response> => {
-    if (route.kind === 'index') {
-      const stored = await deps.sets.reads.readIndex(setName);
-
-      if (stored === undefined) {
-        throw new MoveRequestError('NOT_FOUND', 'this ticket has no set');
-      }
-
-      // signed from the digest that the publish stored, so a read hashes nothing
-      return signPeerStream(
-        deps.signer,
-        { method: auth.request.method, targetUri: auth.targetUri, headers: auth.request.headers },
-        new Response(stored.text, { headers: { 'content-type': 'application/json' } }),
-        stored.digest.slice('sha256:'.length),
-      );
-    }
-
-    const blob = SET_READ_PATHS.blobHex.test(route.hex)
-      ? await deps.sets.reads.readBlob(setName, route.hex)
-      : null;
-
-    if (blob === null) {
-      throw new MoveRequestError('NOT_FOUND', 'the set holds no such blob');
-    }
-
-    return signPeerStream(
-      deps.signer,
-      { method: auth.request.method, targetUri: auth.targetUri, headers: auth.request.headers },
-      new Response(blob.open(), { headers: { 'content-type': 'application/octet-stream' } }),
-      route.hex,
-    );
   };
 
   return {
@@ -529,21 +576,4 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       }
     },
   };
-}
-
-// A GET of a set's index or of one of its blobs
-function readSetRoute(request: Request): SetRoute | null {
-  if (request.method !== 'GET') {
-    return null;
-  }
-
-  const path = new URL(request.url).pathname;
-
-  if (path === SET_READ_PATHS.index) {
-    return { kind: 'index' };
-  }
-
-  return path.startsWith(SET_READ_PATHS.blobPrefix)
-    ? { kind: 'blob', hex: path.slice(SET_READ_PATHS.blobPrefix.length) }
-    : null;
 }
