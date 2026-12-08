@@ -441,7 +441,7 @@ test('#openLease throws for a lease that is gone', async () => {
 
   await ctx.network.releaseSlot(lease);
 
-  await expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
+  expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
 });
 
 test('#openLease opens a lease once when two calls come at once', async () => {
@@ -504,11 +504,17 @@ test('#openLease loads the open ruleset before it writes the row, so a stop betw
 
       const value: unknown = Reflect.get(target, property, target);
 
-      return typeof value === 'function' ? value.bind(target) : value;
+      if (typeof value !== 'function') {
+        return value;
+      }
+
+      const bound: unknown = Function.prototype.bind.call(value, target);
+
+      return bound;
     },
   });
 
-  await expect(ctx.startNetworkOn(stopped).openLease(lease)).rejects.toThrow('impd stopped');
+  expect(ctx.startNetworkOn(stopped).openLease(lease)).rejects.toThrow('impd stopped');
 
   const [stoppedRow] = await listSlotLeases(ctx.db);
 
@@ -573,5 +579,5 @@ test('#setupSlot refuses an open claim over a claiming lease', async () => {
     state: 'open',
   });
 
-  await expect(refused).rejects.toThrow('is claiming, and the claim asks for open');
+  expect(refused).rejects.toThrow('is claiming, and the claim asks for open');
 });

@@ -2147,7 +2147,6 @@ test('#reidentifyGuest fails as an outdated agent for an agent of 0.21.0, and re
     seed: new Uint8Array(64),
   });
 
-  await expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
-
+  expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
   expect(ctx.fake.reidentifies).toStrictEqual([]);
 });

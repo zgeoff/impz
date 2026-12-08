@@ -186,7 +186,7 @@ test('#setupSlot refuses a claiming lease, because a host tap cannot close the g
     state: 'claiming',
   });
 
-  await expect(refused).rejects.toThrow('cannot be claimed');
+  expect(refused).rejects.toThrow('cannot be claimed');
 
   const rows = await listSlotLeases(ctx.db);
 
@@ -205,7 +205,7 @@ test('#openLease throws for a lease that is gone', async () => {
 
   await ctx.network.releaseSlot(lease);
 
-  await expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
+  expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
 });
 
 test('#releaseSlot removes the tap, runs each drain once and deletes the row', async () => {

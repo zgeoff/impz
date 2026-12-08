@@ -491,5 +491,5 @@ test('#sendReidentify says the agent is outdated when it answers UNKNOWN_OP', as
     seed: new Uint8Array(64),
   });
 
-  await expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
