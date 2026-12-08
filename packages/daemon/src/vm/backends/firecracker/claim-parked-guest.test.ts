@@ -26,8 +26,7 @@ async function setupTest() {
   const events: string[] = [];
 
   mkdirSync(paths.runDir, { recursive: true });
-
-  await startStubFirecrackerApi(paths.apiSocket);
+  startStubFirecrackerApi(paths.apiSocket);
 
   await startStubAgent(paths.vsockSocket, (socket, request) => {
     if (decodeMessageFrame(RequestSchema, request).op === 'claim') {

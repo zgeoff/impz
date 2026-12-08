@@ -28,7 +28,7 @@ async function setupTest(stage: string) {
 
   mkdirSync(paths.runDir, { recursive: true });
 
-  await startStubFirecrackerApi(paths.apiSocket, {
+  startStubFirecrackerApi(paths.apiSocket, {
     answers: { 'GET /version': { status: 200, body: { firecracker_version: 'v1.17.0' } } },
   });
 

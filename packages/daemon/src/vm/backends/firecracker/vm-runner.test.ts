@@ -199,7 +199,8 @@ test('#claimParkedGuest patches the drive through the client the runner is given
   const paths = ctx.createImpDir('i1');
   const calls: string[] = [];
 
-  await startStubFirecrackerApi(paths.apiSocket);
+  startStubFirecrackerApi(paths.apiSocket);
+
   await startStubParkedAgent(paths.vsockSocket);
 
   const runner = createVmRunner(buildStubJails().jails, {
