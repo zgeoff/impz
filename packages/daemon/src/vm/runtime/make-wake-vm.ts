@@ -1,4 +1,4 @@
-import type { OperationRunner } from '@impz/durable';
+import type { Operation, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -275,20 +275,32 @@ function pickWakeDefinition(
     .exhaustive();
 }
 
-// A run that throws, such as on a database error, ends before the operation's undo stops anything.
-// A boot template's restore may hold the imp's disk by then, so its VM stops here, before the
-// caller can boot a kernel on that disk; a VM that will not stop is reported as the survivor.
+// A run or a read that throws ends before the operation's undo stops anything. A boot template's
+// restore may hold the imp's disk and the lease its claim opened, so both go here, before a kernel
+// boots on that disk. A VM that will not stop is reported as the survivor.
 async function runOperation(
   deps: Readonly<WakeDeps>,
   operationId: string,
   params: WakeParams,
 ): Promise<void> {
+  await guardTemplateRestore(deps, operationId, params, () => deps.operations.run(operationId));
+}
+
+async function guardTemplateRestore<T>(
+  deps: Readonly<WakeDeps>,
+  operationId: string,
+  params: WakeParams,
+  work: () => Promise<T>,
+): Promise<T> {
   try {
-    await deps.operations.run(operationId);
+    return await work();
   } catch (error) {
     if (params.template === null) {
       throw error;
     }
+
+    // an undo that cannot shut the lease stops the VM itself, so its error is not the one reported
+    await deps.operation.undoClaim({ operationId, params }).catch(() => {});
 
     await deps.operation.stopGroup(buildFirecrackerHandle(params.vmId), operationId).catch(() => {
       throw deps.operation.findSurvivor(operationId) ?? error;
@@ -307,28 +319,18 @@ async function settleWake(
   operationId: string,
   params: WakeParams,
 ): Promise<WakeOutcome> {
-  const operation = await deps.readOperation(operationId);
+  const operation = await guardTemplateRestore(deps, operationId, params, async () => {
+    const read = await deps.readOperation(operationId);
 
-  invariant(operation !== null, `the wake operation ${operationId} has no row`);
+    invariant(read !== null, `the wake operation ${operationId} has no row`);
+
+    return read;
+  });
 
   if (operation.state === 'succeeded') {
-    const guest = WakeResultSchema.parse(operation.result);
-    const run = deps.operation.readRun(operationId);
-
-    return {
-      kind: 'restored',
-      vm: {
-        handle: buildFirecrackerHandle(params.vmId),
-        hugePages: params.hugePages ?? 'None',
-        firecrackerVersion: guest.firecrackerVersion,
-        agentVersion: guest.agentVersion,
-        timings: run.timings,
-        bootId: guest.bootId ?? undefined,
-        ...(guest.guestSteps !== null && { guestSteps: guest.guestSteps }),
-        ...(guest.identityReset !== null && { identityReset: guest.identityReset }),
-        ...(run.pageHandler !== undefined && { pageHandler: run.pageHandler }),
-      } satisfies RunningVm,
-    };
+    return guardTemplateRestore(deps, operationId, params, () =>
+      Promise.resolve(readRestored(deps, operation, operationId, params)),
+    );
   }
 
   const message = operation.error?.message ?? `the wake ended ${operation.state}`;
@@ -391,4 +393,29 @@ async function settleWake(
     isResumeStarted,
     failedStep,
   });
+}
+
+function readRestored(
+  deps: Readonly<WakeDeps>,
+  operation: Operation,
+  operationId: string,
+  params: WakeParams,
+): WakeOutcome {
+  const guest = WakeResultSchema.parse(operation.result);
+  const run = deps.operation.readRun(operationId);
+
+  return {
+    kind: 'restored',
+    vm: {
+      handle: buildFirecrackerHandle(params.vmId),
+      hugePages: params.hugePages ?? 'None',
+      firecrackerVersion: guest.firecrackerVersion,
+      agentVersion: guest.agentVersion,
+      timings: run.timings,
+      bootId: guest.bootId ?? undefined,
+      ...(guest.guestSteps !== null && { guestSteps: guest.guestSteps }),
+      ...(guest.identityReset !== null && { identityReset: guest.identityReset }),
+      ...(run.pageHandler !== undefined && { pageHandler: run.pageHandler }),
+    } satisfies RunningVm,
+  };
 }

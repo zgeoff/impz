@@ -107,6 +107,9 @@ export interface WakeOperation {
   // stop fails
   readonly stopGroup: GroupStopper['stopGroup'];
 
+  // shuts the lease that a claim opened, which a run that threw before it settled left open
+  readonly undoClaim: GroupStopper['undoClaim'];
+
   // The live wake asks admission before it queues the operation, so its resume step finds the imp
   // admitted in this process. A wake that a restart cut has no such mark, and its resume asks.
   readonly markAdmitted: (impId: string) => void;
@@ -564,6 +567,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       admitted.delete(impId);
     },
     stopGroup,
+    undoClaim,
     removeRecords: (operationId) => {
       timers.delete(operationId);
       pageHandlers.delete(operationId);

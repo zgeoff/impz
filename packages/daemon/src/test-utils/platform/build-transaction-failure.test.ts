@@ -29,7 +29,7 @@ async function setupTest() {
           retryKey: null,
         }),
       ),
-    readOpen: () => readOpenOperations(database.db),
+    readOpen: () => readOpenOperations(wrapped),
   };
 }
 
@@ -63,4 +63,13 @@ test('it passes the transactions that follow the one it failed', async () => {
   const open = await ctx.readOpen();
 
   expect(open.map((operation) => operation.kind)).toStrictEqual(['room.tidy']);
+});
+
+test('it throws the first read of the armed table, and passes the reads that follow', async () => {
+  const ctx = await setupTest();
+
+  ctx.failure.armRead('operations');
+
+  expect(ctx.readOpen()).rejects.toThrowWithMessage(Error, 'the database failed');
+  expect(ctx.readOpen()).resolves.toStrictEqual([]);
 });

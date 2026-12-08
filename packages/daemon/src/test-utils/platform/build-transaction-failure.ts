@@ -2,13 +2,17 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
 // Stands in for a database that fails once: the first transaction that starts after `arm` throws
-// before it runs, and the ones after it go through. Hand `wrap` to the impd that is to see it.
+// before it runs, and the ones after it go through. `armRead` does the same to the first read from
+// a table. Hand `wrap` to the impd that is to see it.
 export function buildTransactionFailure() {
-  const state = { isArmed: false };
+  const state: { isArmed: boolean; readTable: string | null } = { isArmed: false, readTable: null };
 
   return {
     arm: () => {
       state.isArmed = true;
+    },
+    armRead: (table: string) => {
+      state.readTable = table;
     },
     wrap: (db: ImpDatabase): ImpDatabase =>
       new Proxy(db, {
@@ -25,6 +29,17 @@ export function buildTransactionFailure() {
                 return target.transaction().execute(run);
               },
             });
+          }
+
+          if (property === 'selectFrom') {
+            return (table: string) => {
+              if (state.readTable === table) {
+                state.readTable = null;
+                throw new Error('the database failed');
+              }
+
+              return Reflect.apply(Reflect.get(target, property, target), target, [table]);
+            };
           }
 
           const value: unknown = Reflect.get(target, property, target);
