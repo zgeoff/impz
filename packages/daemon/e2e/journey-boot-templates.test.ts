@@ -87,6 +87,7 @@ test('it makes the template of a shape on its second boot and restores it as imp
 
   const log = await readImpdLogSince(started);
   const row = await requireImp(second);
+  const explained = await runImp('explain', second);
 
   const consoleLog = await runInContainer([
     'cat',
@@ -106,6 +107,7 @@ test('it makes the template of a shape on its second boot and restores it as imp
   expect(log).toContain(`imp=${second} restored boot template ${key.slice(0, 12)}`);
   expect(log).toContain(`imp=${third} restored boot template ${key.slice(0, 12)}`);
   expect(consoleLog.stdout).toContain('boot: claim: crng reseeded from a 64-byte seed');
+  expect(explained).toContain('last boot   restored from a boot template');
   expect(hostname).toBe(second);
   expect(secondMac).not.toBe('06:00:a9:fe:ff:fe');
   expect(thirdMac).not.toBe('06:00:a9:fe:ff:fe');

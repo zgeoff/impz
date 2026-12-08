@@ -23,7 +23,10 @@ interface VmmTraits {
 
 export type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
 
-export type RunningVm = Omit<StartedVm, 'pid'>;
+export type RunningVm = Omit<StartedVm, 'pid'> & {
+  // set when the guest is a boot template's restore, which took the imp's identity
+  readonly restoredFrom?: 'template';
+};
 
 export interface AdoptedVm {
   readonly handle: VmHandle;

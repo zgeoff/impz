@@ -73,3 +73,37 @@ test('#pickLastBoot ignores the boot of an imp that shares the name in another p
     cause: 'unknown',
   });
 });
+
+test.each([
+  {
+    title: 'a plain wake restores from memory',
+    event: { reason: 'woke' },
+    boot: { cause: 'restored' },
+  },
+  {
+    title: "a fork's first wake names the fork",
+    event: { reason: 'woke', detail: { restoredFrom: 'fork' } },
+    boot: { cause: 'restored', restoredFrom: 'fork' },
+  },
+  {
+    title: 'a plain boot is cold',
+    event: { reason: 'booted' },
+    boot: { cause: 'cold' },
+  },
+  {
+    title: 'a template restore stays a cold boot and names the template',
+    event: { reason: 'booted', detail: { restoredFrom: 'template' } },
+    boot: { cause: 'cold', restoredFrom: 'template' },
+  },
+  {
+    title: 'a boot that fell back keeps the reason and no restoredFrom',
+    event: { reason: 'booted', detail: { coldBootReason: 'memory unusable' } },
+    boot: { cause: 'cold', reason: 'memory unusable' },
+  },
+] as const)('#pickLastBoot reads $title', (row) => {
+  const imp = buildMockImp({ id: 'imp-web', name: 'web' });
+
+  expect(
+    pickLastBoot([buildMockImpChanged({ ...row.event, imp })], 'imp-web', { cause: 'unknown' }),
+  ).toStrictEqual(row.boot);
+});

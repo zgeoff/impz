@@ -305,3 +305,35 @@ test('#formatExplain shows the project, owner and labels of an imp', () => {
     'state       running',
   ]);
 });
+
+test.each([
+  {
+    title: 'a plain wake',
+    lastBoot: { cause: 'restored' },
+    line: 'last boot   restored from memory',
+  },
+  {
+    title: "a fork's first wake",
+    lastBoot: { cause: 'restored', restoredFrom: 'fork' },
+    line: 'last boot   restored from a memory fork, with a new identity',
+  },
+  { title: 'a plain cold boot', lastBoot: { cause: 'cold' }, line: 'last boot   cold boot' },
+  {
+    title: 'a template restore',
+    lastBoot: { cause: 'cold', restoredFrom: 'template' },
+    line: 'last boot   restored from a boot template',
+  },
+  {
+    title: 'a cold boot with a fallback reason',
+    lastBoot: { cause: 'cold', reason: 'memory unusable' },
+    line: 'last boot   cold boot: memory unusable',
+  },
+] as const)('#formatExplain says $title', (row) => {
+  const explanation: Explanation = { name: 'web', state: 'running', lastBoot: row.lastBoot };
+
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       running',
+    row.line,
+  ]);
+});

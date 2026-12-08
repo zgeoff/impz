@@ -4,6 +4,9 @@ export interface LastBoot {
   readonly cause: 'unknown' | 'restored' | 'cold';
   readonly reason?: string;
   readonly fallback?: Fallback;
+
+  // set when the boot gave the imp a new identity: a memory fork's first wake or a boot template
+  readonly restoredFrom?: 'fork' | 'template';
 }
 
 // A woke event is a boot from memory, and a booted event a cold one, so the newest of either
@@ -21,7 +24,12 @@ export function pickLastBoot(
     }
 
     if (event.reason === 'woke') {
-      last = { cause: 'restored' };
+      last = {
+        cause: 'restored',
+        ...(event.detail?.restoredFrom !== undefined && {
+          restoredFrom: event.detail.restoredFrom,
+        }),
+      };
     } else if (event.reason === 'booted') {
       last = {
         cause: 'cold',
@@ -30,6 +38,9 @@ export function pickLastBoot(
         }),
         ...(event.detail?.fallback !== undefined && {
           fallback: event.detail.fallback,
+        }),
+        ...(event.detail?.restoredFrom !== undefined && {
+          restoredFrom: event.detail.restoredFrom,
         }),
       };
     }

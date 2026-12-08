@@ -35,6 +35,13 @@ function formatLabels(labels: Readonly<Record<string, string>>): string[][] {
 }
 
 function formatCause(boot: Explanation['lastBoot']): string {
+  if (boot.restoredFrom !== undefined) {
+    return match(boot.restoredFrom)
+      .with('fork', () => 'restored from a memory fork, with a new identity')
+      .with('template', () => 'restored from a boot template')
+      .exhaustive();
+  }
+
   return match(boot.cause)
     .with('unknown', () => "not in impd's event log")
     .with('restored', () => 'restored from memory')

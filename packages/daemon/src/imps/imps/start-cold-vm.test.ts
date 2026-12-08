@@ -1777,3 +1777,35 @@ test('it loads the closed ruleset again for a stopped imp whose lease a failed c
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({ rulesetAtClaim: 'claiming', ruleset: 'open', broken: [] });
 });
+
+test.each([
+  { title: 'a kernel boot', creates: ['once'], name: 'once', detail: undefined },
+  {
+    title: 'a template restore',
+    creates: ['once', 'first', 'second'],
+    name: 'second',
+    detail: 'template',
+  },
+])('it writes restoredFrom on the booted event of $title only for a template', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  for (const name of row.creates) {
+    await ctx.client.imps.create({ name, vcpus: 1, memoryMib: 256 });
+
+    if (name === 'first') {
+      await ctx.templates.stop();
+    }
+  }
+
+  const page = await ctx.client.events.list({ after: 0, limit: 1000 });
+
+  const booted = page.events.flatMap((event) =>
+    event.ev === 'ImpChanged' && event.reason === 'booted' && event.imp.name === row.name
+      ? [event.detail?.restoredFrom]
+      : [],
+  );
+
+  expect(booted).toStrictEqual([row.detail]);
+});

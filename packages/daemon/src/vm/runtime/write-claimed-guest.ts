@@ -15,7 +15,7 @@ export async function writeClaimedGuest(
   trx: ImpTransaction,
   claimed: Readonly<ClaimedGuest>,
 ): Promise<void> {
-  await writeWakeRunning(trx, claimed);
+  await writeWakeRunning(trx, { ...claimed, restoredFrom: 'fork' });
   await writeUnknownBootRow(trx, claimed.params.impId, claimed.bootId, new Date(claimed.at));
   await removeIdentityReset(trx, claimed.params.impId);
 }
