@@ -284,7 +284,7 @@ the source's broker state fails in the fork because its lease differs.
 - A wake, a boot template restore, a pool claim and a fork restore all run the same steps: `launch`,
   `loadMemory`, `resume` and `waitForGuest`, then `claimGuest` when the restore takes a new
   identity. With a claim, `waitForGuest` does not commit the row. A `reidentify` claim's
-  `claimGuest` commits it, and a `template` claim's `claimGuest` commits none: the caller of
+  `claimGuest` commits it. A `template` claim's `claimGuest` commits none, and the caller of
   `wakeVm` writes the imp's boot record.
 - `bootVm`, `wakeVm` and `sleepVm` each run their `VmSteps` in a fixed order. No code outside
   `vm/runtime` calls the backend.
@@ -307,14 +307,17 @@ the source's broker state fails in the fork because its lease differs.
   the parked agent and sends it no version request and no `resumed`. A `template` claim's
   `claimGuest` waits for the imp's disk, moves the guest's root drive to it, sends `claim`, writes
   its undo and opens the lease as the claim answers, then waits for the claimed agent. A
-  `reidentify` claim's `claimGuest` is the claim wake's. The two differ in who commits the row: the
-  claim wake's `claimGuest` commits the imp row, and a template restore writes none, so the caller
-  of `wakeVm` does. A restore that succeeded before its row committed is a cold boot that no row
-  names, and a restart stops it. A template restore has no memory to check, so it skips the
-  compatibility, agent version and `reidentify` checks. It needs namespaces: it runs in the guest's
-  namespace, on a `claiming` lease. When its `operations.run` throws, or the read of the finished
-  operation does, `makeWakeVm` shuts the lease that the claim opened and stops the restored VM
-  before the caller falls back, and boots no kernel while that VM survives.
+  `reidentify` claim's `claimGuest` is the claim wake's, and commits the imp row. A template restore
+  writes no row, so the caller of `wakeVm` does. A restore that succeeded before its row committed
+  is a cold boot that no row names, and a restart stops it. A template restore has no memory to
+  check, so it skips the compatibility, agent version and `reidentify` checks. It needs namespaces,
+  because it runs in the guest's namespace on a `claiming` lease.
+- When a template restore's `operations.run` throws, or the read of the finished operation does,
+  `makeWakeVm` shuts the lease that the claim opened, stops the restored VM, and throws the error.
+  The caller boots no kernel after that error. A lease that does not close fails the restore with
+  both errors, and the imp's next setup closes that lease. A VM that does not stop fails the restore
+  as the survivor. `startColdVm` lets go of the imp's hold on the template after every failed
+  restore except a survivor, which keeps the hold until the stop that ends it.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
