@@ -4,10 +4,10 @@ A cold boot spends most of its time in the guest kernel's boot before the agent 
 template skips that: impd boots one guest per shape, parks its agent before it touches any user
 disk, and snapshots it. A later cold boot of that shape restores the snapshot while the template is
 there, and the agent takes the imp's own values from a `claim`. The cold boot boots the kernel
-instead when the imp is elastic, when the template was evicted or turned off after failures, or when
+instead when the imp is elastic, when the template was evicted or turned off after failures, when
 the owner turned templates off, or when the host runs without guest namespaces
 (`IMP_GUEST_NETNS=false`), because a restore claims inside the guest's namespace. impd logs that
-reason once at start, and `impz explain` gives it as the reason of the boot. A boot template is
+last reason once at start, and `impz explain` gives it as the reason of the boot. A boot template is
 unrelated to a template image, which is an image made from an imp's disk
 ([images](../storage/images.md#template-images)).
 

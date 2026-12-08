@@ -262,7 +262,6 @@ move carries it in its header, and the target stores it in the imp's row.
 ## Builder decides
 
 - The namespace's nft table layout, and how `slot_leases` rows are laid out.
-- Whether templates rebuild on `GUEST_LINK`.
 - How the warm-move check reads the MAC of `tap0` inside the namespace.
 - The order of the PRs. A safe order is `slot_leases` with `host-tap` leases, then namespaces behind
   the setting with old links, then `GUEST_LINK` for new imps.
