@@ -69,5 +69,5 @@ test('it destroys the connections it holds when its stack disposes', async () =>
 
   await ctx.stack.disposeAsync();
 
-  expect(closed).toResolve();
+  await expect(closed).toResolve();
 });
