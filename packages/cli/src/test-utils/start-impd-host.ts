@@ -1,10 +1,11 @@
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 
 interface ImpdHostOptions {
   readonly env: Readonly<Record<string, string>>;
+  readonly cgroups?: TestImpdOptions['cgroups'];
 }
 
 export async function startImpdHost(
@@ -18,6 +19,7 @@ export async function startImpdHost(
 
   const harness = await startTestImpd(stack, {
     env: options.env,
+    ...(options.cgroups !== undefined && { cgroups: options.cgroups }),
     rootToken,
 
     // held a minute past every span a test opens, so an imp's awake time

@@ -13,7 +13,9 @@ import {
   startStubInnerAgent,
   updateImpMove,
 } from '@impz/daemon/test-utils';
+import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -34,7 +36,21 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  return { home: { HOME: directory, XDG_CONFIG_HOME: directory }, stack };
+  const startMemoryForkHost = async () => {
+    const box = await startImpdHost(stack, {
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+      cgroups: buildStubCpuCgroups().cgroups,
+    });
+
+    box.fake.agent.version = '0.22.0';
+
+    await box.createTestImage('ubuntu');
+    await box.client.imps.create({ name: 'dev' });
+
+    return box;
+  };
+
+  return { home: { HOME: directory, XDG_CONFIG_HOME: directory }, stack, startMemoryForkHost };
 }
 
 test('#listForkWarnings names each grant the fork did not get', () => {
@@ -731,4 +747,89 @@ test('#fork refuses --label on an impd from before projects, and makes no fork',
   });
 
   expect(fork).toBeUndefined();
+});
+
+test('#fork --memory makes a memory fork of the running imp', async () => {
+  const ctx = await setupTest();
+  const box = await ctx.startMemoryForkHost();
+
+  const result = await runCLIInProcess({
+    args: ['fork', 'dev', 'dev-b', '--memory', '--json'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const fork = await readImpByName(box.db, 'dev-b');
+
+  invariant(fork);
+
+  const meta = await readSleepMeta(box.db, fork.id);
+
+  expect({
+    code: result.code,
+    stderr: result.stderr,
+    isMemoryFork: meta?.fork !== undefined,
+  }).toStrictEqual({
+    code: 0,
+    stderr: '',
+    isMemoryFork: true,
+  });
+});
+
+test('#fork makes a disk fork when --memory is left off', async () => {
+  const ctx = await setupTest();
+  const box = await ctx.startMemoryForkHost();
+
+  await runCLIInProcess({
+    args: ['fork', 'dev', 'dev-b'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const fork = await readImpByName(box.db, 'dev-b');
+
+  invariant(fork);
+
+  const meta = await readSleepMeta(box.db, fork.id);
+
+  expect(meta?.fork).toBeUndefined();
+});
+
+test('#fork refuses --memory with --from, and sends no request', async () => {
+  const ctx = await setupTest();
+
+  const stub = startStubImpdRelease(ctx.stack, () => Promise.resolve(new Response('{}')));
+
+  const result = await runCLIInProcess({
+    args: ['fork', 'dev', 'dev-b', '--memory', '--from', 'one'],
+    env: { ...ctx.home, IMP_URL: stub.url, IMP_TOKEN: 'token' },
+  });
+
+  expect({ ...result, calls: stub.calls }).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: --memory copies a running imp and takes no checkpoint; drop --memory or --from\n',
+    code: 2,
+    calls: [],
+  });
+});
+
+test('#fork refuses --memory on an impd from before memory forks, and makes no fork', async () => {
+  const ctx = await setupTest();
+  const box = await ctx.startMemoryForkHost();
+
+  const older = startStubImpdRelease(ctx.stack, box.sendRequest, {
+    withoutFeatures: ['memoryForks'],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['fork', 'dev', 'dev-b', '--memory'],
+    env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
+  });
+
+  expect({ ...result, fork: await readImpByName(box.db, 'dev-b') }).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: this impd has no memory forks and would make a disk fork instead; nothing was changed. Upgrade impd, or use an older imp CLI\n',
+    code: 1,
+    fork: undefined,
+  });
 });

@@ -200,7 +200,7 @@ test.each([
   ],
   [
     'manage',
-    'imp runs persistent Linux microVMs ("imps") that sleep when idle and wake on use. This server may touch imps named home-*. Create an imp, run commands and read and write files in it, checkpoint before a risky change, fork to try two fixes, read what happened to the imps, and destroy what you no longer need. Its tools: imp_list, imp_create, imp_destroy, imp_sleep, imp_url, imp_fork, imp_image_list, imp_exec, imp_read_file, imp_write_file, imp_checkpoint, imp_checkpoint_list, imp_restore, imp_checkpoint_delete, imp_event_list.',
+    'imp runs persistent Linux microVMs ("imps") that sleep when idle and wake on use. This server may touch imps named home-*. Create an imp, run commands and read and write files in it, checkpoint before a risky change, fork to try two fixes (a memory fork also copies the running processes), read what happened to the imps, and destroy what you no longer need. Its tools: imp_list, imp_create, imp_destroy, imp_sleep, imp_url, imp_fork, imp_image_list, imp_exec, imp_read_file, imp_write_file, imp_checkpoint, imp_checkpoint_list, imp_restore, imp_checkpoint_delete, imp_event_list.',
   ],
 ] as const)(
   'it names only the %s tools in the instructions it gives at initialize',

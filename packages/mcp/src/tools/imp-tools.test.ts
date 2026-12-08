@@ -5,20 +5,25 @@ import {
   buildStubImpdReleaseFetch,
   readImpByName,
   startStubExecAgent,
+  startStubImpdRelease,
 } from '@impz/daemon/test-utils';
+import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { buildImpGuard, createPatternGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
-async function setupTest() {
+async function setupTest(env: Readonly<Record<string, string>> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const harness = await startTestImpd(stack, {
+    env,
+    cgroups: buildStubCpuCgroups().cgroups,
     rootToken: 'root-token',
     frozenClockMs: Date.UTC(2026, 0, 1),
   });
@@ -33,9 +38,32 @@ async function setupTest() {
 
   const sent: unknown[] = [];
 
+  const reply = (message: string) => {
+    sent.push(JSON.parse(message));
+  };
+
+  const callFork = async (args: Readonly<Record<string, unknown>>) => {
+    await mcp.receive(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'imp_fork', arguments: args },
+      }),
+      {
+        reply,
+        client: createImpClient({ url, token: 'root-token' }),
+        guard: buildImpGuard({ all: true }),
+        scope: 'manage',
+      },
+    );
+  };
+
   return {
+    callFork,
     db,
     dataDir,
+    fake: harness.fake,
     stack,
     url,
     createTestImage: harness.createTestImage,
@@ -1469,3 +1497,129 @@ test.each([
     });
   },
 );
+
+test('it forks the memory of a running imp when memory is true', async () => {
+  const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
+
+  ctx.fake.agent.version = '0.22.0';
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.rootClient.imps.create({ name: 'dev' });
+  await ctx.callFork({ source: 'dev', name: 'dev-live', memory: true });
+
+  const fork = await readImpByName(ctx.db, 'dev-live');
+
+  invariant(fork);
+
+  const meta = await readSleepMeta(ctx.db, fork.id);
+
+  expect({ isError: ctx.sent, isMemoryFork: meta?.fork !== undefined }).toStrictEqual({
+    isError: [expect.objectContaining({ result: expect.objectContaining({ isError: false }) })],
+    isMemoryFork: true,
+  });
+});
+
+test('it forks the disk of a running imp when memory is left off', async () => {
+  const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
+
+  ctx.fake.agent.version = '0.22.0';
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.rootClient.imps.create({ name: 'dev' });
+  await ctx.callFork({ source: 'dev', name: 'dev-disk' });
+
+  const fork = await readImpByName(ctx.db, 'dev-disk');
+
+  invariant(fork);
+
+  const meta = await readSleepMeta(ctx.db, fork.id);
+
+  expect(meta?.fork).toBeUndefined();
+});
+
+test('it answers a memory fork of a stopped imp with the refusal code', async () => {
+  const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.rootClient.imps.create({ name: 'off' });
+  await ctx.rootClient.imps.stop({ name: 'off' });
+  await ctx.callFork({ source: 'off', name: 'off-live', memory: true });
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [{ type: 'text', text: expect.stringMatching(/^INVALID_STATE: /u) }],
+        isError: true,
+      },
+    },
+  ]);
+});
+
+test('it refuses memory with a checkpoint before it calls impd', async () => {
+  const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
+
+  await ctx.callFork({ source: 'dev', name: 'dev-live', memory: true, checkpoint: 'one' });
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          {
+            type: 'text',
+            text: 'a memory fork copies a running imp and takes no checkpoint: drop memory, or drop checkpoint',
+          },
+        ],
+        isError: true,
+      },
+    },
+  ]);
+});
+
+test('it refuses a memory fork on an impd from before memory forks, and makes no fork', async () => {
+  const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  const older = startStubImpdRelease(ctx.stack, ctx.sendToImpd, {
+    withoutFeatures: ['memoryForks'],
+  });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_fork', arguments: { source: 'dev', name: 'dev-live', memory: true } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: older.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  expect({ sent: ctx.sent, fork: await readImpByName(ctx.db, 'dev-live') }).toStrictEqual({
+    sent: [
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: 'this impd has no memory forks and would make a disk fork instead; nothing was changed',
+            },
+          ],
+          isError: true,
+        },
+      },
+    ],
+    fork: undefined,
+  });
+});
