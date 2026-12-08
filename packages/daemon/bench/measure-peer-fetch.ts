@@ -5,8 +5,10 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { PEER_BENCH_MESSAGES } from './peer-bench-messages';
 import { readJsonLines } from './read-json-lines';
+import { stopBenchChild } from './stop-bench-child';
 
 const GIB = 1024 ** 3;
+const STOP_GRACE_MS = 30_000;
 
 function readFlag(name: string): string | undefined {
   const at = process.argv.indexOf(`--${name}`);
@@ -107,10 +109,11 @@ async function main(): Promise<void> {
       })}\n`,
     );
   } finally {
-    receiver.kill();
-    sender.kill();
-
-    await Promise.all([receiver.exited, sender.exited]);
+    // each child removes its own folders outside runDir when its stdin ends, which a kill skips
+    await Promise.all([
+      stopBenchChild(receiver, STOP_GRACE_MS),
+      stopBenchChild(sender, STOP_GRACE_MS),
+    ]);
 
     rmSync(runDir, { recursive: true, force: true });
   }
