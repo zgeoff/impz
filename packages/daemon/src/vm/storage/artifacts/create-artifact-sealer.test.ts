@@ -64,6 +64,23 @@ test('it writes the manifest digest of an artifact and clears its seal error', a
   });
 });
 
+test('it stores the digest and size of each part, and the config digest, with the manifest digest', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.create('image', 'a');
+
+  await ctx.seal();
+
+  const row = await ctx.db
+    .selectFrom('artifacts')
+    .select('part_digests')
+    .where('id', '=', created.id)
+    .executeTakeFirst();
+
+  expect(row?.part_digests).toBe(
+    '{"configDigest":"sha256:c2dd60575bc96d36fd62a49f50a43319dd23d65d0115d46f7db4153cffa7a641","parts":{"disk":{"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","sizeBytes":3}}}',
+  );
+});
+
 test('it gives the same digest to the same bytes in two artifacts with other IDs and times', async () => {
   const ctx = await setupTest();
   const first = await ctx.create('template', 'one');

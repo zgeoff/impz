@@ -7,10 +7,10 @@ Read this before you change impd's artifact store, its references or its retenti
 Images, templates, checkpoints, sleep snapshots and boot templates become one record, the artifact.
 An artifact gets a stable ID when it is created, and a background seal records its content digest
 after, so a checkpoint takes no longer than it does now. impd keeps every artifact's tags and
-holders in its references tables, and removes an artifact only when it has no tag and no holder. To
-share images across the fleet, and for [moves](./moves.md) once the `peer` repository passes its
-upload test, impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups
-stay on restic.
+holders in its references tables, and removes an artifact only when it has no tag, no holder and no
+child artifact. To share images across the fleet, and for [moves](./moves.md) once a move publishes
+to `peer`, impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups stay
+on restic.
 
 ## Shape
 
@@ -178,13 +178,15 @@ interface ArtifactRepository {
   readonly hasBlob: (digest: string) => Promise<boolean>;
   readonly putBlob: (digest: string, body: ReadableStream<Uint8Array>) => Promise<void>;
   readonly openBlob: (digest: string) => Promise<ReadableStream<Uint8Array>>;
-  readonly putIndex: (name: string, index: OciIndex) => Promise<void>; // written last: its presence is the commit
+  readonly putIndex: (name: string, index: OciIndex, holder: ArtifactHolder) => Promise<void>; // written last: its presence is the commit
   readonly readIndex: (name: string) => Promise<OciIndex | undefined>;
 }
 ```
 
-- `peer` reads another host's store as an OCI layout over the move routes, with each request signed
-  as [identity](./identity.md#host-trust) says. Two hosts need no registry.
+- `peer` reads another host's store as an OCI layout over two signed GET routes of the move, as
+  [identity](./identity.md#host-trust) says. A publish to `peer` uploads nothing: the host records
+  the set's index in its own `set_indexes` table, and the receiver reads the index and each blob
+  from the sender. Two hosts need no registry. A host never writes to a peer.
 - `registry` is any OCI registry, such as zot on S3. The fleet shares images and templates through
   it.
 - The Go helper `oci-fetch` does the OCI work through oras-go, and impd drives it.
@@ -212,6 +214,17 @@ interface ArtifactRepository {
 ### References and retention
 
 - An artifact with a tag or any holder is never removed.
+- A seal stores the digest and size of each part of an artifact, and the digest of its config
+  document, in `part_digests`, beside the manifest digest, and a publish or a fetch fills them in
+  for a row that has none. A read of a part, a manifest or a config never hashes it.
+- A publish to `peer` writes the set's index to `set_indexes` under the request's `holder`.
+  `releaseSet(name)` drops that row and the holder's hold on each artifact that the index names, in
+  one transaction, and is the only call that does. A holder that holds other artifacts keeps those
+  holds, and so does another set with the same holder that names the same artifact. A publish under
+  a name that has an index drops the old holder's hold the same way. Dropping the holder of one
+  artifact with `ArtifactService` leaves the index, and a read of that artifact's blobs gets a
+  signed `404` only once retention has marked the artifact `removing`, which it does when no tag and
+  no hold is left.
 - The retention reconciler marks a row `removing` in the same transaction that finds no tag and no
   holder, then removes its files.
 - A child drops its `artifact:` hold on its parent only after its own files are gone.
@@ -309,7 +322,8 @@ interface ArtifactRepository {
 - **One set of references tables for every reason to keep an artifact.** Pins, imp holds, backend
   dependencies and running operations share one check, so retention can't remove anything held.
 - **Sets in the OCI layout, with a registry for the fleet.** A move becomes a publish and a fetch
-  once `peer` passes the upload test below.
+  once a move publishes to `peer`. The bench under Open questions shows that a `peer` fetch holds no
+  part in memory.
 - **Backups stay on restic.** OCI deduplicates whole blobs only, so a backup to a registry would
   upload a whole disk for each changed block, and a registry doesn't encrypt.
 - **`mke2fs -d` from a tar.** It writes the same journaled ext4 as today with no root, and drops a
@@ -346,8 +360,14 @@ host/oci-fetch/                              OCI layout and registry reads and w
 ## Open questions
 
 - **How do multi-GiB parts upload through oras-go?** A test on one real memory file and one disk
-  settles it. Until then, `peer` and `registry` ship behind a setting, and [moves](./moves.md) keep
-  the move stream.
+  settles it. Until then, `registry` ships behind a setting. `peer` has no upload: the bench
+  `packages/daemon/bench/measure-peer-fetch.ts` moved 2 GiB of random bytes between two test impds
+  over the sender's API server in 3.4 s, 3.9 s and 2.7 s. The sender's peak resident memory was 189
+  MiB in each run, and the receiver's 316 to 420 MiB. 32 GiB took 164 s, 161 s and 153 s, about 214
+  MB/s, with the sender at 177 to 181 MiB and the receiver at 381 to 435 MiB. With the garbage
+  collector forced every 3 s, the receiver held 144 to 175 MiB through a whole 16 GiB fetch, so the
+  fetch holds no part in memory. [Moves](./moves.md) keep the move stream until a move publishes to
+  `peer`.
 - **How do backups leave restic?** A registry could hold backups as chunked, encrypted OCI layers.
   That needs its own design. Until then, backups stay on restic.
 - **Does e2fsprogs build with libarchive on macOS?** A build on the Mac CI runner settles it. Until

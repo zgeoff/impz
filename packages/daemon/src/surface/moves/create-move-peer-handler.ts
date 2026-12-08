@@ -4,17 +4,22 @@ import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement } from '@orpc/server';
 import { match } from 'ts-pattern';
 import { findSigningKey } from '../../identity/trust/find-signing-key';
+import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
+import { SET_READ_PATHS } from '../../imp-ops/artifact-sets/set-read-paths';
+import { readTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import { MOVE_FINISH_HEADER, MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
 import type { CheckedTicket } from '../../imp-ops/moves/require-move-ticket';
 import { signPeerAnswer } from '../../imp-ops/moves/sign-peer-answer';
-import type { PartRequest, PeerCaller, PeerStep } from '../../imp-ops/moves/types';
+import { signPeerStream } from '../../imp-ops/moves/sign-peer-stream';
+import type { PartRequest, PeerCaller, PeerStep, SetReader } from '../../imp-ops/moves/types';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { buildHostPrincipal } from '../../platform/principal/build-host-principal';
 import { decide } from '../../platform/principal/decide';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
 import { withInternalErrors } from '../with-internal-errors';
@@ -30,12 +35,21 @@ import { requireTicketHost } from './require-ticket-host';
 import { toPeerError } from './to-peer-error';
 import { toTicketImp } from './to-ticket-imp';
 
+type SetRoute = { readonly kind: 'index' } | { readonly kind: 'blob'; readonly hex: string };
+
 export interface MovePeerHandler {
   readonly respond: (request: Request, peer: string | null) => Promise<Response>;
 }
 
 interface MovePeerHandlerDeps {
   readonly calls: MovePeerCalls;
+
+  // the signed reads of a set that this host sent
+  readonly sets: Readonly<{
+    // the open send that carries this ticket, or null when none does
+    readonly readSetReader: (ticket: OpaqueToken) => Promise<SetReader | null>;
+    readonly reads: SetReads;
+  }>;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly signer: PeerSigner;
   readonly now: () => number;
@@ -152,19 +166,26 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
   ): Promise<void> => {
     const deadline = await deps.calls.readDeadline(checked, peerStep);
 
-    const ticketIssuer = checked.row.peer_issuer;
+    requireMoveAllowed(peerStep, deadline, checked.row.peer_issuer, { caller, name });
+  };
 
+  const requireMoveAllowed = (
+    peerStep: PeerStep,
+    deadline: Readonly<{ expiresAt: number; survivesExpiry: boolean }>,
+    ticketIssuer: string | null,
+    who: Readonly<{ caller: PeerCaller; name: string }>,
+  ): void => {
     if (deps.now() >= deadline.expiresAt && !deadline.survivesExpiry) {
       throw new MoveRequestError('GONE', describeExpiry(peerStep));
     }
 
     const decision = decide({
-      principal: buildHostPrincipal(caller.issuer, name),
+      principal: buildHostPrincipal(who.caller.issuer, who.name),
       scope: 'manage',
       now: deps.now(),
       target: {
         on: 'move',
-        peer: { iss: caller.issuer, sub: 'host' },
+        peer: { iss: who.caller.issuer, sub: 'host' },
         ticketPeer: { iss: ticketIssuer ?? '', sub: 'host' },
         expiresAt: deadline.expiresAt,
         isAllowedNow: true,
@@ -387,9 +408,101 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     }
   };
 
+  // Answers a read of the set that this host sent. The checks run in the order of the POST steps:
+  // the ticket, the host it was made for, the nonce, the body, then `decide`. The blob's answer is
+  // signed before its body, from the digest that the route names, and the body streams unread.
+  const respondSet = async (route: SetRoute, auth: Verified): Promise<Response> => {
+    const startedAt = deps.now();
+
+    const audited = (failure: unknown): void => {
+      record({ step: 'fetch', auth, checked: null, startedAt }, failure);
+    };
+
+    try {
+      const ticket = readTicketHeader(auth.request);
+
+      if (ticket === null) {
+        throw new MoveRequestError('UNAUTHORIZED', 'no move ticket in the Imp-Move-Ticket header');
+      }
+
+      const reader = await deps.sets.readSetReader(ticket);
+
+      if (reader === null) {
+        throw new MoveRequestError('UNAUTHORIZED', 'unknown move ticket');
+      }
+
+      if (reader.issuer !== auth.caller.issuer) {
+        throw new MoveRequestError('FORBIDDEN', 'this move ticket was not made for this host');
+      }
+
+      if (reader.setName !== `move/${ticket.id}`) {
+        throw new MoveRequestError('FORBIDDEN', 'this move ticket does not name its own set');
+      }
+
+      await requireNewNonce(auth.claim);
+
+      const body = await readBoundedBody(auth.request);
+
+      if (body !== null && body.length > 0) {
+        throw new MoveRequestError('BAD_REQUEST', 'a read of a set has no body');
+      }
+
+      requireMoveAllowed(
+        'fetch',
+        { expiresAt: reader.expiresAtMs, survivesExpiry: false },
+        reader.issuer,
+        auth,
+      );
+
+      const answered = await serveSet(route, reader.setName, auth);
+
+      audited(null);
+
+      return answered;
+    } catch (error) {
+      audited(error);
+      throw error;
+    }
+  };
+
+  const serveSet = async (route: SetRoute, setName: string, auth: Verified): Promise<Response> => {
+    if (route.kind === 'index') {
+      const stored = await deps.sets.reads.readIndex(setName);
+
+      if (stored === undefined) {
+        throw new MoveRequestError('NOT_FOUND', 'this ticket has no set');
+      }
+
+      // signed from the digest that the publish stored, so a read hashes nothing
+      return signPeerStream(
+        deps.signer,
+        { method: auth.request.method, targetUri: auth.targetUri, headers: auth.request.headers },
+        new Response(stored.text, { headers: { 'content-type': 'application/json' } }),
+        stored.digest.slice('sha256:'.length),
+      );
+    }
+
+    const blob = SET_READ_PATHS.blobHex.test(route.hex)
+      ? await deps.sets.reads.readBlob(setName, route.hex)
+      : null;
+
+    if (blob === null) {
+      throw new MoveRequestError('NOT_FOUND', 'the set holds no such blob');
+    }
+
+    return signPeerStream(
+      deps.signer,
+      { method: auth.request.method, targetUri: auth.targetUri, headers: auth.request.headers },
+      new Response(blob.open(), { headers: { 'content-type': 'application/octet-stream' } }),
+      route.hex,
+    );
+  };
+
   return {
     respond: async (request, peerAddress) => {
-      if (request.method !== 'POST') {
+      const route = readSetRoute(request);
+
+      if (route === null && request.method !== 'POST') {
         return Response.json({ error: 'not found' }, { status: 404 });
       }
 
@@ -400,9 +513,10 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       }
 
       try {
-        const answered = await answer(authenticated);
+        const answered =
+          route === null ? await answer(authenticated) : await respondSet(route, authenticated);
 
-        return await signAnswer(authenticated, answered);
+        return route === null ? await signAnswer(authenticated, answered) : answered;
       } catch (error) {
         const failure = toPeerError(error);
 
@@ -415,4 +529,21 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       }
     },
   };
+}
+
+// A GET of a set's index or of one of its blobs
+function readSetRoute(request: Request): SetRoute | null {
+  if (request.method !== 'GET') {
+    return null;
+  }
+
+  const path = new URL(request.url).pathname;
+
+  if (path === SET_READ_PATHS.index) {
+    return { kind: 'index' };
+  }
+
+  return path.startsWith(SET_READ_PATHS.blobPrefix)
+    ? { kind: 'blob', hex: path.slice(SET_READ_PATHS.blobPrefix.length) }
+    : null;
 }

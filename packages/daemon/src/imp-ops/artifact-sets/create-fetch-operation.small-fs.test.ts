@@ -46,7 +46,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     const fetching = host.sets.fetchSet({
       name: 'set-1',
-      repository: 'registry',
+      repository: { kind: 'registry' },
       holder: 'pin:fetched',
       tags: 'keep',
     });

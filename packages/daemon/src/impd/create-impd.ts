@@ -41,7 +41,7 @@ import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
-import { createImpdMoves } from './create-impd-moves';
+import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import type { ImpdStorage } from './create-impd-storage';
@@ -211,6 +211,8 @@ async function startImpdParts(
     }),
   );
 
+  // before the recovery, which can resume a fetch from a peer
+  const trust = createImpdTrust(deps, self, governed.peerRepositories);
   const imps = governed.imps;
   const retention = createArtifactRetention({ db, storage });
 
@@ -225,7 +227,6 @@ async function startImpdParts(
   });
 
   const governor = governed.governor;
-  const identity = governed.identity;
 
   plan.imps = imps;
   leaseView.network = imps.guestNetwork;
@@ -354,7 +355,7 @@ async function startImpdParts(
   const authorizedKeys = createAuthorizedKeys(join(setupSshDir(config.dataDir), 'authorized_keys'));
 
   const access = await runStep('access', () =>
-    loadImpdAccess(config, deps, authorizedKeys.probeListed, self),
+    loadImpdAccess(config, deps, authorizedKeys.probeListed, { hostId: self.id, trust }),
   );
 
   plan.oauth = access.oauth.admin;
@@ -405,7 +406,7 @@ async function startImpdParts(
       broker,
       egress,
       audit: services.audit,
-      readIdentity: () => identity,
+      readIdentity: () => governed.identity,
       trust: access.trust,
     },
     {
@@ -435,7 +436,7 @@ async function startImpdParts(
     governor,
     broker,
     egress,
-    identity,
+    identity: governed.identity,
     peers,
     tailnet: createTailnetAccess(config, deps, readTailscale, self.id),
     backups,
@@ -549,7 +550,7 @@ async function startImpdParts(
     publicRecords,
     dnsToken,
     readTailscale,
-    identity,
+    identity: governed.identity,
     state,
     startup,
     ready,

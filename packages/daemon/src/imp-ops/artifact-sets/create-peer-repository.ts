@@ -1,0 +1,89 @@
+import type { PeerDeps } from '../moves/send-to-peer';
+import { sendToPeer } from '../moves/send-to-peer';
+import { ArtifactSetError } from './artifact-set-error';
+import { OciIndexSchema } from './oci-index-schema';
+import { SET_READ_PATHS } from './set-read-paths';
+import type { ArtifactRepository } from './types';
+
+export interface PeerTarget {
+  // the peer's own URL, such as `http://100.64.0.2:3000`
+  readonly url: string;
+
+  // the issuer that must sign each answer
+  readonly issuer: string;
+
+  // the plaintext ticket of the peer's open send, which every read presents
+  readonly ticket: string;
+}
+
+// A read fails when no byte arrives for this long, however many bytes it has read: a 32 GiB blob on
+// a slow link never times out while bytes flow, and a stalled one ends.
+const PEER_IDLE_MS = 60_000;
+
+// Another host's store as an OCI layout, read through the host's signed GET routes. The set is the
+// one that the ticket names, so a call's `name` picks nothing. A host never writes to a peer.
+export function createPeerRepository(
+  deps: Readonly<PeerDeps>,
+  target: Readonly<PeerTarget>,
+): ArtifactRepository {
+  return {
+    kind: 'peer',
+
+    hasBlob: refuse,
+    putBlob: refuse,
+    putIndex: refuse,
+
+    openBlob: async (blob, signal) => {
+      const hex = blob.digest.slice('sha256:'.length);
+
+      if (!blob.digest.startsWith('sha256:') || !SET_READ_PATHS.blobHex.test(hex)) {
+        throw new ArtifactSetError('SET_INVALID', `${blob.digest} is not a sha256 digest`);
+      }
+
+      const response = await sendToPeer(deps, {
+        method: 'GET',
+        peer: target.url,
+        path: `${SET_READ_PATHS.blobPrefix}${hex}`,
+        ticket: target.ticket,
+        issuer: target.issuer,
+        init: { signal },
+        stream: { sha256Hex: hex, idleMs: PEER_IDLE_MS },
+      });
+
+      if (response.status === 404) {
+        throw new ArtifactSetError('BLOB_MISSING', `the peer has no blob ${blob.digest}`);
+      }
+
+      if (response.status !== 200 || response.body === null) {
+        throw new Error(`the peer answered ${String(response.status)} for blob ${blob.digest}`);
+      }
+
+      return response.body;
+    },
+
+    readIndex: async (_name, signal) => {
+      const response = await sendToPeer(deps, {
+        method: 'GET',
+        peer: target.url,
+        path: SET_READ_PATHS.index,
+        ticket: target.ticket,
+        issuer: target.issuer,
+        init: { signal, deadlineMs: PEER_IDLE_MS },
+      });
+
+      if (response.status !== 200 && response.status !== 404) {
+        throw new Error(`the peer answered ${String(response.status)} for the set's index`);
+      }
+
+      const body: unknown = response.status === 404 ? null : await response.json();
+
+      return body === null ? undefined : OciIndexSchema.parse(body);
+    },
+  };
+}
+
+function refuse(): Promise<never> {
+  return Promise.reject(
+    new ArtifactSetError('REPOSITORY_MISSING', 'a host never writes to a peer'),
+  );
+}

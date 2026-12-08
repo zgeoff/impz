@@ -51,6 +51,13 @@ async function setupTest() {
 
   const handler = createMovePeerHandler({
     calls,
+    sets: {
+      readSetReader: () => Promise.resolve(null),
+      reads: {
+        readIndex: () => Promise.resolve(undefined),
+        readBlob: () => Promise.resolve(null),
+      },
+    },
     audit: { record: () => {} },
     signer: target.signer,
     now: Date.now,

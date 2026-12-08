@@ -22,13 +22,15 @@ the old place. A new artifact's storage key is its ID, and its files sit in `art
 
 ## The tables
 
-Three tables in impd's database hold the artifacts.
+Four tables in impd's database hold the artifacts and the sets.
 
 - `artifacts` has one row per artifact: its kind, the imp it came from, the parent it was made from,
   its storage key, its state, its parts and its size. `state` is `ready` or `removing`. `digest` is
   empty until the seal writes it, except on a row that a [fetch](#fetching) wrote. The storage key
   is unique. Four more columns belong to the [seal](#sealing): `seal_error`, `seal_failures`,
-  `seal_retry_at` and `seal_deferred`.
+  `seal_retry_at` and `seal_deferred`. `part_digests` holds the sha256 and size of each part, and
+  the digest of the config document, as JSON, written by the seal, a publish or a fetch, and is
+  empty on a row sealed by an earlier impd.
 - `artifact_tags` maps a scope and a name to one artifact. The scope is `images`, `boot`, or
   `imp:<id>` for the labels of one imp, so a scope and a name name one artifact at a time.
 - `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
@@ -41,6 +43,9 @@ Three tables in impd's database hold the artifacts.
   restore moves the disk hold to the new checkpoint, and destroying the imp drops both holders. At
   startup, impd asks the backend which checkpoint each disk was cloned from and records a hold for
   each.
+
+- `set_indexes` has one row per set that this host published to `peer`: the set's name, its index as
+  JSON, the index's digest, the holder and the time. A peer reads the set from this row.
 
 The database refuses a row that breaks these shapes: a missing ID, a scope or a holder outside the
 forms above, and `parts` or `meta` that is not JSON. A row that a tag or a holder names cannot be
@@ -55,13 +60,12 @@ bytes from the other. On XFS the files sit in `artifacts/<key>/` in the data dir
 sit in a dataset of that name under the `artifacts` dataset, mounted at the same path. The sweep of
 orphaned storage lists that folder or dataset ([the sweep](./disk-space.md#the-sweep)).
 
-A new artifact's key is one path segment of letters, digits and hyphens. A migrated key is an
-image's digest, `<imp ID>/<checkpoint ID>`, `<imp ID>/sleep` for the memory an older impd left in
-the imp's snapshot folder, or `templates/<key>` for a boot template an older impd built. Each part
-of it, split at the `/`, must be one path segment with no `..`, and the backend accepts only these
-four forms. Each backend call refuses any other key before it touches a path, because removal
-deletes whatever the path resolves to, and a damaged row must never point it outside the folder that
-holds the files.
+The backend accepts five forms of key. A new artifact's key is one path segment of letters, digits
+and hyphens. A migrated key is an image's digest, `<imp ID>/<checkpoint ID>`, `<imp ID>/sleep` for
+the memory an older impd left in the imp's snapshot folder, or `templates/<key>` for a boot template
+an older impd built. Each part of a key, split at the `/`, must be one path segment with no `..`.
+Each backend call refuses any other key before it touches a path, because removal deletes whatever
+the path resolves to, and a damaged row must never point it outside the folder that holds the files.
 
 A sleep writes into a staging folder, `<imp ID>/new-<operation ID>`, inside the imp's snapshot
 folder on XFS and its `mem` folder on ZFS, because the jail sees only the imp's own folders. The
@@ -272,11 +276,13 @@ keeps retrying after the third failure, so a later wait can succeed once the cau
 ## Sets
 
 A set is a group of artifacts that impd publishes to a repository, and fetches from one, as one OCI
-image index. Nothing in impd calls `ArtifactSets` yet. Its only repository is `registry`, which
-exists when `IMP_ARTIFACT_REGISTRY` is set (see [configuration](../../guides/configuration.md)). A
-caller names a repository by its kind, and impd resolves the kind to the repository that its setting
-configures, so a caller can reach no other repository. The code is in
-`packages/daemon/src/imp-ops/artifact-sets/`, above `ArtifactService`.
+image index. Nothing in impd calls `ArtifactSets` yet. Its repositories are `registry`, which exists
+when `IMP_ARTIFACT_REGISTRY` is set (see [configuration](../../guides/configuration.md)), and
+`peer`, another host's store. A caller names a registry by its kind, and impd resolves the kind to
+the repository that its setting configures, so a caller can reach no other registry. A fetch from
+`peer` names the host's URL, its issuer and a ticket, which the operation stores in its params, so a
+restart reads from the same host. The code is in `packages/daemon/src/imp-ops/artifact-sets/`, above
+`ArtifactService`.
 
 ### Publishing
 
@@ -288,9 +294,10 @@ and `release`:
    artifact, so the database refuses a bad holder before any byte leaves the host. Its undo drops
    only the `operation:` holder.
 2. `seal` waits for every artifact's digest with `waitForSeals`.
-3. `upload` hashes each part, builds the config and the manifest with the same builder as the seal,
-   and refuses when the manifest's digest differs from the row's. It then puts the config, each part
-   and the manifest in the repository, skipping a blob that the repository already has.
+3. `upload` hashes each part, stores the digests in `part_digests`, builds the config and the
+   manifest with the same builder as the seal, and refuses when the manifest's digest differs from
+   the row's. It then puts the config, each part and the manifest in the repository, skipping a blob
+   that the repository already has.
 4. `index` writes the index last, so its presence in the repository means every blob is there. Each
    manifest entry carries the artifact's ID, kind and tags in the `dev.impz.artifact.*` annotations,
    and the index carries the caller's annotations. When the repository rejects the write, the step
@@ -354,6 +361,41 @@ reads the `checkpoint` kind, never shows it.
 
 Every call that `ArtifactSets` makes to a repository takes the operation's abort signal, so an abort
 or a cancel ends the `oci-fetch` process even when the registry has stalled.
+
+### The peer repository
+
+A publish to `peer` writes no blob anywhere. `hasBlob` is true for a digest that a ready, sealed
+artifact of this host serves, `putBlob` drops its body and refuses a digest that none does, and
+`putIndex` upserts the row in `set_indexes`.
+
+A fetch from `peer` reads the index and each blob with signed GETs, signed as the receiver. The
+reader checks each answer's signature, and for a blob checks that its `Content-Digest` names the
+digest it asked for, then hashes the bytes as the fetch writes them. A signed `404` of the index
+fails the fetch with `SET_MISSING`, and a signed `404` of a blob with `BLOB_MISSING`. An answer with
+no signature, or a body that stalls past the idle limit, whatever its status, fails the fetch with
+no row and no staged folder.
+
+The sender serves only blobs in the closure of the index: the manifests it names, their configs and
+their parts. It rebuilds the text of each manifest and config from the row and its `part_digests`,
+and names them by the digests the row stores, so a read hashes nothing. It serves nothing for a row
+with missing digests. Dropping the holder of one artifact leaves the index, and the artifact's blobs
+stay readable until retention marks the artifact `removing`. Retention does that only when no tag
+and no hold is left, so a tag or another hold keeps the sender serving it.
+
+A publish under a name that already has an index replaces the index and drops the old holder's hold
+on the artifacts that the old index named. `releaseSet` drops the holder's hold on the artifacts of
+the index it removes, and no other hold of that holder, so a holder such as `pin:keep` keeps its
+hold on an artifact that no set names. Another set that has the same holder and names the same
+artifact keeps that hold, in a release and in a republish alike.
+
+`packages/daemon/bench/measure-peer-fetch.ts` starts two test impds, each in a process of its own,
+and the receiver fetches a move-disk of random bytes through its own artifact sets from the sender's
+API server. The script prints the time, the bytes per second and the peak resident memory of each
+process. Run it with `--data-dir` set to a folder on a real disk, which the script refuses on a
+tmpfs, and `--bytes` set to the size. The script works in a new folder under `--data-dir` and
+removes only that folder. impd answers a peer's read only from a tailnet address, so the sender
+listens on a private address of the bench host and allows that address with `IMP_E2E=1` and
+`IMP_MOVE_TEST_CIDR`.
 
 ### The registry repository
 

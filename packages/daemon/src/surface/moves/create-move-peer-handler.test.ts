@@ -11,6 +11,7 @@ import type { AuditedCall } from '../../platform/audit/api-audit';
 import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import {
   buildTrustedRecord,
   createStubPeerHost,
@@ -18,6 +19,8 @@ import {
 import type { StubPeerHost } from '../../test-utils/imp-ops/create-stub-peer-host';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { readPartDigest } from '../../test-utils/vm/read-part-digest';
+import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { createMovePeerHandler } from './create-move-peer-handler';
 
 interface RequestSpec {
@@ -96,6 +99,13 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
 
   const handler = createMovePeerHandler({
     calls,
+    sets: {
+      readSetReader: () => Promise.resolve(null),
+      reads: {
+        readIndex: () => Promise.resolve(undefined),
+        readBlob: () => Promise.resolve(null),
+      },
+    },
     audit: {
       record: (call, failure) => {
         audits.push({ call, failure });
@@ -818,4 +828,316 @@ test('it answers an abort the target refuses with the status of its code and no 
       error: 'the commit window ended; reissue the ticket',
     },
   });
+});
+
+test('it answers a signed read of a set index with the index that the publish stored', async () => {
+  const peer = await createSetPeer();
+  const published = await peer.publishSleep();
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const response = await peer.respond(request);
+  const answer = await peer.readAnswer(request, response);
+  const index: unknown = await answer.json();
+
+  expect(index).toMatchObject({
+    schemaVersion: 2,
+    manifests: [{ digest: published.descriptor.artifacts[0]?.digest }],
+  });
+});
+
+test('it signs an index answer with the digest that the publish stored, and hashes nothing', async () => {
+  const hex = 'cd'.repeat(32);
+
+  const peer = await createSetPeer({
+    reads: {
+      readIndex: () => Promise.resolve({ text: '{}', digest: `sha256:${hex}` }),
+      readBlob: () => Promise.resolve(null),
+    },
+  });
+
+  await peer.openSend(peer.ticket);
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({
+    status: answer.status,
+    digest: answer.headers.get('content-digest'),
+    isSigned: answer.headers.has('signature'),
+  }).toStrictEqual({
+    status: 200,
+    digest: `sha-256=:${Buffer.from(hex, 'hex').toString('base64')}:`,
+    isSigned: true,
+  });
+});
+
+test('it signs a blob answer before a byte of its body exists, from the digest that the route names', async () => {
+  const hex = 'ab'.repeat(32);
+
+  const peer = await createSetPeer({
+    reads: {
+      readIndex: () => Promise.resolve(undefined),
+      readBlob: () =>
+        Promise.resolve({
+          // a body that never produces a byte, so only the headers can have been signed
+          open: () => new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }),
+        }),
+    },
+  });
+
+  await peer.openSend(peer.ticket);
+
+  const request = peer.buildRequest(`/move/set/blob/${hex}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({
+    status: answer.status,
+    isSigned: answer.headers.has('signature') && answer.headers.has('signature-input'),
+    digest: answer.headers.get('content-digest'),
+  }).toStrictEqual({
+    status: 200,
+    isSigned: true,
+    digest: `sha-256=:${Buffer.from(hex, 'hex').toString('base64')}:`,
+  });
+});
+
+test('it serves the bytes of a blob under the Content-Digest of those bytes', async () => {
+  const peer = await createSetPeer();
+  const published = await peer.publishSleep();
+
+  const request = peer.buildRequest(`/move/set/blob/${published.memHex}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({
+    digest: answer.headers.get('content-digest'),
+    body: await answer.text(),
+  }).toStrictEqual({
+    digest: buildContentDigest(new TextEncoder().encode('the memory')),
+    body: 'the memory',
+  });
+});
+
+test('it refuses a read of a set from a host that no trusted key signed, unsigned and with no nonce', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket, by: peer.outsider });
+
+  const answer = await peer.respond(request);
+  const nonces = await peer.countNonces();
+
+  expect({
+    status: answer.status,
+    isSigned: answer.headers.has('signature'),
+    nonces,
+  }).toStrictEqual({
+    status: 401,
+    isSigned: false,
+    nonces: [{ count: 0 }],
+  });
+});
+
+test.each([
+  {
+    name: 'no open send carries the ticket',
+    ticket: 'other.secret',
+    by: 'receiverHost',
+    status: 401,
+  },
+  { name: 'the ticket secret differs', ticket: 't1.wrong', by: 'receiverHost', status: 401 },
+  {
+    name: 'the ticket was made for another host',
+    ticket: 't1.secret',
+    by: 'stranger',
+    status: 403,
+  },
+] as const)('it refuses a read of a set when $name, with a signed answer', async (row) => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const request = peer.buildRequest('/move/set/index', { ticket: row.ticket, by: peer[row.by] });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: row.status,
+    isSigned: true,
+  });
+});
+
+test('it refuses a read of a set when the send names a set that is not move/<ticketId>', async () => {
+  const peer = await createSetPeer({
+    readSetReader: (_ticket, receiverIssuer) =>
+      Promise.resolve({
+        setName: 'move/other',
+        issuer: receiverIssuer,
+        expiresAtMs: Number.POSITIVE_INFINITY,
+      }),
+  });
+
+  await peer.publishSleep();
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: 403,
+    isSigned: true,
+  });
+});
+
+test('it answers a read of a blob outside the set with a signed 404', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const request = peer.buildRequest(`/move/set/blob/${'a'.repeat(64)}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: 404,
+    isSigned: true,
+  });
+});
+
+test('it answers a read of a blob that another artifact serves, outside the set, with a signed 404', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const other = await peer.source.createImage('imp-b', 'a disk outside the set', 'other');
+
+  await peer.source.artifacts.waitForSeals([other.id], new AbortController().signal);
+
+  const outside = await readPartDigest(peer.source.db, other.id, 'disk');
+
+  const request = peer.buildRequest(`/move/set/blob/${outside.slice('sha256:'.length)}`, {
+    ticket: peer.ticket,
+  });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: 404,
+    isSigned: true,
+  });
+});
+
+test('it answers a replayed read of a set with a signed conflict', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  await peer.respond(request);
+
+  const replay = await peer.respond(request);
+
+  expect({ status: replay.status, isSigned: replay.headers.has('signature') }).toStrictEqual({
+    status: 409,
+    isSigned: true,
+  });
+});
+
+test('it answers a read of a set after its send is a day old with a signed gone', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: 410,
+    isSigned: true,
+  });
+});
+
+test('it answers a blob read with a signed 404 when the artifact lacks its part digests', async () => {
+  const peer = await createSetPeer();
+  const published = await peer.publishSleep();
+
+  await seedMissingPartDigests(peer.source.db);
+
+  const request = peer.buildRequest(`/move/set/blob/${published.memHex}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: 404,
+    isSigned: true,
+  });
+});
+
+test('it answers a read of a set whose index was released with a signed 404', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.source.sets.releaseSet('move/t1');
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: 404,
+    isSigned: true,
+  });
+});
+
+test('it answers a blob read with a signed 404 after retention removed the artifact', async () => {
+  const peer = await createSetPeer();
+  const published = await peer.publishSleep();
+
+  await peer.source.artifacts.releaseArtifact(published.sleep.id, { holder: 'set:move/t1' });
+  await peer.source.retention.reconcile(peer.source.reconcilerContext);
+
+  const request = peer.buildRequest(`/move/set/blob/${published.memHex}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, isSigned: answer.headers.has('signature') }).toStrictEqual({
+    status: 404,
+    isSigned: true,
+  });
+});
+
+test('it serves a blob after the set holder is dropped and retention ran, while another hold keeps the artifact', async () => {
+  const peer = await createSetPeer();
+  const published = await peer.publishSleep();
+
+  await peer.source.artifacts.holdArtifact(published.sleep.id, { holder: 'imp:imp-a' });
+  await peer.source.artifacts.releaseArtifact(published.sleep.id, { holder: 'set:move/t1' });
+  await peer.source.retention.reconcile(peer.source.reconcilerContext);
+
+  const request = peer.buildRequest(`/move/set/blob/${published.memHex}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, body: await answer.text() }).toStrictEqual({
+    status: 200,
+    body: 'the memory',
+  });
+});
+
+test('it answers a PUT to a set route with the not found of a route that does not exist', async () => {
+  const peer = await createSetPeer();
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const answer = await peer.respond(new Request(request.url, { method: 'PUT' }));
+
+  expect(answer.status).toBe(404);
 });

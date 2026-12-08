@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { MANIFEST_MEDIA_TYPE } from '../../vm/storage/artifacts/build-artifact-manifest';
+import { MANIFEST_MEDIA_TYPE } from '../../vm/storage/artifacts/constants';
 import { AnnotationsSchema } from './annotations-schema';
 import { INDEX_MEDIA_TYPE } from './constants';
 import { DigestSchema } from './digest-schema';

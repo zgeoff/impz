@@ -1,8 +1,10 @@
 import { readOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner } from '@impz/durable';
+import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { isArtifactHolder } from '../../vm/storage/artifacts/is-artifact-holder';
 import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
@@ -12,10 +14,18 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ArtifactSetError } from './artifact-set-error';
 import { createFetchOperation } from './create-fetch-operation';
 import type { FetchParams } from './create-fetch-operation';
+import { createLocalPeerRepository } from './create-local-peer-repository';
+import type { PeerTarget } from './create-peer-repository';
 import { createPublishOperation } from './create-publish-operation';
 import type { PublishParams } from './create-publish-operation';
+import { removeSetHolds } from './remove-set-holds';
 import { SetDescriptorSchema } from './set-descriptor-schema';
-import type { ArtifactRepository, ArtifactRepositoryKind, ArtifactSets } from './types';
+import type {
+  ArtifactRepository,
+  ArtifactRepositoryKind,
+  ArtifactSets,
+  FetchRepository,
+} from './types';
 
 const FetchResultSchema = z.object({ ids: z.array(z.string()) });
 
@@ -36,10 +46,13 @@ export interface ArtifactSetsDeps {
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly findArtifacts: () => Pick<ArtifactService, 'waitForSeals'>;
 
-  // The repositories that impd's settings configure, by kind. A set's request names a kind, so no
-  // caller reaches a repository that impd does not configure, and an operation that a restart
-  // resumes finds the same one.
-  readonly repositories: Readonly<Partial<Record<ArtifactRepositoryKind, ArtifactRepository>>>;
+  // The registry that impd's setting configures. A set's request names a kind, so no caller
+  // reaches a repository that impd does not configure, and an operation that a restart resumes
+  // finds the same one. The `peer` of a publish is this host's own store, built here.
+  readonly repositories: Readonly<{ registry?: ArtifactRepository }>;
+
+  // reads another host's store, for the fetch of a set that a peer sent
+  readonly connectPeer: (target: PeerTarget) => ArtifactRepository;
 }
 
 interface ArtifactSetsStack extends ArtifactSets {
@@ -53,15 +66,26 @@ interface ArtifactSetsStack extends ArtifactSets {
 export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSetsStack {
   const failures = new Map<string, Error>();
 
-  const resolveRepository = (kind: ArtifactRepositoryKind): ArtifactRepository => {
-    const repository = deps.repositories[kind];
+  const local = createLocalPeerRepository({ db: deps.db, now: deps.now });
+
+  const requireRegistry = (): ArtifactRepository => {
+    const repository = deps.repositories.registry;
 
     if (repository === undefined) {
-      throw new ArtifactSetError('REPOSITORY_MISSING', `impd has no ${kind} repository`);
+      throw new ArtifactSetError('REPOSITORY_MISSING', 'impd has no registry repository');
     }
 
     return repository;
   };
+
+  const resolvePublishRepository = (kind: ArtifactRepositoryKind): ArtifactRepository =>
+    kind === 'peer' ? local : requireRegistry();
+
+  const resolveFetchRepository = (target: FetchRepository): ArtifactRepository =>
+    match(target)
+      .with({ kind: 'registry' }, requireRegistry)
+      .with({ kind: 'peer' }, (peer) => deps.connectPeer(peer))
+      .exhaustive();
 
   const rememberFailure = (requestId: string, error: unknown): void => {
     const failure = error instanceof Error ? error : new Error(String(error));
@@ -74,7 +98,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     storage: deps.storage,
     artifacts: deps.findArtifacts,
     hashParts: deps.hashParts,
-    resolveRepository,
+    resolveRepository: resolvePublishRepository,
     rememberFailure,
   });
 
@@ -84,7 +108,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     artifacts: deps.findArtifacts,
     now: deps.now,
     diskBudget: deps.diskBudget,
-    resolveRepository,
+    resolveRepository: resolveFetchRepository,
     rememberFailure,
   });
 
@@ -146,6 +170,21 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
       return SetDescriptorSchema.parse(result);
     },
 
+    releaseSet: (name) =>
+      withImpTransaction(deps.db, async (trx) => {
+        const index = await trx
+          .selectFrom('set_indexes')
+          .select(['name', 'index_json', 'holder'])
+          .where('name', '=', name)
+          .executeTakeFirst();
+
+        if (index !== undefined) {
+          await removeSetHolds(trx, index);
+
+          await trx.deleteFrom('set_indexes').where('name', '=', name).execute();
+        }
+      }),
+
     fetchSet: async (request) => {
       if (!isArtifactHolder(request.holder)) {
         throw new ArtifactSetError('HOLD_REFUSED', `${String(request.holder)} is not a holder`);
@@ -154,7 +193,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
       const result = await runToEnd(fetch, {
         requestId: Bun.randomUUIDv7(),
         name: request.name,
-        repositoryKind: request.repository,
+        repository: request.repository,
         holder: request.holder,
         tags: request.tags,
       });

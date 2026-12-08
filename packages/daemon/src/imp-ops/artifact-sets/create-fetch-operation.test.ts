@@ -30,7 +30,7 @@ async function setupTest() {
 
   const request = {
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   } as const;
@@ -100,6 +100,7 @@ async function setupTest() {
         annotations: {},
       },
       signal,
+      'set:test',
     );
   };
 
@@ -155,6 +156,7 @@ test('it refuses an ID that reads as a legacy image key and leaves the files of 
       ],
     },
     ctx.signal,
+    'set:test',
   );
 
   const legacy = buildImagePaths(ctx.target.dataDir, 'imp-example').directory;
@@ -260,7 +262,7 @@ test('it refuses a fetch that would eat into the disk reserve before it stages a
 
   const fetching = target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -424,7 +426,7 @@ test('it fetches a sleep through a registry with its ID, digest and bytes, and s
 
   const [fetched] = await target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -480,4 +482,42 @@ test('it fetches the disk of an image into a file with holes where the source ha
     size: 4 + 1024 * 1024,
     hasHoles: true,
   });
+});
+
+test('it reads the params that an older impd stored for a registry fetch', async () => {
+  const ctx = await setupTest();
+
+  const [, fetch] = ctx.target.sets.definitions;
+
+  const parsed = fetch?.parseParams({
+    requestId: 'request-1',
+    name: 'set-1',
+    repositoryKind: 'registry',
+    holder: 'pin:fetched',
+    tags: 'keep',
+  });
+
+  expect(parsed).toStrictEqual({
+    requestId: 'request-1',
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+  });
+});
+
+test('it keeps the peer, its issuer and its ticket in the stored params of a fetch', async () => {
+  const ctx = await setupTest();
+
+  const [, fetch] = ctx.target.sets.definitions;
+
+  const stored = {
+    requestId: 'request-1',
+    name: 'move/t1',
+    repository: { kind: 'peer', url: 'http://100.64.0.2:3000', issuer: 'host:abc', ticket: 't1.s' },
+    holder: 'set:move/t1',
+    tags: 'drop',
+  } as const;
+
+  expect(fetch?.parseParams(stored)).toStrictEqual(stored);
 });

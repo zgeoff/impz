@@ -69,7 +69,7 @@ test('it writes an index and reads it back, and reads a missing index as undefin
 
   const before = await ctx.repository.readIndex('move/ticket-1', ctx.signal);
 
-  await ctx.repository.putIndex('move/ticket-1', index, ctx.signal);
+  await ctx.repository.putIndex('move/ticket-1', index, ctx.signal, 'set:test');
 
   const after = await ctx.repository.readIndex('move/ticket-1', ctx.signal);
 
@@ -90,7 +90,7 @@ test.each([
     annotations: {},
   };
 
-  await ctx.repository.putIndex(name, index, ctx.signal);
+  await ctx.repository.putIndex(name, index, ctx.signal, 'set:test');
 
   expect(ctx.registry.readCalls()).toStrictEqual([
     `index-put registry.example/impz/artifacts ${tag}`,
@@ -109,6 +109,7 @@ test('it refuses an index name that cannot be a tag', () => {
       annotations: {},
     },
     ctx.signal,
+    'set:test',
   );
 
   expect(writing).rejects.toThrow('cannot name a registry tag');

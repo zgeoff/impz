@@ -49,6 +49,14 @@ max memory, the imp's leases, and the `public` egress policy. Before the stream 
 refuses to send an imp that would land on the target with less, and starts again an imp its prepare
 stopped. A warm move of an imp on a private network is refused, since its peers stay behind.
 
+## The set reads
+
+A receiver that fetches a set from the sender reads it through two signed GET routes beside the four
+peer routes: `/move/set/index` and `/move/set/blob/<sha256 hex>`. The sender answers only the host
+that its open send names, for the set `move/<ticketId>`, in the order that
+[Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. Nothing publishes to
+`peer` yet, so no move reads a set.
+
 ## The stream
 
 The stream carries a header, then each file as frames of its data blocks with a hash at its end: the

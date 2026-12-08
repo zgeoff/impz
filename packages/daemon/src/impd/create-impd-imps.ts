@@ -60,6 +60,8 @@ import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
+import { createPeerRepositoryLink } from './create-peer-repository-link';
+import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
 import { createImpdOperations } from './register-reconcilers';
 
@@ -97,6 +99,9 @@ export interface GovernedImps {
   readonly artifactSets: ArtifactSets;
   readonly memory: MemoryController;
   readonly identity: HostIdentity;
+
+  // the moves, which hold the signer that a read of a peer needs, attach to it once they are built
+  readonly peerRepositories: PeerRepositoryLink;
 }
 
 export function createImpdImps(
@@ -199,6 +204,8 @@ export function createImpdImps(
       ? undefined
       : createRegistryRepository({ repository: config.artifactRegistry });
 
+  const peerRepositories = createPeerRepositoryLink();
+
   const artifactSets = createArtifactSets({
     db: deps.db,
     storage: joinedStorage,
@@ -212,6 +219,7 @@ export function createImpdImps(
     },
     findArtifacts: () => artifacts,
     repositories: registry === undefined ? {} : { registry },
+    connectPeer: peerRepositories.connect,
   });
 
   // the steps of a wake ask the imp service, which is built from the runtime
@@ -462,6 +470,7 @@ export function createImpdImps(
     artifactSets,
     memory,
     identity,
+    peerRepositories,
   };
 }
 

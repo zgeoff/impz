@@ -26,6 +26,17 @@ export interface BlobDescriptor {
 
 export type ArtifactRepositoryKind = 'peer' | 'registry';
 
+// What a fetch reads from. A peer is another host, named by the URL it listens on, the issuer that
+// must sign its answers, and the ticket of the send that holds the set.
+export type FetchRepository =
+  | { readonly kind: 'registry' }
+  | {
+      readonly kind: 'peer';
+      readonly url: string;
+      readonly issuer: string;
+      readonly ticket: string;
+    };
+
 // Each call takes the signal of the operation that makes it, so an abort ends the call, and the
 // process that serves it, in place of waiting on a repository that has stalled.
 export interface ArtifactRepository {
@@ -41,8 +52,14 @@ export interface ArtifactRepository {
     signal: AbortSignal,
   ) => Promise<ReadableStream<Uint8Array>>;
 
-  // written last: its presence is the commit
-  readonly putIndex: (name: string, index: OciIndex, signal: AbortSignal) => Promise<void>;
+  // Written last: its presence is the commit. The holder is the set's, which a `peer` store keeps
+  // with the index so releasing the set drops both; a registry ignores it.
+  readonly putIndex: (
+    name: string,
+    index: OciIndex,
+    signal: AbortSignal,
+    holder: ArtifactHolder,
+  ) => Promise<void>;
   readonly readIndex: (name: string, signal: AbortSignal) => Promise<OciIndex | undefined>;
 }
 
@@ -73,8 +90,9 @@ interface SetDescriptor {
 interface FetchRequest {
   readonly name: string;
 
-  // the repository that impd's setting configures
-  readonly repository: ArtifactRepositoryKind;
+  // A registry is the one that impd's setting configures. A peer is named here, since a move names
+  // its sender.
+  readonly repository: FetchRepository;
 
   // A fetched artifact needs a holder or a tag, or retention takes it.
   readonly holder: ArtifactHolder;
@@ -86,6 +104,10 @@ interface FetchRequest {
 export interface ArtifactSets {
   readonly publishSet: (request: PublishRequest) => Promise<SetDescriptor>;
   readonly fetchSet: (request: FetchRequest) => Promise<Artifact[]>;
+
+  // Drops the index that a publish to `peer` stored under this name, and every row of its holder,
+  // in one transaction. Nothing happens for a name with no index.
+  readonly releaseSet: (name: string) => Promise<void>;
 }
 
 export type ArtifactSetErrorCode =

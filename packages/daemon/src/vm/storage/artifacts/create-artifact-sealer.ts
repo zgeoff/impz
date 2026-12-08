@@ -8,6 +8,7 @@ import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
 import { buildArtifactManifest } from './build-artifact-manifest';
+import { buildPartDigests } from './build-part-digests';
 import { buildSealRetryAtMs } from './build-seal-retry-at-ms';
 import { pickNextSealId } from './pick-next-seal-id';
 import { runPartHashes } from './run-part-hashes';
@@ -122,7 +123,13 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
       // a row that turned `removing` mid-seal keeps no digest
       const written = await deps.db
         .updateTable('artifacts')
-        .set({ digest: built.digest, seal_error: null, seal_failures: 0, seal_retry_at: null })
+        .set({
+          digest: built.digest,
+          part_digests: buildPartDigests(artifact.parts, hashes, built.configDigest),
+          seal_error: null,
+          seal_failures: 0,
+          seal_retry_at: null,
+        })
         .where('id', '=', row.id)
         .where('state', '=', 'ready')
         .where('digest', 'is', null)

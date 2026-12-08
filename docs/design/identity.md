@@ -211,7 +211,8 @@ type Target =
       readonly secret: { readonly name: string; readonly generation: string | null };
     }
   // A peer's move call. `isAllowedNow` comes from the move's own phase table, and `survivesExpiry`
-  // is true for the calls that run on an expired ticket, `ask` and `done`.
+  // is true for the calls that run on an expired ticket: an `abort`, and a `commit` that already took
+  // effect.
   | {
       readonly on: 'move';
       readonly peer: PrincipalId;
@@ -256,8 +257,8 @@ declare function decide(request: AccessRequest): Decision;
   may add an image only from a ref, and its target never sets `sourceImp`. When `sourceImp` is set,
   the caller needs a grant that covers that imp too.
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
-  the ticket hasn't expired or the call is `ask` or `done`. See [Moves](./moves.md#phases) for the
-  calls each phase allows.
+  the ticket hasn't expired or the call is an `abort`, or a `commit` that already took effect. See
+  [Moves](./moves.md#phases) for the calls each phase allows.
 - `decide()` also runs the `grantable` check, the rule that `oauth` and `service` callers may not
   grant secrets, and the rule that a caller with `grantable` may not fork or move, which covers a
   `move` target too. Each keeps its `ForbiddenReason` value.
@@ -503,12 +504,20 @@ The host key and the trust list:
   the target URI and the `Imp-Move-Ticket` header, and `Content-Digest`, `X-Imp-Move-Part` and
   `X-Imp-Move-Finish` when the request carries them. A request that fails here gets an unsigned
   answer and writes no nonce, so a host that is not trusted cannot fill the nonce table.
+- **A sender serves its set over two more signed routes.** `GET /move/set/index` and
+  `GET /move/set/blob/<sha256 hex>` answer the host that an open send names, for the set
+  `move/<ticketId>`, under the same signature, ticket and nonce checks as the four routes, and
+  `decide()` with the `fetch` call. A read of a blob outside the index's closure gets a signed
+  `404`. A read more than a day after the send was made gets a signed `410`. A blob's answer is
+  signed before its body, with a `Content-Digest` that comes from the digest in the path, and the
+  reader hashes the bytes it takes. A reader that gets no byte for 60 seconds fails the fetch.
 - **The checks run in this order:** the tailnet address, the signature, that the path is one of the
-  four peer routes (an unknown one gets a signed `404`), the ticket's secret, the ticket's issuer
-  against the signer, the nonce, the body against its `Content-Digest`, then `decide()`. The
-  signature is checked against this host's own peer URL with the request's path and query, never the
-  URL the server saw, which a proxy can rewrite. A repeated nonce is refused with `CONFLICT`. impd
-  keeps at most 20,000 live nonces per issuer, and refuses more with `TOO_MANY_REQUESTS`.
+  four peer routes or the two set reads (an unknown one gets a signed `404`), the ticket's secret,
+  the ticket's issuer against the signer, the nonce, the body against its `Content-Digest`, then
+  `decide()`. The signature is checked against this host's own peer URL with the request's path and
+  query, never the URL the server saw, which a proxy can rewrite. A repeated nonce is refused with
+  `CONFLICT`. impd keeps at most 20,000 live nonces per issuer, and refuses more with
+  `TOO_MANY_REQUESTS`.
 - **A ticket belongs to one host and one project.** `moves.receive` takes the sender's issuer as
   `from`, and `moves.send` and `moves.resume` take the target's as `peer`. A trusted host that
   presents a ticket made for another host is refused, and so is a stream whose header names another
@@ -537,10 +546,10 @@ The host key and the trust list:
 - Every API call, SSH session, MCP call, dashboard call and move peer call goes through `decide()`.
 - A reused slot never sees a previous imp's grants, tunnels, flows or rate buckets, because each of
   them is keyed by a `leaseId` that `releaseSlot` retires and drains first.
-- impd no longer trusts a peer host for having a tailnet address. A send goes only to a peer URL
-  that is a literal tailnet address, over HTTPS or plain HTTP, because impd trusts the tailnet to
-  keep the disk stream private. The target refuses a peer that its connected socket does not show on
-  the tailnet.
+- A tailnet address earns a peer host no trust: the target needs a signature from a trusted key as
+  well. A send goes only to a peer URL that is a literal tailnet address, over HTTPS or plain HTTP,
+  because impd trusts the tailnet to keep the disk stream private. The target refuses a peer that
+  its connected socket does not show on the tailnet.
 
 ## Decisions
 

@@ -1,8 +1,11 @@
 import type { Config } from '../config';
+import { createTrustBundle } from '../identity/trust/create-trust-bundle';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
+import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
+import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
+import { createSetReader } from '../imp-ops/moves/create-set-reader';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
-import type { PeerSigner } from '../imp-ops/moves/peer-signer';
 import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
@@ -14,7 +17,9 @@ import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import type { ImpdStorage } from './create-impd-storage';
+import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
+import type { ImpdHost } from './load-impd-host';
 
 // a caller's commit hook hears each commit after impd's own hook, never in its place
 export type ImpdMoveBoundaries = Partial<
@@ -26,6 +31,27 @@ export type ImpdMoveBoundaries = Partial<
   Omit<PeerDeps, 'signer'>;
 
 export type ImpdMoves = MoveService & MovePeerHandler;
+
+// The trust bundle, which a read of a peer needs: a set of a peer can sit in an operation that a
+// restart resumes, so it exists, with the peer repository, before the recovery.
+export function createImpdTrust(
+  deps: Readonly<ImpdDeps>,
+  self: Readonly<Pick<ImpdHost, 'key' | 'sign'>>,
+  link: PeerRepositoryLink,
+): TrustBundle {
+  const trust = createTrustBundle({
+    db: deps.db,
+    self: { issuer: self.key.kid, key: self.key },
+    sign: self.sign,
+    now: deps.now ?? Date.now,
+  });
+
+  const peerDeps = buildPeerDeps(deps, trust);
+
+  link.attach((target) => createPeerRepository(peerDeps, target));
+
+  return trust;
+}
 
 export function createImpdMoves(
   config: Config,
@@ -43,20 +69,9 @@ export function createImpdMoves(
   hooks: Readonly<Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName' | 'onCommitted'>>,
 ): ImpdMoves {
   const now = deps.now ?? Date.now;
-  const { fetch, startPeerDeadline, ...boundaries } = deps.moves ?? {};
-
-  const signer: PeerSigner = {
-    issuer: parts.trust.self.issuer,
-    sign: parts.trust.sign,
-    readIssuer: parts.trust.readIssuer,
-    now,
-  };
-
-  const peerDeps: PeerDeps = {
-    signer,
-    ...(fetch !== undefined && { fetch }),
-    ...(startPeerDeadline !== undefined && { startPeerDeadline }),
-  };
+  const boundaries = deps.moves ?? {};
+  const peerDeps = buildPeerDeps(deps, parts.trust);
+  const signer = peerDeps.signer;
 
   const service = createMoveService({
     config,
@@ -89,6 +104,10 @@ export function createImpdMoves(
 
   const handler = createMovePeerHandler({
     calls: service.peerCalls,
+    sets: {
+      readSetReader: createSetReader(deps.db),
+      reads: createSetReads({ db: deps.db, storage: deps.storage }),
+    },
     audit: parts.audit,
     signer,
     now,
@@ -98,4 +117,21 @@ export function createImpdMoves(
   parts.trust.watchRemoved(service.failIssuerSessions);
 
   return { ...service, respond: handler.respond };
+}
+
+type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
+
+function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
+  const moves = deps.moves;
+
+  return {
+    signer: {
+      issuer: trust.self.issuer,
+      sign: trust.sign,
+      readIssuer: trust.readIssuer,
+      now: deps.now ?? Date.now,
+    },
+    ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
+    ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),
+  };
 }

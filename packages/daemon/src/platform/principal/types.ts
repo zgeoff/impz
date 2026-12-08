@@ -80,7 +80,8 @@ export type Target =
     }
 
   // A peer's move call. `isAllowedNow` comes from the move's own phase table, and
-  // `survivesExpiry` is true for the calls that run on an expired ticket, `ask` and `done`.
+  // `survivesExpiry` is true for the calls that run on an expired ticket: an `abort`, and a
+  // `commit` that already took effect.
   | {
       readonly on: 'move';
       readonly peer: PrincipalId;

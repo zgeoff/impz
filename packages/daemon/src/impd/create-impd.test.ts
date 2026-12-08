@@ -23,15 +23,25 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
-import { ARTIFACT_PUBLISH_KIND } from '../imp-ops/artifact-sets/constants';
+import {
+  ARTIFACT_FETCH_KIND,
+  ARTIFACT_PUBLISH_KIND,
+  INDEX_MEDIA_TYPE,
+} from '../imp-ops/artifact-sets/constants';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
+import { signPeerAnswer } from '../imp-ops/moves/sign-peer-answer';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
+import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-command';
+import {
+  buildTrustedRecord,
+  createStubPeerHost,
+} from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
@@ -76,7 +86,7 @@ interface SetupOptions {
   readonly cgroups?: CpuCgroups;
   readonly boundaries?: Pick<
     ImpdBoundaries,
-    'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images'
+    'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images' | 'moves'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
@@ -1172,6 +1182,9 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
     },
     findArtifacts: () => ctx.artifacts,
     repositories: {},
+    connectPeer: () => {
+      throw new Error('this definition only queues the operation');
+    },
   }).definitions;
 
   invariant(publish !== undefined);
@@ -1202,6 +1215,87 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
   expect({ state: operation?.state, hasDigest: sealed?.digest !== null }).toStrictEqual({
     state: 'failed',
     hasDigest: true,
+  });
+});
+
+test('it finishes the startup recovery of a fetch that a restart cut by reading a signed set from the peer', async () => {
+  const sender = await createStubPeerHost([]);
+
+  const requests: string[] = [];
+
+  const ctx = await setupTest({
+    boundaries: {
+      moves: {
+        fetch: (request) => {
+          requests.push(new URL(request.url).pathname);
+
+          return signPeerAnswer(
+            sender.signer,
+            { method: request.method, targetUri: request.url, headers: request.headers },
+            Response.json({
+              schemaVersion: 2,
+              mediaType: INDEX_MEDIA_TYPE,
+              manifests: [],
+              annotations: {},
+            }),
+          );
+        },
+      },
+    },
+  });
+
+  await writeTrustedIssuer(ctx.db, buildTrustedRecord(sender, 'sender'), () => ({
+    action: 'insert',
+  }));
+
+  // only the shape of the operation is read, to queue it; impd's own runner runs it
+  const [, fetch] = createArtifactSets({
+    db: ctx.db,
+    storage: ctx.storage,
+    now: ctx.now,
+    hashParts: runPartHashes,
+    diskBudget: ctx.diskBudget,
+    findRunner: () => {
+      throw new Error('this definition only queues the operation');
+    },
+    findArtifacts: () => ctx.artifacts,
+    repositories: {},
+    connectPeer: () => {
+      throw new Error('this definition only queues the operation');
+    },
+  }).definitions;
+
+  invariant(fetch !== undefined);
+
+  await ctx.db.transaction().execute((trx) =>
+    queueOperation(trx, fetch, {
+      params: {
+        requestId: 'request-1',
+        name: 'move/t1',
+        repository: {
+          kind: 'peer',
+          url: 'http://100.64.0.2:7070',
+          issuer: sender.issuer,
+          ticket: 't1.s',
+        },
+        holder: 'pin:test',
+        tags: 'drop',
+      },
+      principal: 'impd',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+      now: Date.UTC(2026, 0, 1),
+    }),
+  );
+
+  await ctx.restartImpd();
+
+  const [operation] = await readOperationsOfKind(ctx.db, ARTIFACT_FETCH_KIND);
+
+  expect({ requests, state: operation?.state }).toStrictEqual({
+    requests: ['/move/set/index'],
+    state: 'succeeded',
   });
 });
 
