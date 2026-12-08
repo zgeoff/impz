@@ -1,3 +1,4 @@
+import type { Reidentity } from '../agent-client/send-agent-request';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
@@ -8,6 +9,7 @@ import type {
   GuestReady,
   LoadPlan,
   MemoryBase,
+  ReidentifiedGuest,
   StepTimings,
 } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
@@ -53,6 +55,11 @@ export interface VmSteps {
   // starts a launched VM or resumes a loaded or paused one; does nothing for one that runs
   readonly resume: (handle: VmHandle) => Promise<void>;
   readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<GuestReady>;
+
+  // sends the guest its new identity, then pings it: the boot ID of the answer and the one the ping
+  // reports after. The caller judges them. Safe to send again: the agent answers a repeated claim
+  // ID with its first answer.
+  readonly claimGuest: (handle: VmHandle, identity: Reidentity) => Promise<ReidentifiedGuest>;
 
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (handle: VmHandle) => Promise<void>;
@@ -157,6 +164,11 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       const group = requireGroup(handle);
 
       return runner.waitForGuest(group.record, group.paths, expect);
+    },
+    claimGuest: (handle, identity) => {
+      const group = requireGroup(handle);
+
+      return runner.reidentifyGuest(group.paths, identity);
     },
     checkMemory: (handle) => {
       const group = requireGroup(handle);

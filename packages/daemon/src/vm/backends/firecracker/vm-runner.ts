@@ -3,8 +3,7 @@ import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import { buildNetnsPath } from '../../../host-net/net/constants';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
-import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
-import { sendGrow, sendPing, sendResumed } from '../../agent-client/send-agent-request';
+import { sendGrow, sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import type { VmHandle } from '../../imps-contract/vm-handle';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
@@ -39,6 +38,7 @@ import type { GroupRecord } from './group-record';
 import { makeMemoryCheck } from './make-memory-check';
 import { pickResumeAction } from './pick-resume-action';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
+import { sendIdentityToGuest } from './send-identity-to-guest';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
 import {
@@ -69,15 +69,10 @@ import type {
   ProcessGroup,
   StepTimings,
 } from './types';
-import { waitForGuest } from './wait-for-guest';
+import { waitForGuest, waitForWokenGuest } from './wait-for-guest';
 import { writeVmMemory } from './write-vm-memory';
 
 const UFFD_WATCH_INTERVAL_MS = 100;
-
-// a wake that finds its memory file cold reads each 2 MiB block in about
-// 11 ms on ZFS, so a guest of 2 GiB can take 12 s to answer; a wake that runs
-// out of time boots cold and loses the guest's memory
-const WAKE_AGENT_DEADLINE_MS = VM_DEADLINES.agentMs;
 
 // the memory controller asks every 500 ms: a VM that does not answer soon is
 // asked again on the next tick
@@ -179,6 +174,9 @@ export interface VmRunner {
   readonly listVms: () => readonly FoundVm[];
   readonly readVmOwner: (pid: number) => VmOwner;
   readonly finishWake: (paths: ImpVmPaths) => Promise<FinishedWake>;
+
+  // sends the guest its new identity, then pings it
+  readonly reidentifyGuest: typeof sendIdentityToGuest;
   readonly createTemplateVm: (plan: TemplateBuildPlan) => Promise<void>;
   readonly loadTemplateVm: (plan: TemplateRestorePlan) => Promise<StartedVm>;
   readonly readGuestMemory: (paths: ImpVmPaths) => Promise<GuestMemory>;
@@ -552,18 +550,15 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     listVms: () => listFirecrackers(procRoot),
     readVmOwner: (pid) => readVmOwner(pid, procRoot),
     finishWake: async (paths) => {
-      const ping = await waitForAgent(createVsockDial(paths), {
-        deadlineMs: WAKE_AGENT_DEADLINE_MS,
-        attemptMs: 200,
-        clock,
-      });
+      const woken = await waitForWokenGuest({ createClient, clock, readFile }, paths, false);
 
-      await sendResumed(createVsockDial(paths), Date.now());
-
-      const firecrackerVersion = await createClient(paths.apiSocket).readVersion();
-
-      return { agentVersion: ping.version, firecrackerVersion, bootId: ping.bootId };
+      return {
+        agentVersion: woken.agentVersion,
+        firecrackerVersion: woken.firecrackerVersion,
+        bootId: woken.bootId,
+      };
     },
+    reidentifyGuest: sendIdentityToGuest,
     createTemplateVm: (plan) => createTemplateVm(plan, jails, templates),
     loadTemplateVm: (plan) => loadTemplateVm(plan, jails, templates),
     adoptVm: (paths, pid, jailUid) => adoptGroup(groups, paths, { pid, jailUid }, procRoot),

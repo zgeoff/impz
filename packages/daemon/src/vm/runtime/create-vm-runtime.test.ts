@@ -111,6 +111,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     listVms: () => [],
     readVmOwner: () => ({ uid: IMPD_USER.uid, cgroup: null }),
     finishWake: () => Promise.reject(new Error('the runner call is not stubbed')),
+    reidentifyGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
     createTemplateVm: () => Promise.reject(new Error('the runner call is not stubbed')),
     loadTemplateVm: () => Promise.reject(new Error('the runner call is not stubbed')),
     readGuestMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
@@ -236,6 +237,8 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         stateWaitMs: 300,
         operations: options.operations ?? testOperations,
         wake: buildStubWakeDependencies(options.wake),
+        openLease: () => Promise.reject(new Error('this runtime opens no lease')),
+        closeLease: () => Promise.reject(new Error('this runtime closes no lease')),
         readLease: (by) =>
           leaseRead.failure === null
             ? Promise.resolve(
@@ -370,6 +373,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       memFile: findPaths(placement.impId).memFile,
     },
     onUnusableMemory: 'fail',
+    claim: null,
     expectedAgentVersion: undefined,
     admit: () => Promise.resolve({ kind: 'admitted' }),
 

@@ -41,8 +41,18 @@ export async function writeUnknownBoot(
   at: Date,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
-    await writeBootRow(trx, impId, { bootId, cause: 'unknown', at });
+    await writeUnknownBootRow(trx, impId, bootId, at);
   });
+}
+
+// The same write inside a transaction that the caller commits, as a durable step's write does.
+export async function writeUnknownBootRow(
+  trx: Transaction<DB>,
+  impId: string,
+  bootId: string,
+  at: Date,
+): Promise<void> {
+  await writeBootRow(trx, impId, { bootId, cause: 'unknown', at });
 }
 
 export async function writeMovedBoots(

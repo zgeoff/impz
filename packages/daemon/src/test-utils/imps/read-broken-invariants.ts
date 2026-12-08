@@ -1,9 +1,11 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { readOperationsOfKind } from '@impz/durable';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { CLAIM_WAKE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { buildArtifactsDir, buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -117,6 +119,11 @@ export async function readBrokenInvariants(
         broken.push(`${where}: its VM is attached, and the imp holds no lease`);
       }
 
+      // a guest runs only on an open lease: until its claim is done its network stays closed
+      if (held !== undefined && held.state !== 'open') {
+        broken.push(`${where}: its lease is ${held.state}, not open`);
+      }
+
       if (attached !== undefined && held !== undefined) {
         const nic = pickGuestNic(held);
 
@@ -136,6 +143,25 @@ export async function readBrokenInvariants(
           broken.push(`${where}: its VM is attached to the lease of imp ${other.impId}`);
         }
       }
+    }
+  }
+
+  // a lease opens only for a claim whose answer the host took: one that is queued, failed,
+  // cancelled, or undoing or running before its claim step committed has none
+  const claims = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
+
+  for (const claim of claims) {
+    const params = WakeParamsSchema.parse(claim.params);
+    const lease = leases.find((held) => held.leaseId === params.leaseId);
+
+    const isAnswered = claim.steps.some(
+      (step) => step.name === 'claimGuest' && step.state === 'succeeded',
+    );
+
+    if (lease?.state === 'open' && claim.state !== 'succeeded' && !isAnswered) {
+      broken.push(
+        `imp ${params.impId}: lease ${lease.leaseId} is open, and the claim wake that wanted it is ${claim.state}`,
+      );
     }
   }
 

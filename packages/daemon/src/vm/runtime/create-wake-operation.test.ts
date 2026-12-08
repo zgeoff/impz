@@ -43,6 +43,7 @@ function setupTest(
       return Promise.resolve();
     },
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
+    claimGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
     pause: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -77,6 +78,9 @@ function setupTest(
     steps,
     groups,
     firecrackerBin: 'firecracker',
+    openLease: () => Promise.reject(new Error('this wake opens no lease')),
+    closeLease: () => Promise.reject(new Error('this wake closes no lease')),
+    readOperation: () => Promise.resolve(null),
     readLease: (by) => {
       // a read by slot finds the held lease, and a read by ID finds it only under that ID
       const wanted = { leaseId: held.lease?.leaseId, ...by };

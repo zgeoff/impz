@@ -4,6 +4,7 @@ import {
   FRAME_TYPES,
   OKSchema,
   PingSchema,
+  ReidentifiedSchema,
   RequestSchema,
   decodeAgentMessage,
   decodeJsonPayload,
@@ -136,6 +137,42 @@ export async function sendClaim(dial: AgentDial, claim: Readonly<Claim>): Promis
   );
 
   decodeAgentMessage(OKSchema, response);
+}
+
+// What a restore gives a guest that takes a new identity. The agent answers a repeat of the claim
+// ID with its first answer.
+export interface Reidentity {
+  readonly claimId: string;
+  readonly hostname: string;
+  readonly machineId: string;
+  readonly isHostKeyReset: boolean;
+  readonly seed: Uint8Array;
+}
+
+// The agent allows ssh-keygen 30 s for new host keys, and ends every session before that.
+const REIDENTIFY_TIMEOUT_MS = 45_000;
+
+// Returns the boot ID that the agent reports from then on.
+export async function sendReidentify(
+  dial: AgentDial,
+  identity: Readonly<Reidentity>,
+): Promise<string> {
+  const response = await sendAgentRequest(
+    dial,
+    {
+      op: 'reidentify',
+      reidentify: {
+        claimId: identity.claimId,
+        hostname: identity.hostname,
+        machineId: identity.machineId,
+        resetHostKeys: identity.isHostKeyReset,
+        seed: identity.seed,
+      },
+    },
+    REIDENTIFY_TIMEOUT_MS,
+  ).catch(handleUnknownOp('reidentify'));
+
+  return decodeAgentMessage(ReidentifiedSchema, response).bootId;
 }
 
 export async function sendShutdown(dial: AgentDial): Promise<void> {

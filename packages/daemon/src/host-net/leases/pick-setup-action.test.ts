@@ -20,16 +20,45 @@ test('#pickSetupAction writes a lease for a free slot', () => {
 });
 
 test.each([
-  { name: 'an open lease', state: 'open' },
-  { name: 'a claiming lease', state: 'claiming' },
+  { name: 'an open lease for an open claim', held: 'open', asked: 'open' },
+  { name: 'a claiming lease for a claiming claim', held: 'claiming', asked: 'claiming' },
 ] as const)('#pickSetupAction reuses $name of the same imp', (row) => {
   const ctx = setupTest();
-  const lease = ctx.build({ state: row.state });
+  const lease = ctx.build({ state: row.held });
 
-  expect(pickSetupAction({ claim: ctx.claim, bySlot: lease, byImp: lease })).toStrictEqual({
-    kind: 'reuse',
-    lease,
+  const action = pickSetupAction({
+    claim: { ...ctx.claim, state: row.asked },
+    bySlot: lease,
+    byImp: lease,
   });
+
+  expect(action).toStrictEqual({ kind: 'reuse', lease });
+});
+
+test.each([
+  {
+    name: 'a claiming claim over an open lease',
+    held: 'open',
+    asked: 'claiming',
+    reason: 'the lease of slot 0 is open, and the claim asks for claiming',
+  },
+  {
+    name: 'an open claim over a claiming lease',
+    held: 'claiming',
+    asked: 'open',
+    reason: 'the lease of slot 0 is claiming, and the claim asks for open',
+  },
+] as const)('#pickSetupAction refuses $name and names both states', (row) => {
+  const ctx = setupTest();
+  const lease = ctx.build({ state: row.held });
+
+  const action = pickSetupAction({
+    claim: { ...ctx.claim, state: row.asked },
+    bySlot: lease,
+    byImp: lease,
+  });
+
+  expect(action).toStrictEqual({ kind: 'refuse', reason: row.reason });
 });
 
 test('#pickSetupAction refuses a slot that the lease of another imp holds', () => {

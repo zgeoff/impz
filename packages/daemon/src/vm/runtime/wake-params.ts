@@ -3,6 +3,22 @@ import * as z from 'zod';
 // the kind of the durable operation that wakes a VM
 export const WAKE_KIND = 'vm.wake';
 
+// the kind of the durable operation that wakes a VM and gives its guest a new identity: the wake's
+// steps, then the claim
+export const CLAIM_WAKE_KIND = 'vm.claim-wake';
+
+// The identity that a claim wake gives its guest. The caller mints the claim ID and the machine ID
+// (32 lower-case hex digits). The seed is drawn each time the step runs, which is safe because the
+// agent answers a repeat of a claim ID with its first answer.
+const GuestClaimSchema = z.object({
+  claimId: z.string(),
+  hostname: z.string(),
+  machineId: z.string(),
+  isHostKeyReset: z.boolean(),
+});
+
+export type GuestClaim = z.infer<typeof GuestClaimSchema>;
+
 // What a wake's steps need to rebuild the launch plan after a restart. Every field is JSON: the
 // steps make the cgroup and the jail from it, and no live object sits here.
 export const WakeParamsSchema = z.object({
@@ -26,12 +42,24 @@ export const WakeParamsSchema = z.object({
     .nullable()
     .default(null),
   expectedAgentVersion: z.string().nullable(),
+
+  // the identity that the guest takes once it runs; null for a wake that keeps the one in its
+  // memory
+  claim: GuestClaimSchema.nullable().default(null),
 });
 
 export type WakeParams = z.infer<typeof WakeParamsSchema>;
 
 // What the last step leaves in the operation's result, for the caller that joined the wake
 export const WakeResultSchema = z.object({
+  firecrackerVersion: z.string(),
+  agentVersion: z.string(),
+  bootId: z.string().nullable(),
+});
+
+// What the step that waits for the guest leaves in its undo record when a claim follows: the claim
+// step reads it for the boot ID that the guest had before, and for the versions of its result.
+export const SeenGuestSchema = z.object({
   firecrackerVersion: z.string(),
   agentVersion: z.string(),
   bootId: z.string().nullable(),

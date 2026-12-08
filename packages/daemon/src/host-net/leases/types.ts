@@ -32,7 +32,14 @@ export interface GuestNetwork {
 
   // idempotent; resumes after a restart
   readonly releaseSlot: (lease: SlotLease) => Promise<void>;
+
+  // Opens a `claiming` lease: its guest's traffic is admitted from here on. Throws for a lease that
+  // is gone or retiring, and returns for one that is open already.
   readonly openLease: (lease: SlotLease) => Promise<void>;
+
+  // Shuts an open lease again, for a claim that opened it and then failed. Returns for a lease that
+  // is gone, retiring or claiming already, and loads the closed table into a claiming one.
+  readonly closeLease: (lease: SlotLease) => Promise<void>;
 
   // 'open' leases only; outsideIp matches the slot's IPv4 or its IPv6 outside address, which the
   // caller writes in the form that formatIpv6 writes

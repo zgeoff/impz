@@ -17,6 +17,7 @@ export function buildMockWakeParams(overrides: Partial<WakeParams> = {}): WakePa
       memFile: '/artifacts/sl-1/mem',
     },
     expectedAgentVersion: null,
+    claim: null,
     ...overrides,
   };
 }

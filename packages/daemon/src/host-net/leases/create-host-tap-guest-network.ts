@@ -183,8 +183,16 @@ export function createHostTapGuestNetwork(
       return leases.filter((lease) => lease.state === 'retiring');
     },
 
-    setupSlot: (claim) =>
-      slotLocks.runExclusive(String(claim.slot), async () => {
+    setupSlot: (claim) => {
+      if (claim.state === 'claiming' && !driver.canClose) {
+        return Promise.reject(
+          new Error(
+            `slot ${String(claim.slot)} cannot be claimed: a host tap cannot close the guest's network`,
+          ),
+        );
+      }
+
+      return slotLocks.runExclusive(String(claim.slot), async () => {
         const address = deps.findAddress(claim.slot);
 
         const written = await deps.db.transaction().execute(async (trx) => {
@@ -228,7 +236,8 @@ export function createHostTapGuestNetwork(
         }
 
         return ready;
-      }),
+      });
+    },
 
     ensureSlots: async () => {
       const leases = await listSlotLeases(deps.db);
@@ -262,22 +271,58 @@ export function createHostTapGuestNetwork(
       );
     },
 
-    openLease: async (lease) => {
-      await deps.db
-        .updateTable('slot_leases')
-        .set({ state: 'open' })
-        .where('lease_id', '=', lease.leaseId)
-        .where('state', '=', 'claiming')
-        .execute();
+    // Loads the open table first and writes the row second. A failed row write throws, and like a
+    // stop between the two leaves a claiming row behind the open table: the caller stops the guest,
+    // and a second call or any setup or restore of the lease loads the table its row asks for.
+    openLease: (lease) =>
+      slotLocks.runExclusive(String(lease.slot), async () => {
+        const current = await readSlotLease(deps.db, { leaseId: lease.leaseId });
 
-      const opened = await readSlotLease(deps.db, { leaseId: lease.leaseId });
+        if (current === null) {
+          throw new Error(`the lease of slot ${String(lease.slot)} is gone`);
+        }
 
-      if (opened?.state === 'open') {
-        await driver.open(opened);
+        if (current.state === 'retiring') {
+          throw new Error(`the lease of slot ${String(lease.slot)} is retiring`);
+        }
+
+        const opened: SlotLease = { ...current, state: 'open' };
+
+        if (current.state === 'claiming') {
+          await driver.open(opened);
+
+          const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'open');
+
+          if (!isHeld) {
+            throw new Error(`the lease of slot ${String(lease.slot)} is gone`);
+          }
+        }
 
         openLeases.set(opened.leaseId, opened);
-      }
-    },
+      }),
+
+    // Writes the row first and loads the closed table second: a stop between the two leaves a
+    // claiming row behind an open table, which the start loads the closed table for.
+    closeLease: (lease) =>
+      slotLocks.runExclusive(String(lease.slot), async () => {
+        const current = await readSlotLease(deps.db, {
+          leaseId: lease.leaseId,
+        });
+
+        if (current === null || current.state === 'retiring') {
+          return;
+        }
+
+        openLeases.delete(current.leaseId);
+
+        if (current.state === 'open') {
+          await deps.db
+            .transaction()
+            .execute((trx) => writeLeaseState(trx, lease.leaseId, 'claiming'));
+        }
+
+        await driver.open({ ...current, state: 'claiming' });
+      }),
 
     findLease: (by) => {
       const isHeldBy = (lease: SlotLease): boolean =>

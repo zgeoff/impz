@@ -60,8 +60,8 @@ async function waitForBootedGuest(
   };
 }
 
-async function waitForWokenGuest(
-  deps: Readonly<GuestWaitDeps>,
+export async function waitForWokenGuest(
+  deps: Readonly<Pick<GuestWaitDeps, 'createClient' | 'clock' | 'readFile'>>,
   paths: ImpVmPaths,
   hasPageHandler: boolean,
 ): Promise<GuestReady> {

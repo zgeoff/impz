@@ -109,6 +109,19 @@ test.each([
     expected: 'setup',
   },
   {
+    name: 'a claiming namespace lease with the boot link and the slot’s addresses',
+    isOn: true,
+    lease: {
+      attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
+      state: 'claiming',
+      outsideIp: '10.66.0.6',
+      outsideIp6: 'fd00:1::a42:6',
+      link: buildMockGuestLink(),
+    },
+    slot: { guestIp: '10.66.0.6', guestIp6: 'fd00:1::a42:6' },
+    expected: 'replace',
+  },
+  {
     name: 'a host-tap lease with the slot’s addresses, namespaces off',
     isOn: false,
     lease: {

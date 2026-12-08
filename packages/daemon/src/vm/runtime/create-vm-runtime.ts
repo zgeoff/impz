@@ -4,6 +4,7 @@ import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
+import type { SlotLease } from '../../platform/db/slot-lease';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
@@ -68,6 +69,12 @@ export interface VmRuntimeDeps {
   // the lease that a boot's or a wake's step attaches its VM to, by its ID, or by slot for an
   // operation that an older impd stored
   readonly readLease: ReadLease;
+
+  // opens the `claiming` lease of a claim wake, once its guest has the new identity
+  readonly openLease: (lease: SlotLease) => Promise<void>;
+
+  // shuts the lease again when a claim wake that opened it fails
+  readonly closeLease: (lease: SlotLease) => Promise<void>;
 
   // what the rows of the imps table add to a group record: the name that logs show in place of the
   // ID, and the jail uid of a VM that an older impd started, whose record names neither
@@ -172,9 +179,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     now: deps.operations.now,
     setupCgroup: takeCgroup,
     readLease: deps.readLease,
-    applyCgroupLimit: (placement) => {
-      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit();
-    },
+    openLease: deps.openLease,
+    closeLease: deps.closeLease,
+    readOperation: deps.operations.readOperation,
+    applyCgroupLimit: (placement) =>
+      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit(),
     findJail,
   });
 
@@ -198,11 +207,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
   });
 
-  const operations = deps.operations.createRunner([
-    boot.definition,
-    wake.definition,
-    sleep.definition,
-  ]);
+  const definitions = [boot.definition, wake.definition, wake.claimDefinition, sleep.definition];
+  const operations = deps.operations.createRunner(definitions);
 
   const stopStray = async (label: string, pid: number, paths: ImpVmPaths): Promise<boolean> => {
     try {

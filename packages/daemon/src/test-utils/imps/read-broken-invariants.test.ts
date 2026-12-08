@@ -1,7 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { listImps } from '../../platform/db/list-imps';
+import { CLAIM_WAKE_KIND } from '../../vm/runtime/wake-params';
+import { seedOperation } from '../platform/seed-operation';
+import { buildMockWakeParams } from '../vm/build-mock-wake-params';
 import { getStubPid } from './get-stub-pid';
 import { readBrokenInvariants } from './read-broken-invariants';
 
@@ -150,3 +154,77 @@ test('#readBrokenInvariants reports a VM on a host tap whose tap nothing observe
     'dev (running): its VM is not attached to the tap and namespace of its lease',
   ]);
 });
+
+test('#readBrokenInvariants reports a running imp whose lease is still claiming', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { env: { ...readImpEnv(), IMP_GUEST_NETNS: 'true' } });
+
+  await harness.createTestImage('ubuntu');
+
+  const created = await harness.imps.createImp({ name: 'dev' });
+  const lease = await harness.imps.guestNetwork.readImpLease(created.id);
+
+  invariant(lease);
+
+  await harness.imps.guestNetwork.releaseSlot(lease);
+
+  await harness.imps.guestNetwork.setupSlot({
+    slot: lease.slot,
+    impId: created.id,
+    link: lease.link,
+    state: 'claiming',
+  });
+
+  const broken = await readBrokenInvariants(harness, true);
+
+  expect(broken).toStrictEqual(['dev (running): its lease is claiming, not open']);
+});
+
+test.each([
+  { seeded: 'queued', operationState: 'queued' },
+  { seeded: 'undoing', operationState: 'running' },
+  { seeded: 'ended', operationState: 'failed' },
+] as const)(
+  '#readBrokenInvariants reports an open lease whose claim wake is $operationState',
+  async (row) => {
+    const stack = new AsyncDisposableStack();
+
+    onTestFinished(() => stack.disposeAsync());
+
+    const harness = await startTestImpd(stack);
+
+    await harness.createTestImage('ubuntu');
+
+    const created = await harness.imps.createImp({ name: 'dev' });
+    const lease = await harness.imps.guestNetwork.readImpLease(created.id);
+
+    invariant(lease);
+
+    await seedOperation(harness.db, {
+      kind: CLAIM_WAKE_KIND,
+      params: buildMockWakeParams({
+        impId: created.id,
+        slot: lease.slot,
+        leaseId: lease.leaseId,
+        claim: {
+          claimId: 'claim-1',
+          hostname: 'dev',
+          machineId: 'a'.repeat(32),
+          isHostKeyReset: false,
+        },
+      }),
+      targetId: created.id,
+      state: row.seeded,
+      nowMs: harness.now(),
+    });
+
+    const broken = await readBrokenInvariants(harness, true);
+
+    expect(broken).toStrictEqual([
+      `imp ${created.id}: lease ${lease.leaseId} is open, and the claim wake that wanted it is ${row.operationState}`,
+    ]);
+  },
+);

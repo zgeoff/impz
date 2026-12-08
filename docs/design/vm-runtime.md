@@ -56,10 +56,6 @@ interface VmRuntime {
   readonly dialAgent: (handle: VmHandle) => AgentDial;
   readonly readGuestUptimeMs: (handle: VmHandle) => Promise<number | null>;
   readonly growDisk: (handle: VmHandle, bytes: number) => Promise<void>;
-  readonly reidentifyGuest: (
-    handle: VmHandle,
-    identity: GuestIdentity,
-  ) => Promise<{ readonly bootId: string }>;
   readonly hotplug: MemoryHotplug | null; // vz: null
   readonly templates: BootTemplates | null; // vz: null
   readonly forks: MemoryForks | null; // a memory artifact from a VM that keeps running; vz: null until a restore onto a disk at another path works and the settling test passes
@@ -94,11 +90,11 @@ interface VmSpec {
   readonly system: { readonly kernel: string; readonly drive: string };
   readonly pages: 'host' | 'huge';
   readonly limits: { readonly cpuPercent: number | null; readonly cpuWeight: number | null };
-  readonly guest: GuestIdentity;
 }
 
-interface GuestIdentity {
-  readonly impId: string;
+// The identity a restored guest takes, set by a wake that carries it.
+interface GuestClaim {
+  readonly claimId: string; // keys the agent's reidentify, so a repeat after a restart changes nothing
   readonly hostname: string;
   readonly machineId: string;
   readonly isHostKeyReset: boolean; // new SSH host keys, then a restart of the `ssh` or `sshd` service
@@ -109,6 +105,7 @@ interface WakeRequest {
   readonly spec: VmSpec;
   readonly setUpLease: () => Promise<SlotLease>; // runs once the wake is admitted
   readonly onUnusableMemory: 'boot' | 'fail';
+  readonly claim: GuestClaim | null; // non-null runs the wake as `vm.claim-wake`, on a `claiming` lease
 }
 
 type WakeOutcome =
@@ -151,7 +148,7 @@ interface VmSteps {
   readonly loadMemory: (handle: VmHandle, memory: string) => Promise<void>; // unknown
   readonly resume: (handle: VmHandle) => Promise<void>; // wake: unknown; boot: fail; a no-op when running
   readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<RunningVm>; // wake: rerun; boot: fail
-  readonly claimGuest: (handle: VmHandle, claim: GuestClaim) => Promise<RunningVm>; // rerun by claimId
+  readonly claimGuest: (handle: VmHandle, identity: Reidentity) => Promise<ReidentifiedGuest>; // vm.claim-wake: rerun by claimId
   readonly pause: (handle: VmHandle) => Promise<void>; // rerun
   readonly writeMemory: (handle: VmHandle, impId: string) => Promise<string>; // fail; undo drops the artifact
   readonly stop: (handle: VmHandle, options: { readonly isGraceful: boolean }) => Promise<void>; // rerun
@@ -276,12 +273,22 @@ the source's broker state fails in the fork because its lease differs.
 ### One restore path
 
 - A wake, a boot template restore, a pool claim and a fork restore all run the same steps: `launch`,
-  `loadMemory`, `resume`, `waitForGuest`, then `claimGuest` when the restore takes a new identity.
+  `loadMemory`, `resume` and `waitForGuest`, then `claimGuest` when the restore takes a new
+  identity. With a claim, `waitForGuest` does not commit the row: `claimGuest` does.
 - `bootVm`, `wakeVm` and `sleepVm` each run their `VmSteps` in a fixed order. No code outside
   `vm/runtime` calls the backend.
 - A restore that takes a new identity gets a lease in `claiming`, which admits only the agent's
-  vsock. `claimGuest` reidentifies the guest, checks that the boot ID changed, and then opens the
-  lease. Broker credentials in the guest's memory name the source lease, so they fail.
+  vsock. A wake with a `claim` runs as the operation `vm.claim-wake`, and a wake with none runs as
+  `vm.wake`. `claimGuest` sends the agent's `Reidentify` and pings, and the operation checks that
+  the boot ID changed from the one `waitForGuest` saw. It then opens the lease, and only then
+  commits the imp row to running, and records the new boot ID in the same transaction. An agent that
+  predates `Reidentify` or answers it with an unknown op, an answer with no boot ID, or a boot ID
+  that did not change, ends the wake as `wrong-guest` with the lease still `claiming`. A claim that
+  fails after it opened the lease shuts it again in its undo, and a lease that a release took
+  mid-claim is a lost lease, which boots nothing fresh. The memory is spent, because `resume` has
+  started. Broker credentials in the guest's memory name the source lease, so they fail.
+- `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
+  `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
   Firecracker, the helper on vz. When the backend's `stop` returns `false`, `stopVm` throws
   `VmSurvivedError`.
@@ -357,7 +364,7 @@ the source's broker state fails in the fork because its lease differs.
    `firecrackerVersion`.
 4. **New identities.** Once the [guest network](./guest-network.md) exists, `bootVm` and `wakeVm`
    take a lease and read it again by its ID in each step ([Builder decides](#builder-decides)), and
-   `claimGuest` and `Reidentify` land with forks and pools.
+   `claimGuest` runs in `vm.claim-wake`; forks and pools use it.
 
 Today's `VmRunner` calls from outside `vm/` move as follows.
 
@@ -410,8 +417,9 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   With namespaces off, impd's start makes the host tap of each cut wake again before any operation
   resumes. A boot takes the lease its setup ends with, and the fallback boot of a wake runs that
   setup too, so it never reuses the lease the wake was given.
-- **A step that fails on its lease is not unusable memory.** The wake then fails, keeps its `sleep`
-  tag and its memory, and boots nothing fresh, even with `onUnusableMemory: 'boot'`.
+- **A step that fails on its lease is not unusable memory.** The wake then fails and boots nothing
+  fresh, even with `onUnusableMemory: 'boot'`. It keeps its `sleep` tag and its memory only when
+  `resume` never started.
 - Whether `@impz/testing` keeps its pid-based stand-ins behind its current API, or takes a major
   version.
 

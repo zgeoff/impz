@@ -21,6 +21,7 @@ import {
 } from '../../../test-utils/vm/start-stub-firecracker';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
+import { startStubReidentifyAgent } from '../../../test-utils/vm/start-stub-reidentify-agent';
 import { sendPing } from '../../agent-client/send-agent-request';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { createGroupIndex } from './create-group-index';
@@ -96,6 +97,30 @@ test('#readGuestUptimeMs reads no uptime from an agent that cannot read its cloc
   }).readGuestUptimeMs(paths);
 
   expect(uptime).toBeNull();
+});
+
+test('#reidentifyGuest sends the identity and pings, and returns the boot ID of each answer', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const agent = await startStubReidentifyAgent(paths.vsockSocket, {
+    knowsReidentify: true,
+  });
+
+  const reidentified = await createVmRunner(buildStubJails().jails, {
+    readFile: readFileSync,
+  }).reidentifyGuest(paths, {
+    claimId: 'claim-1',
+    hostname: 'forked',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: false,
+    seed: new Uint8Array(64),
+  });
+
+  expect([reidentified, agent.claims]).toStrictEqual([
+    { answeredBootId: 'boot-1', pingedBootId: 'boot-1' },
+    ['claim-1'],
+  ]);
 });
 
 test('#readVmState reads the VM state from the API', async () => {
