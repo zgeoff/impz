@@ -237,9 +237,9 @@ interface ArtifactRepository {
 - A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
   `checkpoint` or `move-disk`, and `vmstate` and `mem` for a `sleep` or `boot-template`. It refuses
   a set whose artifact has other parts with `SET_INVALID`.
-- It writes `mem` and `disk` sparse: it seeks over each all-zero 4 KiB block, and hashes every byte.
-  The size it records is the bytes allocated. A publish still sends every byte, because an OCI layer
-  has no holes.
+- It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
+  size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
+  no holes.
 - A fetch writes each blob to staging and checks its digest as it writes. It refuses a set whose
   artifacts name a parent digest that is neither in the set nor stored here.
 - It commits the artifacts, their tags and their holders in one transaction, after every blob has

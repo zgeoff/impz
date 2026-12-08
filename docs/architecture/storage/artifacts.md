@@ -339,10 +339,10 @@ set whose artifact has other parts with `SET_INVALID`, naming the kind and the p
 to the file that the backends read: `disk.ext4`, `vmstate` and `mem`. A fetched artifact carries
 only its parts and its `meta`.
 
-A fetch writes `mem` and `disk` sparse: it seeks over each all-zero 4 KiB block, so a memory file
-that is mostly zeros takes the space of its data, and it hashes every byte as it arrives. The size
-that the row records is the allocated bytes, as a committed sleep records it. A publish still sends
-every byte, because an OCI layer has no holes.
+A fetch writes `mem` and `disk` sparse: it seeks over each all-zero page, so a memory file that is
+mostly zeros takes the space of its data, and it hashes every byte as it arrives. The size that the
+row records is the allocated bytes, as a committed sleep records it. A publish still sends every
+byte, because an OCI layer has no holes.
 
 A `move-disk` artifact is the disk of a stopped imp. A caller makes sure the imp is stopped, because
 the capture reads no imp state. It has its own kind so that the list of an imp's checkpoints, which
