@@ -1,8 +1,8 @@
-import { defineOperation, readOperation, toCanonicalJson } from '@impz/durable';
-import type { OperationDefinition } from '@impz/durable';
+import { defineOperation, readOpenOperations, readOperation, toCanonicalJson } from '@impz/durable';
+import type { Operation, OperationDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -24,6 +24,8 @@ import {
   ANNOTATION_ARTIFACT_TAGS,
   ARTIFACT_PUBLISH_KIND,
 } from './constants';
+import { pickHolderConflict } from './pick-holder-conflict';
+import { pickIndexProbe } from './pick-index-probe';
 import { putBlobIfMissing } from './put-blob-if-missing';
 import { toPartMediaType } from './to-part-media-type';
 import { toSha256Digest } from './to-sha256-digest';
@@ -41,6 +43,14 @@ const PublishParamsSchema = z.object({
 });
 
 export type PublishParams = z.infer<typeof PublishParamsSchema>;
+
+// the artifacts that lacked the caller's holder when the hold step read them
+const HoldUndoSchema = z.object({ added: z.array(z.string()) });
+
+interface PlannedHold {
+  readonly artifactIds: readonly string[];
+  readonly added: readonly string[];
+}
 
 interface PublishOperationDeps {
   readonly db: ImpDatabase;
@@ -201,56 +211,125 @@ export function createPublishOperation(
     };
   };
 
-  // the caller's holder on every artifact that the set names, parents included
-  const keepHolder = async (artifactIds: readonly string[], holder: string): Promise<void> => {
-    const closure = await readClosure(artifactIds);
+  // Both holders on every artifact of the closure, in the hold step's commit. The rows of the
+  // caller's holder that this writes are the ones the undo record names.
+  const writeHolds = async (
+    trx: ImpTransaction,
+    operationId: string,
+    params: PublishParams,
+    hold: PlannedHold,
+  ): Promise<void> => {
+    const open = await readOpenOperations(trx, { kind: ARTIFACT_PUBLISH_KIND });
 
-    await withImpTransaction(deps.db, async (trx) => {
-      for (const artifact of closure) {
-        const kept = await writeHolder(trx, artifact.id, holder);
+    const conflict = pickHolderConflict(open, { operationId, holder: params.holder });
 
-        if (kept.kind === 'refused') {
+    if (conflict !== null) {
+      throw new ArtifactSetError(
+        'HOLD_REFUSED',
+        `publish ${conflict.id} holds ${params.holder} until it ends`,
+      );
+    }
+
+    const missing = await readMissingHolder(trx, hold.artifactIds, params.holder);
+
+    if (missing.join('\n') !== hold.added.join('\n')) {
+      throw new ArtifactSetError(
+        'HOLD_REFUSED',
+        `the holder ${params.holder} changed on the artifacts while the publish held them`,
+      );
+    }
+
+    for (const artifactId of hold.artifactIds) {
+      for (const holder of [buildOperationHolder(operationId), params.holder]) {
+        const held = await writeHolder(trx, artifactId, holder);
+
+        if (held.kind === 'refused') {
           throw new ArtifactSetError(
             'HOLD_REFUSED',
-            `artifact ${artifact.id} cannot be published: ${kept.refusal.code}`,
+            `artifact ${artifactId} cannot be published: ${held.refusal.code}`,
           );
         }
       }
-    });
+    }
+  };
+
+  // whether the index of this publish is in its repository; throws when no one can tell
+  const probeIndexWritten = async (
+    operation: Operation,
+    params: PublishParams,
+  ): Promise<boolean> => {
+    const probe = pickIndexProbe(operation.steps);
+
+    if (probe.kind !== 'read') {
+      return probe.kind === 'written';
+    }
+
+    const repository = deps.resolveRepository(params.repositoryKind);
+
+    const stored = await repository.readIndex(params.name, new AbortController().signal);
+
+    return stored !== undefined && toSha256Digest(buildIndexText(stored)) === probe.digest;
   };
 
   return defineOperation<PublishParams, ImpTransaction>({
     kind: ARTIFACT_PUBLISH_KIND,
     parseParams: (value) => PublishParamsSchema.parse(value),
     steps: {
-      // every artifact that the set names, parents included, is held until the operation ends
+      // Every artifact that the set names, parents included, gets the operation's holder and the
+      // caller's, before any byte leaves the host. The caller's holder outlives a publish that
+      // succeeds.
       hold: {
         onRestart: 'rerun',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
             const closure = await readClosure(ctx.params.artifactIds);
 
-            await withImpTransaction(deps.db, async (trx) => {
-              for (const artifact of closure) {
-                const held = await writeHolder(
-                  trx,
-                  artifact.id,
-                  buildOperationHolder(ctx.operationId),
-                );
+            const artifactIds = closure.map((artifact) => artifact.id);
 
-                if (held.kind === 'refused') {
-                  throw new ArtifactSetError(
-                    'HOLD_REFUSED',
-                    `artifact ${artifact.id} cannot be published: ${held.refusal.code}`,
-                  );
-                }
-              }
-            });
+            const added = await readMissingHolder(deps.db, artifactIds, ctx.params.holder);
 
-            return {};
+            await ctx.writeUndo({ added });
+
+            return {
+              write: (trx) =>
+                guard(ctx.params.requestId, () =>
+                  writeHolds(trx, ctx.operationId, ctx.params, { artifactIds, added }),
+                ),
+            };
           }),
+
+        // The caller's holder stays exactly when the index was written. When no one can tell, the
+        // undo throws, and the next run or recovery asks the registry again.
         undo: async (ctx) => {
-          await removeOperationHolder(deps.db, ctx.operationId);
+          const operation = await readOperation(deps.db, ctx.operationId);
+
+          invariant(operation !== null, `operation ${ctx.operationId} exists`);
+
+          const hold = operation.steps.find((step) => step.name === 'hold');
+
+          // the holds commit with the step's end, so a hold that did not end wrote no row
+          const added =
+            hold?.state === 'succeeded' ? HoldUndoSchema.parse(ctx.undoRecord).added : [];
+
+          if (added.length === 0) {
+            await removeOperationHolder(deps.db, ctx.operationId);
+
+            return;
+          }
+
+          const isWritten = await probeIndexWritten(operation, ctx.params);
+
+          await withImpTransaction(deps.db, async (trx) => {
+            if (!isWritten) {
+              await trx
+                .deleteFrom('artifact_holders')
+                .where('artifact_id', 'in', added)
+                .where('holder', '=', ctx.params.holder)
+                .execute();
+            }
+
+            await removeOperationHolder(trx, ctx.operationId);
+          });
         },
       },
 
@@ -308,25 +387,22 @@ export function createPublishOperation(
             const index = buildArtifactIndex(entries, ctx.params.annotations);
             const indexDigest = toSha256Digest(buildIndexText(index));
 
+            // from here the index may be in the registry, so the hold's undo asks it
+            await ctx.writeUndo({ digest: indexDigest });
+
             try {
               await repository.putIndex(ctx.params.name, index, ctx.signal);
             } catch (error) {
-              // a registry can store the index and then lose its answer, so look before failing
-              const lookup = await repository
+              // A registry can store the index and then lose its answer, so look before failing.
+              // When the look fails too, the step fails, and the hold's undo looks again.
+              const stored = await repository
                 .readIndex(ctx.params.name, ctx.signal)
-                .then((stored) => ({ kind: 'read' as const, stored }))
-                .catch(() => ({ kind: 'unknown' as const }));
-
-              if (lookup.kind === 'unknown') {
-                // the index may be published, so its artifacts stay held for the caller
-                await keepHolder(ctx.params.artifactIds, ctx.params.holder);
-
-                throw error;
-              }
+                .catch(() => null);
 
               if (
-                lookup.stored === undefined ||
-                toSha256Digest(buildIndexText(lookup.stored)) !== indexDigest
+                stored === null ||
+                stored === undefined ||
+                toSha256Digest(buildIndexText(stored)) !== indexDigest
               ) {
                 throw error;
               }
@@ -347,18 +423,6 @@ export function createPublishOperation(
           }),
       },
 
-      // The caller's holder lands only after the index, so it exists exactly when the index was
-      // written, and no failed publish has a row of it to drop.
-      keep: {
-        onRestart: 'rerun',
-        run: (ctx) =>
-          guard(ctx.params.requestId, async () => {
-            await keepHolder(ctx.params.artifactIds, ctx.params.holder);
-
-            return {};
-          }),
-      },
-
       release: {
         onRestart: 'rerun',
         run: async (ctx) => {
@@ -369,4 +433,20 @@ export function createPublishOperation(
       },
     },
   });
+}
+
+// the IDs of the artifacts that lack the holder
+async function readMissingHolder(
+  db: ImpQueries,
+  artifactIds: readonly string[],
+  holder: string,
+): Promise<string[]> {
+  const rows = await db
+    .selectFrom('artifact_holders')
+    .select('artifact_id')
+    .where('artifact_id', 'in', artifactIds)
+    .where('holder', '=', holder)
+    .execute();
+
+  return artifactIds.filter((id) => !rows.some((row) => row.artifact_id === id));
 }

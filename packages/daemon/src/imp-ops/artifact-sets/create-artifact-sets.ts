@@ -130,7 +130,6 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     definitions: [publish, fetch],
 
     publishSet: async (request) => {
-      // refuse a bad holder before the index lands, so a refused publish leaves no index behind
       if (!isArtifactHolder(request.holder)) {
         throw new ArtifactSetError('HOLD_REFUSED', `${String(request.holder)} is not a holder`);
       }
