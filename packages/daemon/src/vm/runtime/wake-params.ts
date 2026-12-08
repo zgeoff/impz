@@ -45,10 +45,6 @@ const GuestClaimSchema = z.preprocess(
 
 export type GuestClaim = z.infer<typeof GuestClaimSchema>;
 
-export type ReidentifyClaim = z.infer<typeof ReidentifyClaimSchema>;
-
-export type TemplateClaim = z.infer<typeof TemplateClaimSchema>;
-
 // What a wake's steps need to rebuild the launch plan after a restart. Every field is JSON: the
 // steps make the cgroup and the jail from it, and no live object sits here.
 export const WakeParamsSchema = z.object({
