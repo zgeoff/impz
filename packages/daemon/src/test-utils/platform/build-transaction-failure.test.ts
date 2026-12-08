@@ -81,7 +81,7 @@ test('it passes the transactions it was told to skip, then throws the next one',
 
   await ctx.queueTidy();
 
-  await expect(ctx.queueTidy()).rejects.toThrowWithMessage(Error, 'the database failed');
+  expect(ctx.queueTidy()).rejects.toThrowWithMessage(Error, 'the database failed');
 
   const open = await ctx.readOpen();
 
