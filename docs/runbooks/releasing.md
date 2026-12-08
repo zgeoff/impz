@@ -24,10 +24,11 @@ In the run of the tagged commit, the jobs after `release` ship what the run buil
 tagged commit ships, so the run that merged the release PR into a commit that other merges followed
 ships nothing.
 
-- `attach` calls the shared `release-assets.yml` of `zgeoff/tools`. It finds the release whose `v*`
-  tag points at the run's commit, checks `SHA256SUMS` against the SHA-256 that `release-assets`
-  output, uploads each file the release lacks, then `SHA256SUMS`, and attests the files. It replaces
-  no file, so a rerun finishes what an earlier attempt left, and it runs no install.
+- `attach` calls the shared `release-assets.yml` of `zgeoff/tools`. It finds the release whose
+  `vX.Y.Z` tag points at the run's commit, checks `SHA256SUMS` against the SHA-256 that
+  `release-assets` output, uploads each file the release lacks, then `SHA256SUMS`, and attests the
+  files. It replaces no file, so a rerun finishes what an earlier attempt left, and it runs no
+  install.
   [Release assets](https://github.com/zgeoff/tools/blob/main/docs/architecture/release-assets.md)
   describes the job.
 - `images` gives `imp-host` and `imp-base` the version tag, by the digest this run pushed, and moves

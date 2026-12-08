@@ -1357,7 +1357,7 @@ jobs:
       # the key lives in the release environment, and the called job reads it only through this line
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-  # Attaches what this run built to the release whose v* tag points at this run's commit: the
+  # Attaches what this run built to the release whose vX.Y.Z tag points at this run's commit: the
   # shared release-assets workflow of zgeoff/tools checks SHA256SUMS against the SHA-256 that
   # release-assets output, uploads each file the release lacks, then SHA256SUMS, and attests the
   # files. It replaces nothing, so a rerun finishes what an earlier attempt left. The release job
@@ -1378,7 +1378,8 @@ jobs:
     with:
       artifact: release-assets-${{ github.sha }}
       sums-sha256: ${{ needs.release-assets.outputs.sums-sha256 }}
-      tag-match: 'v*'
+      # release-please's vX.Y.Z tags only, so a short tag such as v8 at the same commit is left alone
+      tag-match: 'v[0-9]*.[0-9]*.[0-9]*'
 
   # Publishes each package version that npm lacks, from the tarballs that release-build packed
   # with no credential, when the release tag for that version points at this run's commit: the
