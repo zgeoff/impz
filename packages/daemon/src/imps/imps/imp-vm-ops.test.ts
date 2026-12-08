@@ -1003,14 +1003,18 @@ test.each([1, 2, 3])(
 
                       const paths = buildTestVmPaths(ctx.dataDir, imp?.id ?? '');
 
-                      const meta = await readSleepMeta(ctx.db, paths.impId);
+                      // in one transaction, so a call running beside it cannot drop the memory
+                      // between the read and the write
+                      await ctx.db.transaction().execute(async (trx) => {
+                        const meta = await readSleepMeta(trx, paths.impId);
 
-                      if (meta !== null) {
-                        await seedSleepMeta(ctx.db, paths.impId, {
-                          ...meta,
-                          firecrackerVersion: 'v0.1.0',
-                        });
-                      }
+                        if (meta !== null) {
+                          await seedSleepMeta(trx, paths.impId, {
+                            ...meta,
+                            firecrackerVersion: 'v0.1.0',
+                          });
+                        }
+                      });
                     })
                     .with({ kind: 'enforce' }, () => ctx.governor.enforce())
 

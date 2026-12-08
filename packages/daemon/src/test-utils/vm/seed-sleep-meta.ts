@@ -1,4 +1,4 @@
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
@@ -7,7 +7,7 @@ import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artif
 // Replaces the meta of the memory that the imp sleeps on, to make an old or foreign snapshot. The
 // service has no call that changes a committed artifact's meta, so the row is written directly.
 export async function seedSleepMeta(
-  db: ImpDatabase,
+  db: ImpQueries,
   impId: string,
   meta: Readonly<SnapshotMeta>,
 ): Promise<void> {
