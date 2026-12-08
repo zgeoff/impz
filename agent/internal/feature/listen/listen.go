@@ -51,6 +51,10 @@ type Manager struct {
 	fsys           fsroot.FS
 	pendingTimeout time.Duration
 
+	// An open holds opening for reading until its listener is in listeners, and
+	// CloseAll takes it for writing, so no open is missed between its bind and
+	// its record.
+	opening   sync.RWMutex
 	mu        sync.Mutex
 	listeners map[string]*listener
 }
@@ -116,13 +120,16 @@ func (m *Manager) Serve(req *proto.Request, r *proto.Reader, w *proto.Writer) er
 func (m *Manager) serve(r *proto.Reader, w *proto.Writer, open func(*listener) (*proto.Listening, error)) error {
 	id := sysutil.RandomHex(8)
 	l := &listener{id: id, w: w, pendingTimeout: m.pendingTimeout, pending: map[uint32]net.Conn{}}
+	m.opening.RLock()
 	resp, err := open(l)
 	if err != nil {
+		m.opening.RUnlock()
 		return proto.ReplyError(w, err)
 	}
 	m.mu.Lock()
 	m.listeners[id] = l
 	m.mu.Unlock()
+	m.opening.RUnlock()
 	defer m.close(l)
 
 	resp.Ok, resp.Listener = true, id
@@ -261,6 +268,35 @@ func (m *Manager) CloseLost() {
 	}
 }
 
+// Hold stops every open of a listener until the release it returns is called.
+// An open in flight when Hold begins is recorded by the time Hold returns.
+func (m *Manager) Hold() (release func()) {
+	m.opening.Lock()
+	return m.opening.Unlock
+}
+
+// CloseHeld closes every listener, the reverse forwards of a host that is gone.
+// The caller holds opens with Hold, so no open slips past it.
+func (m *Manager) CloseHeld() {
+	m.closeEach(m.listening())
+}
+
+func (m *Manager) listening() []*listener {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all := make([]*listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		all = append(all, l)
+	}
+	return all
+}
+
+func (m *Manager) closeEach(all []*listener) {
+	for _, l := range all {
+		m.close(l)
+	}
+}
+
 // Every tmpfs the user reaches is a mount of the container, made again or
 // gone at its next start. The fd, not the path, decides, so a link such as
 // /var/run -> /run counts as what it leads to.
@@ -297,6 +333,13 @@ func (m *Manager) close(l *listener) {
 	m.mu.Unlock()
 
 	l.mu.Lock()
+	// CloseAll and the serving goroutine both close a listener; the second
+	// must not close what the first already released, such as a directory
+	// descriptor that another open has taken since
+	if l.closed {
+		l.mu.Unlock()
+		return
+	}
 	l.closed = true
 	for id, c := range l.pending {
 		c.Close()

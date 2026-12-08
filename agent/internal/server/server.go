@@ -14,7 +14,9 @@ import (
 	"github.com/zgeoff/impz/agent/internal/feature/dial"
 	"github.com/zgeoff/impz/agent/internal/feature/exec"
 	"github.com/zgeoff/impz/agent/internal/feature/files"
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/listen"
+	"github.com/zgeoff/impz/agent/internal/feature/reidentify"
 	"github.com/zgeoff/impz/agent/internal/feature/services"
 	"github.com/zgeoff/impz/agent/internal/feature/session"
 	"github.com/zgeoff/impz/agent/internal/proto"
@@ -34,7 +36,8 @@ type Server struct {
 	Files         *files.Store
 	Shutdown      func()
 	IdentityReset string
-	BootID        string
+	BootID        *identity.CurrentBootID
+	Reidentify    *reidentify.Handler
 	BootSteps     []*proto.BootStep
 	Inner         func() *proto.InnerStatus
 
@@ -181,8 +184,8 @@ func (s *Server) unary(req *proto.Request) (protoreflect.ProtoMessage, error) {
 		if s.IdentityReset != "" {
 			ping.IdentityReset = new(s.IdentityReset)
 		}
-		if s.BootID != "" {
-			ping.BootId = new(s.BootID)
+		if id := s.BootID.Get(); id != "" {
+			ping.BootId = new(id)
 		}
 		ping.BootSteps = s.BootSteps
 		if s.Inner != nil {
@@ -224,6 +227,11 @@ func (s *Server) unary(req *proto.Request) (protoreflect.ProtoMessage, error) {
 	case proto.OpFilesRemove:
 		removed, err := s.Files.Remove(req.GetPath())
 		return &proto.FilesRemoved{Removed: removed}, err
+	case proto.OpReidentify:
+		if s.Reidentify == nil {
+			return nil, &proto.Error{Code: proto.ErrUnknownOp, Message: "unknown op " + req.Op}
+		}
+		return s.Reidentify.Handle(req.GetReidentify())
 	case proto.OpShutdown:
 		return &proto.OK{Ok: true}, nil
 	default:

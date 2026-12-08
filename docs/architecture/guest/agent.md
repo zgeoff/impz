@@ -50,6 +50,18 @@ The agent times each of these steps, from its claim on a restored template, and 
 its ping. impd logs them after its own spans of the boot or the restore, so the log shows where the
 guest's part of a create goes.
 
+## A new identity
+
+A serving agent answers `reidentify` when a restore made the guest a copy of another imp. The agent
+ends the old boot's sessions, execs and reverse-forward listeners, destroys every established TCP
+socket in every network namespace of the guest, reseeds the entropy pool, sets the hostname and
+machine ID, optionally makes new SSH host keys, and draws a new boot ID that it reports from then
+on. It answers a repeat of the last `claim_id` with its first answer and changes nothing. The
+[VM runtime design](../../design/vm-runtime.md#contracts) lists the steps in order and what each
+failure answers. After new host keys, it restarts each service of the guest's `services.d` named
+`ssh` or `sshd` that is running, and a failed restart doesn't stop the new identity. An sshd under
+another name, or started any other way, serves its old host keys until it restarts.
+
 ## The inner container
 
 User code runs in a container whose root is the user disk, with its own mount, PID and cgroup

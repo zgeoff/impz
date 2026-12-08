@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zgeoff/impz/agent/internal/base/safe"
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
 	"github.com/zgeoff/impz/agent/internal/host/proc"
 	"github.com/zgeoff/impz/agent/internal/host/sysutil"
@@ -24,12 +25,15 @@ const MaxSessions = 16
 
 const killGrace = 2 * time.Second
 
+// how long KillAll waits for a session after its SIGKILL
+const killWait = 5 * time.Second
+
 // the host checks the same rule
 var NamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 type Manager struct {
 	launcher         *launch.Launcher
-	bootID           string
+	bootID           *identity.CurrentBootID
 	killGrace        time.Duration
 	tapWait          time.Duration
 	lastWriteTimeout time.Duration
@@ -50,7 +54,7 @@ type ended struct {
 	previous *proto.Previous
 }
 
-func NewManager(l *launch.Launcher, bootID string) *Manager {
+func NewManager(l *launch.Launcher, bootID *identity.CurrentBootID) *Manager {
 	return &Manager{
 		launcher:         l,
 		bootID:           bootID,
@@ -102,6 +106,63 @@ func (m *Manager) Kill(name string) error {
 		}
 	}, nil)
 	return nil
+}
+
+// Hold stops every start of a session until the release it returns is called.
+// A start in flight when Hold begins has put its session in the map by the time
+// Hold returns.
+func (m *Manager) Hold() (release func()) {
+	m.starting.Lock()
+	return m.starting.Unlock
+}
+
+// KillHeld ends every named session as Kill does, for a guest that takes
+// another identity, and returns once each has exited, or says which did not.
+// A session that already ended keeps its record. The caller holds starts with
+// Hold, so no start slips past it.
+func (m *Manager) KillHeld() error {
+	return m.end(m.takeSessions())
+}
+
+func (m *Manager) takeSessions() []*session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	all := make([]*session, 0, len(m.sessions))
+	for name, s := range m.sessions {
+		all = append(all, s)
+		delete(m.sessions, name)
+	}
+	return all
+}
+
+func (m *Manager) end(all []*session) error {
+	var running []*session
+	for _, s := range all {
+		m.retire(s)
+		if s.exited() {
+			continue
+		}
+		_ = s.proc.Signal(syscall.SIGHUP)
+		running = append(running, s)
+	}
+	graceEnds := time.Now().Add(m.killGrace)
+	for _, s := range running {
+		select {
+		case <-s.done:
+		case <-time.After(time.Until(graceEnds)):
+			_ = s.proc.Signal(syscall.SIGKILL)
+		}
+	}
+	killEnds := time.Now().Add(killWait)
+	var errs []error
+	for _, s := range running {
+		select {
+		case <-s.done:
+		case <-time.After(time.Until(killEnds)):
+			errs = append(errs, fmt.Errorf("session %q outlived SIGKILL by %s", s.name, killWait))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (m *Manager) Serve(req *proto.Request, conn net.Conn, r *proto.Reader, w *proto.Writer) error {
@@ -215,7 +276,7 @@ func (m *Manager) find(req *proto.Request) (*session, bool, *proto.Error) {
 		return nil, false, proto.StartError(err, errors.Is(err, proc.ErrDown))
 	}
 	m.seq++
-	s = newSession(req.GetSession(), req, run{proc: p, master: master, generation: sysutil.RandomHex(16), seq: m.seq, bootID: m.bootID, tapWait: m.tapWait})
+	s = newSession(req.GetSession(), req, run{proc: p, master: master, generation: sysutil.RandomHex(16), seq: m.seq, bootID: m.bootID.Get(), tapWait: m.tapWait})
 	s.onDelivered = func() { m.removeIfOver(s) }
 	m.mu.Lock()
 	m.sessions[s.name] = s
@@ -297,7 +358,7 @@ func (m *Manager) noSession(name string) *proto.Error {
 	return &proto.Error{
 		Code:    proto.ErrNoSession,
 		Message: fmt.Sprintf("no session %q", name),
-		Data:    &proto.ErrorData{BootId: new(m.bootID), Previous: m.previousOf(name)},
+		Data:    &proto.ErrorData{BootId: new(m.bootID.Get()), Previous: m.previousOf(name)},
 	}
 }
 

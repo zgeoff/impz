@@ -9,6 +9,7 @@ import (
 	"golang.org/x/sys/unix"
 	"gotest.tools/v3/assert"
 
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/proto"
 )
 
@@ -62,7 +63,7 @@ func TestPingReportsTheIdentityResetThatRan(t *testing.T) {
 
 // impd records a cold boot under the boot_id the ping reports.
 func TestPingReportsTheBootID(t *testing.T) {
-	s := &Server{BootID: "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11"}
+	s := &Server{BootID: identity.NewCurrentBootID("4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")}
 
 	resp, err := s.unary(&proto.Request{Op: proto.OpPing})
 

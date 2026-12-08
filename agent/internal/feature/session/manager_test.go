@@ -19,6 +19,7 @@ import (
 	"gotest.tools/v3/poll"
 
 	"github.com/zgeoff/impz/agent/internal/base/reaper"
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
 	"github.com/zgeoff/impz/agent/internal/host/imagecfg"
 	"github.com/zgeoff/impz/agent/internal/host/proc"
@@ -35,7 +36,7 @@ func TestMain(m *testing.M) {
 
 func newTestManager(t *testing.T, bootID string) *Manager {
 	t.Helper()
-	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil), bootID)
+	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil), identity.NewCurrentBootID(bootID))
 	t.Cleanup(func() {
 		for _, s := range m.List() {
 			m.Kill(s.Name)
@@ -420,7 +421,7 @@ func TestKillRefusesASessionThatIsAlreadyKilled(t *testing.T) {
 }
 
 func TestNewManagerTakesTheKillGraceTapWaitAndLastWriteTimeout(t *testing.T) {
-	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{}), nil), "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
+	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{}), nil), identity.NewCurrentBootID("4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11"))
 
 	assert.Check(t, cmp.Equal(m.killGrace, 2*time.Second))
 	assert.Check(t, cmp.Equal(m.tapWait, 5*time.Second))
@@ -626,4 +627,59 @@ func TestServeKeepsAnExitTheViewerCouldNotBeSentForTheNextViewer(t *testing.T) {
 	assert.Equal(t, f.Type, proto.TypeExit, "frame %q", f.Payload)
 	assert.Check(t, cmp.Equal(decode[proto.Exit](t, f).Code, int32(5)))
 	waitFor(t, "the session to go", func() bool { _, ok := find(m, "job"); return !ok })
+}
+
+func TestKillAllReturnsOnlyOnceEverySessionHasExitedEvenOneThatIgnoresSIGHUP(t *testing.T) {
+	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
+	m.killGrace = 200 * time.Millisecond
+	polite := start(t, m, "polite", "echo ready; sleep 30")
+	stubborn := start(t, m, "stubborn", `trap "" HUP; echo ready; while :; do sleep 0.05; done`)
+	pids := []int{int(polite.started(t).Pid), int(stubborn.started(t).Pid)}
+	polite.until(t, "ready")
+	stubborn.until(t, "ready")
+
+	err := killAll(m)
+
+	assert.NilError(t, err)
+	for _, pid := range pids {
+		assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+	}
+	assert.Check(t, cmp.Len(m.List(), 0))
+}
+
+// a runner that holds each start until the test lets it go
+type pausedRunner struct {
+	proc.Runner
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (p *pausedRunner) Start(s proc.Spec) (*proc.Process, error) {
+	p.entered <- struct{}{}
+	<-p.release
+	return p.Runner.Start(s)
+}
+
+func TestKillAllEndsASessionThatWasStartingWhenItBegan(t *testing.T) {
+	paused := &pausedRunner{Runner: &proc.Direct{Reaper: testReaper}, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	m := NewManager(launch.New(paused, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil), identity.NewCurrentBootID("4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11"))
+	h := start(t, m, "main", "sleep 30")
+	<-paused.entered
+	killed := make(chan error, 1)
+	go func() { killed <- killAll(m) }()
+
+	close(paused.release)
+	pid := int(h.started(t).Pid)
+	t.Cleanup(func() { syscall.Kill(-pid, syscall.SIGKILL) })
+
+	assert.NilError(t, <-killed)
+	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+}
+
+// killAll ends the sessions that exist now and lets later starts through.
+func killAll(m *Manager) error {
+	release := m.Hold()
+	all := m.takeSessions()
+	release()
+	return m.end(all)
 }

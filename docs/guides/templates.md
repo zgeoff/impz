@@ -75,6 +75,11 @@ Before any service starts, the agent then:
   `ssh-keygen` keeps its keys.
 - syncs the disk, and reports `ok` or `failed` in its `ping`.
 
+imp ships no sshd. When the agent gives a running guest new host keys without a boot, it then
+restarts each service in `/etc/imp/services.d/` named `ssh` or `sshd` that is running, and a failed
+restart doesn't stop the new identity. An sshd under another name, or started any other way, serves
+its old host keys until it restarts.
+
 The agent sets the hostname and `/etc/hosts` from the imp's name on every boot. impd clears the flag
 only when a boot reports `ok`, so a failed reset or a boot that fails runs the reset again on the
 next boot. After a boot reports `ok`, later boots keep the new identity. A restore from a backup

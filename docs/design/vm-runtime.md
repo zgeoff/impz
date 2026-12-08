@@ -2,6 +2,8 @@
 
 - **Status:** draft
 
+Read this before you build or change the `vm/` layer of impd, or review the agent's `Reidentify`.
+
 Code outside `vm/` starts, wakes, sleeps and stops VMs through one `VmRuntime`, and holds a
 `VmHandle` in place of a pid or a Firecracker path. The runtime holds the logic that every
 hypervisor shares, written once: the restore path, the fallback to a fresh boot when a wake can't
@@ -99,7 +101,7 @@ interface GuestIdentity {
   readonly impId: string;
   readonly hostname: string;
   readonly machineId: string;
-  readonly isHostKeyReset: boolean; // new SSH host keys, then an sshd restart
+  readonly isHostKeyReset: boolean; // new SSH host keys, then a restart of the `ssh` or `sshd` service
 }
 
 interface WakeRequest {
@@ -227,10 +229,47 @@ interface MemoryIdentity {
 ```
 
 The agent protocol gains one request,
-`Reidentify { claimId, hostname, machineId, isHostKeyReset, seed }`. The agent answers a repeated
-`claimId` with its first answer. It reseeds the entropy pool from `seed`, and answers with a new
-boot ID, which it reports from then on, because the kernel's `boot_id` can't change in a running
-guest.
+`Reidentify { claimId, hostname, machineId, resetHostKeys, seed }`, and answers it with
+`Reidentified { bootId }`. The agent refuses a bad request with `BAD_REQUEST` before it changes
+anything. A request is bad when its `claimId` is empty, its `hostname` is empty, over 64 bytes or
+holds a space, a control character or a byte that is not UTF-8 (the boot path takes the other names,
+such as `node_1` and `web-förk`), its `machineId` is not 32 lower-case hex digits, or its `seed` is
+under 32 bytes. After that it does the steps below in order, so a repeat after a failure is safe.
+
+1. It ends every named session and every exec of the old boot, and closes the reverse-forward
+   listeners, as a guest that lost its host would. A command that ignores the hangup gets a kill
+   after two seconds, and the agent goes on only once every one of them has exited. A command whose
+   host stream closed first and that ignored the hangup still counts: the agent tracks it until it
+   exits. A session, exec or listener that a request is starting when this step begins is ended too,
+   and a request that starts one after that waits until the agent has published the new boot ID in
+   step 7, so no session of the new boot carries the old one.
+2. It destroys every established inet TCP socket, IPv4 and IPv6, with `SOCK_DESTROY` over
+   `NETLINK_SOCK_DIAG`, in its own network namespace and in every other one that a process of the
+   guest holds, so a connection from a Docker container in the guest fails at once too. Listening
+   sockets stay. The agent logs and skips a namespace that no process of it lets the agent enter. A
+   failed read of `/proc`, or a dump that ends with an error, fails the step.
+3. It reseeds the entropy pool from `seed`, as a claim does.
+4. It sets the hostname in the kernel, in `/etc/hostname` and in `/etc/hosts`, as boot does.
+5. It writes `machineId` to the files boot writes.
+6. When `resetHostKeys` is set, it makes new SSH host keys as boot's identity reset does. It then
+   restarts each service of the guest's `services.d` named `ssh` or `sshd` that is running, as the
+   last step before the new boot ID. A failed restart is logged and doesn't stop the new identity.
+   An sshd under another name, or started any other way, serves its old host keys until it restarts.
+   The shipped images run no sshd.
+7. It draws a new boot ID and reports it from then on, in the ping, in session info, in output and
+   in the `NO_SESSION` data, because the kernel's `boot_id` can't change in a running guest.
+
+The agent keeps only the last `claimId` with its answer, in memory, which is where a fork's identity
+lives. The same `claimId` as the last one returns that answer and changes nothing. Any other
+`claimId` runs every step again, a fork of a fork included, and so does an earlier `claimId` after a
+later one: claims A, B, then A run the steps three times and answer three boot IDs. A request that
+fails records nothing and answers `INTERNAL`, so the caller sends it again. The agent runs one
+`Reidentify` at a time, and a `ping` during one reports the old boot ID. A parked boot template
+answers `UNKNOWN_OP`, as it does to every request but `ping` and `claim`.
+
+The agent caches no identity token and no broker credential, because impd mints both and keys them
+by lease. `Reidentify` has none to drop: a token already in the guest lives out its lifetime, and
+the source's broker state fails in the fork because its lease differs.
 
 ## Constraints
 

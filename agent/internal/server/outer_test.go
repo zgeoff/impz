@@ -10,6 +10,7 @@ import (
 	"gotest.tools/v3/assert/cmp"
 
 	"github.com/zgeoff/impz/agent/internal/feature/exec"
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
 	"github.com/zgeoff/impz/agent/internal/feature/session"
 	"github.com/zgeoff/impz/agent/internal/host/cgroup"
@@ -72,7 +73,7 @@ func newOuterServer(t *testing.T) (*Server, chan bool) {
 	return &Server{
 		Exec:     exec.NewManager(inner, nil),
 		Outer:    exec.NewStrictManager(outside, tree),
-		Sessions: session.NewManager(inner, ""),
+		Sessions: session.NewManager(inner, identity.NewCurrentBootID("")),
 	}, inCgroup
 }
 

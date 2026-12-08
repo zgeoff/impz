@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/assert/cmp"
@@ -600,4 +601,162 @@ func onDir(t *testing.T, dir string) bool {
 	assert.NilError(t, err)
 	t.Cleanup(func() { d.Close() })
 	return onTmpfs(int(d.Fd()))
+}
+
+func TestCloseAllClosesAReverseForwardOfEachKind(t *testing.T) {
+	m := newManager(t, shortDir(t))
+	_, port := requireListening(t, m, "tcp", "127.0.0.1:0")
+	_, agent := listen(t, m)
+
+	closeAll(m)
+
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port.GetPort()))
+		if err == nil {
+			c.Close()
+			return poll.Continue("the port still accepts")
+		}
+		return poll.Success()
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		c, err := net.Dial("unix", agent.GetPath())
+		if err == nil {
+			c.Close()
+			return poll.Continue("the socket still accepts")
+		}
+		return poll.Success()
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+}
+
+// a binder that hands out the listeners the test made, in turn
+type queueBinder struct{ bounds chan *dial.Bound }
+
+func (b queueBinder) Listen(string, string) (*dial.Bound, error) { return <-b.bounds, nil }
+
+// a listener whose Accept, once the listener is closed, waits for the test
+// before it says so, which holds its Serve and that Serve's cleanup
+type gatedListener struct {
+	net.Listener
+	gate chan struct{}
+}
+
+func (g gatedListener) Accept() (net.Conn, error) {
+	c, err := g.Listener.Accept()
+	if errors.Is(err, net.ErrClosed) {
+		<-g.gate
+	}
+	return c, err
+}
+
+// boundAt binds path as the binder does: a socket that its close does not
+// unlink, and the directory held by the descriptor number dirFD.
+func boundAt(t *testing.T, path string, dirFD int) *dial.Bound {
+	t.Helper()
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
+	assert.NilError(t, err)
+	ln.SetUnlinkOnClose(false)
+	var st unix.Stat_t
+	assert.NilError(t, unix.Stat(path, &st))
+	return &dial.Bound{Listener: ln, Dir: dirFD, Name: filepath.Base(path), Dev: uint64(st.Dev), Ino: st.Ino}
+}
+
+func openDir(t *testing.T, dir string) int {
+	t.Helper()
+	fd, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	assert.NilError(t, err)
+	return fd
+}
+
+// CloseAll closes a path-bound forward, and a new forward binds the same path
+// with its directory on the same descriptor number, before the old forward's
+// Serve ends and cleans up again. That second cleanup must leave the new
+// forward alone.
+func TestTheCleanupOfAForwardThatCloseAllClosedLeavesItsReplacementAlone(t *testing.T) {
+	dir := shortDir(t)
+	path := filepath.Join(dir, "fwd.sock")
+	binder := queueBinder{bounds: make(chan *dial.Bound, 1)}
+	m := NewManager(filepath.Join(dir, "agents"), filepath.Join(dir, "forwards"),
+		imagecfg.NewLive(imagecfg.Config{User: fmt.Sprint(os.Getuid())}), binder, fsroot.Host)
+	dirFD := openDir(t, dir)
+	old := boundAt(t, path, dirFD)
+	gate := make(chan struct{})
+	old.Listener = gatedListener{Listener: old.Listener, gate: gate}
+	binder.bounds <- old
+	oldHost, _ := requireListening(t, m, "unix", path)
+	// opened while the old forward holds dirFD, so it has a number of its own
+	again := openDir(t, dir)
+	closeAll(m)
+	// the replacement's directory takes the number CloseAll released
+	assert.NilError(t, unix.Dup3(again, dirFD, unix.O_CLOEXEC))
+	assert.NilError(t, unix.Close(again))
+	binder.bounds <- boundAt(t, path, dirFD)
+	newHost, replacement := requireListening(t, m, "unix", path)
+
+	close(gate)
+	select {
+	case <-oldHost.served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the closed forward's Serve did not return")
+	}
+
+	m.mu.Lock()
+	_, registered := m.listeners[replacement.Listener]
+	m.mu.Unlock()
+	assert.Assert(t, registered, "the replacement is no longer registered")
+	_, err := unix.FcntlInt(uintptr(dirFD), unix.F_GETFD, 0)
+	assert.NilError(t, err, "the old cleanup closed the replacement's directory")
+	client, err := net.Dial("unix", path)
+	assert.NilError(t, err, "the replacement no longer accepts")
+	t.Cleanup(func() { client.Close() })
+	newHost.next(t, proto.TypeConnection, &proto.Connection{})
+}
+
+// a binder that holds each bind until the test lets it go
+type pausedBinder struct {
+	Binder
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (p *pausedBinder) Listen(network, address string) (*dial.Bound, error) {
+	p.entered <- struct{}{}
+	<-p.release
+	return p.Binder.Listen(network, address)
+}
+
+func TestCloseAllClosesAForwardThatWasBindingWhenItBegan(t *testing.T) {
+	paused := &pausedBinder{Binder: testBinder(), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	dir := shortDir(t)
+	m := NewManager(filepath.Join(dir, "agents"), filepath.Join(dir, "forwards"),
+		imagecfg.NewLive(imagecfg.Config{User: fmt.Sprint(os.Getuid())}), paused, fsroot.Host)
+	closed := make(chan struct{})
+	go func() {
+		// CloseAll begins while the bind is in flight, then the bind goes on
+		<-paused.entered
+		go func() {
+			closeAll(m)
+			close(closed)
+		}()
+		close(paused.release)
+	}()
+
+	_, resp := requireListening(t, m, "tcp", "127.0.0.1:0")
+	<-closed
+
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", resp.GetPort()))
+		if err == nil {
+			c.Close()
+			return poll.Continue("the port still accepts")
+		}
+		return poll.Success()
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+}
+
+// closeAll closes the listeners that exist now and lets later opens through.
+func closeAll(m *Manager) {
+	release := m.Hold()
+	all := m.listening()
+	release()
+	m.closeEach(all)
 }

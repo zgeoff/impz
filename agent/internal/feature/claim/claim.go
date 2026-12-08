@@ -115,7 +115,7 @@ func Apply(c *proto.Claim, dev string) error {
 			errs = append(errs, fmt.Errorf("clock: %w", err))
 		}
 	}
-	if err := addEntropy(c.Seed); err != nil {
+	if err := AddEntropy(c.Seed); err != nil {
 		errs = append(errs, fmt.Errorf("entropy: %w", err))
 	} else {
 		log.Printf("boot: claim: crng reseeded from a %d-byte seed", len(c.Seed))
@@ -135,9 +135,10 @@ func Apply(c *proto.Claim, dev string) error {
 	return errors.Join(errs...)
 }
 
-// RNDRESEEDCRNG makes the CRNG draw from the pool at once, rather than at
+// AddEntropy mixes seed into the kernel's pool, which a claim and a reidentify
+// both do. RNDRESEEDCRNG makes the CRNG draw from the pool at once, rather than at
 // its next interval.
-func addEntropy(seed []byte) error {
+func AddEntropy(seed []byte) error {
 	if len(seed) < 32 {
 		return fmt.Errorf("a seed of %d bytes; want at least 32", len(seed))
 	}

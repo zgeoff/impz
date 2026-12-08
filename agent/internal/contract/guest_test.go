@@ -75,6 +75,7 @@ func guestMessages() map[string]any {
 			Def: def, Root: new(true)}}},
 		"cursor":        &proto.LogCursor{Inode: 131074, Offset: 65536},
 		"files-removed": &proto.FilesRemoved{Removed: true},
+		"reidentified":  &proto.Reidentified{BootId: bootID},
 	}
 }
 

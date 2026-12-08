@@ -2,7 +2,7 @@ package proto
 
 import "errors"
 
-const Version = "0.21.0"
+const Version = "0.22.0"
 
 const (
 	OpPing         = "ping"
@@ -35,6 +35,8 @@ const (
 	OpExecOuter = "exec.outer"
 
 	OpClaim = "claim"
+
+	OpReidentify = "reidentify"
 
 	OpFilesWrite  = "files.write"
 	OpFilesRemove = "files.remove"

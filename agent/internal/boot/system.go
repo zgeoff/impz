@@ -26,12 +26,13 @@ import (
 	"github.com/zgeoff/impz/agent/internal/feature/memory"
 	"github.com/zgeoff/impz/agent/internal/feature/outer"
 	"github.com/zgeoff/impz/agent/internal/feature/poweroff"
+	"github.com/zgeoff/impz/agent/internal/feature/reidentify"
 	"github.com/zgeoff/impz/agent/internal/feature/services"
 	"github.com/zgeoff/impz/agent/internal/feature/session"
 	"github.com/zgeoff/impz/agent/internal/host/cgroup"
 	"github.com/zgeoff/impz/agent/internal/host/cmdline"
 	"github.com/zgeoff/impz/agent/internal/host/fsroot"
-	"github.com/zgeoff/impz/agent/internal/host/hosts"
+	"github.com/zgeoff/impz/agent/internal/host/hostname"
 	"github.com/zgeoff/impz/agent/internal/host/imagecfg"
 	"github.com/zgeoff/impz/agent/internal/host/netcfg"
 	"github.com/zgeoff/impz/agent/internal/host/proc"
@@ -88,7 +89,7 @@ func Run() error {
 	// Problems below are logged, not fatal: an agent that answers on vsock
 	// with a broken network or a dead container is still reachable to debug.
 	if params.Hostname != "" {
-		if err := unix.Sethostname([]byte(params.Hostname)); err != nil {
+		if err := hostname.SetKernel(params.Hostname); err != nil {
 			log.Printf("hostname: %v", err)
 		}
 	}
@@ -146,10 +147,14 @@ func Run() error {
 	if claimed {
 		bootID = identity.NewBootID()
 	}
+	currentBootID := identity.NewCurrentBootID(bootID)
+	execs := exec.NewManager(launcher, execCgroups)
+	outerExecs := exec.NewStrictManager(launch.New(outerRunner, outer.Image(), pty.Open), outerCgroups)
+	sessions := session.NewManager(launcher, currentBootID)
 	srv := &server.Server{
-		Exec:     exec.NewManager(launcher, execCgroups),
-		Outer:    exec.NewStrictManager(launch.New(outerRunner, outer.Image(), pty.Open), outerCgroups),
-		Sessions: session.NewManager(launcher, bootID),
+		Exec:     execs,
+		Outer:    outerExecs,
+		Sessions: sessions,
 		Services: sup,
 		Listen:   listener,
 		Dial:     dialer,
@@ -164,7 +169,18 @@ func Run() error {
 		},
 
 		IdentityReset: identityReset,
-		BootID:        bootID,
+		BootID:        currentBootID,
+		Reidentify: reidentify.New(reidentify.Config{
+			Runner:   mgr,
+			Root:     root,
+			Image:    image,
+			Sessions: sessions,
+			Execs:    []*exec.Manager{execs, outerExecs},
+			Listen:   listener,
+			Services: sup,
+			BootID:   currentBootID,
+			ProcRoot: "/proc",
+		}),
 	}
 
 	// A shutdown request and a signal can race; only the first powers off.
@@ -201,11 +217,8 @@ func Run() error {
 // A fork or rename gives the imp a new hostname on the same disk.
 func prepareRoot(root fsroot.FS, params cmdline.Params, image *imagecfg.Live) {
 	if name := params.Hostname; name != "" {
-		if err := fsroot.RewriteFile(root, "/etc/hostname", []byte(name+"\n"), 0o644); err != nil {
+		if err := hostname.WriteFiles(root, name); err != nil {
 			log.Printf("hostname: %v", err)
-		}
-		if err := hosts.Update(root, "/etc/hosts", name); err != nil {
-			log.Printf("hosts: %v", err)
 		}
 	}
 	if err := netcfg.WriteResolvConf(root, params.DNS); err != nil {

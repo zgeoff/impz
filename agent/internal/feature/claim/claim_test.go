@@ -207,7 +207,7 @@ func TestParamsCarryTheClaimAndNeverTheTemplateFlag(t *testing.T) {
 }
 
 func TestAddEntropyRefusesASeedShorterThan32Bytes(t *testing.T) {
-	err := addEntropy(make([]byte, 16))
+	err := AddEntropy(make([]byte, 16))
 
 	assert.ErrorContains(t, err, "a seed of 16 bytes; want at least 32")
 }

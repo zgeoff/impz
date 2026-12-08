@@ -41,6 +41,14 @@ const FEATURES = {
     missing: 'no exec without CAP_SYS_ADMIN',
     strict: true,
   },
+
+  // Strict, because a fork that skipped the request would keep the source's hostname, machine ID,
+  // host keys and open connections.
+  reidentify: {
+    since: [0, 22],
+    missing: 'no new identity for a fork',
+    strict: true,
+  },
 } as const satisfies Record<string, Feature>;
 
 export type AgentFeature = keyof typeof FEATURES;

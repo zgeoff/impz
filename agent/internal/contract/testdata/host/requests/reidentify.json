@@ -1,0 +1,10 @@
+{
+  "op": "reidentify",
+  "reidentify": {
+    "claim_id": "imp_01hy",
+    "hostname": "web-fork",
+    "machine_id": "3f1c2a9e7b4d4e589a102c4b8d7e5f31",
+    "reset_host_keys": true,
+    "seed": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="
+  }
+}

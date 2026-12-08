@@ -100,7 +100,37 @@ func (s *Supervisor) Restart(name string) error {
 	if err := s.refuseStopping(); err != nil {
 		return err
 	}
+	_, err := s.restartLocked(name, s.find(name), func(*service) bool { return true })
+	return err
+}
+
+// RestartIfRunning restarts the service called name when the supervisor holds
+// it as running, and answers whether it did. The state is read under mu before
+// the definition is read, and again as the service is stopped, so a service
+// that exited, stopped or was removed is left alone whatever its file holds.
+func (s *Supervisor) RestartIfRunning(name string) (bool, error) {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if err := s.refuseStopping(); err != nil {
+		return false, err
+	}
 	svc := s.find(name)
+	if svc == nil || !s.runs(svc) {
+		return false, nil
+	}
+	return s.restartLocked(name, svc, func(svc *service) bool { return svc.state == "running" })
+}
+
+// runs answers whether svc is running now, read under mu.
+func (s *Supervisor) runs(svc *service) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return svc.state == "running"
+}
+
+// restartLocked, with opMu held, stops svc when stopWhen says so, under mu,
+// starts the service again from its file, and answers whether it did.
+func (s *Supervisor) restartLocked(name string, svc *service, stopWhen func(*service) bool) (bool, error) {
 	path := filepath.Join(s.dir, name+".json")
 	if svc != nil && svc.path != "" {
 		path = svc.path
@@ -110,15 +140,15 @@ func (s *Supervisor) Restart(name string) error {
 	case errors.Is(err, fs.ErrNotExist) && svc != nil:
 		def, path = svc.def, svc.path
 	case errors.Is(err, fs.ErrNotExist):
-		return noService(name)
+		return false, noService(name)
 	case err != nil:
-		return badRequest(path + ": " + err.Error())
+		return false, badRequest(path + ": " + err.Error())
 	}
-	if svc != nil {
-		s.stopOne(svc)
+	if svc != nil && !s.stopIf(svc, stopWhen) {
+		return false, nil
 	}
 	s.startAt(def, path)
-	return nil
+	return true, nil
 }
 
 func (s *Supervisor) refuseStopping() error {
@@ -137,7 +167,17 @@ func (s *Supervisor) find(name string) *service {
 }
 
 func (s *Supervisor) stopOne(svc *service) {
+	s.stopIf(svc, func(*service) bool { return true })
+}
+
+// stopIf stops svc when when, called under mu, says so, and answers whether it
+// did.
+func (s *Supervisor) stopIf(svc *service, when func(*service) bool) bool {
 	s.mu.Lock()
+	if !when(svc) {
+		s.mu.Unlock()
+		return false
+	}
 	if !isClosed(svc.stop) {
 		close(svc.stop)
 	}
@@ -162,6 +202,7 @@ func (s *Supervisor) stopOne(svc *service) {
 		delete(s.services, svc.def.GetName())
 	}
 	s.mu.Unlock()
+	return true
 }
 
 // A crash leaves at most the temp file, whose name does not end in .json, so
