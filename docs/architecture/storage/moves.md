@@ -62,9 +62,8 @@ last chunk leaves, and fails the stream when the write fails, so a receiver neve
 complete that the sender did not record. A receiver that holds an artifact of the set already never
 reads that artifact's parts, so reads alone leave its ticket `open`. The receiver's accept settles
 that: when the receiver has read every manifest and config, and the parts of each artifact in full
-or not at all, the sender moves the ticket to `fetched` and takes the accept. The sender cannot tell
-a part that the receiver skips from one it has not reached yet, so the receiver's accept is what
-says its fetch ended.
+or not at all, the sender takes the accept. The sender cannot tell a part that the receiver skips
+from one it has not reached yet, so the receiver's accept is what says its fetch ended.
 
 ## The sender's tickets
 
@@ -79,16 +78,22 @@ The ticket's phase moves only on what the sender does:
 - **open to fetched:** the last blob of the set's closure that the receiver reads to its end, in the
   same transaction as that read's row.
 - **fetched to accepted:** an `accept`, in the transaction that writes the outcome `moved` and marks
-  the imp `moved`.
+  the imp `moved`. An `accept` also takes an `open` ticket straight to `accepted` when the
+  receiver's reads make a whole fetch.
 - **accepted to committed:** a second write, as the `accept` builds its answer. A restart or the
   ticket's expiry between the two writes leaves `accepted`, and the next `ask` answers `moved` and
   writes the second.
 
+The sender writes a ticket in one transaction per step, at one instant. It reads the clock once,
+after the transaction holds the database, and checks `expires_at` and stamps each time in the
+transaction with that one reading. SQLite runs one transaction at a time, so a clock that moves
+while the transaction runs changes nothing. Each transaction decides before its first write, so its
+writes all land or it rolls back: `moved` always lands with `accepted`, and an `aborted` ticket
+stays `open` or `fetched`.
+
 No write lands on a ticket past `expires_at`, except the writes of `ask` and `done`, and an
-`aborted` from the expiry or from an `abort` through the API. Each bounded write checks `expires_at`
-in its own statement, so time can't pass between the check and the write. When an `accept` or an
-`abort` can't write its outcome, or an `accept` can't write `fetched`, the call rolls back its
-transaction and answers `410`. A read that ends after the expiry writes no row.
+`aborted` from the expiry or from an `abort` through the API. The receiver's `accept` or `abort` on
+an expired ticket writes nothing and answers `410`. A read that ends after the expiry writes no row.
 
 `move_send_outcomes` holds one outcome per ticket, written with an insert that does nothing on
 conflict and then read back in the same transaction. The first writer wins, and each call that the
