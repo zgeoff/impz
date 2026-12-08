@@ -26,6 +26,8 @@ const CUSTOM_IMPORTS = {
   ImpState: '@impz/api',
   MoveState: '@impz/api',
   MoveSendStep: './move-send-steps',
+  SendOutcome: './types',
+  SendPhase: './types',
   Scope: '@impz/api',
 };
 
@@ -54,6 +56,8 @@ const COLUMN_OVERRIDES = {
     new UnionExpressionNode([new LiteralNode('files'), new LiteralNode('zfs')]),
   ]),
   'move_sends.step': new GenericExpressionNode('Generated', [new IdentifierNode('MoveSendStep')]),
+  'move_send_outcomes.outcome': new IdentifierNode('SendOutcome'),
+  'move_send_tickets.phase': new IdentifierNode('SendPhase'),
   'tokens.scope': new IdentifierNode('Scope'),
 };
 

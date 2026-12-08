@@ -2,6 +2,7 @@
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
 import type { MoveSendStep } from "./move-send-steps";
+import type { SendOutcome, SendPhase } from "./types";
 import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
@@ -232,6 +233,17 @@ export interface Imps {
   wake_count: Generated<number>;
 }
 
+export interface MoveSendOutcomes {
+  at_ms: number;
+  outcome: SendOutcome;
+  ticket_id: string;
+}
+
+export interface MoveSendReads {
+  digest: string;
+  ticket_id: string;
+}
+
 export interface MoveSends {
   created_at: number;
   error: string | null;
@@ -245,6 +257,19 @@ export interface MoveSends {
   ticket: string | null;
   total_bytes: number;
   warm: Generated<number>;
+}
+
+export interface MoveSendTickets {
+  done_at: number | null;
+  done_requested_at: number | null;
+  expires_at: number;
+  id: string;
+  imp_id: string;
+  issued_at: number;
+  peer_issuer: string;
+  phase: SendPhase;
+  secret_sha256: string;
+  set_name: string;
 }
 
 export interface MoveTickets {
@@ -564,6 +589,9 @@ export interface DB {
   imp_leases: ImpLeases;
   imp_legacy_vms: ImpLegacyVms;
   imps: Imps;
+  move_send_outcomes: MoveSendOutcomes;
+  move_send_reads: MoveSendReads;
+  move_send_tickets: MoveSendTickets;
   move_sends: MoveSends;
   move_tickets: MoveTickets;
   network_members: NetworkMembers;

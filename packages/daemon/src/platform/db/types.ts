@@ -14,3 +14,9 @@ export type LiveCheck = (queries: ImpQueries) => Promise<unknown>;
 // returns the principal as its rows hold it now. A service runs it first in the transaction of its
 // write; a call from impd itself passes none.
 export type LiveGuard = (queries?: ImpQueries) => Promise<LiveCredential>;
+
+// where a send ticket stands, as the sender's answers move it
+export type SendPhase = 'open' | 'fetched' | 'accepted' | 'committed';
+
+// the sender's one answer for a ticket, written once
+export type SendOutcome = 'moved' | 'aborted';

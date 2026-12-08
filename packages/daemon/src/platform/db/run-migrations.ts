@@ -68,6 +68,7 @@ import { MIGRATION_062_ADD_SECRET_GITHUB_APP } from './migrations/migration-062-
 import { MIGRATION_063_ADD_IMP_MEMORY_FORK_PENDING } from './migrations/migration-063-add-imp-memory-fork-pending';
 import { MIGRATION_064_ADD_SET_HOLDERS_AND_MOVE_DISKS } from './migrations/migration-064-add-set-holders-and-move-disks';
 import { MIGRATION_065_ADD_SET_INDEXES_AND_PART_DIGESTS } from './migrations/migration-065-add-set-indexes-and-part-digests';
+import { MIGRATION_066_ADD_MOVE_SEND_TICKETS } from './migrations/migration-066-add-move-send-tickets';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -137,6 +138,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '063_add_imp_memory_fork_pending': MIGRATION_063_ADD_IMP_MEMORY_FORK_PENDING,
   '064_add_set_holders_and_move_disks': MIGRATION_064_ADD_SET_HOLDERS_AND_MOVE_DISKS,
   '065_add_set_indexes_and_part_digests': MIGRATION_065_ADD_SET_INDEXES_AND_PART_DIGESTS,
+  '066_add_move_send_tickets': MIGRATION_066_ADD_MOVE_SEND_TICKETS,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:
