@@ -61,7 +61,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     readSourceVmState: async () => {
       const imp = await readImpByName(ctx.db, 'dev');
 
-      invariant(imp?.vmId);
+      invariant(imp?.vmId !== undefined && imp.vmId !== null);
 
       const pid = ctx.fake.findPid(imp.vmId);
 
