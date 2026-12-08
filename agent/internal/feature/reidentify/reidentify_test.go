@@ -173,6 +173,28 @@ func TestHandleLogsAndGoesOnWhenTheSSHDServicesDefinitionNoLongerParses(t *testi
 	assert.Assert(t, cmp.Regexp(`sshd restart: sshd: .*sshd\.json`, out.String()))
 }
 
+func TestHandleLogsEachFailedSSHDRestartOnALineWithTheClaimPrefix(t *testing.T) {
+	f := setupTest("")
+	f.handler.steps.restartSSHD = func() error {
+		return errors.Join(errors.New("ssh: no restart"), errors.New("sshd: no restart"))
+	}
+	out := logged(t)
+
+	_, err := f.handler.Handle(validRequest("claim-1"))
+
+	assert.NilError(t, err)
+	var failures []string
+	for _, line := range strings.Split(out.String(), "\n") {
+		if strings.Contains(line, "sshd restart") {
+			failures = append(failures, line[strings.Index(line, "reidentify:"):])
+		}
+	}
+	assert.DeepEqual(t, failures, []string{
+		"reidentify: claim claim-1: sshd restart: ssh: no restart",
+		"reidentify: claim claim-1: sshd restart: sshd: no restart",
+	})
+}
+
 func TestHandleLeavesTheHostKeysAloneWhenNotAsked(t *testing.T) {
 	f := setupTest("")
 	req := validRequest("claim-1")

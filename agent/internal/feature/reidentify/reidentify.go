@@ -210,7 +210,9 @@ func (h *Handler) Handle(req *proto.Reidentify) (*proto.Reidentified, error) {
 	// the new identity stands.
 	if req.ResetHostKeys {
 		if err := h.steps.restartSSHD(); err != nil {
-			log.Printf("reidentify: claim %s: sshd restart: %v", req.ClaimId, err)
+			for _, one := range splitJoined(err) {
+				log.Printf("reidentify: claim %s: sshd restart: %v", req.ClaimId, one)
+			}
 		}
 	}
 
@@ -246,6 +248,15 @@ func badRequest(msg string) error {
 func failed(req *proto.Reidentify, step string, err error) error {
 	log.Printf("reidentify: claim %s: %s: %v", req.ClaimId, step, err)
 	return &proto.Error{Code: proto.ErrInternal, Message: fmt.Sprintf("reidentify: %s: %v", step, err)}
+}
+
+// splitJoined answers the errors that errors.Join put in err, so a log line
+// holds one of them, or err itself when it joins none.
+func splitJoined(err error) []error {
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		return joined.Unwrap()
+	}
+	return []error{err}
 }
 
 // The names of a supervised service that runs sshd.
