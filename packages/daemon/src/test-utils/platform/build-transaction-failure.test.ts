@@ -73,3 +73,17 @@ test('it throws the first read of the armed table, and passes the reads that fol
   expect(ctx.readOpen()).rejects.toThrowWithMessage(Error, 'the database failed');
   expect(ctx.readOpen()).resolves.toStrictEqual([]);
 });
+
+test('it passes the transactions it was told to skip, then throws the next one', async () => {
+  const ctx = await setupTest();
+
+  ctx.failure.arm(1);
+
+  await ctx.queueTidy();
+
+  await expect(ctx.queueTidy()).rejects.toThrowWithMessage(Error, 'the database failed');
+
+  const open = await ctx.readOpen();
+
+  expect(open.map((operation) => operation.kind)).toStrictEqual(['room.tidy']);
+});

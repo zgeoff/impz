@@ -1482,51 +1482,58 @@ test.each([
   },
 );
 
-test('it fails the start with the close error and lets the template go when the lease of a failed template restore will not close', async () => {
-  const failure = buildTransactionFailure();
+test.each([
+  { name: 'the run fails', skip: 0, error: /did not close: cannot load the closed ruleset/u },
+  { name: 'the claim commit fails', skip: 1, error: /^cannot load the closed ruleset/u },
+])(
+  'it fails the start with the close error and lets the template go when $name and the lease will not close',
+  async (row) => {
+    const failure = buildTransactionFailure();
 
-  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+    const ctx = await setupTest({ wrapDatabase: failure.wrap });
 
-  await ctx.prepareShape();
+    await ctx.prepareShape();
 
-  const [template] = await readBootTemplates(ctx.db);
+    const [template] = await readBootTemplates(ctx.db);
 
-  invariant(template, 'the shape has no template');
+    invariant(template, 'the shape has no template');
 
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.stop({ name: 'second' });
+    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.stop({ name: 'second' });
 
-  const hold = ctx.fake.holdCall('waitForGuest', 'before');
-  const starting = ctx.client.imps.start({ name: 'second' });
+    const hold = ctx.fake.holdCall('waitForGuest', 'before');
+    const starting = ctx.client.imps.start({ name: 'second' });
 
-  await hold.reached;
+    await hold.reached;
 
-  failure.arm();
+    // the first transaction reads whether a cancel is pending, and the claim step's commit is next
+    failure.arm(row.skip);
 
-  ctx.closedRulesetFailure.isArmed = true;
+    ctx.closedRulesetFailure.isArmed = true;
 
-  hold.release();
+    hold.release();
 
-  const outcome = await waitForOutcome(starting, 5000);
-  const imp = await readImpByName(ctx.db, 'second');
-  const lease = await ctx.readLease('second');
+    const outcome = await waitForOutcome(starting, 5000);
+    const imp = await readImpByName(ctx.db, 'second');
+    const lease = await ctx.readLease('second');
 
-  expect({
-    outcome,
-    imp: imp?.state,
-    error: imp?.error,
-    lease: lease?.state,
-    ruleset: await ctx.readRuleset('second'),
-    holders: await readArtifactHolders(ctx.db, template.artifact.id),
-  }).toStrictEqual({
-    outcome: 'failed',
-    imp: 'error',
-    error: expect.stringMatching(/did not close: cannot load the closed ruleset/u),
-    lease: 'claiming',
-    ruleset: 'open',
-    holders: [],
-  });
-});
+    expect({
+      outcome,
+      imp: imp?.state,
+      error: imp?.error,
+      lease: lease?.state,
+      ruleset: await ctx.readRuleset('second'),
+      holders: await readArtifactHolders(ctx.db, template.artifact.id),
+    }).toStrictEqual({
+      outcome: 'failed',
+      imp: 'error',
+      error: expect.stringMatching(row.error),
+      lease: 'claiming',
+      ruleset: 'open',
+      holders: [],
+    });
+  },
+);
 
 test('it keeps the close error of the lease when the first stop of the VM fails and the retry succeeds', async () => {
   const failure = buildTransactionFailure();
@@ -1567,48 +1574,55 @@ test('it keeps the close error of the lease when the first stop of the VM fails 
   });
 });
 
-test('it loads the closed ruleset at the next start of an imp whose failed template restore could not close its lease', async () => {
-  const failure = buildTransactionFailure();
+test.each([
+  { name: 'the run fails', skip: 0 },
+  { name: 'the claim commit fails', skip: 1 },
+])(
+  'it loads the closed ruleset at the next start of an imp whose failed template restore could not close its lease when $name',
+  async (row) => {
+    const failure = buildTransactionFailure();
 
-  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+    const ctx = await setupTest({ wrapDatabase: failure.wrap });
 
-  await ctx.prepareShape();
-  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
-  await ctx.client.imps.stop({ name: 'second' });
+    await ctx.prepareShape();
+    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.stop({ name: 'second' });
 
-  const failedHold = ctx.fake.holdCall('waitForGuest', 'before');
-  const failing = ctx.client.imps.start({ name: 'second' });
+    const failedHold = ctx.fake.holdCall('waitForGuest', 'before');
+    const failing = ctx.client.imps.start({ name: 'second' });
 
-  await failedHold.reached;
+    await failedHold.reached;
 
-  failure.arm();
+    // the first transaction reads whether a cancel is pending, and the claim step's commit is next
+    failure.arm(row.skip);
 
-  ctx.closedRulesetFailure.isArmed = true;
+    ctx.closedRulesetFailure.isArmed = true;
 
-  failedHold.release();
+    failedHold.release();
 
-  await Promise.allSettled([failing]);
+    await Promise.allSettled([failing]);
 
-  const hold = ctx.fake.holdCall('claimParkedGuest', 'before');
-  const starting = ctx.client.imps.start({ name: 'second' });
+    const hold = ctx.fake.holdCall('claimParkedGuest', 'before');
+    const starting = ctx.client.imps.start({ name: 'second' });
 
-  await hold.reached;
+    await hold.reached;
 
-  const rulesetAtClaim = await ctx.readRuleset('second');
+    const rulesetAtClaim = await ctx.readRuleset('second');
 
-  hold.release();
+    hold.release();
 
-  await starting;
+    await starting;
 
-  const imp = await readImpByName(ctx.db, 'second');
+    const imp = await readImpByName(ctx.db, 'second');
 
-  expect({
-    rulesetAtClaim,
-    imp: imp?.state,
-    ruleset: await ctx.readRuleset('second'),
-    broken: await readBrokenInvariants(ctx, true),
-  }).toStrictEqual({ rulesetAtClaim: 'claiming', imp: 'running', ruleset: 'open', broken: [] });
-});
+    expect({
+      rulesetAtClaim,
+      imp: imp?.state,
+      ruleset: await ctx.readRuleset('second'),
+      broken: await readBrokenInvariants(ctx, true),
+    }).toStrictEqual({ rulesetAtClaim: 'claiming', imp: 'running', ruleset: 'open', broken: [] });
+  },
+);
 
 test('it shuts the lease that a template restore opened, and stops the VM, when impd restarts before the claim step commits', async () => {
   const ctx = await setupTest();
