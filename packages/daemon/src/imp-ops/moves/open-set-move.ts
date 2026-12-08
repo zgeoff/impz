@@ -17,7 +17,7 @@ import { requireSigningKey } from './require-signing-key';
 import type { PeerCaller } from './types';
 
 // how long a set ticket waits for the receiver's first read of its set
-export const SET_FIRST_READ_MS = 30 * 60 * 1000;
+const SET_FIRST_READ_MS = 30 * 60 * 1000;
 
 // the set tickets that one sender, and all senders together, may hold at once
 const SET_TICKETS_PER_ISSUER = 8;

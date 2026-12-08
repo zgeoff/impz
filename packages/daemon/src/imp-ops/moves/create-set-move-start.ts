@@ -74,14 +74,14 @@ interface SetMoveStartDeps {
   readonly readParts: () => SetMoveStartParts;
 }
 
-export interface SetMoveStartRequest {
+interface SetMoveStartRequest {
   readonly target: ImpTarget;
 
   // the receiver's issuer, which this host trusts
   readonly to: string;
 }
 
-export interface SetMoveStartReply {
+interface SetMoveStartReply {
   readonly ticketId: string;
   readonly phase: 'open';
 }
