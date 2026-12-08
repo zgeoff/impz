@@ -273,6 +273,34 @@ func TestRestartIfRunningLeavesAServiceInItsBackoffAlone(t *testing.T) {
 	assert.Equal(t, list[0].Restarts, uint32(1))
 }
 
+func TestRestartIfRunningReadsNoDefinitionOfAServiceThatDoesNotRun(t *testing.T) {
+	rows := []struct {
+		name  string
+		def   *Def
+		state string
+	}{
+		{"leaves an exited service with a malformed file alone", &Def{Name: new("sshd"), Argv: []string{"true"}, Restart: new("never")}, "exited"},
+		{"leaves a service in backoff with a malformed file alone", &Def{Name: new("sshd"), Argv: []string{"false"}}, "backoff"},
+	}
+	for _, row := range rows {
+		t.Run(row.name, func(t *testing.T) {
+			s := newManagedSupervisor(t)
+			s.firstBackoff = time.Hour
+			assert.NilError(t, s.Add(row.def, false))
+			waitState(t, s, "sshd", row.state)
+			assert.NilError(t, os.WriteFile(filepath.Join(s.dir, "sshd.json"), []byte("{not json"), 0o644))
+
+			restarted, err := s.RestartIfRunning("sshd")
+
+			assert.NilError(t, err)
+			assert.Assert(t, !restarted)
+			list := s.List()
+			assert.Equal(t, len(list), 1)
+			assert.Equal(t, list[0].State, row.state)
+		})
+	}
+}
+
 // Remove stops the service and lets it go, so a stopped service is not held.
 func TestRestartIfRunningLeavesAServiceThatWasStoppedAlone(t *testing.T) {
 	s := newManagedSupervisor(t)

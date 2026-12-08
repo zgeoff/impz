@@ -105,9 +105,9 @@ func (s *Supervisor) Restart(name string) error {
 }
 
 // RestartIfRunning restarts the service called name when the supervisor holds
-// it as running, and answers whether it did. The state is read under mu as the
-// service is stopped, so a service that exited, stopped or was removed is left
-// alone, not started again.
+// it as running, and answers whether it did. The state is read under mu before
+// the definition is read, and again as the service is stopped, so a service
+// that exited, stopped or was removed is left alone whatever its file holds.
 func (s *Supervisor) RestartIfRunning(name string) (bool, error) {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
@@ -115,10 +115,17 @@ func (s *Supervisor) RestartIfRunning(name string) (bool, error) {
 		return false, err
 	}
 	svc := s.find(name)
-	if svc == nil {
+	if svc == nil || !s.runs(svc) {
 		return false, nil
 	}
 	return s.restartLocked(name, svc, func(svc *service) bool { return svc.state == "running" })
+}
+
+// runs answers whether svc is running now, read under mu.
+func (s *Supervisor) runs(svc *service) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return svc.state == "running"
 }
 
 // restartLocked, with opMu held, stops svc when stopWhen says so, under mu,
