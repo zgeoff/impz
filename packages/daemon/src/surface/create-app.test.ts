@@ -166,6 +166,19 @@ test('it serves system.info from config and the database', async () => {
   });
 });
 
+test.each(['accept', 'abort', 'ask', 'done'])(
+  'it hands the send call %s to the move handler',
+  async (call) => {
+    const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+    const response = await fetch(`${ctx.url}/move/send/${call}`, { method: 'POST' });
+
+    expect({ status: response.status, body: await response.json() }).toStrictEqual({
+      status: 403,
+      body: expect.objectContaining({ error: 'moves come only over the tailnet' }),
+    });
+  },
+);
+
 test('it reports the RAM kept for priority imps less what an awake priority imp uses', async () => {
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
   updateEnv('IMP_PRIORITY_RAM_MIB', '500');
