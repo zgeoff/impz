@@ -265,6 +265,8 @@ export interface MoveSendTickets {
   expires_at: number;
   id: string;
   imp_id: string;
+  imp_name: string;
+  imp_project: string | null;
   issued_at: number;
   peer_issuer: string;
   phase: SendPhase;

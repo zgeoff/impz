@@ -60,14 +60,19 @@ that the sender's ticket names, for the set `move/<ticketId>`, in the order that
 A blob counts as read only when its stream ends. The sender writes a row in `move_send_reads` as the
 last chunk leaves, and fails the stream when the write fails, so a receiver never takes a read for
 complete that the sender did not record. A receiver that holds an artifact of the set already never
-reads that artifact's parts, so its ticket stays `open` until it expires.
+reads that artifact's parts, so reads alone leave its ticket `open`. The receiver's accept settles
+that: when the receiver has read every manifest and config, and the parts of each artifact in full
+or not at all, the sender moves the ticket to `fetched` and takes the accept. The sender cannot tell
+a part that the receiver skips from one it has not reached yet, so the receiver's accept is what
+says its fetch ended.
 
 ## The sender's tickets
 
 A ticket that the receiver minted opens the sender's record of a move. `recordSendTicket` takes the
 ticket for an imp that is `sending` already, whose set `move/<ticketId>` is published to `peer`, and
-stores the ticket's hash with the receiver's issuer in `move_send_tickets`. The row has no foreign
-key to the imp, because the sender removes the imp and still answers from the row.
+stores the ticket's hash with the receiver's issuer in `move_send_tickets`, with the imp's name and
+project for the audit of the receiver's calls. The row has no foreign key to the imp, because the
+sender removes the imp and still answers from the row.
 
 The ticket's phase moves only on what the sender does:
 

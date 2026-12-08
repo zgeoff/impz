@@ -63,7 +63,10 @@ interface MovePeerHandlerDeps {
   }>;
 
   // the receiver's calls on the ticket that this host holds as the sender
-  readonly sends: Pick<SendCalls, 'requireTicket' | 'accept' | 'abort' | 'ask' | 'done'>;
+  readonly sends: Pick<
+    SendCalls,
+    'requireTicket' | 'writeFetched' | 'accept' | 'abort' | 'ask' | 'done'
+  >;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly signer: PeerSigner;
   readonly now: () => number;
@@ -286,7 +289,10 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         {
           step: `send.${call}`,
           auth,
-          imp: row === undefined ? null : { id: row.imp_id, project: null, name: row.set_name },
+          imp:
+            row === undefined
+              ? null
+              : { id: row.imp_id, project: row.imp_project, name: row.imp_name },
           startedAt,
         },
         failure,
@@ -310,18 +316,20 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         throw new MoveRequestError('BAD_REQUEST', `a ${call} has no body`);
       }
 
+      const current = call === 'accept' ? await deps.sends.writeFetched(checked) : checked;
+
       requireMoveAllowed(
         call,
         {
-          expiresAt: checked.row.expires_at,
+          expiresAt: current.row.expires_at,
           survivesExpiry: call === 'ask' || call === 'done',
-          isAllowedNow: isSendCallAllowed(checked.row.phase, checked.row.outcome, call),
+          isAllowedNow: isSendCallAllowed(current.row.phase, current.row.outcome, call),
         },
-        checked.row.peer_issuer,
+        current.row.peer_issuer,
         auth,
       );
 
-      const answer = await deps.sends[call](checked);
+      const answer = await deps.sends[call](current);
 
       audited(null);
 

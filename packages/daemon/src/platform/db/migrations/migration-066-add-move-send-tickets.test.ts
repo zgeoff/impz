@@ -19,8 +19,8 @@ function setupTest() {
       runSql(
         db,
         `INSERT INTO move_send_tickets
-           (id, secret_sha256, imp_id, peer_issuer, set_name, phase, issued_at, expires_at)
-         VALUES ('t1', 'aa', 'no-such-imp', 'host:abc', 'move/t1', ?, 1, 2)`,
+           (id, secret_sha256, imp_id, imp_name, peer_issuer, set_name, phase, issued_at, expires_at)
+         VALUES ('t1', 'aa', 'no-such-imp', 'gone', 'host:abc', 'move/t1', ?, 1, 2)`,
         [phase],
       ),
   };

@@ -447,6 +447,23 @@ test('it leaves a ticketed sending imp marked after a restart', async () => {
   expect(imp?.moveState).toBe('sending');
 });
 
+test('it keeps a moved imp and its copy after a restart, and answers ask with moved', async () => {
+  const ctx = await setupTest();
+
+  await ctx.openTicket();
+  await ctx.callAsTarget('accept');
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  const imp = await readImpByName(ctx.source.db, 'dev');
+  const asked = await ctx.callAsTarget('ask');
+
+  expect({ moveState: imp?.moveState, asked }).toStrictEqual({
+    moveState: 'moved',
+    asked: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
+  });
+});
+
 test('it writes aborted for a ticketed imp on abort, which frees the imp, and then answers ask with aborted', async () => {
   const ctx = await setupTest();
 

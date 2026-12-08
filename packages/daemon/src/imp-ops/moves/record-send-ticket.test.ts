@@ -45,6 +45,8 @@ test('it stores the hash of the secret and an open phase for a sending imp with 
     id: 't1',
     secret_sha256: hashSecret('secret').toString('hex'),
     imp_id: 'imp-a',
+    imp_name: 'imp-a',
+    imp_project: null,
     peer_issuer: ctx.peer.receiverHost.issuer,
     set_name: 'move/t1',
     phase: 'open',

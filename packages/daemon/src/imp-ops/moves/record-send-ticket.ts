@@ -86,6 +86,8 @@ export async function recordSendTicket(
         id: ticket.id,
         secret_sha256: hashSecret(ticket.secret).toString('hex'),
         imp_id: imp.id,
+        imp_name: imp.name,
+        imp_project: imp.project,
         peer_issuer: issuer,
         set_name: setName,
         phase: 'open',

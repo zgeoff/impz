@@ -22,6 +22,7 @@ import type { PeerSigner } from './peer-signer';
 import { recordSendTicket } from './record-send-ticket';
 import type { SendTicketInput } from './record-send-ticket';
 import type { CheckedSendTicket, SendAnswer, SetReader } from './types';
+import { writeSendFetched } from './write-send-fetched';
 import { writeSendRead } from './write-send-read';
 
 export interface SendTicketsDeps {
@@ -35,6 +36,10 @@ export interface SendTicketsDeps {
 // What the receiver's signed calls on the sender's ticket do, answered from the sender's record
 export interface SendCalls {
   readonly requireTicket: (request: Request) => Promise<CheckedSendTicket>;
+
+  // moves the ticket to `fetched` when what the receiver read makes a whole fetch, and answers
+  // the ticket as it stands; the receiver's accept runs it after its fetch ended
+  readonly writeFetched: (checked: CheckedSendTicket) => Promise<CheckedSendTicket>;
   readonly accept: (checked: CheckedSendTicket) => Promise<SendAnswer>;
   readonly abort: (checked: CheckedSendTicket) => Promise<SendAnswer>;
   readonly ask: (checked: CheckedSendTicket) => Promise<SendAnswer>;
@@ -235,6 +240,10 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
         return { row, ticket };
       },
+      writeFetched: async (checked) => ({
+        ...checked,
+        row: await writeSendFetched(deps.db, checked.row),
+      }),
       accept,
       abort: (checked) => abortTicket(checked.row),
       ask,

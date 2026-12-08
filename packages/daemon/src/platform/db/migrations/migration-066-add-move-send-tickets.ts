@@ -4,7 +4,8 @@ import type { Migration } from 'kysely/migration';
 import type { NoTables } from './no-tables';
 
 // `imp_id` has no foreign key: the record outlives the imp, and the sender still answers `ask` and
-// `done` from it after the imp is removed.
+// `done` from it after the imp is removed. `imp_name` and `imp_project` keep who the imp was, for
+// the audit of those answers.
 export const MIGRATION_066_ADD_MOVE_SEND_TICKETS: Migration = {
   async up(db: Kysely<NoTables>) {
     await sql`
@@ -12,6 +13,8 @@ export const MIGRATION_066_ADD_MOVE_SEND_TICKETS: Migration = {
         "id" text not null primary key,
         "secret_sha256" text not null unique,
         "imp_id" text not null,
+        "imp_name" text not null,
+        "imp_project" text,
         "peer_issuer" text not null,
         "set_name" text not null,
         "phase" text not null check (phase IN ('open', 'fetched', 'accepted', 'committed')),

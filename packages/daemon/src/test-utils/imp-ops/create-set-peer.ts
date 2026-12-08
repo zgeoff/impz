@@ -8,6 +8,7 @@ import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import type { SetReader } from '../../imp-ops/moves/types';
+import type { AuditedCall } from '../../platform/audit/api-audit';
 import { createImp, removeImp, updateImpMove } from '../../platform/db/list-imps';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { StartTimer } from '../../platform/process/start-timer';
@@ -40,6 +41,9 @@ interface SetPeerOptions {
 
   // the tailnet name release that an accept runs
   readonly releaseName?: () => Promise<void>;
+
+  // the project of the source's imp, none by default
+  readonly project?: string;
 }
 
 interface RequestOptions {
@@ -89,6 +93,8 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     now,
   });
 
+  const audits: { call: AuditedCall; failure: unknown }[] = [];
+
   const handler = createMovePeerHandler({
     calls: {
       ranges: buildPeerRanges(null),
@@ -111,7 +117,11 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       recordRead: tickets.calls.recordRead,
       reads: options.reads ?? createSetReads({ db: source.db, storage: source.storage }),
     },
-    audit: { record: () => {} },
+    audit: {
+      record: (call, failure) => {
+        audits.push({ call, failure });
+      },
+    },
     signer: senderHost.signer,
     now,
   });
@@ -152,7 +162,11 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     const imps = await source.db.selectFrom('imps').select('id').execute();
 
     if (imps.length === 0) {
-      await createImp(source.db, buildMockNewImp({ id: impId, name: impId }));
+      await createImp(
+        source.db,
+        buildMockNewImp({ id: impId, name: impId, project: options.project ?? null }),
+      );
+
       await updateImpMove(source.db, impId, 'sending');
     }
 
@@ -213,9 +227,16 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     impId,
     tickets,
 
+    // what the sender's handler wrote to the audit log
+    audits,
+
     // publishes a sleep as the set `move/t1` and opens the send that lets the receiver read it
     publishSleep: async () => {
-      await createImp(source.db, buildMockNewImp({ id: impId, name: impId }));
+      await createImp(
+        source.db,
+        buildMockNewImp({ id: impId, name: impId, project: options.project ?? null }),
+      );
+
       await updateImpMove(source.db, impId, 'sending');
 
       const sleep = await source.createSleep('imp-a', {

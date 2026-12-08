@@ -1308,6 +1308,25 @@ test('it refuses a read of the set once the ticket is fetched', async () => {
   expect(answer.status).toBe(403);
 });
 
+test.each(['accept', 'abort', 'ask', 'done'])(
+  'it audits a send %s with the name and project of the imp its ticket names',
+  async (call) => {
+    const peer = await createSetPeer({ project: 'shop' });
+
+    await peer.publishSleep();
+    await peer.readSet();
+    await peer.post('accept');
+
+    const before = peer.audits.length;
+
+    await peer.post(call);
+
+    expect(peer.audits.slice(before).map((each) => each.call.imp)).toStrictEqual([
+      { id: peer.impId, project: 'shop', name: peer.impId },
+    ]);
+  },
+);
+
 test('it answers an ask after an abort with aborted', async () => {
   const peer = await createSetPeer();
 

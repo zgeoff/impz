@@ -7,8 +7,7 @@ import { buildTicketHeader } from './build-ticket-header';
 
 async function setupTest() {
   const peer = await createSetPeer();
-
-  await peer.publishSleep();
+  const published = await peer.publishSleep();
 
   const requireChecked = () =>
     peer.tickets.calls.requireTicket(
@@ -17,6 +16,7 @@ async function setupTest() {
 
   return {
     peer,
+    memDigest: `sha256:${published.memHex}`,
     requireChecked,
     readTicket: () => readSendTicket(peer.source.db, 't1'),
     readImp: () => readImpById(peer.source.db, peer.impId),
@@ -99,6 +99,39 @@ test('it answers an abort after an accept with moved and keeps the set and the m
     moveState: 'moved',
     sets: [{ name: 'move/t1' }],
   });
+});
+
+test('it accepts after a read that skipped the parts of an artifact the receiver holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  // the sender forgets the first read, so the second read starts from an open ticket
+  await runSql(ctx.peer.source.db, 'DELETE FROM move_send_reads');
+  await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+
+  await ctx.peer.readSet();
+
+  const read = await ctx.readTicket();
+  const accepted = await ctx.peer.post('accept');
+
+  expect({ readPhase: read?.phase, accepted }).toStrictEqual({
+    readPhase: 'open',
+    accepted: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
+  });
+});
+
+test('it refuses an accept after a read that stopped inside the parts of an artifact', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+  await runSql(ctx.peer.source.db, 'DELETE FROM move_send_reads WHERE digest = ?', [ctx.memDigest]);
+
+  const accepted = await ctx.peer.post('accept');
+
+  expect(accepted).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });
 });
 
 test('it refuses an accept before the receiver has fetched the set', async () => {

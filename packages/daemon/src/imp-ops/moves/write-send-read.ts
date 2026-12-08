@@ -1,7 +1,6 @@
 import type { ImpQueries } from '../../platform/db/open-database';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
-import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
-import { readSetBlobs } from '../artifact-sets/read-set-blobs';
+import { readSendProgress } from './read-send-progress';
 
 // Records that the receiver read a blob of the ticket's set to its end. The read that completes
 // the set's closure moves the ticket from `open` to `fetched`, in the same transaction.
@@ -22,27 +21,9 @@ export async function writeSendRead(
     return;
   }
 
-  const stored = await db
-    .selectFrom('set_indexes')
-    .select('index_json')
-    .where('name', '=', ticket.set_name)
-    .executeTakeFirst();
+  const progress = await readSendProgress(db, ticket);
 
-  if (stored === undefined) {
-    return;
-  }
-
-  const closure = await readSetBlobs(db, OciIndexSchema.parse(JSON.parse(stored.index_json)));
-
-  const reads = await db
-    .selectFrom('move_send_reads')
-    .select('digest')
-    .where('ticket_id', '=', ticketId)
-    .execute();
-
-  const read = new Set(reads.map((row) => row.digest));
-
-  if ([...closure.keys()].every((each) => read.has(each))) {
+  if (progress !== null && [...progress.closure.keys()].every((each) => progress.read.has(each))) {
     await db
       .updateTable('move_send_tickets')
       .set({ phase: 'fetched' })
