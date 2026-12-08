@@ -10,6 +10,7 @@ import {
   FRAME_TYPES,
   OKSchema,
   PingSchema,
+  ReidentifiedSchema,
   SessionInfoSchema,
   decodeJsonPayload,
   encodeFrame,
@@ -26,6 +27,7 @@ import {
   sendAgentRequest,
   sendFreeze,
   sendPing,
+  sendReidentify,
   sendSessionKill,
 } from './send-agent-request';
 
@@ -432,4 +434,62 @@ test('#sendSessionKill rejects with AGENT_OUTDATED for an agent from before sess
   expect(sendSessionKill(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
   });
+});
+
+test('#sendReidentify sends the identity and returns the boot ID of the answer', async () => {
+  const ctx = setupTest();
+
+  const agent = await startStubAgent(ctx.vsockPath, (socket) => {
+    socket.end(
+      encodeMessageFrame(FRAME_TYPES.response, ReidentifiedSchema, { bootId: 'boot-new' }),
+    );
+  });
+
+  const bootId = await sendReidentify(dialStubAgent(ctx.vsockPath), {
+    claimId: 'claim-1',
+    hostname: 'forked',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: true,
+    seed: new Uint8Array(64),
+  });
+
+  const [request] = agent.received;
+
+  invariant(request);
+
+  expect([bootId, decodeJsonPayload(request)]).toStrictEqual([
+    'boot-new',
+    {
+      op: 'reidentify',
+      reidentify: {
+        claim_id: 'claim-1',
+        hostname: 'forked',
+        machine_id: 'ab'.repeat(16),
+        reset_host_keys: true,
+        seed: Buffer.from(new Uint8Array(64)).toString('base64'),
+      },
+    },
+  ]);
+});
+
+test('#sendReidentify says the agent is outdated when it answers UNKNOWN_OP', async () => {
+  const ctx = setupTest();
+
+  await startStubAgent(ctx.vsockPath, (socket) => {
+    socket.end(
+      encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
+        error: { code: 'UNKNOWN_OP', message: 'unknown op reidentify' },
+      }),
+    );
+  });
+
+  const sending = sendReidentify(dialStubAgent(ctx.vsockPath), {
+    claimId: 'claim-1',
+    hostname: 'forked',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: false,
+    seed: new Uint8Array(64),
+  });
+
+  await expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });

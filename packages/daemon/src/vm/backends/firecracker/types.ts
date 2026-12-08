@@ -84,6 +84,12 @@ export interface GuestReady {
   readonly pageHandler?: UffdStats | undefined;
 }
 
+// what a guest's agent says about its boot ID after a new identity: in its answer, and in a ping
+export interface ReidentifiedGuest {
+  readonly answeredBootId: string;
+  readonly pingedBootId: string | undefined;
+}
+
 export interface MemoryBase {
   readonly snapshotType: SnapshotType;
   readonly timings: StepTimings;

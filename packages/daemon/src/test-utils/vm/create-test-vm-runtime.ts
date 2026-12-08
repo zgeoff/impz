@@ -21,6 +21,7 @@ interface TestVmRuntimeOptions {
   readonly readImpRows?: VmRuntimeDeps['readImpRows'];
   readonly readLegacyPids?: VmRuntimeDeps['readLegacyPids'];
   readonly readLease?: VmRuntimeDeps['readLease'];
+  readonly openLease?: VmRuntimeDeps['openLease'];
   readonly wake?: VmRuntimeDeps['wake'];
   readonly storage?: VmRuntimeDeps['storage'];
   readonly artifacts?: VmRuntimeDeps['artifacts'];
@@ -44,6 +45,8 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
       deriveSlotAddress(slot, { subnet: config.subnet, portBase: config.portBase, prefix6: null }),
     readLease:
       options.readLease ?? (() => Promise.reject(new Error('this runtime reads no lease'))),
+    openLease:
+      options.openLease ?? (() => Promise.reject(new Error('this runtime opens no lease'))),
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
     readLegacyPids: options.readLegacyPids ?? (() => Promise.resolve(new Map())),
     operations: createTestVmOperations(),

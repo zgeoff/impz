@@ -3,10 +3,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { create } from '@bufbuild/protobuf';
-import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
+import {
+  FRAME_TYPES,
+  PingSchema,
+  ReidentifiedSchema,
+  decodeJsonPayload,
+  encodeMessageFrame,
+} from '@impz/agent-protocol';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
@@ -96,6 +103,41 @@ test('#readGuestUptimeMs reads no uptime from an agent that cannot read its cloc
   }).readGuestUptimeMs(paths);
 
   expect(uptime).toBeNull();
+});
+
+test('#reidentifyGuest sends the identity and pings, and returns the boot ID of each answer', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const agent = await startStubAgent(paths.vsockSocket, (socket, request) => {
+    const op = decodeJsonPayload(request);
+    const isReidentify = isRecord(op) && op['op'] === 'reidentify';
+
+    const answer = isReidentify
+      ? encodeMessageFrame(FRAME_TYPES.response, ReidentifiedSchema, { bootId: 'boot-new' })
+      : encodeMessageFrame(FRAME_TYPES.response, PingSchema, {
+          ok: true,
+          version: '0.22.0',
+          bootId: 'boot-new',
+        });
+
+    socket.end(answer);
+  });
+
+  const reidentified = await createVmRunner(buildStubJails().jails, {
+    readFile: readFileSync,
+  }).reidentifyGuest(paths, {
+    claimId: 'claim-1',
+    hostname: 'forked',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: false,
+    seed: new Uint8Array(64),
+  });
+
+  expect([reidentified, agent.received.length]).toStrictEqual([
+    { answeredBootId: 'boot-new', pingedBootId: 'boot-new' },
+    2,
+  ]);
 });
 
 test('#readVmState reads the VM state from the API', async () => {

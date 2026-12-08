@@ -1,6 +1,9 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { buildAgentOutdatedError } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
+import {
+  buildAgentOutdatedError,
+  hasFeature,
+} from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
 import type { JailUser } from '@impz/daemon/host/vm/backends/firecracker/create-jails';
 import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import type {
@@ -107,6 +110,7 @@ export type VmCall =
   | 'loadMemory'
   | 'resume'
   | 'waitForGuest'
+  | 'reidentifyGuest'
   | 'copyMemoryBase'
   | 'pause'
   | 'writeMemory'
@@ -165,6 +169,20 @@ export function buildStubVmm() {
 
   const bootIds = new Map<string, string>();
 
+  // every reidentify request that reached an agent, and the claim IDs whose steps the agent ran: an
+  // agent answers a repeat of the last claim ID with its first answer and changes nothing
+  const reidentifies: {
+    claimId: string;
+    hostname: string;
+    machineId: string;
+    isHostKeyReset: boolean;
+  }[] = [];
+
+  const identityRuns: string[] = [];
+
+  const lastClaims = new Map<string, { claimId: string; bootId: string }>();
+
+  const identity = { keepsBootId: false, nextBootNumber: 0 };
   const stops: { pid: number; graceful: boolean }[] = [];
   const grows: { disk: string; diskBytes: number }[] = [];
   const boots: { hostname: string; isIdentityReset: boolean }[] = [];
@@ -612,6 +630,46 @@ export function buildStubVmm() {
             })
             .exhaustive(),
         ),
+      reidentifyGuest: (paths, request) =>
+        runCall('reidentifyGuest', () => {
+          if (!hasFeature(agent.version, 'reidentify')) {
+            // an agent before 0.22.0 answers UNKNOWN_OP, and the request layer says it is outdated
+            throw buildAgentOutdatedError('reidentify');
+          }
+
+          reidentifies.push({
+            claimId: request.claimId,
+            hostname: request.hostname,
+            machineId: request.machineId,
+            isHostKeyReset: request.isHostKeyReset,
+          });
+
+          const last = lastClaims.get(paths.apiSocket);
+
+          if (last?.claimId !== request.claimId) {
+            identity.nextBootNumber += 1;
+
+            identityRuns.push(request.claimId);
+
+            const bootId = identity.keepsBootId
+              ? bootIds.get(paths.apiSocket)
+              : `00000000-0000-4000-9000-${String(identity.nextBootNumber).padStart(12, '0')}`;
+
+            invariant(bootId !== undefined, 'the guest has no boot ID to keep');
+
+            bootIds.set(paths.apiSocket, bootId);
+            lastClaims.set(paths.apiSocket, { claimId: request.claimId, bootId });
+          }
+
+          const answered = lastClaims.get(paths.apiSocket)?.bootId;
+
+          invariant(answered !== undefined, 'the claim left no answer');
+
+          return Promise.resolve({
+            answeredBootId: answered,
+            pingedBootId: bootIds.get(paths.apiSocket),
+          });
+        }),
       pause: (group) =>
         runCall('pause', () => {
           const vm = vms.get(readGroupPid(group));
@@ -1001,6 +1059,8 @@ export function buildStubVmm() {
     snapshotTypes,
     loads,
     wakes,
+    reidentifies,
+    identityRuns,
     stops,
     grows,
     boots,
@@ -1079,6 +1139,11 @@ export function buildStubVmm() {
 
     setGuestUptime: (uptimeMs: number) => {
       guest.uptimeMs = uptimeMs;
+    },
+
+    // an agent that answers a reidentify with the boot ID it had, as one that changed nothing would
+    setReidentifyKeepsBootId: (keepsBootId: boolean) => {
+      identity.keepsBootId = keepsBootId;
     },
 
     setGuestBootId: (hasBootId: boolean) => {

@@ -5,6 +5,7 @@ import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { hasFeature } from '../agent-client/build-agent-outdated-error';
 import type { VmBackend } from '../backends/vm-backend';
 import type { Fallback, UnusableMemory } from '../imps-contract/types';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
@@ -16,6 +17,7 @@ import type { WakeOperation } from './create-wake-operation';
 import { findSurvivor } from './find-survivor';
 import { LeaseLostError } from './lease-lost-error';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
+import { pickClaimRefusal } from './pick-claim-refusal';
 import { requireLeasePlacement } from './require-lease-placement';
 import type { WakeDependencies, WakeOutcome, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
@@ -62,7 +64,25 @@ function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): Unu
     return { code: 'none' };
   }
 
-  return deps.backend.findIncompatibility(request.memory, deps.backend.readHostIdentity());
+  const incompatible = deps.backend.findIncompatibility(
+    request.memory,
+    deps.backend.readHostIdentity(),
+  );
+
+  if (incompatible !== null) {
+    return incompatible;
+  }
+
+  // an agent that cannot reidentify would keep the identity in the memory, so the memory is
+  // another guest's, and no operation starts for it
+  if (request.claim !== null && !hasFeature(request.expectedAgentVersion, 'reidentify')) {
+    return {
+      code: 'wrong-guest',
+      detail: `the agent of the memory is ${request.expectedAgentVersion ?? 'of an unknown version'}, and cannot take a new identity`,
+    };
+  }
+
+  return null;
 }
 
 // whether the load reached resume, after which the guest may have written its disk
@@ -152,6 +172,13 @@ async function runRestoreOrFallback(
 
   requireLeasePlacement(request, lease);
 
+  const refusal = pickClaimRefusal(request.claim, lease);
+
+  if (refusal !== null) {
+    deps.operation.forgetAdmitted(request.impId);
+    throw new Error(refusal);
+  }
+
   const params: WakeParams = {
     vmId: buildVmId(),
     impId: request.impId,
@@ -164,9 +191,10 @@ async function runRestoreOrFallback(
     hugePages: request.hugePages ?? null,
     memory: request.memoryFiles,
     expectedAgentVersion: request.expectedAgentVersion ?? null,
+    claim: request.claim,
   };
 
-  const queued = await deps.operations.start(deps.operation.definition, {
+  const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
     params,
     principal: 'impd',
     targetId: request.impId,
@@ -204,6 +232,13 @@ function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {
   const failure = error instanceof Error ? error : new Error(getErrorMessage(error));
 
   return { code: 'load-failed', detail: failure.message.split('\n')[0] ?? '', isOomKill };
+}
+
+function pickWakeDefinition(
+  operation: WakeOperation,
+  claim: WakeRequest['claim'],
+): WakeOperation['definition'] {
+  return claim === null ? operation.definition : operation.claimDefinition;
 }
 
 const OomRecordSchema = z.object({ oomKills: z.number() });

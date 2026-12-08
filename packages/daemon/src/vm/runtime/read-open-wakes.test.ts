@@ -3,7 +3,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { probeOpenWake, readOpenWakes } from './read-open-wakes';
-import { WAKE_KIND } from './wake-params';
+import { CLAIM_WAKE_KIND, WAKE_KIND } from './wake-params';
 
 test('#readOpenWakes returns the params of each wake that is queued or undoing, and none that ended', async () => {
   const ctx = await createTestDatabase();
@@ -96,4 +96,27 @@ test('#readOpenWakes returns a wake that an earlier impd queued, which names its
   expect(open.map((wake) => ({ vmId: wake.vmId, memory: wake.memory }))).toStrictEqual([
     { vmId: 'v_old', memory: null },
   ]);
+});
+
+test('#readOpenWakes returns an open claim wake with its claim', async () => {
+  const ctx = await createTestDatabase();
+
+  const claim = {
+    claimId: 'claim-1',
+    hostname: 'forked',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: true,
+  };
+
+  await seedOperation(ctx.db, {
+    kind: CLAIM_WAKE_KIND,
+    params: buildMockWakeParams({ impId: 'imp-claim', claim }),
+    targetId: 'imp-claim',
+    state: 'queued',
+    nowMs: 1000,
+  });
+
+  const open = await readOpenWakes(ctx.db);
+
+  expect(open.map((wake) => wake.claim)).toStrictEqual([claim]);
 });

@@ -3,6 +3,7 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import type { GuestNetwork } from '../host-net/leases/types';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
@@ -45,7 +46,7 @@ import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
-import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
+import type { MemoryHotplug, VmRuntime } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
@@ -84,6 +85,9 @@ const NO_HOTPLUG: MemoryHotplug = {
 
 export interface GovernedImps {
   readonly imps: Imps;
+
+  // the VM runtime, for the composition root's tests: only impd's own layers call it
+  readonly vms: VmRuntime;
 
   // the runner of the operations that the VM runtime defines
   readonly operations: OperationRunner<ImpTransaction>;
@@ -219,7 +223,15 @@ export function createImpdImps(
     return wakeHolder.dependencies;
   };
 
+  // a claim wake opens its lease through the guest network, which the imp service builds
+  const networkHolder: { openLease: GuestNetwork['openLease'] | null } = { openLease: null };
+
   const vms = createVmRuntime({
+    openLease: (lease) => {
+      invariant(networkHolder.openLease, 'a claim ran before the imp service was built');
+
+      return networkHolder.openLease(lease);
+    },
     wake: {
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
@@ -309,6 +321,7 @@ export function createImpdImps(
   const imps = createImpService(serviceDeps, createImpWatchdog);
 
   wakeHolder.dependencies = imps.wakeDependencies;
+  networkHolder.openLease = imps.guestNetwork.openLease;
 
   const isBusy = (id: string) => imps.isImpBusy(id) || imps.tracker.count(id) > 0;
 
@@ -419,7 +432,17 @@ export function createImpdImps(
 
   invariant(operations !== null, 'the VM runtime builds the operation runner');
 
-  return { imps, operations, governor, artifacts, artifactSealer, artifactSets, memory, identity };
+  return {
+    imps,
+    vms,
+    operations,
+    governor,
+    artifacts,
+    artifactSealer,
+    artifactSets,
+    memory,
+    identity,
+  };
 }
 
 function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {

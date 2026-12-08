@@ -2,6 +2,7 @@ import type { SlotLease } from '../../platform/db/slot-lease';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
 import type { RunningVm, VmPlacement } from './vm-runtime';
+import type { GuestClaim } from './wake-params';
 
 export type WakeOutcome =
   | { readonly kind: 'restored'; readonly vm: RunningVm }
@@ -38,6 +39,11 @@ export interface WakeRequest extends VmPlacement {
 
   // the version the agent of the restored guest must answer with; another one is another guest
   readonly expectedAgentVersion: string | undefined;
+
+  // the identity that the guest takes once it runs, or null to keep the one in its memory. With a
+  // claim, `setUpLease` returns a `claiming` lease, which the claim step opens; without one, an
+  // `open` lease. Any other pair is refused before the wake queues.
+  readonly claim: GuestClaim | null;
 
   // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
   // asks for the RAM. A refusal that the caller reports as no-room is a fallback; one it throws

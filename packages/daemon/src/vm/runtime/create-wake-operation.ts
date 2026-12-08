@@ -1,8 +1,11 @@
 import { defineOperation } from '@impz/durable';
-import type { OperationDefinition, StepOutput } from '@impz/durable';
+import type { Operation, OperationDefinition, StepDefinition, StepOutput } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
+import type * as z from 'zod';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
+import type { SlotLease } from '../../platform/db/slot-lease';
 import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -19,12 +22,14 @@ import { removeHold } from '../storage/artifacts/remove-hold';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { Group } from './create-group-finder';
 import { findSurvivor } from './find-survivor';
+import { pickClaimOutcome } from './pick-claim-outcome';
+import { pickCommittingStep } from './pick-committing-step';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
-import { WAKE_KIND, WakeParamsSchema } from './wake-params';
+import { CLAIM_WAKE_KIND, SeenGuestSchema, WAKE_KIND, WakeParamsSchema } from './wake-params';
 import type { WakeParams } from './wake-params';
 
 export interface WakeOperationDeps {
@@ -43,7 +48,18 @@ export interface WakeOperationDeps {
   readonly applyCgroupLimit: (placement: VmPlacement) => void;
   readonly findJail: (placement: VmPlacement) => JailUser | null;
   readonly readLease: ReadLease;
+
+  // opens the lease that the claim step found, once the guest has its new identity
+  readonly openLease: (lease: SlotLease) => Promise<void>;
+
+  // reads the operation that a step belongs to, for what an earlier step left in its undo record
+  readonly readOperation: (id: string) => Promise<Operation | null>;
 }
+
+type WakeStep = StepDefinition<WakeParams, ImpTransaction>;
+
+// the agent asks for at least 32 bytes of seed
+const CLAIM_SEED_BYTES = 64;
 
 // the agent of a woken guest that is not the one of the sleep memory
 export class WrongGuestError extends Error {
@@ -57,6 +73,9 @@ interface WakeRun {
 
 export interface WakeOperation {
   readonly definition: OperationDefinition<WakeParams, ImpTransaction>;
+
+  // the wake whose guest takes a new identity: the same steps, then the claim
+  readonly claimDefinition: OperationDefinition<WakeParams, ImpTransaction>;
 
   // what the wake that ran in this process measured, by operation
   readonly readRun: (operationId: string) => WakeRun;
@@ -231,240 +250,326 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     return true;
   };
 
+  const launch: WakeStep = {
+    onRestart: 'unknown',
+    run: (ctx) =>
+      keepFailure(ctx.operationId, async () => {
+        // before the spawn, so an undo finds the group of a launch that a restart cut
+        await ctx.writeUndo({
+          vmId: ctx.params.vmId,
+          oomKills: deps.wake.readOomKills(ctx.params.impId) ?? 0,
+        });
+
+        await launchVm(ctx.operationId, ctx.params);
+
+        return {};
+      }),
+    resolve: async (ctx) => {
+      const handle = buildFirecrackerHandle(ctx.params.vmId);
+
+      const isUnfinished = await stopUnfinishedLaunch(handle);
+
+      if (isUnfinished) {
+        return 'rerun' as const;
+      }
+
+      const phase = await deps.steps.inspect(handle);
+
+      return match(phase)
+        .with('gone', () => 'rerun' as const)
+        .with('launched', 'loaded', 'paused', 'running', () => 'succeeded' as const)
+        .with('unresponsive', async () => {
+          await stopGroup(handle, null);
+
+          return 'rerun' as const;
+        })
+        .exhaustive();
+    },
+    undo: async (ctx) => {
+      const handle = buildFirecrackerHandle(ctx.params.vmId);
+      const wasLaunched = deps.findGroup(handle) !== null;
+
+      await stopGroup(handle, ctx.operationId);
+
+      // the load lifted the limit, and a guest that stays asleep has none to give back
+      if (wasLaunched) {
+        await applyLimit(ctx.operationId, ctx.params);
+      }
+    },
+  };
+
+  const loadMemory: WakeStep = {
+    onRestart: 'unknown',
+    run: (ctx) =>
+      keepFailure(ctx.operationId, async () => {
+        const params = ctx.params;
+        const handle = buildFirecrackerHandle(params.vmId);
+
+        // A rerun may find the VM gone, which a launch under the same ID replaces, or a relaunch
+        // that a kill cut before its page handler started. A kill before this step wrote its
+        // record leaves no sign of a rerun, so the VM decides.
+        const isUnfinished = await stopUnfinishedLaunch(handle);
+        const phase = await deps.steps.inspect(handle);
+
+        if (isUnfinished || phase === 'gone') {
+          await launchVm(ctx.operationId, params);
+        }
+
+        // before the load, so a kill that the load causes shows against this count
+        await ctx.writeUndo({ oomKills: deps.wake.readOomKills(params.impId) ?? 0 });
+
+        // A guest in a namespace has its NIC on the namespace's tap, and an imp that woke from
+        // a host tap before has the host tap's name in its snapshot.
+        const lease = await readStepLease(deps.readLease, params);
+
+        const nic = pickGuestNic(lease);
+        const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
+        const memory = requireMemory(params);
+
+        const plan = {
+          vmstate: memory.vmstate,
+          memFile: memory.memFile,
+          ...tapPlan,
+          ...(params.hugePages !== null && { hugePages: params.hugePages }),
+        };
+
+        await runStep(params, () => deps.steps.loadMemory(handle, plan));
+
+        return {};
+      }),
+    resolve: async (ctx) => {
+      const handle = buildFirecrackerHandle(ctx.params.vmId);
+
+      const isUnfinished = await stopUnfinishedLaunch(handle);
+
+      if (isUnfinished) {
+        return 'rerun' as const;
+      }
+
+      const phase = await deps.steps.inspect(handle);
+
+      return match(phase)
+        .with('gone', 'launched', () => 'rerun' as const)
+        .with('loaded', 'paused', 'running', () => 'succeeded' as const)
+        .with('unresponsive', async () => {
+          await stopGroup(handle, null);
+
+          return 'rerun' as const;
+        })
+        .exhaustive();
+    },
+  };
+
+  const resume: WakeStep = {
+    onRestart: 'unknown',
+
+    // A guest may run from here on and write the disk, so the memory loses its `sleep` tag in
+    // the transaction that records the start, after a read that finds the lease still held.
+    // The wake's hold keeps the files as the guest's base until the next sleep commits.
+    start: (ctx) =>
+      keepFailure(ctx.operationId, async () => {
+        const memory = requireMemory(ctx.params);
+
+        await readStepLease(deps.readLease, ctx.params);
+
+        return async (trx: ImpTransaction) => {
+          await removeHold(trx, memory.artifactId, {
+            tag: buildSleepTag(ctx.params.impId),
+          });
+        };
+      }),
+    run: (ctx) =>
+      keepFailure(ctx.operationId, async () => {
+        const params = ctx.params;
+
+        // A restart cut this wake, so admission must not sleep other imps to make room for it: it
+        // keeps the room it holds, or the wake fails and the imp boots cold next.
+        if (!admitted.delete(params.impId)) {
+          await deps.wake.admitImp(params.impId, {
+            hugePages: params.hugePages,
+            maySleepImps: false,
+          });
+        }
+
+        // A restart after the start recorded skips start, so the run checks the lease again.
+        await readStepLease(deps.readLease, params);
+        await runStep(params, () => deps.steps.resume(buildFirecrackerHandle(params.vmId)));
+        await applyLimit(ctx.operationId, params);
+
+        readTimer(ctx.operationId).setMark('load');
+
+        return {};
+      }),
+    resolve: async (ctx) => {
+      const phase = await deps.steps.inspect(buildFirecrackerHandle(ctx.params.vmId));
+
+      return match(phase)
+        .with('loaded', 'paused', () => 'rerun' as const)
+        .with('running', async () => {
+          // the restart cut the wake before it gave the limit back
+          await applyLimit(ctx.operationId, ctx.params);
+
+          return 'succeeded' as const;
+        })
+        .with('gone', 'launched', 'unresponsive', () => 'fail' as const)
+        .exhaustive();
+    },
+  };
+
+  // the imp's row commits to running in the transaction that ends the step
+  const writeRunning = async (
+    trx: ImpTransaction,
+    params: WakeParams,
+    firecrackerVersion: string,
+    marks: Readonly<Record<string, number>>,
+  ): Promise<void> => {
+    const changed = await writeImpStateChange(trx, {
+      id: params.impId,
+      at: deps.now(),
+      change: {
+        reason: 'woke',
+        detail: { durationMs: sumMarks(marks), steps: marks },
+        state: 'running',
+        vmId: params.vmId,
+        error: null,
+        sleptAt: null,
+        firecrackerVersion,
+      },
+      expected: { state: 'sleeping', vmId: null },
+    });
+
+    if (changed === null) {
+      throw new Error(`imp ${params.impId} changed while its wake ran`);
+    }
+  };
+
+  const waitForGuest: WakeStep = {
+    onRestart: 'rerun',
+    run: (ctx) =>
+      keepFailure(ctx.operationId, async (): Promise<StepOutput<ImpTransaction>> => {
+        const params = ctx.params;
+        const timer = readTimer(ctx.operationId);
+
+        const guest = await runStep(params, () =>
+          deps.steps.waitForGuest(buildFirecrackerHandle(params.vmId), {
+            kind: 'wake',
+            hasPageHandler: params.hugePages === '2M',
+          }),
+        );
+
+        timer.addMarks(guest.timings);
+
+        // The memory reopens the drive the VM booted from, so its agent answers with the version it
+        // had then, and any other version is another guest.
+        if (
+          params.expectedAgentVersion !== null &&
+          guest.agentVersion !== params.expectedAgentVersion
+        ) {
+          throw new WrongGuestError(
+            `the agent answered as ${guest.agentVersion}, not ${params.expectedAgentVersion}`,
+          );
+        }
+
+        if (guest.pageHandler !== undefined) {
+          pageHandlers.set(ctx.operationId, guest.pageHandler);
+        }
+
+        if (pickCommittingStep(params.claim) === 'claimGuest') {
+          // the claim step reads what the guest was before it takes its new identity
+          await ctx.writeUndo({
+            firecrackerVersion: guest.firecrackerVersion,
+            agentVersion: guest.agentVersion,
+            bootId: guest.bootId ?? null,
+          });
+
+          return {};
+        }
+
+        const marks = { ...timer.marks };
+
+        return {
+          result: {
+            firecrackerVersion: guest.firecrackerVersion,
+            agentVersion: guest.agentVersion,
+            bootId: guest.bootId ?? null,
+          },
+          write: (trx) => writeRunning(trx, params, guest.firecrackerVersion, marks),
+        };
+      }),
+  };
+
+  const readSeenGuest = async (operationId: string): Promise<z.infer<typeof SeenGuestSchema>> => {
+    const operation = await deps.readOperation(operationId);
+
+    const wait = operation?.steps.find((step) => step.name === 'waitForGuest');
+
+    return SeenGuestSchema.parse(wait?.undoRecord);
+  };
+
+  // Reidentifies the guest and opens its lease, then commits the row. A restart reruns it: the
+  // agent answers a repeat of the claim ID with its first answer, and opening an open lease is a
+  // no-op.
+  const claimGuest: WakeStep = {
+    onRestart: 'rerun',
+    run: (ctx) =>
+      keepFailure(ctx.operationId, async (): Promise<StepOutput<ImpTransaction>> => {
+        const params = ctx.params;
+        const claim = params.claim;
+
+        invariant(claim !== null, 'a claim wake carries its claim');
+
+        const lease = await readStepLease(deps.readLease, params);
+        const seen = await readSeenGuest(ctx.operationId);
+
+        const reidentified = await runStep(params, () =>
+          deps.steps.claimGuest(buildFirecrackerHandle(params.vmId), {
+            ...claim,
+            seed: crypto.getRandomValues(new Uint8Array(CLAIM_SEED_BYTES)),
+          }),
+        );
+
+        const outcome = pickClaimOutcome({ seenBootId: seen.bootId, ...reidentified });
+
+        if (outcome.kind === 'wrong-guest') {
+          throw new WrongGuestError(outcome.detail);
+        }
+
+        await deps.openLease(lease);
+
+        const timer = readTimer(ctx.operationId);
+
+        timer.setMark('claim');
+
+        const marks = { ...timer.marks };
+
+        return {
+          result: {
+            firecrackerVersion: seen.firecrackerVersion,
+            agentVersion: seen.agentVersion,
+            bootId: outcome.bootId,
+          },
+          write: (trx) => writeRunning(trx, params, seen.firecrackerVersion, marks),
+        };
+      }),
+  };
+
+  const wakeSteps = { launch, loadMemory, resume };
+
   const definition = defineOperation<WakeParams, ImpTransaction>({
     kind: WAKE_KIND,
     parseParams: (value) => WakeParamsSchema.parse(value),
-    steps: {
-      launch: {
-        onRestart: 'unknown',
-        run: (ctx) =>
-          keepFailure(ctx.operationId, async () => {
-            // before the spawn, so an undo finds the group of a launch that a restart cut
-            await ctx.writeUndo({
-              vmId: ctx.params.vmId,
-              oomKills: deps.wake.readOomKills(ctx.params.impId) ?? 0,
-            });
+    steps: { ...wakeSteps, waitForGuest },
+  });
 
-            await launchVm(ctx.operationId, ctx.params);
-
-            return {};
-          }),
-        resolve: async (ctx) => {
-          const handle = buildFirecrackerHandle(ctx.params.vmId);
-
-          const isUnfinished = await stopUnfinishedLaunch(handle);
-
-          if (isUnfinished) {
-            return 'rerun' as const;
-          }
-
-          const phase = await deps.steps.inspect(handle);
-
-          return match(phase)
-            .with('gone', () => 'rerun' as const)
-            .with('launched', 'loaded', 'paused', 'running', () => 'succeeded' as const)
-            .with('unresponsive', async () => {
-              await stopGroup(handle, null);
-
-              return 'rerun' as const;
-            })
-            .exhaustive();
-        },
-        undo: async (ctx) => {
-          const handle = buildFirecrackerHandle(ctx.params.vmId);
-          const wasLaunched = deps.findGroup(handle) !== null;
-
-          await stopGroup(handle, ctx.operationId);
-
-          // the load lifted the limit, and a guest that stays asleep has none to give back
-          if (wasLaunched) {
-            await applyLimit(ctx.operationId, ctx.params);
-          }
-        },
-      },
-      loadMemory: {
-        onRestart: 'unknown',
-        run: (ctx) =>
-          keepFailure(ctx.operationId, async () => {
-            const params = ctx.params;
-            const handle = buildFirecrackerHandle(params.vmId);
-
-            // A rerun may find the VM gone, which a launch under the same ID replaces, or a relaunch
-            // that a kill cut before its page handler started. A kill before this step wrote its
-            // record leaves no sign of a rerun, so the VM decides.
-            const isUnfinished = await stopUnfinishedLaunch(handle);
-            const phase = await deps.steps.inspect(handle);
-
-            if (isUnfinished || phase === 'gone') {
-              await launchVm(ctx.operationId, params);
-            }
-
-            // before the load, so a kill that the load causes shows against this count
-            await ctx.writeUndo({ oomKills: deps.wake.readOomKills(params.impId) ?? 0 });
-
-            // A guest in a namespace has its NIC on the namespace's tap, and an imp that woke from
-            // a host tap before has the host tap's name in its snapshot.
-            const lease = await readStepLease(deps.readLease, params);
-
-            const nic = pickGuestNic(lease);
-            const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
-            const memory = requireMemory(params);
-
-            const plan = {
-              vmstate: memory.vmstate,
-              memFile: memory.memFile,
-              ...tapPlan,
-              ...(params.hugePages !== null && { hugePages: params.hugePages }),
-            };
-
-            await runStep(params, () => deps.steps.loadMemory(handle, plan));
-
-            return {};
-          }),
-        resolve: async (ctx) => {
-          const handle = buildFirecrackerHandle(ctx.params.vmId);
-
-          const isUnfinished = await stopUnfinishedLaunch(handle);
-
-          if (isUnfinished) {
-            return 'rerun' as const;
-          }
-
-          const phase = await deps.steps.inspect(handle);
-
-          return match(phase)
-            .with('gone', 'launched', () => 'rerun' as const)
-            .with('loaded', 'paused', 'running', () => 'succeeded' as const)
-            .with('unresponsive', async () => {
-              await stopGroup(handle, null);
-
-              return 'rerun' as const;
-            })
-            .exhaustive();
-        },
-      },
-      resume: {
-        onRestart: 'unknown',
-
-        // A guest may run from here on and write the disk, so the memory loses its `sleep` tag in
-        // the transaction that records the start, after a read that finds the lease still held.
-        // The wake's hold keeps the files as the guest's base until the next sleep commits.
-        start: (ctx) =>
-          keepFailure(ctx.operationId, async () => {
-            const memory = requireMemory(ctx.params);
-
-            await readStepLease(deps.readLease, ctx.params);
-
-            return async (trx: ImpTransaction) => {
-              await removeHold(trx, memory.artifactId, {
-                tag: buildSleepTag(ctx.params.impId),
-              });
-            };
-          }),
-        run: (ctx) =>
-          keepFailure(ctx.operationId, async () => {
-            const params = ctx.params;
-
-            // A restart cut this wake, so admission must not sleep other imps to make room for it: it
-            // keeps the room it holds, or the wake fails and the imp boots cold next.
-            if (!admitted.delete(params.impId)) {
-              await deps.wake.admitImp(params.impId, {
-                hugePages: params.hugePages,
-                maySleepImps: false,
-              });
-            }
-
-            // A restart after the start recorded skips start, so the run checks the lease again.
-            await readStepLease(deps.readLease, params);
-            await runStep(params, () => deps.steps.resume(buildFirecrackerHandle(params.vmId)));
-            await applyLimit(ctx.operationId, params);
-
-            readTimer(ctx.operationId).setMark('load');
-
-            return {};
-          }),
-        resolve: async (ctx) => {
-          const phase = await deps.steps.inspect(buildFirecrackerHandle(ctx.params.vmId));
-
-          return match(phase)
-            .with('loaded', 'paused', () => 'rerun' as const)
-            .with('running', async () => {
-              // the restart cut the wake before it gave the limit back
-              await applyLimit(ctx.operationId, ctx.params);
-
-              return 'succeeded' as const;
-            })
-            .with('gone', 'launched', 'unresponsive', () => 'fail' as const)
-            .exhaustive();
-        },
-      },
-      waitForGuest: {
-        onRestart: 'rerun',
-        run: (ctx) =>
-          keepFailure(ctx.operationId, async (): Promise<StepOutput<ImpTransaction>> => {
-            const params = ctx.params;
-            const timer = readTimer(ctx.operationId);
-
-            const guest = await runStep(params, () =>
-              deps.steps.waitForGuest(buildFirecrackerHandle(params.vmId), {
-                kind: 'wake',
-                hasPageHandler: params.hugePages === '2M',
-              }),
-            );
-
-            timer.addMarks(guest.timings);
-
-            // The memory reopens the drive the VM booted from, so its agent answers with the version it
-            // had then, and any other version is another guest.
-            if (
-              params.expectedAgentVersion !== null &&
-              guest.agentVersion !== params.expectedAgentVersion
-            ) {
-              throw new WrongGuestError(
-                `the agent answered as ${guest.agentVersion}, not ${params.expectedAgentVersion}`,
-              );
-            }
-
-            if (guest.pageHandler !== undefined) {
-              pageHandlers.set(ctx.operationId, guest.pageHandler);
-            }
-
-            const marks = { ...timer.marks };
-
-            return {
-              result: {
-                firecrackerVersion: guest.firecrackerVersion,
-                agentVersion: guest.agentVersion,
-                bootId: guest.bootId ?? null,
-              },
-              write: async (trx) => {
-                const changed = await writeImpStateChange(trx, {
-                  id: params.impId,
-                  at: deps.now(),
-                  change: {
-                    reason: 'woke',
-                    detail: { durationMs: sumMarks(marks), steps: marks },
-                    state: 'running',
-                    vmId: params.vmId,
-                    error: null,
-                    sleptAt: null,
-                    firecrackerVersion: guest.firecrackerVersion,
-                  },
-                  expected: { state: 'sleeping', vmId: null },
-                });
-
-                if (changed === null) {
-                  throw new Error(`imp ${params.impId} changed while its wake ran`);
-                }
-              },
-            };
-          }),
-      },
-    },
+  const claimDefinition = defineOperation<WakeParams, ImpTransaction>({
+    kind: CLAIM_WAKE_KIND,
+    parseParams: (value) => WakeParamsSchema.parse(value),
+    steps: { ...wakeSteps, waitForGuest, claimGuest },
   });
 
   return {
     definition,
+    claimDefinition,
     readRun: (operationId) => ({
       timings: { ...timers.get(operationId)?.marks },
       pageHandler: pageHandlers.get(operationId),

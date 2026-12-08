@@ -230,6 +230,9 @@ export async function startTestImpd(
 
   const netnsPresent = new Set<string>();
 
+  // the table that each namespace holds now, as the last build or ruleset write left it
+  const netnsRulesets = new Map<string, 'open' | 'claiming'>();
+
   const logs: string[] = [];
   const filesystemGrows: string[] = [];
 
@@ -454,9 +457,12 @@ export async function startTestImpd(
       },
       netns: {
         setupNamespace: (plan) => {
+          const rules = plan.isOpen ? 'open' : 'claiming';
+
           netnsBuilt.push(plan.netns);
           netnsPlans.push(plan);
           netnsPresent.add(plan.netns);
+          netnsRulesets.set(plan.netns, rules);
 
           return Promise.resolve();
         },
@@ -472,7 +478,13 @@ export async function startTestImpd(
 
           return Promise.resolve();
         },
-        writeRuleset: () => Promise.resolve(),
+        writeRuleset: (plan) => {
+          const rules = plan.isOpen ? 'open' : 'claiming';
+
+          netnsRulesets.set(plan.netns, rules);
+
+          return Promise.resolve();
+        },
         probeNamespace: (plan) => Promise.resolve(netnsPresent.has(plan.netns)),
       },
       broker: {
@@ -654,6 +666,7 @@ export async function startTestImpd(
     netnsBuilt,
     netnsPlans,
     netnsPresent,
+    netnsRulesets,
     netnsRemoved,
     logs,
     rpcFailures,
@@ -704,6 +717,9 @@ export async function startTestImpd(
     },
     get memory() {
       return current.impd.governed.memory;
+    },
+    get vms() {
+      return current.impd.governed.vms;
     },
     get artifacts() {
       return current.impd.governed.artifacts;

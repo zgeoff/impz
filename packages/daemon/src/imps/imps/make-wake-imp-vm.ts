@@ -131,6 +131,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         onUnusableMemory: 'boot',
         bootFresh,
         expectedAgentVersion: meta?.agentVersion,
+        claim: null,
         admit: async () => {
           invariant(meta !== null, 'a wake with no memory admits nothing');
 

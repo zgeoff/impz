@@ -2089,3 +2089,65 @@ test("#attachments keeps the tap of the imp's boot for a load that names none, b
 
   expect(ctx.fake.attachments.get('v_woken')).toStrictEqual({ netns: null, tap: 'imp1' });
 });
+
+test('#reidentifyGuest answers a new boot ID for a claim ID, the same one for a repeat, and a pinged boot ID that matches', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.22.0';
+
+  const identity = { hostname: 'forked', machineId: 'ab'.repeat(16), isHostKeyReset: false };
+
+  const seed = new Uint8Array(64);
+
+  const first = await ctx.runner.reidentifyGuest(ctx.paths, {
+    ...identity,
+    claimId: 'claim-1',
+    seed,
+  });
+
+  const repeat = await ctx.runner.reidentifyGuest(ctx.paths, {
+    ...identity,
+    claimId: 'claim-1',
+    seed,
+  });
+
+  const next = await ctx.runner.reidentifyGuest(ctx.paths, {
+    ...identity,
+    claimId: 'claim-2',
+    seed,
+  });
+
+  expect({ first, repeat, next, runs: ctx.fake.identityRuns }).toStrictEqual({
+    first: {
+      answeredBootId: '00000000-0000-4000-9000-000000000001',
+      pingedBootId: '00000000-0000-4000-9000-000000000001',
+    },
+    repeat: {
+      answeredBootId: '00000000-0000-4000-9000-000000000001',
+      pingedBootId: '00000000-0000-4000-9000-000000000001',
+    },
+    next: {
+      answeredBootId: '00000000-0000-4000-9000-000000000002',
+      pingedBootId: '00000000-0000-4000-9000-000000000002',
+    },
+    runs: ['claim-1', 'claim-2'],
+  });
+});
+
+test('#reidentifyGuest fails as an outdated agent for an agent of 0.21.0, and records no request', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.21.0';
+
+  const sending = ctx.runner.reidentifyGuest(ctx.paths, {
+    claimId: 'claim-1',
+    hostname: 'forked',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: false,
+    seed: new Uint8Array(64),
+  });
+
+  await expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+
+  expect(ctx.fake.reidentifies).toStrictEqual([]);
+});
