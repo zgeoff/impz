@@ -223,15 +223,20 @@ export function createImpdImps(
     return wakeHolder.dependencies;
   };
 
-  // a claim wake opens its lease through the guest network, which the imp service builds
-  const networkHolder: { openLease: GuestNetwork['openLease'] | null } = { openLease: null };
+  // a claim wake opens and closes its lease through the guest network, which the imp service builds
+  const networkHolder: { network: Pick<GuestNetwork, 'openLease' | 'closeLease'> | null } = {
+    network: null,
+  };
+
+  const requireNetwork = (): Pick<GuestNetwork, 'openLease' | 'closeLease'> => {
+    invariant(networkHolder.network, 'a claim ran before the imp service was built');
+
+    return networkHolder.network;
+  };
 
   const vms = createVmRuntime({
-    openLease: (lease) => {
-      invariant(networkHolder.openLease, 'a claim ran before the imp service was built');
-
-      return networkHolder.openLease(lease);
-    },
+    openLease: (lease) => requireNetwork().openLease(lease),
+    closeLease: (lease) => requireNetwork().closeLease(lease),
     wake: {
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
@@ -321,7 +326,7 @@ export function createImpdImps(
   const imps = createImpService(serviceDeps, createImpWatchdog);
 
   wakeHolder.dependencies = imps.wakeDependencies;
-  networkHolder.openLease = imps.guestNetwork.openLease;
+  networkHolder.network = imps.guestNetwork;
 
   const isBusy = (id: string) => imps.isImpBusy(id) || imps.tracker.count(id) > 0;
 

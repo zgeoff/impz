@@ -10,7 +10,6 @@ import {
   FRAME_TYPES,
   OKSchema,
   PingSchema,
-  ReidentifiedSchema,
   SessionInfoSchema,
   decodeJsonPayload,
   encodeFrame,
@@ -20,6 +19,7 @@ import {
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
+import { startStubReidentifyAgent } from '../../test-utils/vm/start-stub-reidentify-agent';
 import { openAgentConnection } from './agent-connection';
 import {
   readFrameWithin,
@@ -439,10 +439,8 @@ test('#sendSessionKill rejects with AGENT_OUTDATED for an agent from before sess
 test('#sendReidentify sends the identity and returns the boot ID of the answer', async () => {
   const ctx = setupTest();
 
-  const agent = await startStubAgent(ctx.vsockPath, (socket) => {
-    socket.end(
-      encodeMessageFrame(FRAME_TYPES.response, ReidentifiedSchema, { bootId: 'boot-new' }),
-    );
+  const agent = await startStubReidentifyAgent(ctx.vsockPath, {
+    knowsReidentify: true,
   });
 
   const bootId = await sendReidentify(dialStubAgent(ctx.vsockPath), {
@@ -458,7 +456,7 @@ test('#sendReidentify sends the identity and returns the boot ID of the answer',
   invariant(request);
 
   expect([bootId, decodeJsonPayload(request)]).toStrictEqual([
-    'boot-new',
+    'boot-1',
     {
       op: 'reidentify',
       reidentify: {
@@ -475,13 +473,7 @@ test('#sendReidentify sends the identity and returns the boot ID of the answer',
 test('#sendReidentify says the agent is outdated when it answers UNKNOWN_OP', async () => {
   const ctx = setupTest();
 
-  await startStubAgent(ctx.vsockPath, (socket) => {
-    socket.end(
-      encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-        error: { code: 'UNKNOWN_OP', message: 'unknown op reidentify' },
-      }),
-    );
-  });
+  await startStubReidentifyAgent(ctx.vsockPath, { knowsReidentify: false });
 
   const sending = sendReidentify(dialStubAgent(ctx.vsockPath), {
     claimId: 'claim-1',

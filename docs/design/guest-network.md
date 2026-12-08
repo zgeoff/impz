@@ -45,6 +45,7 @@ interface GuestNetwork {
   readonly ensureSlots: () => Promise<void>; // at impd start: rebuilds every lease's missing namespace
   readonly releaseSlot: (lease: SlotLease) => Promise<void>; // idempotent; resumes after a restart
   readonly openLease: (lease: SlotLease) => Promise<void>; // 'claiming' → 'open'
+  readonly closeLease: (lease: SlotLease) => Promise<void>; // 'open' → 'claiming', for a failed claim
   readonly findLease: (
     by: { slot: number } | { outsideIp: string } | { leaseId: string },
   ) => SlotLease | null; // 'open' only
@@ -170,7 +171,12 @@ carries it in the imp's row.
   refuses a `claiming` claim for it, and for a netns claim that carries no namespaces.
 - `openLease` holds the slot's lock. It loads the open ruleset before it writes the `open` row, so a
   stop between the two leaves a `claiming` row that a second call opens. It returns on an `open`
-  lease, and it throws when the lease is gone or `retiring`.
+  lease, and it throws when the lease is gone or `retiring`. A failed row write loads the closed
+  ruleset again.
+- `closeLease` holds the slot's lock and undoes an opening: it writes the `claiming` row first and
+  loads the closed ruleset second, so a stop between the two leaves a `claiming` row that the start
+  loads the closed table for. A claim wake whose commit fails after it opened the lease calls it in
+  its undo. It returns for a lease that is gone or `retiring`.
 - Every setup and restore of an existing netns lease, impd's start included, loads the ruleset that
   the lease's state asks for, so a namespace that drifted does not keep another state's rules.
 - `pickSetupAction` refuses a claim whose state differs from the lease it finds for the slot, and

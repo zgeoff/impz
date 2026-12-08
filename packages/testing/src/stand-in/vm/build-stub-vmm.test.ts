@@ -2150,3 +2150,69 @@ test('#reidentifyGuest fails as an outdated agent for an agent of 0.21.0, and re
   expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
   expect(ctx.fake.reidentifies).toStrictEqual([]);
 });
+
+test('#reidentifyGuest answers the boot ID it had when the agent keeps it', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.22.0';
+
+  ctx.fake.setReidentifyKeepsBootId(true);
+
+  const booted = await ctx.runner.startVm({
+    arch: 'x86_64',
+    firecrackerBin: '/usr/bin/firecracker',
+    kernelPath: '/images/vmlinux',
+    systemDrivePath: '/images/system.ext4',
+    paths: ctx.paths,
+    address: deriveSlotAddress(1, {
+      subnet: parseSubnet('10.100.0.0/16'),
+      portBase: 20_000,
+    }),
+    impId: 'imp-1',
+    hostname: 'alpha',
+    vcpus: 1,
+    memoryMib: 512,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    cgroup: null,
+    isIdentityReset: false,
+    link: buildMockGuestLink(),
+    jail: null,
+  });
+
+  const answered = await ctx.runner.reidentifyGuest(ctx.paths, {
+    claimId: 'claim-1',
+    hostname: 'forked',
+    machineId: 'ab'.repeat(16),
+    isHostKeyReset: false,
+    seed: new Uint8Array(64),
+  });
+
+  expect(answered).toStrictEqual({
+    answeredBootId: buildStubBootId(booted.pid),
+    pingedBootId: buildStubBootId(booted.pid),
+  });
+});
+
+test('#reidentifyGuest fails as an outdated agent for an agent of 0.22.0 that refuses it', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.22.0';
+
+  ctx.fake.setReidentifyRefused(true);
+
+  const [sent] = await Promise.allSettled([
+    ctx.runner.reidentifyGuest(ctx.paths, {
+      claimId: 'claim-1',
+      hostname: 'forked',
+      machineId: 'ab'.repeat(16),
+      isHostKeyReset: false,
+      seed: new Uint8Array(64),
+    }),
+  ]);
+
+  expect({ sent, reidentifies: ctx.fake.reidentifies }).toMatchObject({
+    sent: { status: 'rejected', reason: { code: 'AGENT_OUTDATED' } },
+    reidentifies: [],
+  });
+});

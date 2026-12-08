@@ -79,6 +79,7 @@ function setupTest(
     groups,
     firecrackerBin: 'firecracker',
     openLease: () => Promise.reject(new Error('this wake opens no lease')),
+    closeLease: () => Promise.reject(new Error('this wake closes no lease')),
     readOperation: () => Promise.resolve(null),
     readLease: (by) => {
       // a read by slot finds the held lease, and a read by ID finds it only under that ID

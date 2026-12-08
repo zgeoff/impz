@@ -29,6 +29,22 @@ test.each([
     },
   },
   {
+    name: 'an answer with no boot ID that the ping repeats',
+    facts: { seenBootId: 'boot-a', answeredBootId: '', pingedBootId: '' },
+    expected: {
+      kind: 'wrong-guest',
+      detail: 'the agent answered the new identity with no boot ID',
+    },
+  },
+  {
+    name: 'an answer with no boot ID from a guest that reported none before',
+    facts: { seenBootId: null, answeredBootId: '', pingedBootId: '' },
+    expected: {
+      kind: 'wrong-guest',
+      detail: 'the agent answered the new identity with no boot ID',
+    },
+  },
+  {
     name: 'a ping with no boot ID',
     facts: { seenBootId: 'boot-a', answeredBootId: 'boot-b', pingedBootId: undefined },
     expected: {

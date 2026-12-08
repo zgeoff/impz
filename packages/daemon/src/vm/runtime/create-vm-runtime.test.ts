@@ -238,6 +238,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         operations: options.operations ?? testOperations,
         wake: buildStubWakeDependencies(options.wake),
         openLease: () => Promise.reject(new Error('this runtime opens no lease')),
+        closeLease: () => Promise.reject(new Error('this runtime closes no lease')),
         readLease: (by) =>
           leaseRead.failure === null
             ? Promise.resolve(

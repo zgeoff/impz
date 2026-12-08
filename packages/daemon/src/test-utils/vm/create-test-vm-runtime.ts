@@ -22,6 +22,7 @@ interface TestVmRuntimeOptions {
   readonly readLegacyPids?: VmRuntimeDeps['readLegacyPids'];
   readonly readLease?: VmRuntimeDeps['readLease'];
   readonly openLease?: VmRuntimeDeps['openLease'];
+  readonly closeLease?: VmRuntimeDeps['closeLease'];
   readonly wake?: VmRuntimeDeps['wake'];
   readonly storage?: VmRuntimeDeps['storage'];
   readonly artifacts?: VmRuntimeDeps['artifacts'];
@@ -47,6 +48,8 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
       options.readLease ?? (() => Promise.reject(new Error('this runtime reads no lease'))),
     openLease:
       options.openLease ?? (() => Promise.reject(new Error('this runtime opens no lease'))),
+    closeLease:
+      options.closeLease ?? (() => Promise.reject(new Error('this runtime closes no lease'))),
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
     readLegacyPids: options.readLegacyPids ?? (() => Promise.resolve(new Map())),
     operations: createTestVmOperations(),

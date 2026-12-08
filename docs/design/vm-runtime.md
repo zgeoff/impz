@@ -280,9 +280,12 @@ the source's broker state fails in the fork because its lease differs.
   vsock. A wake with a `claim` runs as the operation `vm.claim-wake`, and a wake with none runs as
   `vm.wake`. `claimGuest` sends the agent's `Reidentify` and pings, and the operation checks that
   the boot ID changed from the one `waitForGuest` saw. It then opens the lease, and only then
-  commits the imp row to running. An agent that predates `Reidentify`, or a boot ID that did not
-  change, ends the wake as `wrong-guest` with the lease still `claiming`. Broker credentials in the
-  guest's memory name the source lease, so they fail.
+  commits the imp row to running, and records the new boot ID in the same transaction. An agent that
+  predates `Reidentify` or answers it with an unknown op, an answer with no boot ID, or a boot ID
+  that did not change, ends the wake as `wrong-guest` with the lease still `claiming`. A claim that
+  fails after it opened the lease shuts it again in its undo, and a lease that a release took
+  mid-claim is a lost lease, which keeps the memory and boots nothing fresh. Broker credentials in
+  the guest's memory name the source lease, so they fail.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on

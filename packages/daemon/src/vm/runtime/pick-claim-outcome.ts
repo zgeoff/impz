@@ -11,10 +11,14 @@ export type ClaimOutcome =
   | { readonly kind: 'claimed'; readonly bootId: string }
   | { readonly kind: 'wrong-guest'; readonly detail: string };
 
-// What a reidentify answer and the ping after it make of a claim. A guest that kept its boot ID
-// took no new identity, and one that pings with another boot ID than it answered is not the guest
-// that answered.
+// What a reidentify answer and the ping after it make of a claim. An answer with no boot ID names
+// no guest, a guest that kept its boot ID took no new identity, and one that pings with another
+// boot ID than it answered is not the guest that answered.
 export function pickClaimOutcome(facts: Readonly<ClaimFacts>): ClaimOutcome {
+  if (facts.answeredBootId === '') {
+    return { kind: 'wrong-guest', detail: 'the agent answered the new identity with no boot ID' };
+  }
+
   if (facts.seenBootId !== null && facts.answeredBootId === facts.seenBootId) {
     return {
       kind: 'wrong-guest',

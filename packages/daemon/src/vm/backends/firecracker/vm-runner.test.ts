@@ -3,17 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { create } from '@bufbuild/protobuf';
-import {
-  FRAME_TYPES,
-  PingSchema,
-  ReidentifiedSchema,
-  decodeJsonPayload,
-  encodeMessageFrame,
-} from '@impz/agent-protocol';
+import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
@@ -28,6 +21,7 @@ import {
 } from '../../../test-utils/vm/start-stub-firecracker';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
+import { startStubReidentifyAgent } from '../../../test-utils/vm/start-stub-reidentify-agent';
 import { sendPing } from '../../agent-client/send-agent-request';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { createGroupIndex } from './create-group-index';
@@ -109,19 +103,8 @@ test('#reidentifyGuest sends the identity and pings, and returns the boot ID of 
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
-  const agent = await startStubAgent(paths.vsockSocket, (socket, request) => {
-    const op = decodeJsonPayload(request);
-    const isReidentify = isRecord(op) && op['op'] === 'reidentify';
-
-    const answer = isReidentify
-      ? encodeMessageFrame(FRAME_TYPES.response, ReidentifiedSchema, { bootId: 'boot-new' })
-      : encodeMessageFrame(FRAME_TYPES.response, PingSchema, {
-          ok: true,
-          version: '0.22.0',
-          bootId: 'boot-new',
-        });
-
-    socket.end(answer);
+  const agent = await startStubReidentifyAgent(paths.vsockSocket, {
+    knowsReidentify: true,
   });
 
   const reidentified = await createVmRunner(buildStubJails().jails, {
@@ -134,9 +117,9 @@ test('#reidentifyGuest sends the identity and pings, and returns the boot ID of 
     seed: new Uint8Array(64),
   });
 
-  expect([reidentified, agent.received.length]).toStrictEqual([
-    { answeredBootId: 'boot-new', pingedBootId: 'boot-new' },
-    2,
+  expect([reidentified, agent.claims]).toStrictEqual([
+    { answeredBootId: 'boot-1', pingedBootId: 'boot-1' },
+    ['claim-1'],
   ]);
 });
 

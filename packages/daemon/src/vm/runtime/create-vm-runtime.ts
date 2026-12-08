@@ -73,6 +73,9 @@ export interface VmRuntimeDeps {
   // opens the `claiming` lease of a claim wake, once its guest has the new identity
   readonly openLease: (lease: SlotLease) => Promise<void>;
 
+  // shuts the lease again when a claim wake that opened it fails
+  readonly closeLease: (lease: SlotLease) => Promise<void>;
+
   // what the rows of the imps table add to a group record: the name that logs show in place of the
   // ID, and the jail uid of a VM that an older impd started, whose record names neither
   readonly readImpRows: () => Promise<ReadonlyMap<string, ImpRow>>;
@@ -177,10 +180,10 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     setupCgroup: takeCgroup,
     readLease: deps.readLease,
     openLease: deps.openLease,
+    closeLease: deps.closeLease,
     readOperation: deps.operations.readOperation,
-    applyCgroupLimit: (placement) => {
-      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit();
-    },
+    applyCgroupLimit: (placement) =>
+      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit(),
     findJail,
   });
 

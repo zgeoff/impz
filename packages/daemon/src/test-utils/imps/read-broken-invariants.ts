@@ -146,17 +146,17 @@ export async function readBrokenInvariants(
     }
   }
 
-  // a lease opens only for a claim that is still open or that finished
+  // a lease opens only for a claim that finished: one that is queued, running, undoing, failed or
+  // cancelled has no answer that the host took
   const claims = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
 
   for (const claim of claims) {
     const params = WakeParamsSchema.parse(claim.params);
     const lease = leases.find((held) => held.leaseId === params.leaseId);
-    const isGivenUp = claim.state === 'failed' || claim.state === 'cancelled';
 
-    if (lease?.state === 'open' && isGivenUp) {
+    if (lease?.state === 'open' && claim.state !== 'succeeded') {
       broken.push(
-        `imp ${params.impId}: lease ${lease.leaseId} is open, and the claim wake that wanted it ${claim.state}`,
+        `imp ${params.impId}: lease ${lease.leaseId} is open, and the claim wake that wanted it is ${claim.state}`,
       );
     }
   }

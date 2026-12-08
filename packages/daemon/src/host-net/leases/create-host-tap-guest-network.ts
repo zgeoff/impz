@@ -272,7 +272,8 @@ export function createHostTapGuestNetwork(
     },
 
     // Loads the open table first and writes the row second: a stop between the two leaves a
-    // claiming row, and the call again opens it.
+    // claiming row, and the call again opens it. A row write that fails loads the closed table
+    // again, so the failure leaves no open table behind a claiming row.
     openLease: (lease) =>
       slotLocks.runExclusive(String(lease.slot), async () => {
         const current = await readSlotLease(deps.db, { leaseId: lease.leaseId });
@@ -290,7 +291,13 @@ export function createHostTapGuestNetwork(
         if (current.state === 'claiming') {
           await driver.open(opened);
 
-          const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'open');
+          const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'open').catch(
+            async (error: unknown) => {
+              await driver.open(current);
+
+              throw error;
+            },
+          );
 
           if (!isHeld) {
             throw new Error(`the lease of slot ${String(lease.slot)} is gone`);
@@ -298,6 +305,27 @@ export function createHostTapGuestNetwork(
         }
 
         openLeases.set(opened.leaseId, opened);
+      }),
+
+    // Writes the row first and loads the closed table second: a stop between the two leaves a
+    // claiming row behind an open table, which the start loads the closed table for.
+    closeLease: (lease) =>
+      slotLocks.runExclusive(String(lease.slot), async () => {
+        const current = await readSlotLease(deps.db, {
+          leaseId: lease.leaseId,
+        });
+
+        if (current === null || current.state === 'retiring') {
+          return;
+        }
+
+        openLeases.delete(current.leaseId);
+
+        if (current.state === 'open') {
+          await writeLeaseState(deps.db, lease.leaseId, 'claiming');
+        }
+
+        await driver.open({ ...current, state: 'claiming' });
       }),
 
     findLease: (by) => {

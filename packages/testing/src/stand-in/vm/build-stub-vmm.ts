@@ -182,12 +182,18 @@ export function buildStubVmm() {
 
   const lastClaims = new Map<string, { claimId: string; bootId: string }>();
 
-  const identity = { keepsBootId: false, nextBootNumber: 0 };
+  const identity = { keepsBootId: false, isRefused: false, nextBootNumber: 0 };
   const stops: { pid: number; graceful: boolean }[] = [];
   const grows: { disk: string; diskBytes: number }[] = [];
   const boots: { hostname: string; isIdentityReset: boolean }[] = [];
   const templateBuilds: { vcpus: number; memoryMib: number }[] = [];
-  const restores: { hostname: string; isIdentityReset: boolean; memFile: string }[] = [];
+
+  const restores: {
+    hostname: string;
+    isIdentityReset: boolean;
+    memFile: string;
+  }[] = [];
+
   const sweeps: string[] = [];
 
   const orphanJails = new Set<string>();
@@ -632,7 +638,7 @@ export function buildStubVmm() {
         ),
       reidentifyGuest: (paths, request) =>
         runCall('reidentifyGuest', () => {
-          if (!hasFeature(agent.version, 'reidentify')) {
+          if (identity.isRefused || !hasFeature(agent.version, 'reidentify')) {
             // an agent before 0.22.0 answers UNKNOWN_OP, and the request layer says it is outdated
             throw buildAgentOutdatedError('reidentify');
           }
@@ -1146,6 +1152,11 @@ export function buildStubVmm() {
       identity.keepsBootId = keepsBootId;
     },
 
+    // an agent whose version passes the check and that still answers a reidentify with UNKNOWN_OP
+    setReidentifyRefused: (isRefused: boolean) => {
+      identity.isRefused = isRefused;
+    },
+
     setGuestBootId: (hasBootId: boolean) => {
       guest.hasBootId = hasBootId;
     },
@@ -1177,7 +1188,10 @@ export function buildStubVmm() {
         readonly vmId?: string;
 
         // what that VM's NIC attached to; it needs the VM ID
-        readonly attachment?: { readonly netns: string | null; readonly tap: string | null };
+        readonly attachment?: {
+          readonly netns: string | null;
+          readonly tap: string | null;
+        };
       } | null = null,
     ): number => {
       const pid = startPid();

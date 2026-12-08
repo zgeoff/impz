@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { parsePrefix64 } from '../net/derive-guest-ip6';
@@ -27,6 +26,13 @@ async function setupTest() {
   const ruleSetups: string[] = [];
   const builtStates: string[] = [];
   const failBuilds = { count: 0 };
+
+  // the stop that arms: the next ruleset write is the last thing a dead impd did
+  const rulesetStop = {
+    isArmed: false,
+    reached: Promise.withResolvers<void>(),
+  };
+
   let leaseCount = 0;
 
   const taps: TapDevices = {
@@ -69,12 +75,18 @@ async function setupTest() {
       return Promise.resolve();
     },
     probeNamespace: (request) => Promise.resolve(present.has(request.netns)),
-    writeRuleset: (request) => {
+    writeRuleset: async (request) => {
       const rules = request.isOpen ? 'open' : 'claiming';
 
       events.push(`ruleset ${request.netns} ${rules}`);
 
-      return Promise.resolve();
+      if (rulesetStop.isArmed) {
+        rulesetStop.isArmed = false;
+
+        rulesetStop.reached.resolve();
+
+        await new Promise<never>(() => {});
+      }
     },
   };
 
@@ -102,20 +114,17 @@ async function setupTest() {
     ruleSetups,
     builtStates,
     failBuilds,
+    stopAfterNextRuleset: () => {
+      rulesetStop.isArmed = true;
+
+      return rulesetStop.reached.promise;
+    },
     network: createNetnsGuestNetwork({
       ...shared,
       devices,
       instance: 'dev1',
       ports: { broker: 7000, resolver: 7053, hostTcp: [] },
     }),
-    startNetworkOn: (db: ImpDatabase) =>
-      createNetnsGuestNetwork({
-        ...shared,
-        db,
-        devices,
-        instance: 'dev1',
-        ports: { broker: 7000, resolver: 7053, hostTcp: [] },
-      }),
     startNetwork: () =>
       createNetnsGuestNetwork({
         ...shared,
@@ -493,28 +502,11 @@ test('#openLease loads the open ruleset before it writes the row, so a stop betw
 
   ctx.events.length = 0;
 
-  // a database whose row write is the stop that comes after the ruleset
-  const stopped = new Proxy(ctx.db, {
-    get: (target, property) => {
-      if (property === 'updateTable') {
-        return () => {
-          throw new Error('impd stopped');
-        };
-      }
+  const stopped = ctx.stopAfterNextRuleset();
 
-      const value: unknown = Reflect.get(target, property, target);
+  Promise.allSettled([ctx.network.openLease(lease)]);
 
-      if (typeof value !== 'function') {
-        return value;
-      }
-
-      const bound: unknown = Function.prototype.bind.call(value, target);
-
-      return bound;
-    },
-  });
-
-  expect(ctx.startNetworkOn(stopped).openLease(lease)).rejects.toThrow('impd stopped');
+  await stopped;
 
   const [stoppedRow] = await listSlotLeases(ctx.db);
 
@@ -527,6 +519,105 @@ test('#openLease loads the open ruleset before it writes the row, so a stop betw
     'open',
     ['ruleset imp-dev1-7 open', 'ruleset imp-dev1-7 open'],
   ]);
+});
+
+test('#openLease loads the closed ruleset again when the write of the row fails, and leaves the row claiming', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  ctx.db.sqlite.run(
+    `CREATE TRIGGER refuse_open BEFORE UPDATE ON slot_leases
+     WHEN NEW.state = 'open' BEGIN SELECT RAISE(ABORT, 'the row write failed'); END`,
+  );
+
+  ctx.events.length = 0;
+
+  const [opened] = await Promise.allSettled([ctx.network.openLease(lease)]);
+  const [row] = await listSlotLeases(ctx.db);
+
+  expect({
+    opened,
+    row: row?.state,
+    events: ctx.events,
+    found: ctx.network.findLease({ slot: 7 }),
+  }).toMatchObject({
+    opened: {
+      status: 'rejected',
+      reason: { message: expect.stringContaining('row write') },
+    },
+    row: 'claiming',
+    events: ['ruleset imp-dev1-7 open', 'ruleset imp-dev1-7 claiming'],
+    found: null,
+  });
+});
+
+test('#closeLease shuts an open lease: its row is claiming, its ruleset closed, and findLease returns nothing', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  await ctx.network.openLease(lease);
+
+  ctx.events.length = 0;
+
+  await ctx.network.closeLease(lease);
+
+  const [row] = await listSlotLeases(ctx.db);
+
+  expect([row?.state, ctx.events, ctx.network.findLease({ slot: 7 })]).toStrictEqual([
+    'claiming',
+    ['ruleset imp-dev1-7 claiming'],
+    null,
+  ]);
+});
+
+test('#closeLease loads the closed ruleset into a claiming lease whose table a failed open left open', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  ctx.events.length = 0;
+
+  await ctx.network.closeLease(lease);
+
+  const [row] = await listSlotLeases(ctx.db);
+
+  expect([row?.state, ctx.events]).toStrictEqual(['claiming', ['ruleset imp-dev1-7 claiming']]);
+});
+
+test('#closeLease does nothing for a lease that is gone', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  await ctx.network.releaseSlot(lease);
+
+  ctx.events.length = 0;
+
+  await ctx.network.closeLease(lease);
+
+  expect(ctx.events).toStrictEqual([]);
 });
 
 test('#ensureSlots loads the closed ruleset for a claiming lease and the open one for an open lease, into namespaces that stand', async () => {

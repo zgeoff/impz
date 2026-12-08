@@ -183,41 +183,48 @@ test('#readBrokenInvariants reports a running imp whose lease is still claiming'
   expect(broken).toStrictEqual(['dev (running): its lease is claiming, not open']);
 });
 
-test('#readBrokenInvariants reports an open lease whose claim wake failed', async () => {
-  const stack = new AsyncDisposableStack();
+test.each([
+  { seeded: 'queued', operationState: 'queued' },
+  { seeded: 'undoing', operationState: 'running' },
+  { seeded: 'ended', operationState: 'failed' },
+] as const)(
+  '#readBrokenInvariants reports an open lease whose claim wake is $operationState',
+  async (row) => {
+    const stack = new AsyncDisposableStack();
 
-  onTestFinished(() => stack.disposeAsync());
+    onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+    const harness = await startTestImpd(stack);
 
-  await harness.createTestImage('ubuntu');
+    await harness.createTestImage('ubuntu');
 
-  const created = await harness.imps.createImp({ name: 'dev' });
-  const lease = await harness.imps.guestNetwork.readImpLease(created.id);
+    const created = await harness.imps.createImp({ name: 'dev' });
+    const lease = await harness.imps.guestNetwork.readImpLease(created.id);
 
-  invariant(lease);
+    invariant(lease);
 
-  await seedOperation(harness.db, {
-    kind: CLAIM_WAKE_KIND,
-    params: buildMockWakeParams({
-      impId: created.id,
-      slot: lease.slot,
-      leaseId: lease.leaseId,
-      claim: {
-        claimId: 'claim-1',
-        hostname: 'dev',
-        machineId: 'a'.repeat(32),
-        isHostKeyReset: false,
-      },
-    }),
-    targetId: created.id,
-    state: 'ended',
-    nowMs: harness.now(),
-  });
+    await seedOperation(harness.db, {
+      kind: CLAIM_WAKE_KIND,
+      params: buildMockWakeParams({
+        impId: created.id,
+        slot: lease.slot,
+        leaseId: lease.leaseId,
+        claim: {
+          claimId: 'claim-1',
+          hostname: 'dev',
+          machineId: 'a'.repeat(32),
+          isHostKeyReset: false,
+        },
+      }),
+      targetId: created.id,
+      state: row.seeded,
+      nowMs: harness.now(),
+    });
 
-  const broken = await readBrokenInvariants(harness, true);
+    const broken = await readBrokenInvariants(harness, true);
 
-  expect(broken).toStrictEqual([
-    `imp ${created.id}: lease ${lease.leaseId} is open, and the claim wake that wanted it failed`,
-  ]);
-});
+    expect(broken).toStrictEqual([
+      `imp ${created.id}: lease ${lease.leaseId} is open, and the claim wake that wanted it is ${row.operationState}`,
+    ]);
+  },
+);

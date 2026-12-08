@@ -5,9 +5,10 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type * as z from 'zod';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
+import { writeUnknownBootRow } from '../../platform/db/list-cold-boots';
 import type { SlotLease } from '../../platform/db/slot-lease';
-import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { isAgentError } from '../agent-client/is-agent-error';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
@@ -26,11 +27,14 @@ import { pickClaimOutcome } from './pick-claim-outcome';
 import { pickCommittingStep } from './pick-committing-step';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
+import { requireWakeMemory } from './require-wake-memory';
+import { toWakePlacement } from './to-wake-placement';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 import { CLAIM_WAKE_KIND, SeenGuestSchema, WAKE_KIND, WakeParamsSchema } from './wake-params';
 import type { WakeParams } from './wake-params';
+import { writeWakeRunning } from './write-wake-running';
 
 export interface WakeOperationDeps {
   readonly steps: VmSteps;
@@ -51,6 +55,9 @@ export interface WakeOperationDeps {
 
   // opens the lease that the claim step found, once the guest has its new identity
   readonly openLease: (lease: SlotLease) => Promise<void>;
+
+  // shuts the lease again, for a claim that opened it and then failed
+  readonly closeLease: (lease: SlotLease) => Promise<void>;
 
   // reads the operation that a step belongs to, for what an earlier step left in its undo record
   readonly readOperation: (id: string) => Promise<Operation | null>;
@@ -115,7 +122,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       return;
     }
 
-    deps.applyCgroupLimit(toPlacement(params));
+    deps.applyCgroupLimit(toWakePlacement(params));
 
     // the new setup sized the memory limit to the guest without what it held plugged
     await deps.wake.limitGuestMemory(params.impId);
@@ -162,8 +169,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
   };
 
   const launchVm = async (operationId: string, params: WakeParams): Promise<void> => {
-    const memory = requireMemory(params);
-    const placement = toPlacement(params);
+    const memory = requireWakeMemory(params);
+    const placement = toWakePlacement(params);
 
     // before the cgroup's limit lifts, so a lost lease leaves nothing to give back
     const lease = await readStepLease(deps.readLease, params);
@@ -324,7 +331,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         const nic = pickGuestNic(lease);
         const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
-        const memory = requireMemory(params);
+        const memory = requireWakeMemory(params);
 
         const plan = {
           vmstate: memory.vmstate,
@@ -368,7 +375,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     // The wake's hold keeps the files as the guest's base until the next sleep commits.
     start: (ctx) =>
       keepFailure(ctx.operationId, async () => {
-        const memory = requireMemory(ctx.params);
+        const memory = requireWakeMemory(ctx.params);
 
         await readStepLease(deps.readLease, ctx.params);
 
@@ -414,33 +421,6 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         .with('gone', 'launched', 'unresponsive', () => 'fail' as const)
         .exhaustive();
     },
-  };
-
-  // the imp's row commits to running in the transaction that ends the step
-  const writeRunning = async (
-    trx: ImpTransaction,
-    params: WakeParams,
-    firecrackerVersion: string,
-    marks: Readonly<Record<string, number>>,
-  ): Promise<void> => {
-    const changed = await writeImpStateChange(trx, {
-      id: params.impId,
-      at: deps.now(),
-      change: {
-        reason: 'woke',
-        detail: { durationMs: sumMarks(marks), steps: marks },
-        state: 'running',
-        vmId: params.vmId,
-        error: null,
-        sleptAt: null,
-        firecrackerVersion,
-      },
-      expected: { state: 'sleeping', vmId: null },
-    });
-
-    if (changed === null) {
-      throw new Error(`imp ${params.impId} changed while its wake ran`);
-    }
   };
 
   const waitForGuest: WakeStep = {
@@ -493,7 +473,13 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             agentVersion: guest.agentVersion,
             bootId: guest.bootId ?? null,
           },
-          write: (trx) => writeRunning(trx, params, guest.firecrackerVersion, marks),
+          write: (trx) =>
+            writeWakeRunning(trx, {
+              params,
+              at: deps.now(),
+              firecrackerVersion: guest.firecrackerVersion,
+              marks,
+            }),
         };
       }),
   };
@@ -508,7 +494,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
   // Reidentifies the guest and opens its lease, then commits the row. A restart reruns it: the
   // agent answers a repeat of the claim ID with its first answer, and opening an open lease is a
-  // no-op.
+  // no-op. A claim that fails after it opened the lease shuts it again in its undo.
   const claimGuest: WakeStep = {
     onRestart: 'rerun',
     run: (ctx) =>
@@ -526,7 +512,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             ...claim,
             seed: crypto.getRandomValues(new Uint8Array(CLAIM_SEED_BYTES)),
           }),
-        );
+        ).catch(rethrowOutdatedAgentAsWrongGuest);
 
         const outcome = pickClaimOutcome({ seenBootId: seen.bootId, ...reidentified });
 
@@ -534,7 +520,15 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           throw new WrongGuestError(outcome.detail);
         }
 
-        await deps.openLease(lease);
+        // before the lease opens, so an undo shuts a lease that this step opened
+        await ctx.writeUndo({});
+
+        // a release that won after the read above is a lost lease, which leaves the memory alone
+        await deps.openLease(lease).catch(async (error: unknown) => {
+          await readStepLease(deps.readLease, params);
+
+          throw error;
+        });
 
         const timer = readTimer(ctx.operationId);
 
@@ -548,9 +542,28 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             agentVersion: seen.agentVersion,
             bootId: outcome.bootId,
           },
-          write: (trx) => writeRunning(trx, params, seen.firecrackerVersion, marks),
+          write: async (trx) => {
+            await writeWakeRunning(trx, {
+              params,
+              at: deps.now(),
+              firecrackerVersion: seen.firecrackerVersion,
+              marks,
+            });
+
+            await writeUnknownBootRow(trx, params.impId, outcome.bootId, new Date(deps.now()));
+          },
         };
       }),
+    undo: async (ctx) => {
+      const params = ctx.params;
+      const by = params.leaseId === null ? { slot: params.slot } : { leaseId: params.leaseId };
+
+      const lease = await deps.readLease(by);
+
+      if (lease?.impId === params.impId) {
+        await deps.closeLease(lease);
+      }
+    },
   };
 
   const wakeSteps = { launch, loadMemory, resume };
@@ -592,25 +605,14 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
   };
 }
 
-function toPlacement(params: WakeParams): VmPlacement {
-  return {
-    impId: params.impId,
-    slot: params.slot,
-    cpu: params.cpu,
-    memoryMib: params.memoryMib,
-    jailUid: params.jailUid,
-  };
-}
+// An agent that answers `reidentify` with an unknown op is one that cannot take a new identity,
+// which makes the memory another guest's.
+function rethrowOutdatedAgentAsWrongGuest(error: unknown): never {
+  const cause = error instanceof Error ? error.cause : undefined;
 
-// A wake that an older impd queued names no memory file, so its recovery fails it and undoes it.
-function requireMemory(params: WakeParams): NonNullable<WakeParams['memory']> {
-  if (params.memory === null) {
-    throw new Error('a wake that an earlier impd queued cannot load its memory');
+  if (isAgentError(cause, 'AGENT_OUTDATED')) {
+    throw new WrongGuestError(cause.message, { cause });
   }
 
-  return params.memory;
-}
-
-function sumMarks(marks: Readonly<Record<string, number>>): number {
-  return Object.values(marks).reduce((total, markMs) => total + markMs, 0);
+  throw error;
 }
