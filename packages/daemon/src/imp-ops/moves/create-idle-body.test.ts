@@ -11,7 +11,9 @@ function setupTest(source: ReadableStream<Uint8Array>) {
     delayMs: 60_000,
     startTimer: timers.startTimer,
     buildError: () => new Error('no byte arrived'),
-    abort: (error) => aborted.push(error),
+    abort: (error) => {
+      aborted.push(error);
+    },
   });
 
   return { timers, aborted, body };

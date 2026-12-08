@@ -55,7 +55,7 @@ async function setupTest() {
       readSetReader: () => Promise.resolve(null),
       reads: {
         readIndexText: () => Promise.resolve(undefined),
-        readBlob: () => Promise.resolve(undefined),
+        readBlob: () => Promise.resolve(null),
       },
     },
     audit: { record: () => {} },

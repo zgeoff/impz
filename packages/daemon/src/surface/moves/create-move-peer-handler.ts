@@ -481,9 +481,9 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
     const blob = SET_READ_PATHS.blobHex.test(route.hex)
       ? await deps.sets.reads.readBlob(setName, route.hex)
-      : undefined;
+      : null;
 
-    if (blob === undefined) {
+    if (blob === null) {
       throw new MoveRequestError('NOT_FOUND', 'the set holds no such blob');
     }
 

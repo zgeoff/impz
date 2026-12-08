@@ -5,9 +5,13 @@ test('it keeps a started timer waiting until the test fires it or its owner canc
   const timers = createStubStartTimer();
   const fired: string[] = [];
 
-  timers.startTimer(() => fired.push('first'), 10);
+  timers.startTimer(() => {
+    fired.push('first');
+  }, 10);
 
-  const cancelSecond = timers.startTimer(() => fired.push('second'), 20);
+  const cancelSecond = timers.startTimer(() => {
+    fired.push('second');
+  }, 20);
 
   cancelSecond();
 

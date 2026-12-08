@@ -15,7 +15,7 @@ export interface SetReads {
 
   // The blob with this sha256 (hex), when the set's index names an artifact that serves it. Reads
   // the stored digests and hashes nothing.
-  readonly readBlob: (setName: string, sha256Hex: string) => Promise<SetBlob | undefined>;
+  readonly readBlob: (setName: string, sha256Hex: string) => Promise<SetBlob | null>;
 }
 
 interface SetReadsDeps {
@@ -46,7 +46,7 @@ export function createSetReads(deps: Readonly<SetReadsDeps>): SetReads {
       const blob = served?.get(`sha256:${sha256Hex}`);
 
       if (blob === undefined) {
-        return;
+        return null;
       }
 
       const origin = blob.origin;
