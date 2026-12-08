@@ -8,6 +8,7 @@ import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import type { PeerSigner } from './peer-signer';
 import { requirePeerIssuer } from './require-peer-issuer';
+import { withSendTicketTransaction } from './with-send-ticket-transaction';
 
 // a ticket lives this long, and so does the read of the set that it names
 const SEND_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
@@ -43,9 +44,8 @@ export async function recordSendTicket(
   const issuer = await requirePeerIssuer(deps.signer, input.peerIssuer);
 
   const setName = `move/${ticket.id}`;
-  const issuedAt = deps.now();
 
-  await deps.db.transaction().execute(async (trx) => {
+  await withSendTicketTransaction(deps, async (trx, issuedAt) => {
     const imp = await readImpById(trx, input.impId);
 
     if (imp === undefined) {

@@ -4,17 +4,17 @@ import type { ImpQueries } from './open-database';
 // variables, so a backlog goes in batches of this size.
 const REMOVE_BATCH_SIZE = 500;
 
-// Removes, with their reads and outcome, the sender's tickets that expired before `expiredBeforeMs`
-// and that nothing will ask about again: `aborted`, or `moved` with its `done` finished. A `moved`
-// ticket whose `done` has not finished stays, since the sender keeps its files until it does.
+// Removes, with their reads and outcome, the sender's tickets expired before the cutoff, which each
+// batch reads once inside its transaction, that are `aborted` or `moved` with `done` finished. A
+// `moved` ticket whose `done` has not finished stays, since the sender keeps its files until then.
 export async function removeFinishedSendTickets(
   db: ImpQueries,
-  expiredBeforeMs: number,
+  readCutoffMs: () => number,
 ): Promise<number> {
   let removed = 0;
 
   for (;;) {
-    const count = await removeBatch(db, expiredBeforeMs);
+    const count = await removeBatch(db, readCutoffMs);
 
     removed += count;
 
@@ -24,8 +24,10 @@ export async function removeFinishedSendTickets(
   }
 }
 
-function removeBatch(db: ImpQueries, expiredBeforeMs: number): Promise<number> {
+function removeBatch(db: ImpQueries, readCutoffMs: () => number): Promise<number> {
   return db.transaction().execute(async (trx) => {
+    const expiredBeforeMs = readCutoffMs();
+
     const finished = await trx
       .selectFrom('move_send_tickets')
       .innerJoin('move_send_outcomes', 'move_send_outcomes.ticket_id', 'move_send_tickets.id')

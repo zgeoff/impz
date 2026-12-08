@@ -52,7 +52,7 @@ test('it removes every finished ticket of a backlog larger than the variable lim
 
   await ctx.insertAbortedTickets(250_001);
 
-  const removed = await removeFinishedSendTickets(ctx.db, 100);
+  const removed = await removeFinishedSendTickets(ctx.db, () => 100);
 
   expect({ removed, left: await ctx.countTickets() }).toStrictEqual({ removed: 250_001, left: 0 });
 });

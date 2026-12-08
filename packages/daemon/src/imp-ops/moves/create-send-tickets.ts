@@ -1,7 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import {
   listExpiredSendTickets,
   listUnfinishedSendDones,
@@ -11,7 +12,7 @@ import {
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
 import type { SendWriteBound } from '../../platform/db/types';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -25,7 +26,7 @@ import { readSendFetched } from './read-send-fetched';
 import { recordSendTicket } from './record-send-ticket';
 import type { SendTicketInput } from './record-send-ticket';
 import type { CheckedSendTicket, SendAnswer, SetReader } from './types';
-import { writeSendFetched } from './write-send-fetched';
+import { withSendTicketTransaction } from './with-send-ticket-transaction';
 import { writeSendRead } from './write-send-read';
 
 export interface SendTicketsDeps {
@@ -41,7 +42,7 @@ export interface SendCalls {
   readonly requireTicket: (request: Request) => Promise<CheckedSendTicket>;
 
   // the ticket with the phase that what the receiver read gives it, `fetched` once its reads make
-  // a whole fetch; it writes nothing, and the accept writes that phase
+  // a whole fetch; it writes nothing, and the accept checks the same before it writes
   readonly readFetched: (checked: CheckedSendTicket) => Promise<CheckedSendTicket>;
   readonly accept: (checked: CheckedSendTicket) => Promise<SendAnswer>;
   readonly abort: (checked: CheckedSendTicket) => Promise<SendAnswer>;
@@ -77,111 +78,87 @@ export interface SendTickets {
 const FINISHED_TICKET_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function createSendTickets(deps: SendTicketsDeps): SendTickets {
-  const readAnswer = async (ticketId: string): Promise<SendAnswer> => {
-    const ticket = await readSendTicket(deps.db, ticketId);
+  const abortTicket = (ticket: SendTicketRecord, bound: SendWriteBound): Promise<SendAnswer> =>
+    withSendTicketTransaction(deps, (trx, nowMs) => writeAborted(trx, nowMs, ticket.id, bound));
 
-    if (ticket === undefined) {
-      throw new MoveRequestError('NOT_FOUND', 'unknown move ticket');
-    }
+  // Writes `moved` and the phase `accepted` together, and marks the imp moved, unless an outcome is
+  // on record, which it answers as it is. It refuses an expired ticket with GONE, and one whose
+  // reads make no whole fetch with CONFLICT, before it writes anything.
+  const writeAccepted = (ticketId: string): Promise<SendAnswer> =>
+    withSendTicketTransaction(deps, async (trx, nowMs) => {
+      const ticket = await requireSendTicket(trx, ticketId);
 
-    return { outcome: ticket.outcome, phase: ticket.phase };
-  };
+      if (ticket.outcome !== null) {
+        return { outcome: ticket.outcome, phase: ticket.phase };
+      }
 
-  const abortTicket = async (
-    ticket: SendTicketRecord,
-    bound: SendWriteBound,
-  ): Promise<SendAnswer> => {
-    await withImpTransaction(deps.db, async (trx, at) => {
-      const outcome = await writeSendOutcome(trx, ticket.id, 'aborted', {
-        atMs: deps.now(),
-        bound,
-      });
-
-      if (outcome === null) {
+      if (ticket.expires_at <= nowMs) {
         throw new MoveRequestError('GONE', 'the move ticket has expired');
       }
 
-      if (outcome !== 'aborted') {
-        return;
-      }
+      const settled = await readSendFetched(trx, ticket);
 
-      const imp = await readImpById(trx, ticket.imp_id);
-
-      if (imp?.moveState === 'sending') {
-        await writeImpMove(trx, at, imp.id, null);
-      }
-
-      await removeSetIndex(trx, ticket.set_name);
-    });
-
-    return readAnswer(ticket.id);
-  };
-
-  // The fetched phase and the outcome each read the clock for their own write and land only while
-  // the ticket is unexpired at that time. A refusal of either rolls back the whole transaction, so a
-  // ticket that expires first stays as it was and the accept answers GONE.
-  const writeAccepted = (ticket: SendTicketRecord): Promise<void> =>
-    withImpTransaction(deps.db, async (trx, at) => {
-      const read = await readSendTicket(trx, ticket.id);
-
-      if (read === undefined) {
-        throw new MoveRequestError('NOT_FOUND', 'unknown move ticket');
-      }
-
-      const current = await writeSendFetched(trx, read, deps.now);
-
-      if (current.outcome === null && current.phase !== 'fetched') {
+      if (settled.phase !== 'fetched') {
         throw new MoveRequestError(
           'CONFLICT',
-          `an accept needs a fetched ticket, not ${current.phase}`,
+          `an accept needs a fetched ticket, not ${settled.phase}`,
         );
       }
 
       const outcome = await writeSendOutcome(trx, ticket.id, 'moved', {
-        atMs: deps.now(),
+        atMs: nowMs,
         bound: 'before-expiry',
       });
 
-      if (outcome === null) {
-        throw new MoveRequestError('GONE', 'the move ticket has expired');
-      }
+      invariant(outcome === 'moved', `ticket ${ticket.id}: its accept wrote no outcome`);
 
-      if (outcome !== 'moved') {
-        return;
-      }
-
-      await trx
+      const phase = await trx
         .updateTable('move_send_tickets')
         .set({ phase: 'accepted' })
         .where('id', '=', ticket.id)
-        .where('phase', '=', 'fetched')
-        .where('expires_at', '>', deps.now())
-        .execute();
+        .where('phase', 'in', ['open', 'fetched'])
+        .executeTakeFirst();
+
+      invariant(phase.numUpdatedRows === 1n, `ticket ${ticket.id}: its accept wrote no phase`);
 
       const imp = await readImpById(trx, ticket.imp_id);
 
       if (imp?.moveState === 'sending') {
-        await writeImpMove(trx, at, imp.id, 'moved');
+        await writeImpMove(trx, nowMs, imp.id, 'moved');
       }
+
+      return { outcome: 'moved', phase: 'accepted' };
     });
 
-  // An accept's own step lands only before the expiry; after it, the next `ask` takes the step.
-  const writeCommitted = async (ticketId: string, bound: SendWriteBound): Promise<void> => {
-    const nowMs = deps.now();
+  // Moves an accepted ticket to `committed` and answers the ticket as it stands. An accept's own
+  // step lands only before the expiry; after it, the next `ask` takes the step.
+  const writeCommitted = (ticketId: string, bound: SendWriteBound): Promise<SendAnswer> =>
+    withSendTicketTransaction(deps, async (trx, nowMs) => {
+      const ticket = await requireSendTicket(trx, ticketId);
 
-    await deps.db
-      .updateTable('move_send_tickets')
-      .set({ phase: 'committed' })
-      .where('id', '=', ticketId)
-      .where('phase', '=', 'accepted')
-      .$if(bound === 'before-expiry', (update) => update.where('expires_at', '>', nowMs))
-      .execute();
-  };
+      if (
+        ticket.phase !== 'accepted' ||
+        (bound === 'before-expiry' && ticket.expires_at <= nowMs)
+      ) {
+        return { outcome: ticket.outcome, phase: ticket.phase };
+      }
+
+      invariant(ticket.outcome === 'moved', `ticket ${ticket.id}: accepted with no moved outcome`);
+
+      const written = await trx
+        .updateTable('move_send_tickets')
+        .set({ phase: 'committed' })
+        .where('id', '=', ticket.id)
+        .where('phase', '=', 'accepted')
+        .executeTakeFirst();
+
+      invariant(written.numUpdatedRows === 1n, `ticket ${ticket.id}: its commit wrote no phase`);
+
+      return { outcome: 'moved', phase: 'committed' };
+    });
 
   const accept = async (checked: CheckedSendTicket): Promise<SendAnswer> => {
-    await writeAccepted(checked.row);
-
-    const written = await readAnswer(checked.row.id);
+    const written = await writeAccepted(checked.row.id);
 
     if (written.outcome !== 'moved') {
       return written;
@@ -194,21 +171,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       });
     });
 
-    await writeCommitted(checked.row.id, 'before-expiry');
-
-    return readAnswer(checked.row.id);
-  };
-
-  const ask = async (checked: CheckedSendTicket): Promise<SendAnswer> => {
-    const answer = await readAnswer(checked.row.id);
-
-    if (answer.outcome === 'moved' && answer.phase === 'accepted') {
-      await writeCommitted(checked.row.id, 'any-time');
-
-      return readAnswer(checked.row.id);
-    }
-
-    return answer;
+    return writeCommitted(checked.row.id, 'before-expiry');
   };
 
   // Removes the copy that the sender kept, the imp first and then its set, and marks the ticket
@@ -226,35 +189,46 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       }
     }
 
-    await withImpTransaction(deps.db, (trx) => removeSetIndex(trx, ticket.set_name));
+    // a second `done` that finished first leaves no row to mark
+    await withSendTicketTransaction(deps, async (trx, nowMs) => {
+      await removeSetIndex(trx, ticket.set_name);
 
-    await deps.db
-      .updateTable('move_send_tickets')
-      .set({ done_at: deps.now() })
-      .where('id', '=', ticket.id)
-      .where('done_at', 'is', null)
-      .execute();
+      await trx
+        .updateTable('move_send_tickets')
+        .set({ done_at: nowMs })
+        .where('id', '=', ticket.id)
+        .where('done_at', 'is', null)
+        .execute();
+    });
   };
 
   const done = async (checked: CheckedSendTicket): Promise<SendAnswer> => {
-    const answer = await readAnswer(checked.row.id);
+    const marked = await withSendTicketTransaction(deps, async (trx, nowMs) => {
+      const ticket = await requireSendTicket(trx, checked.row.id);
 
-    if (answer.outcome !== 'moved') {
-      throw new MoveRequestError('CONFLICT', 'nothing to remove: this move has no moved outcome');
+      if (ticket.outcome !== 'moved') {
+        throw new MoveRequestError('CONFLICT', 'nothing to remove: this move has no moved outcome');
+      }
+
+      if (ticket.done_requested_at === null) {
+        const written = await trx
+          .updateTable('move_send_tickets')
+          .set({ done_requested_at: nowMs })
+          .where('id', '=', ticket.id)
+          .where('done_requested_at', 'is', null)
+          .executeTakeFirst();
+
+        invariant(written.numUpdatedRows === 1n, `ticket ${ticket.id}: its done wrote no mark`);
+      }
+
+      return ticket;
+    });
+
+    if (marked.done_at === null) {
+      await finishDone(marked);
     }
 
-    if (checked.row.done_at === null) {
-      await deps.db
-        .updateTable('move_send_tickets')
-        .set({ done_requested_at: deps.now() })
-        .where('id', '=', checked.row.id)
-        .where('done_requested_at', 'is', null)
-        .execute();
-
-      await finishDone(checked.row);
-    }
-
-    return answer;
+    return { outcome: 'moved', phase: marked.phase };
   };
 
   return {
@@ -286,7 +260,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       }),
       accept,
       abort: (checked) => abortTicket(checked.row, 'before-expiry'),
-      ask,
+      ask: (checked) => writeCommitted(checked.row.id, 'any-time'),
       done,
 
       readSetReader: async (ticket) => {
@@ -309,9 +283,9 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         };
       },
       recordRead: (ticketId, digest) =>
-        deps.db
-          .transaction()
-          .execute((trx) => writeSendRead(trx, { ticketId, digest, nowMs: deps.now() })),
+        withSendTicketTransaction(deps, (trx, nowMs) =>
+          writeSendRead(trx, { ticketId, digest, nowMs }),
+        ),
     },
 
     record: (input) => recordSendTicket(deps, input),
@@ -320,17 +294,19 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
     abortTicket,
 
-    expire: async () => {
-      const expired = await listExpiredSendTickets(deps.db, deps.now());
+    expire: () =>
+      withSendTicketTransaction(deps, async (trx, nowMs) => {
+        const expired = await listExpiredSendTickets(trx, nowMs);
 
-      for (const ticket of expired) {
-        await abortTicket(ticket, 'any-time');
-      }
+        for (const ticket of expired) {
+          await writeAborted(trx, nowMs, ticket.id, 'any-time');
+        }
 
-      return expired.length;
-    },
+        return expired.length;
+      }),
 
-    removeFinished: () => removeFinishedSendTickets(deps.db, deps.now() - FINISHED_TICKET_KEEP_MS),
+    removeFinished: () =>
+      removeFinishedSendTickets(deps.db, () => deps.now() - FINISHED_TICKET_KEEP_MS),
 
     recover: async () => {
       for (const ticket of await listUnfinishedSendDones(deps.db)) {
@@ -345,4 +321,48 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       }
     },
   };
+}
+
+// Writes `aborted` unless an outcome is on record, which it answers as it is. A write bound to the
+// expiry refuses an expired ticket with GONE. The imp leaves `sending` and the set goes in the same
+// transaction, so a ticket is never aborted with its imp still marked.
+async function writeAborted(
+  trx: ImpTransaction,
+  nowMs: number,
+  ticketId: string,
+  bound: SendWriteBound,
+): Promise<SendAnswer> {
+  const ticket = await requireSendTicket(trx, ticketId);
+
+  if (ticket.outcome !== null) {
+    return { outcome: ticket.outcome, phase: ticket.phase };
+  }
+
+  if (bound === 'before-expiry' && ticket.expires_at <= nowMs) {
+    throw new MoveRequestError('GONE', 'the move ticket has expired');
+  }
+
+  const outcome = await writeSendOutcome(trx, ticket.id, 'aborted', { atMs: nowMs, bound });
+
+  invariant(outcome === 'aborted', `ticket ${ticket.id}: its abort wrote no outcome`);
+
+  const imp = await readImpById(trx, ticket.imp_id);
+
+  if (imp?.moveState === 'sending') {
+    await writeImpMove(trx, nowMs, imp.id, null);
+  }
+
+  await removeSetIndex(trx, ticket.set_name);
+
+  return { outcome: 'aborted', phase: ticket.phase };
+}
+
+async function requireSendTicket(db: ImpQueries, ticketId: string): Promise<SendTicketRecord> {
+  const ticket = await readSendTicket(db, ticketId);
+
+  if (ticket === undefined) {
+    throw new MoveRequestError('NOT_FOUND', 'unknown move ticket');
+  }
+
+  return ticket;
 }

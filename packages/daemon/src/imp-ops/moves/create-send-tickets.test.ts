@@ -1,7 +1,10 @@
 import { expect, mock, test } from 'bun:test';
+import fc from 'fast-check';
 import invariant from 'tiny-invariant';
+import { match } from 'ts-pattern';
 import { readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
@@ -42,6 +45,22 @@ async function setupTest() {
         }[at],
       ),
     revive: (name: string) => runSql(peer.source.db, `DROP TRIGGER ${name}`),
+
+    // the calls that follow an accept, each with its own arguments
+    runAfterAccept: {
+      ask: async () => {
+        const checked = await requireChecked();
+
+        return peer.tickets.calls.ask(checked);
+      },
+      done: async () => {
+        const checked = await requireChecked();
+
+        return peer.tickets.calls.done(checked);
+      },
+      expire: () => peer.tickets.expire(),
+      removeFinished: () => peer.tickets.removeFinished(),
+    },
   };
 }
 
@@ -442,32 +461,257 @@ test('it refuses with GONE an accept whose fetched ticket expires before the out
   }).toStrictEqual({ phase: 'fetched', outcome: null, moveState: 'sending' });
 });
 
-test('it lands no outcome when the clock reaches the expiry between the two writes of an accept, and refuses with GONE', async () => {
-  const state = { advanceAt: -1 };
+test('it reads the clock for an accept once, after it holds the database, and lands every write at that time', async () => {
+  const step = { advanceMs: 0 };
+  const seen = { readsAtRelease: 0 };
 
   const peer = await createSetPeer({
-    afterTicketClockRead: (reads) => {
-      if (reads === state.advanceAt) {
-        peer.source.clock.advance(24 * 60 * 60 * 1000);
-      }
+    afterTicketClockRead: () => {
+      peer.source.clock.advance(step.advanceMs);
+    },
+    releaseName: () => {
+      seen.readsAtRelease = peer.ticketClockReads();
+
+      return Promise.resolve();
     },
   });
 
   await peer.publishSleep();
   await peer.readSet();
 
+  const checked = await peer.tickets.calls.requireTicket(
+    new Request('http://sender.test/move/send/accept', { headers: buildTicketHeader(peer.ticket) }),
+  );
+
+  const startMs = peer.source.clock.now();
+  const startReads = peer.ticketClockReads();
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+
+  const holding = peer.source.db.transaction().execute(async () => {
+    entered.resolve();
+
+    await gate.promise;
+  });
+
+  await entered.promise;
+
+  // each read of the clock from here on moves it past the ticket's expiry
+  step.advanceMs = 24 * 60 * 60 * 1000;
+
+  const accepting = peer.tickets.calls.accept(checked);
+  const readsWhileHeld = peer.ticketClockReads() - startReads;
+
+  gate.resolve();
+
+  await holding;
+
+  const answer = await accepting;
+  const outcomes = await runSql(peer.source.db, 'SELECT outcome, at_ms FROM move_send_outcomes');
+  const imp = await readImpById(peer.source.db, peer.impId);
+
+  expect({
+    readsWhileHeld,
+    readsInAccept: seen.readsAtRelease - startReads,
+    readsWithCommittedStep: peer.ticketClockReads() - startReads,
+    answer,
+    outcomes,
+    moveState: imp?.moveState,
+  }).toStrictEqual({
+    readsWhileHeld: 0,
+    readsInAccept: 1,
+    readsWithCommittedStep: 2,
+    answer: { outcome: 'moved', phase: 'accepted' },
+    outcomes: [{ outcome: 'moved', at_ms: startMs }],
+    moveState: 'moved',
+  });
+});
+
+test.each([{ call: 'accept' as const }, { call: 'abort' as const }])(
+  'it refuses with GONE and writes nothing when the ticket expires while $call waits for the database',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.peer.readSet();
+
+    const checked = await ctx.requireChecked();
+
+    const entered = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+
+    const holding = ctx.peer.source.db.transaction().execute(async () => {
+      entered.resolve();
+
+      await gate.promise;
+    });
+
+    await entered.promise;
+
+    const calling = ctx.peer.tickets.calls[row.call](checked);
+
+    ctx.peer.source.clock.advance(24 * 60 * 60 * 1000);
+    gate.resolve();
+
+    await holding;
+
+    expect(calling).rejects.toMatchObject({ code: 'GONE' });
+
+    await Promise.allSettled([calling]);
+
+    const ticket = await ctx.readTicket();
+    const imp = await ctx.readImp();
+    const sets = await ctx.readSets();
+
+    expect({
+      phase: ticket?.phase,
+      outcome: ticket?.outcome,
+      moveState: imp?.moveState,
+      sets,
+    }).toStrictEqual({
+      phase: 'fetched',
+      outcome: null,
+      moveState: 'sending',
+      sets: [{ name: 'move/t1' }],
+    });
+  },
+);
+
+test("it lands the receiver's abort at the time of its one clock read when the clock passes the expiry after it", async () => {
+  const step = { advanceMs: 0 };
+
+  const peer = await createSetPeer({
+    afterTicketClockRead: () => {
+      peer.source.clock.advance(step.advanceMs);
+    },
+  });
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  const checked = await peer.tickets.calls.requireTicket(
+    new Request('http://sender.test/move/send/abort', { headers: buildTicketHeader(peer.ticket) }),
+  );
+
+  const startMs = peer.source.clock.now();
+  const startReads = peer.ticketClockReads();
+
+  step.advanceMs = 24 * 60 * 60 * 1000;
+
+  const answer = await peer.tickets.calls.abort(checked);
+
+  const reads = peer.ticketClockReads() - startReads;
+
+  const outcomes = await runSql(peer.source.db, 'SELECT outcome, at_ms FROM move_send_outcomes');
+  const imp = await readImpById(peer.source.db, peer.impId);
+  const sets = await runSql(peer.source.db, 'SELECT name FROM set_indexes');
+
+  expect({ reads, answer, outcomes, moveState: imp?.moveState, sets }).toStrictEqual({
+    reads: 1,
+    answer: { outcome: 'aborted', phase: 'fetched' },
+    outcomes: [{ outcome: 'aborted', at_ms: startMs }],
+    moveState: null,
+    sets: [],
+  });
+});
+
+test('it lands the last read and the fetched phase at the time of its one clock read when the clock passes the expiry after it', async () => {
+  const step = { advanceMs: 0 };
+
+  const peer = await createSetPeer({
+    afterTicketClockRead: () => {
+      peer.source.clock.advance(step.advanceMs);
+    },
+  });
+
+  const published = await peer.publishSleep();
+
+  await peer.readSet();
+
+  const memDigest = `sha256:${published.memHex}`;
+
   await runSql(peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+  await runSql(peer.source.db, 'DELETE FROM move_send_reads WHERE digest = ?', [memDigest]);
 
-  // the accept's first clock read stamps the fetched write; the clock moves before the outcome write
-  state.advanceAt = peer.ticketClockReads() + 1;
+  const startReads = peer.ticketClockReads();
 
-  const accepted = await peer.post('accept');
+  step.advanceMs = 24 * 60 * 60 * 1000;
+
+  await peer.tickets.calls.recordRead('t1', memDigest);
+
+  const reads = peer.ticketClockReads() - startReads;
+
+  const memReads = await runSql(
+    peer.source.db,
+    'SELECT digest FROM move_send_reads WHERE digest = ?',
+    [memDigest],
+  );
+
   const ticket = await readSendTicket(peer.source.db, 't1');
 
-  expect({ status: accepted.status, outcome: ticket?.outcome }).toStrictEqual({
-    status: 410,
-    outcome: null,
+  expect({ reads, memReads, phase: ticket?.phase }).toStrictEqual({
+    reads: 1,
+    memReads: [{ digest: memDigest }],
+    phase: 'fetched',
   });
+});
+
+test('it writes no read row when the ticket expires while the last read waits for the database', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+  await runSql(ctx.peer.source.db, 'DELETE FROM move_send_reads WHERE digest = ?', [ctx.memDigest]);
+
+  const entered = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+
+  const holding = ctx.peer.source.db.transaction().execute(async () => {
+    entered.resolve();
+
+    await gate.promise;
+  });
+
+  await entered.promise;
+
+  const recording = ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest);
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000);
+  gate.resolve();
+
+  await holding;
+  await recording;
+
+  const memReads = await runSql(
+    ctx.peer.source.db,
+    'SELECT digest FROM move_send_reads WHERE digest = ?',
+    [ctx.memDigest],
+  );
+
+  const ticket = await ctx.readTicket();
+
+  expect({ memReads, phase: ticket?.phase }).toStrictEqual({ memReads: [], phase: 'open' });
+});
+
+test.each([
+  { call: 'ask' as const, reads: 1 },
+  { call: 'done' as const, reads: 2 },
+  { call: 'expire' as const, reads: 1 },
+  { call: 'removeFinished' as const, reads: 1 },
+])('it reads the clock once per transaction of $call, $reads in all', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+
+  const startReads = ctx.peer.ticketClockReads();
+
+  await ctx.runAfterAccept[row.call]();
+
+  expect(ctx.peer.ticketClockReads() - startReads).toBe(row.reads);
 });
 
 test('it answers moved at accepted when the ticket expires between the two writes of an accept, and an ask moves it on', async () => {
@@ -546,4 +790,121 @@ test('it keeps an expired ticket open when a repeated read would complete its fe
   const ticket = await ctx.readTicket();
 
   expect(ticket?.phase).toBe('open');
+});
+
+test('it keeps every outcome beside a phase that agrees with it, whatever calls arrive while the clock moves on each read', async () => {
+  // the phases each outcome allows, from the phase table: `moved` comes with `accepted`, and
+  // `aborted` or no outcome leaves the ticket where the receiver's reads put it
+  const allowed: Record<string, readonly string[]> = {
+    moved: ['accepted', 'committed'],
+    aborted: ['open', 'fetched'],
+    none: ['open', 'fetched'],
+  };
+
+  // a refusal that answers the call, as the receiver or the operator would see it
+  const refusals = new Set(['GONE', 'CONFLICT', 'NOT_FOUND', 'UNAUTHORIZED', 'FORBIDDEN']);
+
+  const opArb = fc.oneof(
+    { arbitrary: fc.constantFrom('read-set' as const, 'accept' as const), weight: 6 },
+    {
+      arbitrary: fc.constantFrom(
+        'abort' as const,
+        'abort-from-api' as const,
+        'ask' as const,
+        'done' as const,
+        'expire' as const,
+        'remove-finished' as const,
+        'recover' as const,
+      ),
+      weight: 3,
+    },
+  );
+
+  await fc.assert(
+    fc.asyncProperty(
+      fc
+        .array(opArb, { minLength: 2, maxLength: 8 })
+        .chain((ops) => fc.tuple(fc.constant(ops), fc.noBias(fc.nat({ max: ops.length - 1 })))),
+      async ([ops, jumpOp]) => {
+        // each read moves the clock 1 ms, and the first read of one call moves it a day, past the
+        // ticket's expiry, so a call that read the clock twice would see the ticket expire inside it
+        const clock = { op: -1, readsInOp: 0 };
+
+        const peer = await createSetPeer({
+          afterTicketClockRead: () => {
+            clock.readsInOp += 1;
+
+            const isJump = clock.op === jumpOp && clock.readsInOp === 1;
+            const advanceMs = isJump ? 24 * 60 * 60 * 1000 : 1;
+
+            peer.source.clock.advance(advanceMs);
+          },
+        });
+
+        await peer.publishSleep();
+
+        const published = await readSendTicket(peer.source.db, 't1');
+
+        invariant(published !== undefined, 'the ticket exists');
+
+        const progress = await readSendProgress(peer.source.db, published);
+
+        const closure = [...(progress?.closure.keys() ?? [])];
+
+        const requireChecked = () =>
+          peer.tickets.calls.requireTicket(
+            new Request('http://sender.test/move/send/ask', {
+              headers: buildTicketHeader(peer.ticket),
+            }),
+          );
+
+        const runOp = (op: (typeof ops)[number]): Promise<unknown> =>
+          match(op)
+            .with('read-set', async () => {
+              for (const digest of closure) {
+                await peer.tickets.calls.recordRead('t1', digest);
+              }
+            })
+            .with('accept', 'abort', 'ask', 'done', async (call) => {
+              const checked = await requireChecked();
+
+              return peer.tickets.calls[call](checked);
+            })
+            .with('abort-from-api', async () => {
+              const ticket = await readSendTicket(peer.source.db, 't1');
+
+              return ticket === undefined ? null : peer.tickets.abortTicket(ticket, 'any-time');
+            })
+            .with('expire', () => peer.tickets.expire())
+            .with('remove-finished', () => peer.tickets.removeFinished())
+            .with('recover', () => peer.tickets.recover())
+            .exhaustive();
+
+        for (const [index, op] of ops.entries()) {
+          clock.op = index;
+          clock.readsInOp = 0;
+
+          try {
+            await runOp(op);
+          } catch (error) {
+            if (!(error instanceof ImpdError) || !refusals.has(error.code)) {
+              throw error;
+            }
+          }
+
+          const rows = await peer.source.db
+            .selectFrom('move_send_tickets')
+            .leftJoin('move_send_outcomes', 'move_send_outcomes.ticket_id', 'move_send_tickets.id')
+            .select(['move_send_tickets.phase', 'move_send_outcomes.outcome'])
+            .execute();
+
+          expect(rows).toSatisfyAll(
+            (row: (typeof rows)[number]) =>
+              allowed[row.outcome ?? 'none']?.includes(row.phase) === true,
+          );
+        }
+      },
+    ),
+    { numRuns: 30 },
+  );
 });
