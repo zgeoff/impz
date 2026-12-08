@@ -560,6 +560,10 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       const stopAndRethrow = async (error: unknown): Promise<never> => {
         await stopGroup(buildFirecrackerHandle(params.vmId), ctx.operationId);
 
+        // the VM is stopped, so the open operation holds no survivor, and its caller reads this
+        const failure = error instanceof Error ? error : new Error(String(error));
+
+        failures.set(ctx.operationId, failure);
         throw error;
       };
 

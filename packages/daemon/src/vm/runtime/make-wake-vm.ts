@@ -278,11 +278,17 @@ async function settleWake(
   // names it reaches the caller whatever wraps it: an undo that failed to stop it leaves the
   // operation open
   if (operation.state === 'running') {
-    const pid = deps.findGroup(buildFirecrackerHandle(params.vmId))?.pid ?? 0;
+    const group = deps.findGroup(buildFirecrackerHandle(params.vmId));
+    const survivor = deps.operation.findSurvivor(operationId);
 
-    throw (
-      deps.operation.findSurvivor(operationId) ?? new VmSurvivedError(pid, message, params.vmId)
-    );
+    if (survivor !== undefined) {
+      throw survivor;
+    }
+
+    // an undo that stopped the VM and then failed leaves the operation open with nothing alive
+    const stoppedWith = group === null ? deps.operation.findFailure(operationId) : undefined;
+
+    throw stoppedWith ?? new VmSurvivedError(group?.pid ?? 0, message, params.vmId);
   }
 
   const error = deps.operation.findFailure(operationId) ?? new Error(message);

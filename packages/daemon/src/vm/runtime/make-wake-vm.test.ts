@@ -13,6 +13,7 @@ import { seedOperationParams } from '../../test-utils/platform/seed-operation-pa
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { Fallback } from '../imps-contract/types';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { toMemoryIdentity } from '../sleep/to-memory-identity';
 import { readTaggedArtifact } from '../storage/artifacts/read-tagged-artifact';
@@ -424,8 +425,13 @@ test('#wakeVm of a claim stops the VM when the commit of the imp fails after the
 
   const [woken] = await Promise.allSettled([waking]);
 
-  expect({ woken: woken.status, vms: ctx.fake.alive.size }).toStrictEqual({
+  expect({
+    woken: woken.status,
+    survived: woken.status === 'rejected' && woken.reason instanceof VmSurvivedError,
+    vms: ctx.fake.alive.size,
+  }).toStrictEqual({
     woken: 'rejected',
+    survived: false,
     vms: 0,
   });
 });
@@ -879,18 +885,28 @@ test('it leaves a claim wake that impd dies in before it wrote its operation not
 
   await killer.stopped;
 
+  // what the dead impd left, before the restart can close anything: no claim ran, so neither the
+  // lease row nor the loaded ruleset is open
+  const leaseAtCut = await ctx.readLease();
+
+  invariant(leaseAtCut?.attachment.kind === 'netns');
+
+  const rulesetAtCut = ctx.netnsRulesets.get(leaseAtCut.attachment.netns);
+
   await ctx.restartImpd();
 
   const claimWakes = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
   const lease = await ctx.readLease();
 
   expect({
+    atCut: [leaseAtCut.state, rulesetAtCut],
     claimWakes,
     imp: await ctx.readImpState(),
     lease: lease?.state,
     sent: ctx.fake.reidentifies,
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
+    atCut: ['claiming', 'claiming'],
     claimWakes: [],
     imp: 'sleeping',
     lease: 'claiming',
