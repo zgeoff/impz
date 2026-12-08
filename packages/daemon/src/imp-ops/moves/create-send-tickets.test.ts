@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
@@ -270,4 +270,27 @@ test('it leaves a ticket before its expiry alone', async () => {
   const expired = await ctx.peer.tickets.expire();
 
   expect(expired).toBe(0);
+});
+
+test('it releases the tailnet name before it answers an accept', async () => {
+  const releaseName = mock(() => Promise.resolve());
+
+  const peer = await createSetPeer({ releaseName });
+
+  await peer.publishSleep();
+  await peer.readSet();
+  await peer.post('accept');
+
+  expect(releaseName).toHaveBeenCalledTimes(1);
+});
+
+test('it answers an accept with moved when the tailnet name stays', async () => {
+  const peer = await createSetPeer({ releaseName: () => Promise.reject(new Error('no tailnet')) });
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  const accepted = await peer.post('accept');
+
+  expect(accepted).toStrictEqual({ status: 200, body: { outcome: 'moved', phase: 'committed' } });
 });

@@ -10,7 +10,7 @@ import type { PeerSigner } from './peer-signer';
 import { requirePeerIssuer } from './require-peer-issuer';
 
 // a ticket lives this long, and so does the read of the set that it names
-export const SEND_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
+const SEND_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface RecordDeps {
   readonly db: ImpDatabase;
