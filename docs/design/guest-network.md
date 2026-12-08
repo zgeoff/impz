@@ -3,6 +3,9 @@
 - **Status:** draft
 - **Decision records:** [0001](../decisions/0001-every-guest-sees-the-same-address.md)
 
+Read this before you build or change impd's guest network, or the leases that the VM runtime takes
+from it.
+
 Every guest cold-booted with this design sees the same inside address, so a saved VM wakes in any
 slot with no change to its network settings. On Linux each imp gets its own network namespace from
 its first boot or wake with namespaces on, as [Existing imps](#existing-imps) says. The namespace
@@ -129,8 +132,8 @@ const GUEST_LINK: GuestLink = {
 };
 ```
 
-The imps table gains `guest_link`, the JSON of the inside link that the imp's memory holds. A move
-carries it in the imp's row.
+The imps table gains `guest_link`, the JSON of the inside link that the imp's memory holds. A warm
+move carries it in its header, and the target stores it in the imp's row.
 
 ## Constraints
 
@@ -158,9 +161,10 @@ carries it in the imp's row.
   neighbour discovery from `::` and the link-local address.
 - It translates the link's `ip` to `outsideIp` one to one in both directions, and `ip6` to
   `outsideIp6` the same way, with 1:1 NAT66.
-- It forwards the gateway's `GatewayPorts` to the same ports on `169.254.0.1`, so a guest reaches
-  the broker and the resolver at its gateway. The broker and the resolver listen on every address,
-  and see the connection from `outsideIp`.
+- It forwards the gateway's `GatewayPorts`, and its TCP packets to the ports in
+  `IMP_HOST_TCP_PORTS`, to the same ports on `169.254.0.1`, so a guest reaches the broker and the
+  resolver at its gateway. The broker and the resolver listen on every address, and see the
+  connection from `outsideIp`.
 - Every other packet to the gateway is dropped.
 
 ### Leases
@@ -235,9 +239,10 @@ carries it in the imp's row.
 ### Speed
 
 - `setupSlot` runs at create, at a restore, a fork or a pool claim into a new slot, at a move's
-  receive, at the one migration wake, and at the first cold boot of an imp that holds a `host-tap`
-  lease. Before the migration wake and that cold boot, impd releases the `host-tap` lease. It never
-  runs on any other wake.
+  receive, at a wake that needs it, and at the first cold boot of an imp that holds a `host-tap`
+  lease. A wake needs it for the one migration wake, for an imp whose lease is gone, and, with
+  namespaces on, for a lease that holds the outside addresses of an older `IMP_SUBNET`. Before the
+  migration wake and that cold boot, impd releases the `host-tap` lease. It runs on no other wake.
 
 ## Decisions
 

@@ -273,7 +273,8 @@ the source's broker state fails in the fork because its lease differs.
 ### One restore path
 
 - A wake, a boot template restore, a pool claim and a fork restore all run the same steps: `launch`,
-  `loadMemory`, `resume`, `waitForGuest`, then `claimGuest` when the restore takes a new identity.
+  `loadMemory`, `resume` and `waitForGuest`, then `claimGuest` when the restore takes a new
+  identity. With a claim, `waitForGuest` does not commit the row: `claimGuest` does.
 - `bootVm`, `wakeVm` and `sleepVm` each run their `VmSteps` in a fixed order. No code outside
   `vm/runtime` calls the backend.
 - A restore that takes a new identity gets a lease in `claiming`, which admits only the agent's
@@ -284,8 +285,8 @@ the source's broker state fails in the fork because its lease differs.
   predates `Reidentify` or answers it with an unknown op, an answer with no boot ID, or a boot ID
   that did not change, ends the wake as `wrong-guest` with the lease still `claiming`. A claim that
   fails after it opened the lease shuts it again in its undo, and a lease that a release took
-  mid-claim is a lost lease, which keeps the memory and boots nothing fresh. Broker credentials in
-  the guest's memory name the source lease, so they fail.
+  mid-claim is a lost lease, which boots nothing fresh. The memory is spent, because `resume` has
+  started. Broker credentials in the guest's memory name the source lease, so they fail.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
@@ -416,8 +417,9 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   With namespaces off, impd's start makes the host tap of each cut wake again before any operation
   resumes. A boot takes the lease its setup ends with, and the fallback boot of a wake runs that
   setup too, so it never reuses the lease the wake was given.
-- **A step that fails on its lease is not unusable memory.** The wake then fails, keeps its `sleep`
-  tag and its memory, and boots nothing fresh, even with `onUnusableMemory: 'boot'`.
+- **A step that fails on its lease is not unusable memory.** The wake then fails and boots nothing
+  fresh, even with `onUnusableMemory: 'boot'`. It keeps its `sleep` tag and its memory only when
+  `resume` never started.
 - Whether `@impz/testing` keeps its pid-based stand-ins behind its current API, or takes a major
   version.
 

@@ -130,10 +130,10 @@ and takes a full snapshot.
    its sleep and a floor for a fresh wake. When the budget has no room, the imp stays asleep with
    its snapshot. When the imp can boot on the huge page pool instead, it boots cold there, as the
    `no-room` fallback.
-3. Once the wake is admitted, impd sets up the slot's lease, which makes the tap if it is gone, and
-   queues the wake as a durable operation of kind `vm.wake` ([below](#the-wake-as-an-operation)).
-   The operation starts Firecracker in the jail on that lease's tap and loads the snapshot as the
-   first API call, paused.
+3. Once the wake is admitted, impd sets up the slot's lease where the lease needs it, as
+   [a guest's namespace](../network/networking.md#a-guests-namespace) lists, and queues the wake as
+   a durable operation of kind `vm.wake` ([below](#the-wake-as-an-operation)). The operation starts
+   Firecracker in the jail on that lease's tap and loads the snapshot as the first API call, paused.
 4. The operation's `resume` step starts. In the transaction that marks the step started, impd takes
    the `sleep` tag off the artifact. The imp's hold stays, because the guest's next sleep builds its
    diff on this memory. From here the guest may run and write its disk. The step asks the governor
@@ -148,10 +148,11 @@ and takes a full snapshot.
 6. In the transaction that ends that step, impd sets the imp's row to `running` with the new VM ID.
 
 A wake that carries a claim, a new identity for the guest, runs as the operation `vm.claim-wake` on
-a `claiming` lease. Its fifth step is `claimGuest` in place of the end of `waitForGuest`: it sends
-the agent `Reidentify`, checks that the boot ID changed, opens the lease, and only then sets the row
-to `running`. A guest that keeps its old boot ID fails the wake as `wrong-guest`, and the lease
-stays `claiming`.
+a `claiming` lease. Its first four steps are the wake's, except that `waitForGuest` keeps the boot
+ID it saw and does not set the row to `running`. A fifth step, `claimGuest`, sends the agent
+`Reidentify`, checks that the boot ID changed, opens the lease, and only then sets the row to
+`running`. A guest that keeps its old boot ID fails the wake as `wrong-guest`, and the lease stays
+`claiming`.
 
 If the load, the jail's seal or the agent fails, impd kills the new VM and boots the disk cold. When
 the failure came after the resume started, impd drops the snapshot: the guest may have run and
@@ -166,8 +167,9 @@ with it.
 params are JSON: the VM ID, the placement, the read-only files, the huge page choice, the artifact's
 ID and part paths, the ID of the slot's lease and the agent version the snapshot recorded. Each step
 makes the cgroup and the jail again from them, and a step that needs the guest's NIC reads the lease
-by its ID. A step that finds the lease gone, retiring or held by another imp fails the wake, which
-keeps the sleep memory and boots nothing fresh.
+by its ID. A step that finds the lease gone, retiring or held by another imp fails the wake and
+boots nothing fresh. The wake keeps the sleep memory when `resume` has not started, and otherwise
+the memory is spent ([spent memory](#spent-memory)).
 
 A step reaches admission and the cgroup's kill count through dependencies that the composition root
 gives the runtime, keyed by the imp's ID, so a wake that a restart cut runs without the closures of
@@ -263,7 +265,7 @@ The `Fallback` that `wakeVm` returns says what was on disk when it decided, so i
 check that failed before the VM launched. The memory stays only when no guest resumed from it and no
 fresh boot ran: after an `UnusableMemoryError`, or when admission refuses the fresh boot. Once
 `resume` has started, the guest may have written the disk, so impd removes the memory whatever
-happens next.
+happens next, a failure on the lease included.
 
 impd writes the fallback into the `booted` event that ends the wake
 ([events](../../guides/events.md#events)), and into the imp's status as `fallback`, beside

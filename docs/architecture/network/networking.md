@@ -28,10 +28,11 @@ out or a failed create ends it. A lease is a `netns` lease on a namespace
 holds the guest's link: its address, gateway, MACs and IPv6 pair. It starts `open`, or `claiming`
 for a restore that takes a new identity, and `open` once that restore has finished. impd writes the
 lease for an imp that predates leases when it starts, and stores the same link in the imp's row. A
-sleep leaves the lease as it is, and so does a wake, except in two cases. A lease on a host tap
-moves to a namespace at the imp's next wake or cold boot
-([a guest's namespace](#a-guests-namespace)). A lease that holds other outside addresses than the
-slot's moves to them after an `IMP_SUBNET` change ([the inside link](#the-inside-link)).
+sleep leaves the lease as it is. A wake leaves it too, except where
+[a guest's namespace](#a-guests-namespace) says the wake sets the slot up: a lease on a host tap
+moves to a namespace, and an imp whose lease is gone gets one. A lease that holds other outside
+addresses than the slot's moves to them after an `IMP_SUBNET` change
+([the inside link](#the-inside-link)).
 
 A slot is taken while any lease holds it, in any state, so impd never gives it to another imp before
 its release has finished. To release a lease, impd:
@@ -106,7 +107,7 @@ lease's link. A packet from the guest crosses the namespace's table in this orde
    from `tap0`, whatever its source: while the guest's link-local address is still tentative, the
    guest sends them from its own address.
 2. It forwards the guest's packets to the gateway's broker and resolver ports, and its TCP packets
-   to the ports in `IMP_HOST_TCP_PORTS`, to the same ports on `169.254.0.1`, and drops every other
+   to the ports in `IMP_HOST_TCP_PORTS`, to the same ports on `169.254.0.1`. It drops every other
    packet to the gateway. The broker and the resolver see the connection from the guest's outside
    address, and the broker finds the slot from that address.
 3. It translates the link's address to the outside address one to one, and the IPv6 pair the same
