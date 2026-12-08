@@ -287,36 +287,6 @@ func TestRestartIfRunningLeavesAServiceThatWasStoppedAlone(t *testing.T) {
 	assert.Equal(t, len(s.List()), 0)
 }
 
-// The running check comes before the definition is read: a service that is not
-// running is left alone even when its file no longer parses.
-func TestRestartIfRunningLeavesAServiceThatIsNotRunningAloneWhateverItsFileHolds(t *testing.T) {
-	tests := []struct {
-		name  string
-		def   *Def
-		state string
-	}{
-		{"exited", &Def{Name: new("svc"), Argv: []string{"true"}, Restart: new("never")}, "exited"},
-		{"backoff", &Def{Name: new("svc"), Argv: []string{"false"}}, "backoff"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			s := newManagedSupervisor(t)
-			s.firstBackoff = time.Hour
-			assert.NilError(t, s.Add(tt.def, false))
-			waitState(t, s, "svc", tt.state)
-			assert.NilError(t, os.WriteFile(filepath.Join(s.dir, "svc.json"), []byte(`{`), 0o644))
-
-			restarted, err := s.RestartIfRunning("svc")
-
-			assert.NilError(t, err)
-			assert.Assert(t, !restarted)
-			list := s.List()
-			assert.Equal(t, len(list), 1)
-			assert.Equal(t, list[0].State, tt.state)
-		})
-	}
-}
-
 func TestRestartIfRunningLeavesAnUnknownNameAlone(t *testing.T) {
 	s := newManagedSupervisor(t)
 	assert.NilError(t, os.MkdirAll(s.dir, 0o755))

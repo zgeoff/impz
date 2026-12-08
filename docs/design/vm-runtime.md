@@ -249,9 +249,11 @@ under 32 bytes. After that it does the steps below in order, so a repeat after a
 3. It reseeds the entropy pool from `seed`, as a claim does.
 4. It sets the hostname in the kernel, in `/etc/hostname` and in `/etc/hosts`, as boot does.
 5. It writes `machineId` to the files boot writes.
-6. When `resetHostKeys` is set, it makes new SSH host keys as boot's identity reset does. It
-   restarts the supervised service named `ssh` or `sshd` when one is running; a guest that starts
-   sshd another way serves its old keys until that sshd restarts. The shipped images run no sshd.
+6. When `resetHostKeys` is set, it makes new SSH host keys as boot's identity reset does. It then
+   restarts each service of the guest's `services.d` named `ssh` or `sshd` that is running, as the
+   last step before the new boot ID. A failed restart is logged and doesn't stop the new identity.
+   An sshd under another name, or started any other way, serves its old host keys until it restarts.
+   The shipped images run no sshd.
 7. It draws a new boot ID and reports it from then on, in the ping, in session info, in output and
    in the `NO_SESSION` data, because the kernel's `boot_id` can't change in a running guest.
 

@@ -1,8 +1,10 @@
 package reidentify
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -14,12 +16,15 @@ import (
 	"time"
 
 	"gotest.tools/v3/assert"
+	"gotest.tools/v3/assert/cmp"
+	"gotest.tools/v3/poll"
 
 	"github.com/zgeoff/impz/agent/internal/base/reaper"
 	"github.com/zgeoff/impz/agent/internal/feature/exec"
 	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
 	"github.com/zgeoff/impz/agent/internal/feature/listen"
+	"github.com/zgeoff/impz/agent/internal/feature/services"
 	"github.com/zgeoff/impz/agent/internal/feature/session"
 	"github.com/zgeoff/impz/agent/internal/host/fsroot"
 	"github.com/zgeoff/impz/agent/internal/host/imagecfg"
@@ -102,7 +107,70 @@ func TestHandleRunsTheStepsInTheOrderOfTheDesign(t *testing.T) {
 	_, err := f.handler.Handle(validRequest("claim-1"))
 
 	assert.NilError(t, err)
-	assert.DeepEqual(t, f.rec.calls, []string{"sockets", "entropy", "hostname", "machine id", "host keys", "sshd", "sync"})
+	assert.DeepEqual(t, f.rec.calls, []string{"sockets", "entropy", "hostname", "machine id", "host keys", "sync", "sshd"})
+}
+
+func TestHandleAnswersTheNewBootIDWhenTheSSHDRestartFails(t *testing.T) {
+	f := setupTest("sshd")
+
+	resp, err := f.handler.Handle(validRequest("claim-1"))
+
+	assert.NilError(t, err)
+	assert.Equal(t, f.bootID.Get(), resp.BootId)
+	assert.DeepEqual(t, f.rec.calls, []string{"sockets", "entropy", "hostname", "machine id", "host keys", "sync", "sshd"})
+}
+
+// logged captures what the package logs for the rest of the test.
+func logged(t *testing.T) *bytes.Buffer {
+	var buf bytes.Buffer
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	return &buf
+}
+
+// The supervisor reads the definition again when it restarts a service, so a
+// definition that no longer parses fails the restart.
+func TestHandleLogsAndGoesOnWhenTheSSHDServicesDefinitionNoLongerParses(t *testing.T) {
+	root := t.TempDir()
+	fsys, err := fsroot.Open(root)
+	assert.NilError(t, err)
+	t.Cleanup(func() { fsys.Close() })
+	image := imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}})
+	sup := services.New(&proc.Direct{Reaper: testReaper}, fsys, image)
+	t.Cleanup(sup.StopAll)
+	assert.NilError(t, sup.Add(&proto.ServiceDef{Name: new("sshd"), Argv: []string{"sleep", "30"}}, false))
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		for _, st := range sup.List() {
+			if st.Name == "sshd" && st.State == "running" {
+				return poll.Success()
+			}
+		}
+		return poll.Continue("sshd is not running")
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+	assert.NilError(t, os.WriteFile(filepath.Join(root, services.Dir, "sshd.json"), []byte(`{`), 0o644))
+	bootID := identity.NewCurrentBootID("old-boot-id")
+	handler := New(Config{
+		Sessions: session.NewManager(launch.New(nil, image, nil), bootID),
+		Listen:   listen.NewManager("", "", image, nil, nil),
+		Services: sup,
+		BootID:   bootID,
+		System: &System{
+			DestroySockets: func() error { return nil },
+			AddEntropy:     func([]byte) error { return nil },
+			SetHostname:    func(string) error { return nil },
+			WriteMachineID: func(string) error { return nil },
+			ResetHostKeys:  func() error { return nil },
+			Sync:           func() {},
+		},
+	})
+	out := logged(t)
+
+	resp, err := handler.Handle(validRequest("claim-1"))
+
+	assert.NilError(t, err)
+	assert.Assert(t, resp.BootId != "old-boot-id")
+	assert.Equal(t, bootID.Get(), resp.BootId)
+	assert.Assert(t, cmp.Regexp(`sshd restart: sshd: .*sshd\.json`, out.String()))
 }
 
 func TestHandleLeavesTheHostKeysAloneWhenNotAsked(t *testing.T) {
@@ -167,7 +235,7 @@ func TestHandleAnswersAClaimIDThatComesDuringItsFirstRunWithTheFirstAnswer(t *te
 	assert.NilError(t, got.err)
 	assert.NilError(t, second.err)
 	assert.Equal(t, second.resp.GetBootId(), got.resp.GetBootId())
-	assert.DeepEqual(t, f.rec.calls, []string{"sockets", "entropy", "hostname", "machine id", "host keys", "sshd", "sync"})
+	assert.DeepEqual(t, f.rec.calls, []string{"sockets", "entropy", "hostname", "machine id", "host keys", "sync", "sshd"})
 }
 
 func TestHandleRunsEveryStepAgainForAnotherClaimIDAndAnswersAnotherBootID(t *testing.T) {
@@ -223,7 +291,7 @@ func TestHandleRefusesABadRequestBeforeChangingAnything(t *testing.T) {
 }
 
 func TestHandleAnswersInternalForAStepThatFailsAndRecordsNoClaim(t *testing.T) {
-	for _, failing := range []string{"sockets", "entropy", "hostname", "machine id", "host keys", "sshd"} {
+	for _, failing := range []string{"sockets", "entropy", "hostname", "machine id", "host keys"} {
 		t.Run(failing, func(t *testing.T) {
 			f := setupTest(failing)
 

@@ -203,12 +203,16 @@ func (h *Handler) Handle(req *proto.Reidentify) (*proto.Reidentified, error) {
 		if err := h.steps.resetHostKeys(); err != nil {
 			return nil, failed(req, "ssh host keys", err)
 		}
-		if err := h.steps.restartSSHD(); err != nil {
-			return nil, failed(req, "sshd restart", err)
-		}
 	}
 	// the new files must outlive a crash, as a boot's identity reset has it
 	h.steps.sync()
+	// A restart that fails leaves sshd as the guest's own service left it, and
+	// the new identity stands.
+	if req.ResetHostKeys {
+		if err := h.steps.restartSSHD(); err != nil {
+			log.Printf("reidentify: claim %s: sshd restart: %v", req.ClaimId, err)
+		}
+	}
 
 	if h.whileHeld != nil {
 		h.whileHeld()
@@ -244,11 +248,12 @@ func failed(req *proto.Reidentify, step string, err error) error {
 	return &proto.Error{Code: proto.ErrInternal, Message: fmt.Sprintf("reidentify: %s: %v", step, err)}
 }
 
-// sshServices are the names of the supervised service that runs sshd.
+// The names of a supervised service that runs sshd.
 var sshServices = []string{"ssh", "sshd"}
 
-// restartSSHD restarts the supervised service named ssh or sshd when one runs
-// now. One that does not run reads the new keys when it starts.
+// restartSSHD restarts each supervised service named ssh or sshd that runs
+// now, and says which restarts failed. One that does not run reads the new
+// keys when it starts.
 func restartSSHD(sup *services.Supervisor) error {
 	var errs []error
 	for _, name := range sshServices {

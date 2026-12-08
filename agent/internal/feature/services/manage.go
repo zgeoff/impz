@@ -114,19 +114,11 @@ func (s *Supervisor) RestartIfRunning(name string) (bool, error) {
 	if err := s.refuseStopping(); err != nil {
 		return false, err
 	}
-	running := func(svc *service) bool { return svc.state == "running" }
 	svc := s.find(name)
-	if svc == nil || !s.holds(svc, running) {
+	if svc == nil {
 		return false, nil
 	}
-	return s.restartLocked(name, svc, running)
-}
-
-// holds answers whether when, called under mu, is true of svc.
-func (s *Supervisor) holds(svc *service, when func(*service) bool) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return when(svc)
+	return s.restartLocked(name, svc, func(svc *service) bool { return svc.state == "running" })
 }
 
 // restartLocked, with opMu held, stops svc when stopWhen says so, under mu,
