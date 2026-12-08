@@ -805,13 +805,6 @@ test('it lets a builder exec wait past 2 s for its agent to answer the connectio
 
   const builder = ctx.imps.openBuilderExec('dev', { argv: ['docker', 'info'], tty: false });
   const plain = ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined);
-
-  ctx.stack.defer(async () => {
-    const stream = await builder;
-
-    stream.close();
-  });
-
   const settled = Promise.allSettled([builder, plain]);
 
   await connected.promise;
@@ -830,6 +823,10 @@ test('it lets a builder exec wait past 2 s for its agent to answer the connectio
       }),
     },
   ]);
+
+  const stream = await builder;
+
+  stream.close();
 });
 
 test('it names the imp, the op and the stage when a builder exec cannot connect to its agent', async () => {
