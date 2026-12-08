@@ -841,6 +841,67 @@ test.each(
   },
 );
 
+test('#wakeVm of a claim ends the imp stopped with no memory, and the next boot says why, when the lease is lost after the resume committed and impd restarts', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
+
+  await baselineCtx.sleepDev();
+
+  const setupWrites = baseline.countWrites();
+
+  await using stack = new AsyncDisposableStack();
+
+  // the wake writes its queueing, then the start and the end of the launch, the load and the resume
+  const killer = buildOperationKiller({ stopAt: setupWrites + 7, moment: 'after-commit' });
+
+  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
+
+  await ctx.sleepDev();
+
+  const request = await ctx.readClaimWake();
+
+  void Promise.allSettled([ctx.vms.wakeVm(request)]);
+
+  await killer.stopped;
+
+  const lease = await ctx.readLease();
+
+  invariant(lease);
+
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const stoppedState = {
+    imp: imp.state,
+    memory: await readSleepMeta(ctx.db, imp.id),
+    alive: ctx.fake.alive.size,
+  };
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const boots = await listColdBoots(ctx.db, imp.id);
+
+  expect({
+    stopped: stoppedState,
+    causes: boots.map((boot) => boot.cause),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    stopped: { imp: 'stopped', memory: null, alive: 0 },
+    causes: ['wake_fallback', expect.any(String)],
+    broken: [],
+  });
+});
+
 test('#readBrokenInvariants accepts the open lease of a claim wake that impd dies in after its claim step committed and before the wake ended', async () => {
   const baseline = buildOperationKiller({
     stopAt: Number.MAX_SAFE_INTEGER,

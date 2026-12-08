@@ -1,10 +1,12 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { readImpByName } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { FORK_KIND } from '../../vm/runtime/fork-params';
@@ -13,19 +15,17 @@ import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 interface TestOptions {
   readonly env?: Readonly<Record<string, string>>;
   readonly agentVersion?: string;
+  readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
 
 // An impd that forks memory: a jail, a namespace and the setting on, with an agent that knows the
 // new identity
-async function setupTest(options: Readonly<TestOptions> = {}) {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
+async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOptions> = {}) {
   const cgroups = buildStubCpuCgroups();
 
   const ctx = await startTestImpd(stack, {
     cgroups: cgroups.cgroups,
+    ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     env: {
       IMP_JAILER: 'true',
       IMP_GUEST_NETNS: 'true',
@@ -71,7 +71,9 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
 }
 
 test('it forks a running imp into a sleeping one that holds its memory', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.client.imps.create({ name: 'dev' });
 
@@ -166,7 +168,9 @@ test.each([
 ])('it refuses a memory fork of $refusal and changes nothing', async (row) => {
   const options = row.agentVersion === undefined ? {} : { agentVersion: row.agentVersion };
 
-  const ctx = await setupTest(options);
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack, options);
 
   await ctx.client.imps.create({ name: 'dev', memoryMib: 6144 });
   await row.arrange(ctx);
@@ -190,7 +194,9 @@ test.each([
 });
 
 test('it refuses a memory fork while the setting is off, and a disk fork still works', async () => {
-  const ctx = await setupTest({ env: { IMP_MEMORY_FORKS: 'false' } });
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack, { env: { IMP_MEMORY_FORKS: 'false' } });
 
   await ctx.client.imps.create({ name: 'dev' });
 
@@ -204,7 +210,9 @@ test('it refuses a memory fork while the setting is off, and a disk fork still w
 });
 
 test('it refuses a memory fork of a checkpoint', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.checkpoints.create({ name: 'dev', label: 'one' });
@@ -215,7 +223,9 @@ test('it refuses a memory fork of a checkpoint', async () => {
 });
 
 test('it takes a full snapshot of a woken source on its next sleep after a fork', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.createWokenDev();
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
@@ -225,7 +235,9 @@ test('it takes a full snapshot of a woken source on its next sleep after a fork'
 });
 
 test('it takes a diff for the first fork of a woken source and a full snapshot for the second fork and the sleep', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.createWokenDev();
 
@@ -249,7 +261,9 @@ test('it takes a diff for the first fork of a woken source and a full snapshot f
 });
 
 test('it forks a source that never slept with a full snapshot and leaves no marker', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
   const created = await ctx.client.imps.create({ name: 'dev' });
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
@@ -263,7 +277,9 @@ test('it forks a source that never slept with a full snapshot and leaves no mark
 });
 
 test('it wakes a fork as a claim wake on a claiming lease, and patches its drive before the guest runs', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
@@ -306,7 +322,9 @@ test('it wakes a fork as a claim wake on a claiming lease, and patches its drive
 });
 
 test('it wakes a fork a second time as a plain wake with no claim', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
@@ -335,7 +353,9 @@ test('it wakes a fork a second time as a plain wake with no claim', async () => 
 });
 
 test('it boots a fork fresh on its first wake once jails are off, and never loads its memory', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
@@ -354,7 +374,9 @@ test('it boots a fork fresh on its first wake once jails are off, and never load
 });
 
 test('it wakes a fork made while the setting was on once the setting is off', async () => {
-  const ctx = await setupTest();
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
 
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
@@ -365,5 +387,58 @@ test('it wakes a fork made while the setting was on once the setting is off', as
   expect({ state: woken.state, claims: ctx.fake.reidentifies.length }).toStrictEqual({
     state: 'running',
     claims: 1,
+  });
+});
+
+test('it patches the drive of a fork before the guest resumes when a restart cut its first wake between the load and the resume', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
+
+  await baselineCtx.client.imps.create({ name: 'dev' });
+  await baselineCtx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  const setupWrites = baseline.countWrites();
+
+  await using stack = new AsyncDisposableStack();
+
+  // the cut falls after the load step ends and before the resume step starts
+  const killer = buildOperationKiller({ stopAt: setupWrites + 6, moment: 'after-commit' });
+
+  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'copy' })]);
+
+  await killer.stopped;
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  invariant(copy);
+
+  const loadsAtCut = ctx.fake.loads.length;
+  const resumesAtCut = ctx.fake.resumes.length;
+
+  await ctx.restartImpd();
+
+  const paths = buildImpPaths(ctx.dataDir, copy.id);
+
+  expect({
+    loadsAtCut,
+    state: await ctx.readImpState('copy'),
+    patched: ctx.fake.resumes.slice(resumesAtCut).map((resume) => resume.patchedDisk),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    loadsAtCut: 1,
+    state: 'running',
+    patched: [paths.disk],
+    broken: [],
   });
 });

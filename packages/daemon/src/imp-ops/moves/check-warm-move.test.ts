@@ -368,6 +368,39 @@ test('it refuses a warm move naming each fact the target lacks, and leaves the i
   expect(after).toMatchObject({ state: 'sleeping', moveState: null });
 });
 
+test('it refuses a warm move of a fork whose first wake has not run, and leaves it asleep', async () => {
+  const ctx = await setupTest({
+    isShared: false,
+    source: {
+      cgroups: buildStubCpuCgroups().cgroups,
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
+    },
+  });
+
+  ctx.source.fake.agent.version = '0.22.0';
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  const facts = await ctx.targetApp.client.moves.facts();
+
+  const prepared = ctx.sourceApp.client.moves.prepare({ name: 'copy', target: facts });
+
+  expect(prepared).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.toIncludeMultiple([
+      'its memory is a fork whose first wake has not run',
+      'impz move --stop moves it cold',
+    ]),
+  });
+
+  const after = await readImpByName(ctx.source.db, 'copy');
+
+  expect(after).toMatchObject({ state: 'sleeping', moveState: null });
+});
+
 test('it refuses a warm receive whose snapshot facts the target does not share', async () => {
   const ctx = await setupTest({ isShared: true });
 
