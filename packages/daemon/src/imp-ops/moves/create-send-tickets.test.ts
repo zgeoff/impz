@@ -761,6 +761,34 @@ test('it reads the clock once per batch of a prune that takes several batches', 
   });
 });
 
+test('it answers moved to a done whose ticket a prune removed before its final transaction', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+
+  await runSql(
+    ctx.peer.source.db,
+    `CREATE TRIGGER prune_at_imp_removal AFTER DELETE ON imps
+      BEGIN
+        DELETE FROM move_send_reads WHERE ticket_id = 't1';
+        DELETE FROM move_send_outcomes WHERE ticket_id = 't1';
+        DELETE FROM move_send_tickets WHERE id = 't1';
+      END`,
+  );
+
+  const answer = await ctx.peer.tickets.calls.done(checked);
+
+  expect({ answer, ticket: await ctx.readTicket(), sets: await ctx.readSets() }).toStrictEqual({
+    answer: { outcome: 'moved', phase: 'committed' },
+    ticket: undefined,
+    sets: [],
+  });
+});
+
 test('it rolls back a done whose final write marks no ticket and keeps its set', async () => {
   const ctx = await setupTest();
 

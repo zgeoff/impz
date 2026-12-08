@@ -189,13 +189,14 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
       }
     }
 
-    // a second `done` that finished first leaves no row to mark
+    // a second `done` that finished first leaves no row to mark, or no ticket at all once the
+    // expiry reconciler has pruned it
     await withSendTicketTransaction(deps, async (trx, nowMs) => {
-      const current = await requireSendTicket(trx, ticket.id);
+      const current = await readSendTicket(trx, ticket.id);
 
       await removeSetIndex(trx, ticket.set_name);
 
-      if (current.done_at !== null) {
+      if (current === undefined || current.done_at !== null) {
         return;
       }
 

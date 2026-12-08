@@ -63,22 +63,22 @@ function removeBatch(db: ImpQueries, readCutoffMs: () => number): Promise<number
       .where('ticket_id', 'in', ids)
       .executeTakeFirst();
 
+    invariant(readsRemoved.numDeletedRows === BigInt(reads.count), 'a prune left reads behind');
+
     const outcomesRemoved = await trx
       .deleteFrom('move_send_outcomes')
       .where('ticket_id', 'in', ids)
       .executeTakeFirst();
 
-    const ticketsRemoved = await trx
-      .deleteFrom('move_send_tickets')
-      .where('id', 'in', ids)
-      .executeTakeFirst();
-
-    invariant(readsRemoved.numDeletedRows === BigInt(reads.count), 'a prune left reads behind');
-
     invariant(
       outcomesRemoved.numDeletedRows === BigInt(ids.length),
       'a prune left outcomes behind',
     );
+
+    const ticketsRemoved = await trx
+      .deleteFrom('move_send_tickets')
+      .where('id', 'in', ids)
+      .executeTakeFirst();
 
     invariant(ticketsRemoved.numDeletedRows === BigInt(ids.length), 'a prune left tickets behind');
 
