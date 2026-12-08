@@ -73,10 +73,9 @@ A step that fails ends the operation, and what the runtime does next depends on 
   is in the row's error
   ([the sleep as an operation](./sleep-and-wake.md#the-sleep-as-an-operation)).
 
-An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. The one
-exception to the step table is a boot template restore, which still runs its own sequence in the
-backend. The [VM runtime design](../../design/vm-runtime.md#one-restore-path) puts it on the same
-steps.
+An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. A boot
+template restore runs the same steps as a wake
+([one restore path](../../design/vm-runtime.md#one-restore-path)).
 
 Code outside `vm/` reaches the guest agent through `VmRuntime.dialAgent`, which takes a handle and
 returns an `AgentDial` that opens a connection to a guest port. The Firecracker backend does the
@@ -291,8 +290,9 @@ any other process on that imp's socket. impd then settles each imp under its loc
   commit and the row's update, so the imp is marked `sleeping` and keeps its memory.
 - A wake that a restart cut has run to its end already ([wake](./sleep-and-wake.md#wake)). A wake of
   an older impd is settled from its snapshot's state, which may keep the snapshot and leave the imp
-  `sleeping` ([spent memory](./sleep-and-wake.md#spent-memory)). A VM that a boot operation launched
-  beside a sleeping imp is no wake's guest: impd stops it, and the imp goes to `stopped`.
+  `sleeping` ([spent memory](./sleep-and-wake.md#spent-memory)). A VM that a boot operation or a
+  boot template restore launched beside a sleeping imp is no wake's guest: impd stops it, and the
+  imp goes to `stopped`.
 - A VM that an open operation holds in its params stays, whatever its imp's row says. The
   operation's undo owns it.
 - A `creating` imp goes to `error`, and its VM is killed.

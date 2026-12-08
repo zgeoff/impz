@@ -288,6 +288,16 @@ the source's broker state fails in the fork because its lease differs.
   again in its undo, and a lease that a release took mid-claim is a lost lease, which boots nothing
   fresh. The memory is spent, because `resume` has started. Broker credentials in the guest's memory
   name the source lease, so they fail.
+- A boot template restore runs as the operation `vm.template-restore`: `launch`, `loadMemory`,
+  `resume`, `waitForGuest` and `claimGuest`. Each step fails at a restart, `launch` too, because a
+  parked agent takes its claim once and nobody commits a restore that a restart cut. `waitForGuest`
+  waits for the parked agent and sends it no `resumed`. `claimGuest` waits for the imp's disk, moves
+  the guest's root drive to it and sends `claim`, then opens the lease as the claim answers, and
+  waits for the claimed agent. The operation writes no row: the caller of `wakeVm` does, so a
+  restore that succeeded before its row committed is a cold boot that no row names, and a restart
+  stops it. A template restore has no memory to check, so it skips the compatibility, agent version
+  and `reidentify` checks. It needs namespaces: it runs in the guest's namespace, on a `claiming`
+  lease.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
@@ -423,7 +433,7 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
 | `probeVmAlive`, `readPid`, `readVmOwner`                                                    | `probeVm`                                     |
 | `probeAgentReady`, `readGuestUptimeMs`, `growDrive`                                         | `probeAgent`, `readGuestUptimeMs`, `growDisk` |
 | `listVms`, `readVmState`, `resumeVm`, `finishWake`, `watchUffdHandler`, `removeOrphanJails` | inside `adoptVms`                             |
-| `createTemplateVm`, `loadTemplateVm`                                                        | `templates`                                   |
+| `createTemplateVm`                                                                          | `templates`                                   |
 | `readGuestMemory`, `requestPluggedMib`                                                      | `hotplug`                                     |
 
 ## Decisions
@@ -451,8 +461,7 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
 - How `VmSpec` is built from an imp row. `VmSpec` stays a sketch: the code keeps the plan types
   `BootPlan` and `WakeRequest` with their names, and `bootVm(plan, lease)` and
   `WakeRequest.setUpLease` carry the lease as the sketches above show, the wake's by a callback.
-  `sleepVm` takes no lease, because a sleep attaches nothing, and the boot template restore takes
-  one the same way.
+  `sleepVm` takes no lease, because a sleep attaches nothing.
 - **The lease says which NIC a VM gets.** The params of a boot and of a wake carry `leaseId`, and
   each step that needs the NIC reads the lease row by that ID and takes the tap, the namespace and
   the link from it. The step fails, and the operation undoes as it does for any failed step, when

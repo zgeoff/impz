@@ -205,6 +205,11 @@ depends on whether `resume` started:
   `stopped`, with a next boot that records the cause `wake_fallback`. A live wake does this through
   its fallback boot. After a restart, the reconcile does it ([spent memory](#spent-memory)).
 
+A wake whose lease a release took after `resume` started is the same case: it boots nothing fresh,
+and the imp goes to `stopped` with `wake_fallback`. A fallback that boots a template restores it as
+a cold boot does, and a restore that succeeded before its row committed is stopped at the next start
+([boot templates](./boot-templates.md#restore)).
+
 A VM that will not stop is never a fallback. The operation stays open, the live wake throws
 `VmSurvivedError`, and the imp goes to `error` with the VM ID of the group.
 
