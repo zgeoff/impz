@@ -1,4 +1,5 @@
 import type { Duplex } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { buildFrameDecoder, encodeFrame, encodeJsonFrame } from '@impz/agent-protocol';
 import type { AgentFrame, FrameType } from '@impz/agent-protocol';
@@ -33,18 +34,13 @@ export class AgentError extends Error {
   }
 }
 
-interface DialFailure {
-  error: unknown;
-}
-
 export async function openAgentConnection(
   dial: AgentDial,
   timeoutMs = 2000,
 ): Promise<AgentConnection> {
   const abort = new AbortController();
 
-  const dialFailure: DialFailure = { error: undefined };
-  const connecting = noteDialFailure(dial.connect(AGENT_PORT, abort.signal), dialFailure);
+  const connecting = dial.connect(AGENT_PORT, abort.signal);
   const timeout = Symbol('timeout');
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -63,10 +59,8 @@ export async function openAgentConnection(
       // a stream that connected as the caller gave up has no owner
       void destroyLateStream(connecting);
 
-      // a dial that honours the abort rejects at once, and its failure names the stage it reached
-      await Promise.resolve();
+      const failure = await readDialFailure(connecting);
 
-      const failure = dialFailure.error;
       const dialed = failure instanceof AgentDialError ? failure : null;
 
       throw new AgentConnectTimeoutError(timeoutMs, dialed);
@@ -78,15 +72,6 @@ export async function openAgentConnection(
   }
 }
 
-async function noteDialFailure(connecting: Promise<Duplex>, failure: DialFailure): Promise<Duplex> {
-  try {
-    return await connecting;
-  } catch (error) {
-    failure.error = error;
-    throw error;
-  }
-}
-
 async function destroyLateStream(connecting: Promise<Duplex>): Promise<void> {
   try {
     const late = await connecting;
@@ -94,6 +79,22 @@ async function destroyLateStream(connecting: Promise<Duplex>): Promise<void> {
     late.destroy();
   } catch {
     // the dial failed, so no stream is left to destroy
+  }
+}
+
+// A dial that honours the abort rejects within the same turn of the event loop, however many awaits
+// it takes; one that doesn't has nothing to report, so the next turn ends the wait.
+function readDialFailure(connecting: Promise<Duplex>): Promise<unknown> {
+  return Promise.race([captureDialFailure(connecting), setImmediate(null)]);
+}
+
+async function captureDialFailure(connecting: Promise<Duplex>): Promise<unknown> {
+  try {
+    await connecting;
+
+    return null;
+  } catch (error) {
+    return error;
   }
 }
 

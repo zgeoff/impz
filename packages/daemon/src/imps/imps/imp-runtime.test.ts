@@ -31,6 +31,7 @@ import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pe
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { startHoldingVsock } from '../../test-utils/vm/start-holding-vsock';
 import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { createJails } from '../../vm/backends/firecracker/create-jails';
@@ -762,35 +763,16 @@ test('it gives up a builder exec when its agent sends no start within 30 s', asy
   expect(opening).rejects.toThrow(/sent no exec start within 30000 ms$/u);
 });
 
-test('it lets a builder exec wait past 2 s for its agent to answer the connection and a plain exec not', async () => {
+test('it lets a builder exec wait 9 s for its agent to answer the connection and fails a plain exec at 2 s', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const path = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
-  const held: Socket[] = [];
-  const bothHeld = Promise.withResolvers<void>();
-
-  // holds each connection, so the test decides when the agent answers its CONNECT
-  const server = createServer((socket) => {
-    socket.on('error', () => {});
-    held.push(socket);
-
-    if (held.length === 2) {
-      bothHeld.resolve();
-    }
-  });
-
-  mkdirSync(dirname(path), { recursive: true });
-
-  await new Promise<void>((resolve) => {
-    server.listen(path, resolve);
-  });
-
-  ctx.stack.defer(() => {
-    server.close();
+  const vsock = await startHoldingVsock(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    connections: 2,
+    stack: ctx.stack,
   });
 
   jest.useFakeTimers();
@@ -803,9 +785,9 @@ test('it lets a builder exec wait past 2 s for its agent to answer the connectio
   const plain = ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined);
   const settled = Promise.allSettled([builder, plain]);
 
-  await bothHeld.promise;
+  const held = await vsock.connected;
 
-  jest.advanceTimersByTime(2500);
+  jest.advanceTimersByTime(9000);
 
   for (const socket of held) {
     socket.write('OK 1\n');
@@ -814,25 +796,141 @@ test('it lets a builder exec wait past 2 s for its agent to answer the connectio
 
   const [builderResult, plainResult] = await settled;
 
-  expect([builderResult.status, plainResult]).toStrictEqual([
-    'fulfilled',
-    {
-      status: 'rejected',
-      reason: expect.objectContaining({
-        message: expect.stringContaining('timed out after 2000 ms'),
-      }),
-    },
-  ]);
+  expect(plainResult).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'BAD_GATEWAY',
+      message: expect.stringMatching(
+        /^dev: the agent connection for exec failed: agent connection timed out after 2000 ms \(the dial was at the awaiting-ok stage after \d+ ms\)$/u,
+      ),
+    }),
+  });
+
+  expect(builderResult.status).toBe('fulfilled');
 
   const stream = await builder;
 
   stream.close();
 });
 
-test('it names the imp, the op and the stage when a builder exec cannot connect to its agent', async () => {
+test('it names the imp, the op and the stage when a builder exec waits 10 s for its agent in vain', async () => {
   const ctx = await setupTest();
 
   const logs = captureImpdLogs();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const vsock = await startHoldingVsock(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    connections: 1,
+    stack: ctx.stack,
+  });
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const opening = ctx.imps.openBuilderExec('dev', {
+    argv: ['docker', 'build', '.'],
+    tty: false,
+  });
+
+  const settled = Promise.allSettled([opening]);
+
+  await vsock.connected;
+
+  jest.advanceTimersByTime(10_000);
+
+  const [opened] = await settled;
+
+  expect(opened).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'BAD_GATEWAY',
+      message: expect.stringMatching(
+        /^dev: the agent connection for docker failed: (?:vsock handshake timed out|agent connection timed out after 10000 ms) \((?:the dial was )?at the awaiting-ok stage after \d+ ms\)$/u,
+      ),
+    }),
+  });
+
+  expect(
+    logs.filter((line) => line.includes('the agent connection for docker failed')),
+  ).toStrictEqual([
+    'WARNING impd.imps imp=dev the agent connection for docker failed at the awaiting-ok stage after 10000 ms',
+  ]);
+});
+
+test('it names the imp and the op when the session lookup of a broker exec cannot connect to its agent', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+  const vsock = await startHoldingVsock(paths.vsockSocket, {
+    connections: 1,
+    stack: ctx.stack,
+  });
+
+  await ctx.broker.addSecret({
+    name: 'gh',
+    kind: 'github',
+    value: 'ghp_SECRET',
+  });
+
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const opening = ctx.imps.openExec('dev', {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    require: ['broker'],
+  });
+
+  const settled = Promise.allSettled([opening]);
+
+  await vsock.connected;
+
+  jest.advanceTimersByTime(1000);
+
+  const [opened] = await settled;
+
+  expect(opened).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'BAD_GATEWAY',
+      message: expect.stringMatching(
+        /^dev: the agent connection for exec failed: agent connection timed out after 1000 ms \(the dial was at the awaiting-ok stage after \d+ ms\)$/u,
+      ),
+    }),
+  });
+
+  expect(
+    logs.filter((line) => line.includes('the agent connection for exec failed')),
+  ).toStrictEqual([
+    'WARNING impd.imps imp=dev the agent connection for exec failed at the awaiting-ok stage after 1000 ms',
+  ]);
+});
+
+test('it names the imp, the op and the stage when a builder exec cannot connect to its agent', async () => {
+  const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
@@ -855,7 +953,10 @@ test('it names the imp, the op and the stage when a builder exec cannot connect 
   });
 
   const [opened] = await Promise.allSettled([
-    ctx.imps.openBuilderExec('dev', { argv: ['docker', 'build', '.'], tty: false }),
+    ctx.imps.openBuilderExec('dev', {
+      argv: ['docker', 'build', '.'],
+      tty: false,
+    }),
   ]);
 
   expect(opened).toStrictEqual({
@@ -865,46 +966,6 @@ test('it names the imp, the op and the stage when a builder exec cannot connect 
       message: expect.stringMatching(
         /^dev: the agent connection for docker failed: vsock handshake refused: "FAILURE" \(at the awaiting-ok stage after \d+ ms\)$/u,
       ),
-    }),
-  });
-
-  expect(
-    logs.filter((line) => line.includes('the agent connection for docker failed')),
-  ).toHaveLength(1);
-});
-
-test('it names the imp and the op when an exec cannot connect to its agent', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  const path = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
-
-  const server = createServer((socket) => {
-    socket.end('FAILURE\n');
-  });
-
-  mkdirSync(dirname(path), { recursive: true });
-
-  await new Promise<void>((resolve) => {
-    server.listen(path, resolve);
-  });
-
-  ctx.stack.defer(() => {
-    server.close();
-  });
-
-  const [opened] = await Promise.allSettled([
-    ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined),
-  ]);
-
-  expect(opened).toStrictEqual({
-    status: 'rejected',
-    reason: expect.objectContaining({
-      code: 'BAD_GATEWAY',
-      message: expect.stringContaining('dev: the agent connection for exec failed'),
     }),
   });
 });

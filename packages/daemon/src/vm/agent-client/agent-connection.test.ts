@@ -156,7 +156,10 @@ test('it rejects with the connect error when nothing listens on the vsock socket
   });
 
   expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toMatchObject({
-    code: 'ECONNREFUSED',
+    name: 'AgentDialError',
+    stage: 'connecting',
+    elapsedMs: expect.toBeWithin(0, 5000),
+    cause: { code: 'ECONNREFUSED' },
   });
 });
 
@@ -205,5 +208,29 @@ test('it leaves the stage of its timeout error empty for a dial that reports non
     message: 'agent connection timed out after 5 ms',
     stage: null,
     elapsedMs: null,
+  });
+});
+
+test('it carries the stage of a dial that rejects several awaits after the abort', () => {
+  const dial: AgentDial = {
+    connect: async (_port, signal) => {
+      await new Promise<void>((resolve) => {
+        signal?.addEventListener('abort', () => {
+          resolve();
+        });
+      });
+
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      throw new AgentDialError('vsock handshake abandoned', 'awaiting-ok', 7);
+    },
+  };
+
+  expect(openAgentConnection(dial, 5)).rejects.toMatchObject({
+    name: 'AgentConnectTimeoutError',
+    stage: 'awaiting-ok',
+    elapsedMs: 7,
   });
 });

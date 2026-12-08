@@ -16,7 +16,10 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
       new Promise((resolve, reject) => {
         const vsockPath = paths.vsockSocket;
 
-        signal?.throwIfAborted();
+        if (signal?.aborted === true) {
+          throw new AgentDialError('vsock handshake abandoned', 'connecting', 0);
+        }
+
         requireSocket(vsockPath);
 
         const socket = createConnection({ path: vsockPath });
@@ -24,8 +27,8 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
         const startedMs = performance.now();
         let stage: AgentDialStage = 'connecting';
 
-        const fail = (reason: string): AgentDialError =>
-          new AgentDialError(reason, stage, Math.round(performance.now() - startedMs));
+        const fail = (reason: string, cause?: unknown): AgentDialError =>
+          new AgentDialError(reason, stage, Math.round(performance.now() - startedMs), cause);
 
         const timer = setTimeout(() => {
           socket.destroy();
@@ -91,7 +94,7 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
         socket.once('error', (error) => {
           clearTimeout(timer);
           signal?.removeEventListener('abort', onAbort);
-          reject(error);
+          reject(fail(error.message, error));
         });
 
         socket.once('close', () => {

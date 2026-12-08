@@ -9,8 +9,10 @@ export class AgentDialError extends Error {
 
   readonly elapsedMs: number;
 
-  constructor(reason: string, stage: AgentDialStage, elapsedMs: number) {
-    super(`${reason} (at the ${stage} stage after ${String(elapsedMs)} ms)`);
+  constructor(reason: string, stage: AgentDialStage, elapsedMs: number, cause?: unknown) {
+    super(`${reason} (at the ${stage} stage after ${String(elapsedMs)} ms)`, {
+      cause,
+    });
 
     this.stage = stage;
     this.elapsedMs = elapsedMs;

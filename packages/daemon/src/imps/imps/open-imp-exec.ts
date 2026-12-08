@@ -75,7 +75,9 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
   const startWithBroker = async (target: ImpRecord): Promise<ExecStream> => {
     const dial = dialImpAgent(context.vms, target);
 
-    const broker = await context.readExecEnv(target, dial);
+    const broker = await withConnectFailure({ imp: target.name, op: 'exec' }, () =>
+      context.readExecEnv(target, dial),
+    );
 
     const base = broker.kind === 'ready' ? broker.env : [];
     const env = mergeEnv(base, request.env ?? []);
@@ -94,7 +96,9 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     const listed: SessionInfo[] = [];
 
     if (requiresBroker && session !== undefined) {
-      const activity = await sendActivity(dial);
+      const activity = await withConnectFailure({ imp: target.name, op: 'exec' }, () =>
+        sendActivity(dial),
+      );
 
       listed.push(...activity.sessions);
 

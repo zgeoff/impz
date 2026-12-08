@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { linkSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
@@ -74,5 +75,57 @@ test('it rejects an abort before the socket connects with the stage connecting',
   expect(connecting).rejects.toMatchObject({
     stage: 'connecting',
     elapsedMs: expect.toBeWithin(0, 5000),
+  });
+});
+
+test('it rejects a signal that is already aborted with the stage connecting', async () => {
+  const ctx = await setupTest();
+  const [result] = await Promise.allSettled([ctx.dial.connect(1024, AbortSignal.abort())]);
+
+  expect(result).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      name: 'AgentDialError',
+      stage: 'connecting',
+      elapsedMs: 0,
+      message: 'vsock handshake abandoned (at the connecting stage after 0 ms)',
+    }),
+  });
+});
+
+test('it rejects a refused connection with the stage connecting and the socket error as cause', async () => {
+  const directory = await mkdtemp('/var/tmp/imp-vsock-refused-');
+
+  onTestFinished(async () => {
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const listenPath = join(directory, 'listen.sock');
+  const vsockSocket = join(directory, 'vsock.sock');
+  const server = createServer();
+
+  await new Promise<void>((resolve) => {
+    server.listen(listenPath, resolve);
+  });
+
+  // a second name for the socket file outlives the server, so nothing listens behind it
+  linkSync(listenPath, vsockSocket);
+
+  await new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+
+  const [result] = await Promise.allSettled([createVsockDial({ vsockSocket }).connect(1024)]);
+
+  expect(result).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      name: 'AgentDialError',
+      stage: 'connecting',
+      elapsedMs: expect.toBeWithin(0, 5000),
+      cause: expect.objectContaining({ code: 'ECONNREFUSED' }),
+    }),
   });
 });
