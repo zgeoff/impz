@@ -137,6 +137,29 @@ export interface MemoryHotplug {
   readonly requestPluggedMib: (handle: VmHandle, mib: number) => Promise<void>;
 }
 
+// What a memory fork of a running guest is given. The runtime mints what only the fork's guest
+// holds, such as its machine ID.
+interface ForkPlan extends VmPlacement {
+  // the imp that the fork makes, a row that is `creating` with a lock the caller holds, and its jail
+  // user's gid
+  readonly forkId: string;
+  readonly forkJailUid: number | null;
+
+  // the sleep artifact that the source woke from, which the diff builds on
+  readonly base?: { readonly artifactId: string; readonly storageKey: string };
+  readonly pluggedMib?: number;
+
+  // what asked for the fork, for the event, and the snapshot meta as JSON without its createdAt
+  readonly trigger: string;
+  readonly meta: Omit<SnapshotMetaJson, 'createdAt'>;
+}
+
+// Forks a running guest's memory and disk into a new imp that sleeps with them. The source pauses
+// for the copy and runs again. Null when the host cannot fork memory.
+interface MemoryForks {
+  readonly forkVm: (handle: VmHandle, plan: ForkPlan) => Promise<Readonly<Record<string, number>>>;
+}
+
 interface StopOptions {
   readonly isGraceful: boolean;
 }
@@ -185,5 +208,6 @@ export interface VmRuntime {
   readonly readGuestUptimeMs: (handle: VmHandle) => Promise<number | null>;
   readonly growDisk: (handle: VmHandle, bytes: number) => Promise<void>;
   readonly hotplug: MemoryHotplug | null;
+  readonly forks: MemoryForks | null;
   readonly templates: VmTemplates | null;
 }

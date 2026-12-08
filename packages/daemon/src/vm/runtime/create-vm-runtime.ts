@@ -1,7 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
-import invariant from 'tiny-invariant';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../platform/db/slot-lease';
@@ -14,30 +13,32 @@ import { readGroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
-import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
+import { buildVmId } from '../imps-contract/vm-handle';
 import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
 import type { StorageBackend } from '../storage/storage-backend';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import { BootResultSchema } from './boot-params';
-import type { BootParams } from './boot-params';
 import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
+import { createForkOperation } from './create-fork-operation';
 import { createGroupFinder } from './create-group-finder';
 import { createSleepOperation } from './create-sleep-operation';
 import { createWakeOperation } from './create-wake-operation';
+import { makeForkVm } from './make-fork-vm';
 import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
+import { readBootOutcome } from './read-boot-outcome';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
 import type { ReadLease } from './read-step-lease';
 import { removeDeadGroup } from './remove-dead-group';
 import { requireLeasePlacement } from './require-lease-placement';
 import { settleSleep } from './settle-sleep';
 import { SleepParamsSchema } from './sleep-params';
+import { stopStrays } from './stop-strays';
+import { trackAgentStreams } from './track-agent-streams';
 import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
@@ -61,7 +62,7 @@ export interface VmRuntimeDeps {
   // the sleep's staging folder and its commit as an artifact
   readonly storage: Pick<
     StorageBackend,
-    'openStage' | 'openPart' | 'removeArtifact' | 'cloneMemory'
+    'openStage' | 'openPart' | 'removeArtifact' | 'cloneMemory' | 'createImpDisk' | 'removeImpDisk'
   >;
   readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly findAddress: (slot: number) => SlotAddress;
@@ -83,6 +84,12 @@ export interface VmRuntimeDeps {
   // the pid that an older impd kept in the row of each running imp, by imp ID, for the adoption to
   // match against the VM it finds: only this runtime reads it
   readonly readLegacyPids: () => Promise<ReadonlyMap<string, number>>;
+
+  // gives a memory fork the `vm.json` of its source
+  readonly copyIdentity: (sourceId: string, forkId: string) => void;
+
+  // whether the host forks memory: the setting is on, and guests run in a jail and a namespace
+  readonly hasForks: boolean;
 
   // how long a VM that does not answer counts as loading, before its phase is unresponsive
   readonly stateWaitMs?: number;
@@ -111,6 +118,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const findGroup = finder.findGroup;
   const requireGroup = finder.requireGroup;
   const stateWaitMs = deps.stateWaitMs ?? STATE_WAIT_MS;
+  const agentStreams = trackAgentStreams();
 
   const steps = createVmSteps({
     runner,
@@ -207,45 +215,27 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
   });
 
-  const definitions = [boot.definition, wake.definition, wake.claimDefinition, sleep.definition];
+  const fork = createForkOperation({
+    steps,
+    storage: deps.storage,
+    artifacts: deps.artifacts,
+    findVmPaths,
+    copyIdentity: deps.copyIdentity,
+    now: deps.operations.now,
+    wake: deps.wake,
+    setupCgroup: (placement) =>
+      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
+  });
+
+  const definitions = [
+    boot.definition,
+    wake.definition,
+    wake.claimDefinition,
+    sleep.definition,
+    fork.definition,
+  ];
+
   const operations = deps.operations.createRunner(definitions);
-
-  const stopStray = async (label: string, pid: number, paths: ImpVmPaths): Promise<boolean> => {
-    try {
-      // the handler belongs to the VM of the record, which this stop leaves
-      await runner.stopVm(pid, paths, false, true);
-
-      getImpdLogger('imps')
-        .with({ imp: label })
-        .info('killed a firecracker VM that no record owns');
-
-      return true;
-    } catch (error) {
-      getImpdLogger('imps')
-        .with({ imp: label })
-        .warning('could not kill a VM that no record owns: {error}', {
-          error: getErrorMessage(error),
-        });
-
-      return false;
-    }
-  };
-
-  const stopStrays = async (
-    label: string,
-    strays: readonly number[],
-    paths: ImpVmPaths,
-  ): Promise<boolean> => {
-    const stopped: boolean[] = [];
-
-    for (const stray of strays) {
-      const isStopped = await stopStray(label, stray, paths);
-
-      stopped.push(isStopped);
-    }
-
-    return stopped.includes(false);
-  };
 
   const adoptImp = async (
     impId: string,
@@ -298,7 +288,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     const strays = sorted.filter((pid) => pid !== primary);
 
-    const hasLiveStrays = await stopStrays(label, strays, paths);
+    const hasLiveStrays = await stopStrays(runner, label, strays, paths);
 
     runner.watchUffdHandler(primary, paths);
 
@@ -348,40 +338,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }
   };
 
-  // what the finished operation says: the VM, or the error of the step that ended the boot
-  const readBootOutcome = async (operationId: string, params: BootParams): Promise<RunningVm> => {
-    const operation = await deps.operations.readOperation(operationId);
-
-    invariant(operation !== null, `the boot operation ${operationId} has no row`);
-
-    if (operation.state === 'succeeded') {
-      const guest = BootResultSchema.parse(operation.result);
-
-      return {
-        handle: buildFirecrackerHandle(params.vmId),
-        hugePages: params.hugePages ?? 'None',
-        firecrackerVersion: guest.firecrackerVersion,
-        agentVersion: guest.agentVersion,
-        timings: boot.readTimings(operationId),
-        guestSteps: guest.guestSteps ?? undefined,
-        identityReset: guest.identityReset ?? undefined,
-        bootId: guest.bootId ?? undefined,
-      };
-    }
-
-    const message = operation.error?.message ?? `the boot ended ${operation.state}`;
-
-    // an undo that failed to stop the VM leaves the operation open: the group may hold the disk
-    if (operation.state === 'running') {
-      const survivor = boot.findSurvivor(operationId);
-      const pid = findGroup(buildFirecrackerHandle(params.vmId))?.pid ?? 0;
-
-      throw survivor ?? new VmSurvivedError(pid, message, params.vmId);
-    }
-
-    throw boot.findFailure(operationId) ?? new Error(message);
-  };
-
   return {
     traits: {
       vmm: 'firecracker',
@@ -415,7 +371,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         try {
           await operations.run(queued.operationId);
 
-          return await readBootOutcome(queued.operationId, params);
+          return await readBootOutcome(
+            { operations: deps.operations, boot, findGroup },
+            queued.operationId,
+            params,
+          );
         } finally {
           boot.removeRecords(queued.operationId);
         }
@@ -535,6 +495,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       connect: async (port, signal) => {
         const stream = await createVsockDial(requireGroup(handle).paths).connect(port, signal);
 
+        agentStreams.add(handle.vmId, stream);
+
         return stream;
       },
     }),
@@ -560,6 +522,19 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       readGuestMemory: (handle) => runner.readGuestMemory(requireGroup(handle).paths),
       requestPluggedMib: (handle, mib) => runner.requestPluggedMib(requireGroup(handle).paths, mib),
     },
+    forks: deps.hasForks
+      ? {
+          forkVm: makeForkVm({
+            fork,
+            operations,
+            readOperation: deps.operations,
+            cgroups: deps.cgroups,
+            requireGroup,
+            findVmPaths,
+            closeAgentStreams: agentStreams.close,
+          }),
+        }
+      : null,
     templates: {
       create: (plan) => runner.createTemplateVm(plan),
       restore: async (plan, lease) => {

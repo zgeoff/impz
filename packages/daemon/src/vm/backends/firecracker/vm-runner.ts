@@ -12,7 +12,8 @@ import type { ImpVmPaths } from '../../storage/vm-paths';
 import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
 import { buildGroupNamedFailure } from './build-group-named-failure';
-import { commitVmMemory } from './commit-vm-memory';
+import { buildLoadOptions } from './build-load-options';
+import { commitVmMemory, finishVmMemory } from './commit-vm-memory';
 import { copyMemoryBase } from './copy-memory-base';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
@@ -31,12 +32,12 @@ import type {
   HotplugState,
   HugePages,
   InstanceState,
-  LoadOptions,
 } from './firecracker-client';
 import { readGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
 import { makeMemoryCheck } from './make-memory-check';
 import { pickResumeAction } from './pick-resume-action';
+import { readDirtyTracking } from './read-dirty-tracking';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { sendIdentityToGuest } from './send-identity-to-guest';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
@@ -67,6 +68,7 @@ import type {
   LoadPlan,
   MemoryBase,
   ProcessGroup,
+  ResumeOptions,
   StepTimings,
 } from './types';
 import { waitForGuest, waitForWokenGuest } from './wait-for-guest';
@@ -114,9 +116,14 @@ export interface VmRunner {
   ) => Promise<void>;
   readonly loadMemory: (group: ProcessGroup, paths: ImpVmPaths, plan: LoadPlan) => Promise<void>;
 
-  // seals the jail, then starts a launched VM or resumes a loaded or paused one; does nothing for
-  // one that runs
-  readonly resume: (group: ProcessGroup, paths: ImpVmPaths) => Promise<void>;
+  // Seals the jail, then starts a launched VM or resumes a loaded or paused one; does nothing for
+  // one that runs. With `diskPath`, the root drive is patched to it first, so a memory that names
+  // another disk never runs on its stand-in.
+  readonly resume: (
+    group: ProcessGroup,
+    paths: ImpVmPaths,
+    options?: ResumeOptions,
+  ) => Promise<void>;
   readonly waitForGuest: (
     group: ProcessGroup,
     paths: ImpVmPaths,
@@ -125,6 +132,9 @@ export interface VmRunner {
 
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (paths: ImpVmPaths) => void;
+
+  // whether a snapshot of the VM resets a dirty page log that its next diff needs
+  readonly readDirtyTracking: (paths: ImpVmPaths) => Promise<boolean>;
 
   // makes the files of the snapshot and copies its base into them, while the guest runs
   readonly copyMemoryBase: (
@@ -141,7 +151,15 @@ export interface VmRunner {
     snapshotType: MemoryBase['snapshotType'],
   ) => Promise<void>;
 
-  // puts the snapshot in place of the target, once the VM is stopped
+  // Sets the snapshot's files up and flushes them, and leaves the VM's sockets alone. The files
+  // belong to the group `gid` when given, which is the jail group of the imp that restores them.
+  readonly finishMemory: (
+    paths: ImpVmPaths,
+    target: SnapshotPaths,
+    gid?: number,
+  ) => Promise<StepTimings>;
+
+  // finishes the snapshot, and removes the sockets of the VM that is stopped
   readonly commitMemory: (paths: ImpVmPaths, target: SnapshotPaths) => Promise<StepTimings>;
 
   // why a boot or a wake failed, read before the stop removes what explains it
@@ -263,6 +281,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         user: plan.jail,
         paths: plan.paths,
         readOnlyFiles: plan.readOnlyFiles,
+        scratchFiles: plan.scratchDisk === undefined ? [] : [plan.scratchDisk],
         netns: plan.netns ?? null,
       });
     }
@@ -396,35 +415,14 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       bootVersions.set(paths.apiSocket, firecrackerVersion);
     },
     loadMemory: async (group, paths, plan) => {
-      const isUffd = plan.hugePages === '2M';
-
-      // a guest that a namespace holds has its NIC on the namespace's tap, whatever tap the snapshot
-      // named
-      const overrides =
-        plan.tap === undefined
-          ? {}
-          : { overrides: { ifaceId: VM_DEVICES.iface, hostDevName: plan.tap } };
-
-      // the load binds the vsock socket, so the jail's seal waits for the load
-      // and lands before the guest runs; KVM's dirty log maps a 2 MiB guest
-      // in 4 KiB pages, which takes away what its huge pages gain
-      const loadOptions: LoadOptions = isUffd
-        ? { resumeVm: false, uffdSocket: paths.uffdSocket, hugePages: '2M', ...overrides }
-        : {
-            resumeVm: false,
-            isTrackingDirtyPages: true,
-            ...(plan.hugePages === 'None' && { hugePages: 'None' }),
-            ...overrides,
-          };
-
       await createClient(paths.apiSocket).loadSnapshot(
         { snapshotPath: plan.vmstate, memFilePath: plan.memFile },
-        loadOptions,
+        buildLoadOptions(plan, paths),
       );
 
       setStage(group.vmId, paths, 'loaded');
     },
-    resume: async (group, paths) => {
+    resume: async (group, paths, resumeOptions) => {
       const record = requireRecord(group.vmId);
       const api = createClient(paths.apiSocket);
 
@@ -446,6 +444,11 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         jails.seal(paths, requireVmmPid(record));
       }
 
+      // before the guest runs, and again on a rerun that a cut left, which patches the same path
+      if (resumeOptions?.diskPath !== undefined) {
+        await api.patchDrive(VM_DEVICES.drives.rootfs, resumeOptions.diskPath);
+      }
+
       await (action.call === 'start' ? api.instanceStart() : api.resume());
 
       setStage(group.vmId, paths, 'started');
@@ -453,6 +456,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     waitForGuest: (_group, paths, expect) =>
       waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
     checkMemory: makeMemoryCheck(procRoot),
+    readDirtyTracking: (paths) => readDirtyTracking(createClient(paths.apiSocket)),
     copyMemoryBase: (paths, target, cloneBase) =>
       copyMemoryBase({ createClient, procRoot }, { paths, target, cloneBase }),
     pause: async (group, paths) => {
@@ -463,6 +467,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     writeMemory: (paths, target, snapshotType) =>
       writeVmMemory(createClient, { paths, target, snapshotType }),
+    finishMemory: finishVmMemory,
     commitMemory: commitVmMemory,
     describeFailure: (paths, error, kind) =>
       kind === 'boot'

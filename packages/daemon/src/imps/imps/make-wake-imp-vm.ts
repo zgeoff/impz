@@ -68,6 +68,27 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const memory = await context.sleepMemory.read(imp.id);
 
     const meta = memory?.meta ?? null;
+
+    // A fork's first wake restores memory that holds the source's identity, so it needs a claim, and
+    // a guest in a jail and a namespace to keep the source's path to its drive and socket. Without
+    // either, the memory is given up and the guest boots fresh.
+    const forkMeta = meta?.fork;
+
+    const canRestoreFork =
+      forkMeta === undefined ||
+      (context.config.guestNetns !== null && context.config.jailerBin !== null);
+
+    const claim =
+      forkMeta === undefined
+        ? null
+        : {
+            claimId: memory?.artifact.id ?? '',
+            hostname: imp.name,
+            machineId: forkMeta.machineId,
+            isHostKeyReset: true,
+          };
+
+    const leaseState = claim === null ? 'open' : 'claiming';
     const hugePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
 
     // the imp as its last state change left it, for the boot that follows a fallback
@@ -120,10 +141,11 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const outcome = await context.vms
       .wakeVm({
         ...buildPlacement(imp),
-        setUpLease: () => setUpWakeLease(context, imp),
+        setUpLease: () => setUpWakeLease(context, imp, leaseState),
         readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
         ...(hugePages !== null && { hugePages }),
-        memory: meta === null ? undefined : toMemoryIdentity(meta),
+        memory: meta === null || !canRestoreFork ? undefined : toMemoryIdentity(meta),
+        fork: forkMeta === undefined ? null : { sourceDiskPath: forkMeta.sourceDiskPath },
         memoryFiles:
           memory === null
             ? undefined
@@ -131,7 +153,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         onUnusableMemory: 'boot',
         bootFresh,
         expectedAgentVersion: meta?.agentVersion,
-        claim: null,
+        claim,
         admit: async () => {
           invariant(meta !== null, 'a wake with no memory admits nothing');
 

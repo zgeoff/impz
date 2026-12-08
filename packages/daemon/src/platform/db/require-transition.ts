@@ -1,11 +1,11 @@
 import type { ImpState } from '@impz/api';
 import { buildInvalidStateError } from '../errors/build-not-found-error';
 
-type TransitionVia = 'any' | 'warm move';
+export type TransitionVia = 'any' | 'warm move' | 'memory fork';
 
 const TRANSITIONS: Readonly<Record<ImpState, Readonly<Partial<Record<ImpState, TransitionVia>>>>> =
   {
-    creating: { running: 'any', stopped: 'any', error: 'any' },
+    creating: { running: 'any', stopped: 'any', sleeping: 'memory fork', error: 'any' },
     running: { stopped: 'any', sleeping: 'any', error: 'any' },
     stopped: { running: 'any', sleeping: 'warm move', error: 'any' },
     sleeping: { running: 'any', stopped: 'any', error: 'any' },
@@ -14,7 +14,7 @@ const TRANSITIONS: Readonly<Record<ImpState, Readonly<Partial<Record<ImpState, T
 
 const STATES: readonly ImpState[] = ['creating', 'running', 'sleeping', 'stopped', 'error'];
 
-const VIAS: ReadonlySet<string> = new Set<TransitionVia>(['any', 'warm move']);
+const VIAS: ReadonlySet<string> = new Set<TransitionVia>(['any', 'warm move', 'memory fork']);
 
 /* @internal */
 export function canTransition(from: ImpState, to: ImpState, via: TransitionVia = 'any'): boolean {

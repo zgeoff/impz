@@ -5,7 +5,6 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type * as z from 'zod';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
-import { writeUnknownBootRow } from '../../platform/db/list-cold-boots';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -24,9 +23,12 @@ import type { Group } from './create-group-finder';
 import { findSurvivor } from './find-survivor';
 import { pickClaimOutcome } from './pick-claim-outcome';
 import { pickCommittingStep } from './pick-committing-step';
+import { pickForkWakePlan } from './pick-fork-wake-plan';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
+import { requireForkSandbox } from './require-fork-sandbox';
 import { requireWakeMemory } from './require-wake-memory';
+import { resumeWakeVm } from './resume-wake-vm';
 import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
 import { toWakePlacement } from './to-wake-placement';
 import type { WakeDependencies } from './types';
@@ -34,6 +36,7 @@ import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 import { CLAIM_WAKE_KIND, SeenGuestSchema, WAKE_KIND, WakeParamsSchema } from './wake-params';
 import type { WakeParams } from './wake-params';
+import { writeClaimedGuest } from './write-claimed-guest';
 import { writeWakeRunning } from './write-wake-running';
 import { WrongGuestError } from './wrong-guest-error';
 
@@ -172,6 +175,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     const lease = await readStepLease(deps.readLease, params);
 
     const nic = pickGuestNic(lease);
+    const jail = requireForkSandbox(params, deps.findJail(placement), nic.netns);
     const cgroup = deps.setupCgroup(placement);
 
     cgroups.set(operationId, cgroup);
@@ -187,12 +191,13 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         impId: params.impId,
         firecrackerBin: deps.firecrackerBin,
         cgroup,
-        jail: deps.findJail(placement),
+        jail,
         readOnlyFiles: [...params.readOnlyFiles, memory.vmstate, memory.memFile],
         memory: { vmstate: memory.vmstate, memFile: memory.memFile },
         hasPageHandler: params.hugePages === '2M',
         purpose: 'wake',
         netns: nic.netns,
+        ...pickForkWakePlan(params, deps.findVmPaths(params.impId)).launch,
       });
 
       readTimer(operationId).addMarks(launched);
@@ -326,13 +331,16 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         const lease = await readStepLease(deps.readLease, params);
 
         const nic = pickGuestNic(lease);
-        const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
+
+        requireForkSandbox(params, deps.findGroup(handle)?.record.jailUid, nic.netns);
+
         const memory = requireWakeMemory(params);
 
         const plan = {
           vmstate: memory.vmstate,
           memFile: memory.memFile,
-          ...tapPlan,
+          ...(nic.netns === null ? {} : { tap: nic.tap }),
+          ...pickForkWakePlan(params, deps.findVmPaths(params.impId)).load,
           ...(params.hugePages !== null && { hugePages: params.hugePages }),
         };
 
@@ -396,7 +404,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         // A restart after the start recorded skips start, so the run checks the lease again.
         await readStepLease(deps.readLease, params);
-        await runStep(params, () => deps.steps.resume(buildFirecrackerHandle(params.vmId)));
+        await runStep(params, () => resumeWakeVm(deps, params));
         await applyLimit(ctx.operationId, params);
 
         readTimer(ctx.operationId).setMark('load');
@@ -538,16 +546,14 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             agentVersion: seen.agentVersion,
             bootId: outcome.bootId,
           },
-          write: async (trx) => {
-            await writeWakeRunning(trx, {
+          write: (trx) =>
+            writeClaimedGuest(trx, {
               params,
               at: deps.now(),
               firecrackerVersion: seen.firecrackerVersion,
               marks,
-            });
-
-            await writeUnknownBootRow(trx, params.impId, outcome.bootId, new Date(deps.now()));
-          },
+              bootId: outcome.bootId,
+            }),
         };
       }),
 

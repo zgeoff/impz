@@ -2,13 +2,15 @@
 
 - **Status:** draft
 
-Images, templates and checkpoints become one record, the artifact, and sleep snapshots and boot
-templates join once the vm runtime moves memory onto artifacts. An artifact gets a stable ID when it
-is created, and a background seal records its content digest after, so a checkpoint takes no longer
-than it does now. impd keeps every artifact's tags and holders in its references tables, and removes
-an artifact only when it has no tag and no holder. To share images across the fleet, and for
-[moves](./moves.md) once the `peer` repository passes its upload test, impd publishes a set of
-artifacts in the OCI layout to a peer or a registry. Backups stay on restic.
+Read this before you change impd's artifact store, its references or its retention.
+
+Images, templates, checkpoints, sleep snapshots and boot templates become one record, the artifact.
+An artifact gets a stable ID when it is created, and a background seal records its content digest
+after, so a checkpoint takes no longer than it does now. impd keeps every artifact's tags and
+holders in its references tables, and removes an artifact only when it has no tag and no holder. To
+share images across the fleet, and for [moves](./moves.md) once the `peer` repository passes its
+upload test, impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups
+stay on restic.
 
 ## Shape
 
@@ -59,7 +61,7 @@ type Hold = { readonly holder: ArtifactHolder } | { readonly tag: Tag };
 interface CreateArtifactRequest {
   readonly kind: ArtifactKind;
   readonly origin: { readonly impId: string } | null;
-  readonly parentId?: string; // a diff sleep's previous sleep
+  readonly parentId?: string; // lineage on this host; a sleep sets none
   readonly source:
     | { readonly kind: 'imp-disk'; readonly impId: string } // the caller holds the guest's freeze
     | { readonly kind: 'tar'; readonly path: string } // an image's root filesystem
@@ -212,6 +214,9 @@ interface ArtifactRepository {
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
   with an `imp:` holder until the next sleep commits. impd removes a sleep artifact that has lost
   its `sleep` tag and has no holder on the next retention pass.
+- A memory fork commits a `sleep` artifact for the new imp with `origin` set to the source imp and
+  the `sleep` tag in the new imp's scope. Its `meta` holds the fork's machine ID and the path of the
+  source's disk, which its first wake reads.
 - Image re-add makes a new artifact and moves the image's name tag to it, so an image's ID changes
   on re-add. The CLI and the API address images by name.
 - Above the high-water mark, image eviction drops the name tag of the `image` artifact with no
@@ -262,8 +267,7 @@ interface ArtifactRepository {
 - The migration keeps the old tables, unread, for one release.
 - Every caller that writes images or checkpoints today moves onto `ArtifactService` in the same
   part.
-- Sleep snapshots and boot templates join the tables when the vm runtime moves memory onto
-  artifacts. Until then, `sweep` leaves `snapshotDir` and `vm/templates` alone.
+- Sleep snapshots and boot templates are artifacts of kind `sleep` and `boot-template`.
 - Each old `StorageBackend` method stays until its last caller moves. The move and backup methods go
   when moves use sets.
 - The `tar` source feeds today's tree writer until the `mke2fs -d` writer lands, in its own part.

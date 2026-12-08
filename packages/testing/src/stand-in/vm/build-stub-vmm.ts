@@ -114,6 +114,7 @@ export type VmCall =
   | 'copyMemoryBase'
   | 'pause'
   | 'writeMemory'
+  | 'finishMemory'
   | 'stopVm'
   | 'commitMemory'
   | 'removeJail';
@@ -229,6 +230,15 @@ export function buildStubVmm() {
 
   // the memory folder of every load that landed, so a test sees a memory that loads twice
   const loads: string[] = [];
+
+  // the vsock socket that each load named in place of the snapshot's, by VM
+  const vsockOverrides = new Map<string, string>();
+
+  // each resume with the disk its root drive was patched to before the guest ran, in order
+  const resumes: { vmId: string; patchedDisk: string | null }[] = [];
+
+  // the disk each snapshot of a VM would name for its root drive, after a patch
+  const patchedDisks = new Map<string, string>();
 
   // the VMs that a wake launched, whose resume lets a guest run from the snapshot
   const wokenVmIds = new Set<string>();
@@ -364,19 +374,19 @@ export function buildStubVmm() {
     paths: Readonly<ImpVmPaths>,
     pid: number,
     vmId: string,
-    stage?: NonNullable<GroupRecord['stage']>,
+    launched?: Pick<GroupRecord, 'stage' | 'jailUid'>,
   ): void => {
     mkdirSync(paths.runDir, { recursive: true });
 
     writeGroupRecord(paths, {
       impId: paths.impId,
       vmId,
-      jailUid: null,
+      jailUid: launched?.jailUid ?? null,
       vmm: { pid, startTicks: 0 },
       jailer: null,
       pageHandler: null,
       apiSocket: paths.apiSocket,
-      ...(stage !== undefined && { stage }),
+      ...(launched?.stage !== undefined && { stage: launched.stage }),
     });
 
     vmIds.set(pid, vmId);
@@ -387,6 +397,7 @@ export function buildStubVmm() {
     step: 'boot' | 'wake' | 'restore',
     paths: Readonly<ImpVmPaths>,
     vmId: string = buildVmId(),
+    jail: JailUser | null = null,
   ) => {
     const outcome = await chooseOutcome(step);
 
@@ -401,7 +412,8 @@ export function buildStubVmm() {
     const launchedStage = step === 'wake' ? 'launched' : undefined;
     const launchedState = step === 'wake' ? 'Not started' : 'Running';
 
-    writeStubVmId(paths, pid, vmId, launchedStage);
+    // as production's launch does, the record keeps the jail that the VM runs in
+    writeStubVmId(paths, pid, vmId, { stage: launchedStage, jailUid: jail?.uid ?? null });
 
     if (outcome === 'ok') {
       setVm(pid, paths, launchedState);
@@ -417,7 +429,7 @@ export function buildStubVmm() {
   };
 
   const launchBootVm = async (plan: LaunchPlan) => {
-    await startFakeVm('boot', plan.paths, plan.vmId);
+    await startFakeVm('boot', plan.paths, plan.vmId, plan.jail);
 
     return { group: requireStubGroup(plan.paths), timings: {} };
   };
@@ -431,24 +443,26 @@ export function buildStubVmm() {
     wakePlanByVm.set(plan.vmId, wakePlans.length - 1);
     wokenVmIds.add(plan.vmId);
 
-    const started = await startFakeVm('wake', paths, plan.vmId).catch(async (error: unknown) => {
-      if ((await chooseOutcome('wakeKill')) === 'ok') {
-        throw error;
-      }
+    const started = await startFakeVm('wake', paths, plan.vmId, plan.jail).catch(
+      async (error: unknown) => {
+        if ((await chooseOutcome('wakeKill')) === 'ok') {
+          throw error;
+        }
 
-      // the VM that failed to load survives its kill, which the failed wake finds out
-      const survivor = startPid();
+        // the VM that failed to load survives its kill, which the failed wake finds out
+        const survivor = startPid();
 
-      pidFiles.set(paths.pidFile, survivor);
+        pidFiles.set(paths.pidFile, survivor);
 
-      writeStubVmId(paths, survivor, plan.vmId);
-      setVm(survivor, paths, 'Running');
+        writeStubVmId(paths, survivor, plan.vmId);
+        setVm(survivor, paths, 'Running');
 
-      survivors.add(survivor);
-      loadFailures.set(plan.vmId, 'no agent');
+        survivors.add(survivor);
+        loadFailures.set(plan.vmId, 'no agent');
 
-      return { pid: survivor };
-    });
+        return { pid: survivor };
+      },
+    );
 
     wakes.push(started.pid);
 
@@ -576,16 +590,26 @@ export function buildStubVmm() {
             vm.state = 'Paused';
           }
 
+          if (plan.vsockPath !== undefined) {
+            vsockOverrides.set(group.vmId, plan.vsockPath);
+          }
+
           loadedMemory.set(group.vmId, dirname(plan.memFile));
           loads.push(dirname(plan.memFile));
 
           setStubStage(paths, 'loaded');
         }),
-      resume: (group, paths) =>
+      resume: (group, paths, options) =>
         runCall('resume', async () => {
           if ((await chooseOutcome('guestResume')) !== 'ok') {
             throw new StubVmError('resume failed');
           }
+
+          if (options?.diskPath !== undefined) {
+            patchedDisks.set(group.vmId, options.diskPath);
+          }
+
+          resumes.push({ vmId: group.vmId, patchedDisk: options?.diskPath ?? null });
 
           const vm = findServing(paths);
 
@@ -687,6 +711,15 @@ export function buildStubVmm() {
           return Promise.resolve();
         }),
       checkMemory: () => {},
+
+      // a woken guest that did not load huge pages tracks its dirty pages
+      readDirtyTracking: (paths) =>
+        runInGeneration(() => {
+          const vmId = readGroupRecord(paths)?.vmId;
+          const wakePlan = wakePlans[wakePlanByVm.get(vmId ?? '') ?? -1];
+
+          return Promise.resolve(wakePlan !== undefined && wakePlan.hugePages !== '2M');
+        }),
       copyMemoryBase: (_paths, _target, cloneBase) =>
         runCall('copyMemoryBase', async () => {
           if (cloneBase === null) {
@@ -728,6 +761,7 @@ export function buildStubVmm() {
             written.add(pid);
           }
         }),
+      finishMemory: () => runCall('finishMemory', () => Promise.resolve({})),
       commitMemory: () =>
         runCall('commitMemory', async () => {
           await readHold('commit');
@@ -1064,6 +1098,9 @@ export function buildStubVmm() {
     usedSnapshots,
     snapshotTypes,
     loads,
+    vsockOverrides,
+    resumes,
+    patchedDisks,
     wakes,
     reidentifies,
     identityRuns,

@@ -30,12 +30,19 @@ export interface JailUser {
   readonly gid: number;
 }
 
+// An empty file that the jail holds at `path`, sized like `sizeFrom`, which a snapshot's drive path
+// opens before its drive is patched to the real one
+export interface ScratchFile {
+  readonly path: string;
+  readonly sizeFrom: string;
+}
+
 interface JailPlan {
   readonly impId: string;
   readonly user: JailUser;
   readonly paths: ImpVmPaths;
   readonly readOnlyFiles: readonly string[];
-  readonly scratchFiles?: readonly string[];
+  readonly scratchFiles?: readonly ScratchFile[];
   readonly isDiskLate?: boolean;
 
   // the name of the namespace that the jailer joins
@@ -53,7 +60,7 @@ interface BuildJailPlan {
   readonly workDir: string;
   readonly paths: RunPaths;
   readonly readOnlyFiles: readonly string[];
-  readonly scratchFiles: readonly string[];
+  readonly scratchFiles: readonly ScratchFile[];
   readonly netns?: string | null;
 }
 
@@ -78,7 +85,7 @@ interface ChrootPlan {
   readonly user: JailUser;
   readonly dirs: readonly string[];
   readonly readOnlyFiles: readonly string[];
-  readonly scratchFiles: readonly string[];
+  readonly scratchFiles: readonly ScratchFile[];
   readonly netns: string | null;
   readonly apiSocket: string;
   readonly setupFiles: () => void;
@@ -241,11 +248,11 @@ export function createJails(deps: Readonly<JailDeps>): Jails {
     }
 
     for (const file of chroot.scratchFiles) {
-      if (chroot.dirs.some((directory) => file.startsWith(`${directory}/`))) {
-        throw new Error(`jail ${chroot.id}: ${file} is inside a bound directory`);
+      if (chroot.dirs.some((directory) => file.path.startsWith(`${directory}/`))) {
+        throw new Error(`jail ${chroot.id}: ${file.path} is inside a bound directory`);
       }
 
-      setupScratchFile(file, join(root, file), chroot.user);
+      setupScratchFile(file.sizeFrom, join(root, file.path), chroot.user);
     }
 
     await runMount(['mount', '--make-rprivate', root]);

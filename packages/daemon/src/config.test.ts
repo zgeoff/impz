@@ -29,6 +29,7 @@ test('it fills every setting from its default when the env is empty', () => {
     wakeReserveMib: 256,
     sleepMinGuestUptimeMs: 1500,
     bootTemplates: true,
+    memoryForks: false,
     watchdogTimeoutS: 60,
     watchdogAction: 'report',
     defaultVcpus: 2,
@@ -85,6 +86,12 @@ test('it fills every setting from its default when the env is empty', () => {
     moves: { peerUrl: null, testCidr: null },
     warnings: [],
   });
+});
+
+test('it turns memory forks on from IMP_MEMORY_FORKS', () => {
+  const config = loadConfig({ IMP_MEMORY_FORKS: 'true' });
+
+  expect(config.memoryForks).toBe(true);
 });
 
 test('it refuses a test registry for builders on a host that is not an e2e host', () => {

@@ -493,7 +493,7 @@ test('#prepare refuses a scratch file inside a bound dir, where it would land in
       user: ctx.user,
       paths: imp.paths,
       readOnlyFiles: [],
-      scratchFiles: [scratch],
+      scratchFiles: [{ path: scratch, sizeFrom: scratch }],
     }),
   ).rejects.toThrowWithMessage(Error, `jail i1: ${scratch} is inside a bound directory`);
 
@@ -590,6 +590,27 @@ test('#prepareBuild binds the work dir and the read-only files of a template bui
   ]);
 });
 
+test('#prepare sizes a scratch file from the file named for its size, which need not be the scratch path', async () => {
+  const ctx = setupTest();
+  const imp = ctx.createImpDir('i1');
+  const named = join(ctx.dataDir, 'imps', 'gone', 'disk.ext4');
+  const root = join(ctx.dataDir, 'jail', 'firecracker', 'i1', 'root');
+
+  writeFileSync(imp.paths.disk, '');
+  truncateSync(imp.paths.disk, 2 * 1024 * 1024);
+
+  await ctx.jails.prepare({
+    impId: 'i1',
+    user: ctx.user,
+    paths: imp.paths,
+    readOnlyFiles: [],
+    scratchFiles: [{ path: named, sizeFrom: imp.paths.disk }],
+  });
+
+  expect(lstatSync(join(root, named)).size).toBe(2 * 1024 * 1024);
+  expect(existsSync(named)).toBeFalse();
+});
+
 test('#prepareBuild gives the build a placeholder of its own in the chroot and leaves the shared one untouched', async () => {
   const ctx = setupTest();
   const work = join(ctx.dataDir, 'templates', '.build-1');
@@ -613,7 +634,7 @@ test('#prepareBuild gives the build a placeholder of its own in the chroot and l
       pidFile: join(runDir, 'pid'),
     },
     readOnlyFiles: [],
-    scratchFiles: [placeholder],
+    scratchFiles: [{ path: placeholder, sizeFrom: placeholder }],
   });
 
   expect(lstatSync(join(buildRoot, placeholder)).size).toBe(1024 * 1024);

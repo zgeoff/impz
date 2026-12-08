@@ -65,6 +65,7 @@ import { MIGRATION_059_ADD_TOKEN_GRANTS } from './migrations/migration-059-add-t
 import { MIGRATION_060_ADD_TRUSTED_ISSUERS } from './migrations/migration-060-add-trusted-issuers';
 import { MIGRATION_061_ADD_SIGNED_MOVES } from './migrations/migration-061-add-signed-moves';
 import { MIGRATION_062_ADD_SECRET_GITHUB_APP } from './migrations/migration-062-add-secret-github-app';
+import { MIGRATION_063_ADD_IMP_MEMORY_FORK_PENDING } from './migrations/migration-063-add-imp-memory-fork-pending';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -131,6 +132,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '060_add_trusted_issuers': MIGRATION_060_ADD_TRUSTED_ISSUERS,
   '061_add_signed_moves': MIGRATION_061_ADD_SIGNED_MOVES,
   '062_add_secret_github_app': MIGRATION_062_ADD_SECRET_GITHUB_APP,
+  '063_add_imp_memory_fork_pending': MIGRATION_063_ADD_IMP_MEMORY_FORK_PENDING,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

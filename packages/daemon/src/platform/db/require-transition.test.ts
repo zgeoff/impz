@@ -60,6 +60,17 @@ test.each<[ImpState]>([['creating'], ['error']])(
   },
 );
 
+test('#canTransition allows a memory fork creating to sleeping', () => {
+  expect(canTransition('creating', 'sleeping', 'memory fork')).toBeTrue();
+});
+
+test.each<[ImpState]>([['stopped'], ['error']])(
+  '#canTransition refuses a memory fork %s to sleeping',
+  (from) => {
+    expect(canTransition(from, 'sleeping', 'memory fork')).toBeFalse();
+  },
+);
+
 test('#collectStatesLeadingTo names only running for a sleep', () => {
   expect(collectStatesLeadingTo('sleeping')).toStrictEqual(['running']);
 });

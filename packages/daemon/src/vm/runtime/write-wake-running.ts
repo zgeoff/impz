@@ -2,7 +2,7 @@ import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { WakeParams } from './wake-params';
 
-interface WakeRunning {
+export interface WakeRunning {
   readonly params: WakeParams;
 
   // impd's clock, the time of the event

@@ -483,7 +483,8 @@ test('it loads a template with the imp tap and vsock socket in place of the snap
     { snapshotPath: '/t/vmstate', memFilePath: '/t/mem' },
     {
       resumeVm: false,
-      overrides: { ifaceId: 'eth0', hostDevName: 'imp-tap3', vsockPath: '/run/imp/a/vsock.sock' },
+      overrides: { ifaceId: 'eth0', hostDevName: 'imp-tap3' },
+      vsockPath: '/run/imp/a/vsock.sock',
     },
   );
 
@@ -496,6 +497,29 @@ test('it loads a template with the imp tap and vsock socket in place of the snap
         mem_backend: { backend_type: 'File', backend_path: '/t/mem' },
         resume_vm: false,
         network_overrides: [{ iface_id: 'eth0', host_dev_name: 'imp-tap3' }],
+        vsock_override: { uds_path: '/run/imp/a/vsock.sock' },
+      },
+    },
+  ]);
+});
+
+test('it moves only the vsock socket of a saved guest when no tap is named', async () => {
+  const ctx = setupTest();
+  const api = startStubFirecrackerApi(ctx.socket);
+
+  await createFirecrackerClient(ctx.socket).loadSnapshot(
+    { snapshotPath: '/t/vmstate', memFilePath: '/t/mem' },
+    { resumeVm: false, vsockPath: '/run/imp/a/vsock.sock' },
+  );
+
+  expect(api.calls).toStrictEqual([
+    {
+      method: 'PUT',
+      path: '/snapshot/load',
+      body: {
+        snapshot_path: '/t/vmstate',
+        mem_backend: { backend_type: 'File', backend_path: '/t/mem' },
+        resume_vm: false,
         vsock_override: { uds_path: '/run/imp/a/vsock.sock' },
       },
     },

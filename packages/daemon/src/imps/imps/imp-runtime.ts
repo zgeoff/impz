@@ -40,7 +40,15 @@ import type { BootTemplates } from '../../vm/templates/boot-templates';
 import type { OpenedExec } from '../exec/exec-session';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
 import { dialImpAgent } from './dial-imp-agent';
-import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type {
+  ImpClock,
+  ImpDisk,
+  ImpGuest,
+  ImpHost,
+  ImpMemory,
+  ImpNetwork,
+  ImpVms,
+} from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { makeLockFreeSleep } from './lock-free-sleep';
@@ -154,6 +162,7 @@ interface ImpRuntimeParts {
     ImpVms &
     ImpMemory &
     ImpGuest &
+    ImpNetwork &
     Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;

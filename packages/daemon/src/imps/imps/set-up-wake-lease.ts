@@ -8,7 +8,11 @@ import type { ImpContext } from './imp-context';
 import type { LockedImp } from './imp-lock';
 
 // Makes the imp's slot ready for a wake and returns the lease that the wake's VM attaches to.
-export async function setUpWakeLease(context: ImpContext, imp: LockedImp): Promise<SlotLease> {
+export async function setUpWakeLease(
+  context: ImpContext,
+  imp: LockedImp,
+  state: 'open' | 'claiming' = 'open',
+): Promise<SlotLease> {
   // A container restart takes the taps with it.
   await context.egress.requireImp(imp.id);
 
@@ -17,7 +21,9 @@ export async function setUpWakeLease(context: ImpContext, imp: LockedImp): Promi
 
   const lease = await context.guestNetwork.readImpLease(imp.id);
 
-  const isReplaced = shouldReplaceWakeLease(isNetnsOn, lease, address);
+  // a fork's first wake never attaches to an open lease; any other wake keeps the lease it finds
+  const isStale = state === 'claiming' && lease !== null && lease.state !== state;
+  const isReplaced = shouldReplaceWakeLease(isNetnsOn, lease, address) || isStale;
 
   if (isReplaced && lease !== null) {
     await context.guestNetwork.releaseSlot(lease);
@@ -49,6 +55,6 @@ export async function setUpWakeLease(context: ImpContext, imp: LockedImp): Promi
     slot: imp.slot,
     impId: imp.id,
     link: pickWakeLink(keptLease, storedLink, address),
-    state: 'open',
+    state,
   });
 }

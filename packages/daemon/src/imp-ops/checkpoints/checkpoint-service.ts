@@ -14,6 +14,7 @@ import type { ImageService } from '../../imps/images/image-service';
 import { createConsistentDisk } from '../../imps/imps/create-consistent-disk';
 import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
 import { toLockedImp } from '../../imps/imps/imp-lock';
+import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
 import { updateLockedImpState } from '../../imps/imps/update-locked-imp-state';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
@@ -45,13 +46,14 @@ import {
   buildInvalidStateError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
-import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { createCheckpointArtifact } from './create-checkpoint-artifact';
+import { isImpNotFound } from './is-imp-not-found';
 import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
 export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
@@ -61,6 +63,10 @@ interface ForkInput {
   readonly source: ImpTarget;
   readonly name: string;
   readonly checkpoint?: string | undefined;
+
+  // forks the running source's memory with its disk: the fork wakes with the source's processes
+  // running, under a new identity
+  readonly memory?: boolean | undefined;
 
   // the fork's project and labels; the source's when left out, and none for a null project
   readonly project?: string | null | undefined;
@@ -100,7 +106,8 @@ export interface CheckpointService {
   readonly listKeptCheckpoints: () => Promise<KeptCheckpoint[]>;
   readonly unpinKeptCheckpoint: (checkpointId: string, guard?: LiveGuard) => Promise<void>;
 
-  // Disk only, because a memory fork would duplicate entropy and IDs.
+  // A fork copies the disk. With `memory`, it copies the memory of a running source too, and the
+  // fork's first wake gives its guest a new identity.
   readonly forkImp: (input: ForkInput) => Promise<ForkedImp>;
 }
 
@@ -434,6 +441,13 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       // so the source's locks here name no caller: the first only reads, and a check in the second
       // would leave a fork half made.
       const { caller, ...sourceTarget } = input.source;
+      const isMemoryFork = input.memory === true;
+
+      if (isMemoryFork && input.checkpoint !== undefined) {
+        throw new ImpdError('BAD_REQUEST', {
+          message: 'a memory fork copies a running imp; it takes no checkpoint',
+        });
+      }
 
       const source = await deps.imps.lockImp(sourceTarget, async (imp) => {
         if (input.approved !== undefined) {
@@ -453,6 +467,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
             ['running', 'sleeping', 'stopped', 'error'],
             'fork',
           );
+        }
+
+        // refused before the fork's row exists
+        if (isMemoryFork) {
+          await deps.imps.memoryFork.require(imp);
         }
 
         const api = await deps.imps.toApi(imp);
@@ -488,6 +507,22 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           throw buildSourceChangedError(
             formatImpRef({ project: source.project, name: source.imp.name }),
           );
+        }
+      };
+
+      const forkMemory = async (fork: LockedImp) => {
+        try {
+          await deps.imps.lockImp(sourceTarget, async (imp) => {
+            requireSameSource(imp);
+
+            await deps.imps.memoryFork.run(imp, fork);
+          });
+        } catch (error) {
+          if (isImpNotFound(error)) {
+            requireSameSource(null);
+          }
+
+          throw error;
         }
       };
 
@@ -542,14 +577,17 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           ...(input.owner !== undefined && { owner: input.owner }),
           project: input.project === undefined ? source.project : input.project,
           labels: input.labels ?? source.labels,
-          prepareDisk: createForkDisk,
+          ...(isMemoryFork
+            ? { diskMib: source.imp.diskMib, memoryFork: forkMemory }
+            : { prepareDisk: createForkDisk }),
           ...(caller !== undefined && { caller }),
           ...(input.approved !== undefined && { forkedFrom: input.approved }),
         });
 
         return { imp: fork, sourceId: source.imp.id };
       } catch (error) {
-        if (made.isSourceChanged) {
+        // a memory fork's own create removes the fork it refused
+        if (made.isSourceChanged && !isMemoryFork) {
           await removeRefusedFork(input.name, made.forkId);
         }
 
@@ -565,14 +603,4 @@ function buildSourceChangedError(source: string) {
     source,
     `imp ${source} changed during the fork; the fork was not made`,
   );
-}
-
-function isImpNotFound(error: unknown): boolean {
-  if (!isImpdError(error, 'NOT_FOUND')) {
-    return false;
-  }
-
-  const data: unknown = error.data;
-
-  return typeof data === 'object' && data !== null && Reflect.get(data, 'kind') === 'imp';
 }

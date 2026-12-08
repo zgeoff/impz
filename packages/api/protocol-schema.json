@@ -6126,6 +6126,10 @@
           "checkpoint": {
             "type": "string",
             "minLength": 1
+          },
+          "memory": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [

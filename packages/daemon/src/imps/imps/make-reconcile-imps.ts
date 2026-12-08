@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import { listImps } from '../../platform/db/list-imps';
+import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -8,6 +8,7 @@ import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { readBootedVmIds } from '../../vm/runtime/read-booted-vm-ids';
 import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
+import { readOpenForks } from '../../vm/runtime/read-open-forks';
 import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
@@ -15,10 +16,19 @@ import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
 import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
-import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type {
+  ImpClock,
+  ImpDisk,
+  ImpGuest,
+  ImpHost,
+  ImpMemory,
+  ImpNetwork,
+  ImpVms,
+} from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { startCounting } from './read-running-imp-usage';
+import { removeFailedFork } from './remove-failed-fork';
 import { resumeSlotLeases } from './resume-slot-leases';
 
 interface ReconcileParts {
@@ -27,6 +37,7 @@ interface ReconcileParts {
     ImpVms &
     ImpMemory &
     ImpGuest &
+    ImpNetwork &
     Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;
@@ -98,6 +109,14 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const sleepsByOperations = new Set(openSleeps.map((sleep) => sleep.vmId));
 
+    // a fork's imp is a `creating` row that its operation still owns
+    const openForks = await readOpenForks(context.db);
+
+    const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
+    const forkSourceVms = new Set(openForks.map((fork) => fork.vmId));
+
+    const pendingForkIds = await readMemoryForkPendingIds(context.db);
+
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
     const adopted = await context.vms.adoptVms();
@@ -128,6 +147,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               booted: bootedByOperations,
               wakes: wakesByOperations,
               sleeps: sleepsByOperations,
+              forks: forkSourceVms,
             });
 
             const handle = findImpHandle(imp);
@@ -175,7 +195,15 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            if (imp.state !== 'creating') {
+            if (imp.state !== 'creating' || forksByOperations.has(imp.id)) {
+              return;
+            }
+
+            // a fork that ended, or died before its operation queued, with no memory for its imp
+            // leaves nothing of it
+            if (pendingForkIds.has(imp.id)) {
+              await removeFailedFork(context, imp);
+
               return;
             }
 

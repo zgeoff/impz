@@ -283,10 +283,11 @@ the source's broker state fails in the fork because its lease differs.
   the boot ID changed from the one `waitForGuest` saw. It then opens the lease, and only then
   commits the imp row to running, and records the new boot ID in the same transaction. An agent that
   predates `Reidentify` or answers it with an unknown op, an answer with no boot ID, or a boot ID
-  that did not change, ends the wake as `wrong-guest` with the lease still `claiming`. A claim that
-  fails after it opened the lease shuts it again in its undo, and a lease that a release took
-  mid-claim is a lost lease, which boots nothing fresh. The memory is spent, because `resume` has
-  started. Broker credentials in the guest's memory name the source lease, so they fail.
+  that did not change, fails the claim as `wrong-guest` with the lease still `claiming`, and the
+  wake falls back as any failed wake does. A claim that fails after it opened the lease shuts it
+  again in its undo, and a lease that a release took mid-claim is a lost lease, which boots nothing
+  fresh. The memory is spent, because `resume` has started. Broker credentials in the guest's memory
+  name the source lease, so they fail.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
@@ -312,6 +313,53 @@ the source's broker state fails in the fork because its lease differs.
 - `findIncompatibility` never compares `guestKernel`, because the kernel lives in the memory image.
   It skips `systemDrive` when the drive at `systemDrivePath` still exists, and the wake reopens that
   drive, as a Linux wake does today.
+
+### Memory forks
+
+- `forks.forkVm` runs the durable operation `vm.fork-memory` on a running source: `checkMemory`,
+  `copyMemoryBase`, `pause`, `writeMemory`, `cloneDisk`, `resume` and `commit`. It writes a snapshot
+  of the source's memory into a `sleep` artifact of the new imp, clones the source's disk for it,
+  and resumes the source. The new imp's `creating` row becomes `sleeping` in the `commit` step's
+  transaction. `commitStaged` runs in a transaction of its own, so a restart after it replays the
+  step, and the replay finds the artifact and goes on.
+- impd refuses a memory fork before it changes anything when the source is not `running`
+  (`INVALID_STATE`), when its lease is not an open namespace lease on the shared guest link
+  (`PRECONDITION_FAILED`), when its agent predates `reidentify` (`AGENT_OUTDATED`), or when the disk
+  has no room for the memory file (`DISK_FULL`).
+- A snapshot clears Firecracker's dirty page log, even when it succeeds, so a source that tracks
+  dirty pages gets the `mem.base-lost` marker before `writeMemory` runs, and impd never clears it:
+  the next snapshot of that source, a second fork or its sleep, is a full one. A source on 2 MiB
+  pages tracks none and takes a diff.
+- A snapshot sends the guest a vsock transport reset. The source loses its exec streams, sessions
+  and reverse forwards, as it does on a sleep. Firecracker resets only the guest's side of each
+  connection, so impd closes the host's side of every agent connection it holds to the source, and
+  drops its cached inner agent. Its TCP connections survive, because the guest never stops running.
+- The fork's artifact meta carries `fork: { machineId, sourceDiskPath }`. The memory names the
+  source's disk, so the first wake of the fork holds an empty file at that path in the jail, sends
+  `vsock_override` with the load so the guest talks on the fork's own socket, and patches the rootfs
+  drive to the fork's own disk before it resumes. The wake is a claim wake on a `claiming` lease,
+  with the imp's name as the hostname and a new machine ID and host keys. Every later wake is a
+  plain wake.
+- A first wake on a host whose jail or namespaces are off boots fresh and never loads the memory.
+  The launch step checks the jail and the namespace again, and the load checks that the launched
+  VM's group record names a jail, never the current setting. A wake that a restart resumed under new
+  settings fails before it loads the memory.
+- The fork reserves disk room for the memory file until the snapshot is written, and the new imp
+  owns the artifact for its disk usage, because it holds the artifact's `sleep` tag.
+- A fork that fails after the snapshot resumes the source and closes its agent connections. A source
+  that Firecracker refuses to resume twice is stopped, and its imp stops, or goes to `error` with
+  the VM's ID when the VM will not die.
+- A fork whose undo fails after a restart, such as one that cannot remove the new disk, stays open
+  with its `creating` row and files, and the next restart's recovery retries the undo. Its source
+  goes to `error` only when its VM is not running; a source that runs keeps running.
+- The claim step of the fork's first wake commits the running row and clears the imp's pending
+  identity reset in one transaction, so a restart after it never resets the identity a second time.
+- The fork's `creating` row carries a memory fork flag until the `commit` step makes it `sleeping`.
+  A restart that finds the flag on a `creating` row with no open fork operation removes the row, its
+  slot and its files, so a death before the operation queued leaves no imp that holds the name.
+- A warm move of a fork whose first wake has not run is refused; `impz move --stop` moves it cold.
+- A wake whose lease is lost after its `resume` started ends the imp `stopped` with the cause
+  `wake_fallback`, and drops the memory, because a guest ran from it.
 
 ### Memory
 
@@ -388,9 +436,10 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   references and removal.
 - **No run record.** impd reads which step ran from the durable operation's step table, and where
   the VM is from `inspect`.
-- **Arbitrary memory forks ship only after the settling test passes:** restore a fork's memory into
-  a new slot, run `claimGuest`, check that a TCP listener in the guest accepts a new connection, and
-  check that a connection open across the fork fails at once instead of hanging.
+- **A memory fork needs a jail, namespaces and the `IMP_MEMORY_FORKS` setting.** With any of them
+  off, `VmRuntime.forks` is `null` and `imps.fork` with `memory: true` fails with
+  `PRECONDITION_FAILED`. The end-to-end journey `memory-forks` settled the claim: a TCP listener in
+  the fork accepts a new connection, and a connection open across the fork fails at once.
 
 ## Builder decides
 

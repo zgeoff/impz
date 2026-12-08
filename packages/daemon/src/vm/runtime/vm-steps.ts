@@ -1,7 +1,7 @@
 import type { Reidentity } from '../agent-client/send-agent-request';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
-import type { JailUser } from '../backends/firecracker/create-jails';
+import type { JailUser, ScratchFile } from '../backends/firecracker/create-jails';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type {
   BootConfig,
@@ -10,6 +10,7 @@ import type {
   LoadPlan,
   MemoryBase,
   ReidentifiedGuest,
+  ResumeOptions,
   StepTimings,
 } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
@@ -34,6 +35,9 @@ interface VmLaunchPlan {
   readonly purpose: 'boot' | 'wake';
   readonly netns?: string | null;
 
+  // the drive file that the memory a wake restores names, which is another imp's
+  readonly scratchDisk?: ScratchFile;
+
   // the memory that a wake restores, which its page handler serves and its jail's owner reaches
   readonly memory?: { readonly vmstate: string; readonly memFile: string };
 }
@@ -52,8 +56,9 @@ export interface VmSteps {
   readonly configureBoot: (handle: VmHandle, config: BootConfig) => Promise<void>;
   readonly loadMemory: (handle: VmHandle, plan: LoadPlan) => Promise<void>;
 
-  // starts a launched VM or resumes a loaded or paused one; does nothing for one that runs
-  readonly resume: (handle: VmHandle) => Promise<void>;
+  // Starts a launched VM or resumes a loaded or paused one; does nothing for one that runs. With a
+  // disk path, the root drive is patched to it before the guest runs.
+  readonly resume: (handle: VmHandle, options?: ResumeOptions) => Promise<void>;
   readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<GuestReady>;
 
   // sends the guest its new identity, then pings it: the boot ID of the answer and the one the ping
@@ -63,6 +68,9 @@ export interface VmSteps {
 
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (handle: VmHandle) => Promise<void>;
+
+  // whether a snapshot of the VM resets the dirty page log that its next diff needs
+  readonly readDirtyTracking: (handle: VmHandle) => Promise<boolean>;
 
   // makes the files of the snapshot and copies its base into them, while the guest runs
   readonly copyMemoryBase: (
@@ -78,6 +86,14 @@ export interface VmSteps {
     target: SnapshotPaths,
     snapshotType: MemoryBase['snapshotType'],
   ) => Promise<void>;
+
+  // Sets the files of the snapshot up and flushes them, and leaves the VM's sockets alone. The
+  // files take the group `gid`, which is the jail group of the imp that restores them.
+  readonly finishMemory: (
+    handle: VmHandle,
+    target: SnapshotPaths,
+    gid?: number,
+  ) => Promise<StepTimings>;
 
   // puts the snapshot in place of the target, once stop has ended the VM
   readonly commitMemory: (handle: VmHandle, target: SnapshotPaths) => Promise<StepTimings>;
@@ -155,10 +171,10 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return runner.loadMemory(group.record, group.paths, plan);
     },
-    resume: (handle) => {
+    resume: (handle, options) => {
       const group = requireGroup(handle);
 
-      return runner.resume(group.record, group.paths);
+      return runner.resume(group.record, group.paths, options);
     },
     waitForGuest: (handle, expect) => {
       const group = requireGroup(handle);
@@ -177,6 +193,11 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return Promise.resolve();
     },
+    readDirtyTracking: (handle) => {
+      const group = requireGroup(handle);
+
+      return runner.readDirtyTracking(group.paths);
+    },
     copyMemoryBase: (handle, target, cloneBase) => {
       const group = requireGroup(handle);
 
@@ -191,6 +212,11 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       const group = requireGroup(handle);
 
       return runner.writeMemory(group.paths, target, snapshotType);
+    },
+    finishMemory: (handle, target, gid) => {
+      const group = requireGroup(handle);
+
+      return runner.finishMemory(group.paths, target, gid);
     },
     commitMemory: (handle, target) => {
       const group = requireGroup(handle);

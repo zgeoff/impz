@@ -5,6 +5,7 @@ import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readOpenForks } from '../../vm/runtime/read-open-forks';
 import { CLAIM_WAKE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
@@ -16,6 +17,7 @@ interface InvariantParts {
   readonly fake: {
     readonly alive: ReadonlySet<number>;
     readonly findPid: (vmId: string) => number | null;
+    readonly readState: (pid: number) => string | undefined;
     readonly usedSnapshots: ReadonlySet<string>;
     readonly attachments: ReadonlyMap<
       string,
@@ -33,6 +35,11 @@ export async function readBrokenInvariants(
   const imps = await listImps(ctx.db);
   const leases = await listSlotLeases(ctx.db);
 
+  // an imp that an open fork makes is still creating, and the fork's operation owns it
+  const openForks = await readOpenForks(ctx.db);
+
+  const forking = new Set(openForks.map((fork) => fork.forkId));
+
   const broken: string[] = [];
 
   const owned = new Set<number>();
@@ -42,7 +49,7 @@ export async function readBrokenInvariants(
   for (const imp of imps) {
     const where = `${imp.name} (${imp.state})`;
 
-    if (imp.state === 'creating') {
+    if (imp.state === 'creating' && !forking.has(imp.id)) {
       broken.push(`${where}: still creating`);
     }
 
@@ -105,6 +112,11 @@ export async function readBrokenInvariants(
         broken.push(`${where}: shares VM ${imp.vmId}`);
       } else if (pid !== null) {
         owned.add(pid);
+      }
+
+      // a guest that a cut sleep or fork left paused never runs again, though its imp does
+      if (livenessRan && pid !== null && ctx.fake.readState(pid) === 'Paused') {
+        broken.push(`${where}: its VM is paused`);
       }
 
       // the VM's NIC is the one of the lease that its imp holds, and of no other imp's lease

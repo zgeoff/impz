@@ -6,16 +6,25 @@ import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params'
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
+import type { JailUser } from '../backends/firecracker/create-jails';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { createWakeOperation } from './create-wake-operation';
 import { LeaseLostError } from './lease-lost-error';
 import type { VmPhase } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
+import type { WakeParams } from './wake-params';
+
+// the jail uid that the VM's launch recorded, and the jail that the setting gives now
+interface TestJails {
+  readonly launchedUid: number | null;
+  readonly current: JailUser | null;
+}
 
 function setupTest(
   phase: VmPhase,
   stage: NonNullable<GroupRecord['stage']> | 'none' = 'launched',
   attachment?: NetAttachment,
+  jails?: TestJails,
 ) {
   const calls: string[] = [];
   const launchPlans: unknown[] = [];
@@ -48,6 +57,8 @@ function setupTest(
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
     pause: () => Promise.reject(new Error('the step call is not stubbed')),
     writeMemory: () => Promise.reject(new Error('the step call is not stubbed')),
+    readDirtyTracking: () => Promise.reject(new Error('the step call is not stubbed')),
+    finishMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     commitMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     stop: (handle) => {
       calls.push(`stop ${handle.vmId}`);
@@ -94,7 +105,7 @@ function setupTest(
       record: {
         impId: 'imp-1',
         vmId: handle.vmId,
-        jailUid: null,
+        jailUid: jails?.launchedUid ?? null,
         vmm: { pid: 4242, startTicks: 0 },
         jailer: null,
         pageHandler: null,
@@ -112,7 +123,7 @@ function setupTest(
     applyCgroupLimit: (placement) => {
       calls.push(`limit ${placement.impId}`);
     },
-    findJail: () => null,
+    findJail: () => jails?.current ?? null,
   });
 
   const resolve = (stepName: string) => {
@@ -130,7 +141,11 @@ function setupTest(
     });
   };
 
-  const run = (stepName: string, undoRecord: unknown) => {
+  const run = (
+    stepName: string,
+    undoRecord: unknown,
+    params: WakeParams = buildMockWakeParams(),
+  ) => {
     const step = operation.definition.steps.find((candidate) => candidate.name === stepName);
 
     invariant(step, `step ${stepName} is missing`);
@@ -138,7 +153,7 @@ function setupTest(
     return step.run({
       operationId: 'op-1',
       targetId: 'imp-1',
-      params: buildMockWakeParams(),
+      params,
       signal: new AbortController().signal,
       undoRecord,
       writeUndo: () => Promise.resolve(),
@@ -293,6 +308,63 @@ test('it loads the memory of a guest on a host tap with no NIC override', async 
     launch: [expect.objectContaining({ netns: null })],
     load: [{ vmstate: '/artifacts/sl-1/vmstate', memFile: '/artifacts/sl-1/mem' }],
   });
+});
+
+test('it loads no memory of a fork into a VM launched while the imp has no jail', async () => {
+  const ctx = setupTest('launched', 'launched', {
+    kind: 'netns',
+    netns: 'imp-dev-7',
+    tap: 'tap0',
+    hostIf: 'imp1',
+  });
+
+  const loading = ctx.run(
+    'loadMemory',
+    null,
+    buildMockWakeParams({ fork: { sourceDiskPath: '/source/disk' } }),
+  );
+
+  await Promise.allSettled([loading]);
+
+  expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+  expect(ctx.calls).toStrictEqual([]);
+});
+
+test('it loads no memory of a fork into a VM launched with no jail after the jail is turned on', async () => {
+  const ctx = setupTest(
+    'launched',
+    'launched',
+    { kind: 'netns', netns: 'imp-dev-7', tap: 'tap0', hostIf: 'imp1' },
+    { launchedUid: null, current: { uid: 100_001, gid: 100_001 } },
+  );
+
+  const loading = ctx.run(
+    'loadMemory',
+    null,
+    buildMockWakeParams({ fork: { sourceDiskPath: '/source/disk' } }),
+  );
+
+  await Promise.allSettled([loading]);
+
+  expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+  expect(ctx.calls).toStrictEqual([]);
+});
+
+test('it loads the memory of a fork into a VM launched in a jail after the jail is turned off', async () => {
+  const ctx = setupTest(
+    'launched',
+    'launched',
+    { kind: 'netns', netns: 'imp-dev-7', tap: 'tap0', hostIf: 'imp1' },
+    { launchedUid: 100_001, current: null },
+  );
+
+  await ctx.run(
+    'loadMemory',
+    null,
+    buildMockWakeParams({ fork: { sourceDiskPath: '/source/disk' } }),
+  );
+
+  expect(ctx.calls).toStrictEqual(['load']);
 });
 
 test('it fails the load of a wake whose lease another lease replaced since its launch', async () => {

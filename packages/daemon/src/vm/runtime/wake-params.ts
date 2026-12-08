@@ -46,6 +46,11 @@ export const WakeParamsSchema = z.object({
   // the identity that the guest takes once it runs; null for a wake that keeps the one in its
   // memory
   claim: GuestClaimSchema.nullable().default(null),
+
+  // The memory of a memory fork names the source's disk and socket. The launch holds an empty file
+  // at that disk path, and the resume patches the root drive to the imp's own disk before the guest
+  // runs. A wake of any other memory has none.
+  fork: z.object({ sourceDiskPath: z.string() }).nullable().default(null),
 });
 
 export type WakeParams = z.infer<typeof WakeParamsSchema>;

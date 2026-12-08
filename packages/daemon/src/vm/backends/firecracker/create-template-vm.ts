@@ -144,7 +144,7 @@ async function runBuildVm(
             workDir: plan.workDir,
             paths: plan.paths,
             readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
-            scratchFiles: [plan.placeholderPath],
+            scratchFiles: [{ path: plan.placeholderPath, sizeFrom: plan.placeholderPath }],
             netns: plan.netns ?? null,
           });
 
@@ -276,7 +276,7 @@ async function setupRestoreCommand(
     user: plan.jail,
     paths: plan.paths,
     readOnlyFiles: [plan.vmstate, plan.memFile, plan.systemDrivePath],
-    scratchFiles: [plan.placeholderPath],
+    scratchFiles: [{ path: plan.placeholderPath, sizeFrom: plan.placeholderPath }],
     isDiskLate: true,
     netns: plan.netns ?? null,
   });
@@ -336,15 +336,18 @@ export async function loadTemplateVm(
       marks.setMark('handler');
     }
 
-    const overrides = {
-      ifaceId: VM_DEVICES.iface,
-      hostDevName: plan.tap,
-      vsockPath: plan.paths.vsockSocket,
-    };
+    const overrides = { ifaceId: VM_DEVICES.iface, hostDevName: plan.tap };
+    const vsockPath = plan.paths.vsockSocket;
 
     const loadOptions: LoadOptions = isUffd
-      ? { resumeVm: false, overrides, uffdSocket: plan.paths.uffdSocket, hugePages: '2M' }
-      : { resumeVm: false, overrides };
+      ? {
+          resumeVm: false,
+          overrides,
+          vsockPath,
+          uffdSocket: plan.paths.uffdSocket,
+          hugePages: '2M',
+        }
+      : { resumeVm: false, overrides, vsockPath };
 
     await api.loadSnapshot({ snapshotPath: plan.vmstate, memFilePath: plan.memFile }, loadOptions);
 

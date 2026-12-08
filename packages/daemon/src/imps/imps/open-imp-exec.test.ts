@@ -66,6 +66,7 @@ async function setupTest() {
     readGuestUptimeMs: () => Promise.resolve(null),
     growDisk: () => Promise.resolve(),
     hotplug: null,
+    forks: null,
     templates: null,
   };
 

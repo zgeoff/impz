@@ -220,7 +220,7 @@ export interface ImpDisk {
   readonly readDiskUsage: (impId: string) => CachedDiskUsage | undefined;
 }
 
-interface ImpNetwork {
+export interface ImpNetwork {
   readonly egress: ImpEgress;
   readonly readTailnetHostname: (() => Promise<string | null>) | undefined;
   readonly readServiceUrl: (

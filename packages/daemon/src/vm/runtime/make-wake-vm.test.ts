@@ -17,7 +17,6 @@ import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { toMemoryIdentity } from '../sleep/to-memory-identity';
 import { readTaggedArtifact } from '../storage/artifacts/read-tagged-artifact';
-import { LeaseLostError } from './lease-lost-error';
 import type { WakeRequest } from './types';
 import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
 
@@ -286,7 +285,7 @@ test('#wakeVm refuses a claim whose memory holds an agent of 0.21.0, and sends n
   });
 });
 
-test('#wakeVm of a claim fails as a lost lease, and boots nothing fresh, when the lease is released before the claim step', async () => {
+test('#wakeVm of a claim drops the memory, and boots fresh, when the lease is released after the resume began', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -310,14 +309,59 @@ test('#wakeVm of a claim fails as a lost lease, and boots nothing fresh, when th
 
   const [woken] = await Promise.allSettled([waking]);
 
-  expect({ woken, sent: ctx.fake.reidentifies, freshBoots: ctx.freshBoots }).toStrictEqual({
-    woken: { status: 'rejected', reason: expect.any(LeaseLostError) },
+  expect({
+    woken: woken.status,
+    sent: ctx.fake.reidentifies,
+    freshBoots: ctx.freshBoots,
+  }).toStrictEqual({
+    woken: 'fulfilled',
     sent: [],
-    freshBoots: [],
+    freshBoots: [
+      {
+        atMs: expect.any(Number),
+        isMemoryKept: false,
+        reason: {
+          code: 'load-failed',
+          detail: expect.stringContaining('is gone'),
+          isOomKill: false,
+        },
+      },
+    ],
   });
 });
 
-test('#wakeVm of a claim fails as a lost lease, and boots nothing fresh, when the lease is released after the claim step read it', async () => {
+test('#wakeVm of a claim fails, and the imp stops with no memory, when the lease is released after the resume began and the wake may not boot fresh', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.sleepDev();
+
+  const request = await ctx.readClaimWake({ onUnusableMemory: 'fail' });
+
+  const hold = ctx.fake.holdCall('waitForGuest', 'after');
+  const waking = ctx.vms.wakeVm(request);
+
+  await hold.reached;
+
+  const lease = await ctx.readLease();
+
+  invariant(lease);
+
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
+  hold.release();
+
+  const [woken] = await Promise.allSettled([waking]);
+
+  expect({
+    woken: woken.status,
+    freshBoots: ctx.freshBoots,
+    alive: ctx.fake.alive.size,
+  }).toStrictEqual({ woken: 'rejected', freshBoots: [], alive: 0 });
+});
+
+test('#wakeVm of a claim drops the memory, and boots fresh, when the lease is released after the claim step read it', async () => {
   await using stack = new AsyncDisposableStack();
 
   const ctx = await setupTest(stack);
@@ -342,14 +386,10 @@ test('#wakeVm of a claim fails as a lost lease, and boots nothing fresh, when th
   const [woken] = await Promise.allSettled([waking]);
 
   expect({
-    woken,
-    freshBoots: ctx.freshBoots,
+    woken: woken.status,
+    freshBoots: ctx.freshBoots.map((boot) => boot.reason.code),
     imp: await ctx.readImpState(),
-  }).toStrictEqual({
-    woken: { status: 'rejected', reason: expect.any(LeaseLostError) },
-    freshBoots: [],
-    imp: 'sleeping',
-  });
+  }).toStrictEqual({ woken: 'fulfilled', freshBoots: ['load-failed'], imp: 'sleeping' });
 });
 
 test('#wakeVm of a claim shuts the lease again, and leaves the imp asleep, when the commit of the imp fails after the lease opened', async () => {
@@ -800,6 +840,67 @@ test.each(
     });
   },
 );
+
+test('#wakeVm of a claim ends the imp stopped with no memory, and the next boot says why, when the lease is lost after the resume committed and impd restarts', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
+
+  await baselineCtx.sleepDev();
+
+  const setupWrites = baseline.countWrites();
+
+  await using stack = new AsyncDisposableStack();
+
+  // the wake writes its queueing, then the start and the end of the launch, the load and the resume
+  const killer = buildOperationKiller({ stopAt: setupWrites + 7, moment: 'after-commit' });
+
+  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
+
+  await ctx.sleepDev();
+
+  const request = await ctx.readClaimWake();
+
+  void Promise.allSettled([ctx.vms.wakeVm(request)]);
+
+  await killer.stopped;
+
+  const lease = await ctx.readLease();
+
+  invariant(lease);
+
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const stoppedState = {
+    imp: imp.state,
+    memory: await readSleepMeta(ctx.db, imp.id),
+    alive: ctx.fake.alive.size,
+  };
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const boots = await listColdBoots(ctx.db, imp.id);
+
+  expect({
+    stopped: stoppedState,
+    causes: boots.map((boot) => boot.cause),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({
+    stopped: { imp: 'stopped', memory: null, alive: 0 },
+    causes: ['wake_fallback', expect.any(String)],
+    broken: [],
+  });
+});
 
 test('#readBrokenInvariants accepts the open lease of a claim wake that impd dies in after its claim step committed and before the wake ended', async () => {
   const baseline = buildOperationKiller({
