@@ -211,7 +211,8 @@ type Target =
       readonly secret: { readonly name: string; readonly generation: string | null };
     }
   // A peer's move call. `isAllowedNow` comes from the move's own phase table, and `survivesExpiry`
-  // is true for the calls that run on an expired ticket, `ask` and `done`.
+  // is true for the calls that run on an expired ticket: an `abort`, and a `commit` that already took
+  // effect.
   | {
       readonly on: 'move';
       readonly peer: PrincipalId;
@@ -256,8 +257,8 @@ declare function decide(request: AccessRequest): Decision;
   may add an image only from a ref, and its target never sets `sourceImp`. When `sourceImp` is set,
   the caller needs a grant that covers that imp too.
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
-  the ticket hasn't expired or the call is `ask` or `done`. See [Moves](./moves.md#phases) for the
-  calls each phase allows.
+  the ticket hasn't expired or the call is an `abort`, or a `commit` that already took effect. See
+  [Moves](./moves.md#phases) for the calls each phase allows.
 - `decide()` also runs the `grantable` check, the rule that `oauth` and `service` callers may not
   grant secrets, and the rule that a caller with `grantable` may not fork or move, which covers a
   `move` target too. Each keeps its `ForbiddenReason` value.
@@ -545,10 +546,10 @@ The host key and the trust list:
 - Every API call, SSH session, MCP call, dashboard call and move peer call goes through `decide()`.
 - A reused slot never sees a previous imp's grants, tunnels, flows or rate buckets, because each of
   them is keyed by a `leaseId` that `releaseSlot` retires and drains first.
-- impd no longer trusts a peer host for having a tailnet address. A send goes only to a peer URL
-  that is a literal tailnet address, over HTTPS or plain HTTP, because impd trusts the tailnet to
-  keep the disk stream private. The target refuses a peer that its connected socket does not show on
-  the tailnet.
+- A tailnet address earns a peer host no trust: the target needs a signature from a trusted key as
+  well. A send goes only to a peer URL that is a literal tailnet address, over HTTPS or plain HTTP,
+  because impd trusts the tailnet to keep the disk stream private. The target refuses a peer that
+  its connected socket does not show on the tailnet.
 
 ## Decisions
 

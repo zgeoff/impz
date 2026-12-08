@@ -60,13 +60,12 @@ bytes from the other. On XFS the files sit in `artifacts/<key>/` in the data dir
 sit in a dataset of that name under the `artifacts` dataset, mounted at the same path. The sweep of
 orphaned storage lists that folder or dataset ([the sweep](./disk-space.md#the-sweep)).
 
-A new artifact's key is one path segment of letters, digits and hyphens. A migrated key is an
-image's digest, `<imp ID>/<checkpoint ID>`, `<imp ID>/sleep` for the memory an older impd left in
-the imp's snapshot folder, or `templates/<key>` for a boot template an older impd built. Each part
-of it, split at the `/`, must be one path segment with no `..`, and the backend accepts only these
-four forms. Each backend call refuses any other key before it touches a path, because removal
-deletes whatever the path resolves to, and a damaged row must never point it outside the folder that
-holds the files.
+The backend accepts five forms of key. A new artifact's key is one path segment of letters, digits
+and hyphens. A migrated key is an image's digest, `<imp ID>/<checkpoint ID>`, `<imp ID>/sleep` for
+the memory an older impd left in the imp's snapshot folder, or `templates/<key>` for a boot template
+an older impd built. Each part of a key, split at the `/`, must be one path segment with no `..`.
+Each backend call refuses any other key before it touches a path, because removal deletes whatever
+the path resolves to, and a damaged row must never point it outside the folder that holds the files.
 
 A sleep writes into a staging folder, `<imp ID>/new-<operation ID>`, inside the imp's snapshot
 folder on XFS and its `mem` folder on ZFS, because the jail sees only the imp's own folders. The

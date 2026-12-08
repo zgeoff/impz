@@ -7,10 +7,10 @@ Read this before you change impd's artifact store, its references or its retenti
 Images, templates, checkpoints, sleep snapshots and boot templates become one record, the artifact.
 An artifact gets a stable ID when it is created, and a background seal records its content digest
 after, so a checkpoint takes no longer than it does now. impd keeps every artifact's tags and
-holders in its references tables, and removes an artifact only when it has no tag and no holder. To
-share images across the fleet, and for [moves](./moves.md) once the `peer` repository passes its
-upload test, impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups
-stay on restic.
+holders in its references tables, and removes an artifact only when it has no tag, no holder and no
+child artifact. To share images across the fleet, and for [moves](./moves.md) once a move publishes
+to `peer`, impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups stay
+on restic.
 
 ## Shape
 
@@ -322,7 +322,8 @@ interface ArtifactRepository {
 - **One set of references tables for every reason to keep an artifact.** Pins, imp holds, backend
   dependencies and running operations share one check, so retention can't remove anything held.
 - **Sets in the OCI layout, with a registry for the fleet.** A move becomes a publish and a fetch
-  once `peer` passes the upload test below.
+  once a move publishes to `peer`. The bench under Open questions shows that a `peer` fetch holds no
+  part in memory.
 - **Backups stay on restic.** OCI deduplicates whole blobs only, so a backup to a registry would
   upload a whole disk for each changed block, and a registry doesn't encrypt.
 - **`mke2fs -d` from a tar.** It writes the same journaled ext4 as today with no root, and drops a
