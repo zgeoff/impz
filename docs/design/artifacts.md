@@ -168,8 +168,7 @@ interface PublishRequest {
   readonly artifactIds: readonly string[]; // parents are added
   // Held on every artifact of the set, parents included, from before the first upload until the
   // caller drops it with `ArtifactService`, so a set stays while its receiver fetches it. Publish
-  // never drops it when it succeeds; a publish that fails without its index drops the rows it wrote.
-  // A second publish under a holder that an unfinished publish holds is refused.
+  // never drops it, whether it succeeds or fails.
   readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
 }
@@ -218,11 +217,11 @@ interface ArtifactRepository {
 - A durable operation drops its `operation:` holders when it ends, by success, undo or failure. At
   startup, impd drops every `operation:` holder whose operation isn't running.
 - A `set:` holder outlives the publish that wrote it, and startup leaves it. Its caller drops it
-  when the set is done with: the receiver has fetched it, or the ticket has expired.
-- A publish that ends with its index leaves its `set:` holder on every artifact of the set. The
-  publish writes the holder before it uploads a blob, and a publish that ends without its index
-  drops only the rows it wrote, so an artifact that an earlier publish held keeps that holder. A
-  publish never ends while impd can't tell whether the index was written.
+  when the set is done with: the receiver has fetched it, the move was aborted, or the ticket has
+  expired.
+- An index never exists without its `set:` holder. A publish writes the holder on every artifact of
+  the set before it uploads a blob, and never drops it, by success, undo or failure. A publish that
+  fails may leave the holder with no index, until the caller drops it at the end of the set's life.
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact

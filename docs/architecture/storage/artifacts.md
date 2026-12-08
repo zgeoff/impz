@@ -285,30 +285,25 @@ and `release`:
 
 1. `hold` adds each artifact's parents to the set. In the transaction that ends the step, it writes
    an `operation:<id>` holder and the request's `holder`, such as `set:move/<ticketId>`, on every
-   artifact, so the database refuses a bad holder before any byte leaves the host. The step records
-   which artifacts lacked the request's holder, and its undo drops only those rows. The step refuses
-   with `HOLD_REFUSED` while another publish under the same holder holds it and has not ended,
-   because that publish's undo may drop the rows.
+   artifact, so the database refuses a bad holder before any byte leaves the host. Its undo drops
+   only the `operation:` holder.
 2. `seal` waits for every artifact's digest with `waitForSeals`.
 3. `upload` hashes each part, builds the config and the manifest with the same builder as the seal,
    and refuses when the manifest's digest differs from the row's. It then puts the config, each part
    and the manifest in the repository, skipping a blob that the repository already has.
 4. `index` writes the index last, so its presence in the repository means every blob is there. Each
    manifest entry carries the artifact's ID, kind and tags in the `dev.impz.artifact.*` annotations,
-   and the index carries the caller's annotations. Just before the write, the step records the
-   index's digest. When the repository rejects the write, the step reads the index back, and goes on
-   when the repository holds this index: a registry can store an index and lose its answer.
-5. `release` drops the `operation:` holders. A publish that succeeds keeps the caller's holder: the
-   set stays while a receiver fetches it, and the caller drops the holder with `ArtifactService`
-   when the set is done with.
+   and the index carries the caller's annotations. When the repository rejects the write, the step
+   reads the index back, and goes on when the repository holds this index: a registry can store an
+   index and lose its answer. Otherwise the step fails.
+5. `release` drops the `operation:` holders.
 
-Every step reruns after a restart. When a publish fails or is cancelled, the undo of `hold` drops
-the request's holder only from the artifacts that this publish gave it, and only when the index was
-not written. An artifact that already held the request's holder from an earlier publish keeps it.
-The undo reads nothing when `index` succeeded or never recorded a digest. Otherwise it reads the
-index from the repository and compares digests. When that read fails too, the undo throws and drops
-nothing. The publish then stays open until the next run or the recovery at startup reads the index
-again.
+Every step reruns after a restart. The publish never drops the request's holder, whether it
+succeeds, fails or is cancelled. The caller owns that holder, and drops it with `ArtifactService`
+when the set is done with, so the set stays while a receiver fetches it. Because `hold` writes the
+holder before anything leaves the host, an index never exists without it. A publish that fails can
+leave the holder on artifacts that no index names, until the caller drops it. Two publishes under
+one holder share its rows, and neither drops them.
 
 ### Fetching
 
