@@ -7,7 +7,7 @@ import { MOVE_TICKET_PREFIX, isSameHash } from './build-ticket-header';
 import type { SetReader } from './types';
 
 // a ticket lives this long, and so does the read of the set that it names
-export const SET_READ_TTL_MS = 24 * 60 * 60 * 1000;
+const SET_READ_TTL_MS = 24 * 60 * 60 * 1000;
 
 // What a signed read of a set needs: the set that a ticket names and the one issuer that may read
 // it. A host reads the sets that its own open sends hold, so a ticket that no send carries reads

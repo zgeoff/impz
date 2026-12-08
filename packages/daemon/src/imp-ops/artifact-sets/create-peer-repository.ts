@@ -18,7 +18,7 @@ export interface PeerTarget {
 
 // A read fails when no byte arrives for this long, however many bytes it has read: a 32 GiB blob on
 // a slow link never times out while bytes flow, and a stalled one ends.
-export const PEER_IDLE_MS = 60_000;
+const PEER_IDLE_MS = 60_000;
 
 // Another host's store as an OCI layout, read through the host's signed GET routes. The set is the
 // one that the ticket names, so a call's `name` picks nothing. A host never writes to a peer.

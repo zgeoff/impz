@@ -4,7 +4,7 @@ import { writeMoveSend } from '../../platform/db/read-move-send';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { buildMockMoveSendRow } from '../../test-utils/imp-ops/build-mock-move-send-row';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { SET_READ_TTL_MS, createSetReader } from './create-set-reader';
+import { createSetReader } from './create-set-reader';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -36,7 +36,7 @@ test('it names the set and the issuer of the open send that holds the ticket', a
   expect(reader).toStrictEqual({
     setName: 'move/t1',
     issuer: 'host:abc',
-    expiresAtMs: 1000 + SET_READ_TTL_MS,
+    expiresAtMs: 1000 + 24 * 60 * 60 * 1000,
   });
 });
 

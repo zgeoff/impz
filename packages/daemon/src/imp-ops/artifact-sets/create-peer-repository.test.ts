@@ -8,7 +8,6 @@ import { createStubStartTimer } from '../../test-utils/imp-ops/create-stub-start
 import { readArtifactInvariantBreaks } from '../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { ARTIFACT_FETCH_KIND } from './constants';
-import { PEER_IDLE_MS } from './create-peer-repository';
 import type { FetchRepository } from './types';
 
 async function setupTest(options: Parameters<typeof createSetPeer>[0] = {}) {
@@ -287,7 +286,7 @@ test('it fails a fetch whose blob stalls for the idle limit, with no row and no 
 
   const [idle] = timers.readWaiting();
 
-  expect(idle?.durationMs).toBe(PEER_IDLE_MS);
+  expect(idle?.durationMs).toBe(60_000);
   idle?.fire();
   expect(fetching).rejects.toThrow('no byte arrived in 60 seconds');
 

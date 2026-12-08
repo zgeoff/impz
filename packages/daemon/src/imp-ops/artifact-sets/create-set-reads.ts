@@ -5,7 +5,7 @@ import { readSetBlobs } from './read-set-blobs';
 
 // A blob of a set, ready to stream: its body, which a read opens only once the request has passed
 // every check.
-export interface SetBlob {
+interface SetBlob {
   readonly open: () => ReadableStream<Uint8Array>;
 }
 
