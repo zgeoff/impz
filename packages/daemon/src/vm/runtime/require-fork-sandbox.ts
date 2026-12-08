@@ -1,21 +1,22 @@
-import type { JailUser } from '../backends/firecracker/create-jails';
 import type { WakeParams } from './wake-params';
 
-// The memory of a fork opens the source's disk and socket, which only a jail's placeholder in a
-// namespace keeps from the source's live files. The wake that recovery resumes meets the settings
-// that impd restarted with, so the launch checks them again. Returns the jail it checked.
-export function requireForkSandbox(
+// A fork's memory opens the source's disk unless a jail's placeholder hides it. The load passes the
+// jail uid of the VM's group record, never the setting, which a restart can change under a launched
+// VM. Returns the jail it checked.
+export function requireForkSandbox<Jail>(
   params: Pick<WakeParams, 'fork' | 'impId'>,
-  jail: JailUser | null,
+  jail: Jail | null | undefined,
   netns: string | null,
-): JailUser | null {
-  if (params.fork !== null && (jail === null || netns === null)) {
-    const missing = jail === null ? 'no jail' : 'no namespace';
+): Jail | null {
+  const isJailed = jail !== null && jail !== undefined;
+
+  if (params.fork !== null && (!isJailed || netns === null)) {
+    const missing = isJailed ? 'no namespace' : 'no jail';
 
     throw new Error(
       `the memory of a fork restores only in a jail and a namespace, and imp ${params.impId} has ${missing}`,
     );
   }
 
-  return jail;
+  return jail ?? null;
 }

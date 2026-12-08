@@ -340,8 +340,9 @@ the source's broker state fails in the fork because its lease differs.
   with the imp's name as the hostname and a new machine ID and host keys. Every later wake is a
   plain wake.
 - A first wake on a host whose jail or namespaces are off boots fresh and never loads the memory.
-  The launch step checks the jail and the namespace again, so a wake that a restart resumed under
-  new settings fails before it loads the memory.
+  The launch step checks the jail and the namespace again, and the load checks that the launched
+  VM's group record names a jail, never the current setting. A wake that a restart resumed under new
+  settings fails before it loads the memory.
 - The fork reserves disk room for the memory file until the snapshot is written, and the new imp
   owns the artifact for its disk usage, because it holds the artifact's `sleep` tag.
 - A fork that fails after the snapshot resumes the source and closes its agent connections. A source

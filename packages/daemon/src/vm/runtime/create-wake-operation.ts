@@ -332,7 +332,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         const nic = pickGuestNic(lease);
 
-        requireForkSandbox(params, deps.findJail(toWakePlacement(params)), nic.netns);
+        requireForkSandbox(params, deps.findGroup(handle)?.record.jailUid, nic.netns);
 
         const memory = requireWakeMemory(params);
 
