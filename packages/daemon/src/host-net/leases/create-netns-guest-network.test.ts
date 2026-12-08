@@ -506,8 +506,7 @@ test('#closeLease writes the row before it loads the closed ruleset, so a stop b
   });
 
   ctx.events.length = 0;
-
-  Promise.allSettled([ctx.network.closeLease(lease)]);
+  void Promise.allSettled([ctx.network.closeLease(lease)]);
 
   await gate.reached;
 
@@ -582,7 +581,7 @@ test('#openLease called again after a restart opens a lease that a stop between 
 
   const stopped = ctx.stopAfterNextRuleset();
 
-  Promise.allSettled([ctx.network.openLease(lease)]);
+  void Promise.allSettled([ctx.network.openLease(lease)]);
 
   await stopped;
 

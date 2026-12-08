@@ -663,7 +663,7 @@ test('it finishes a claim wake that a restart cut, with the claim that its store
 
   const request = await ctx.readClaimWake();
 
-  Promise.allSettled([ctx.vms.wakeVm(request)]);
+  void Promise.allSettled([ctx.vms.wakeVm(request)]);
 
   await killer.stopped;
 
@@ -754,7 +754,7 @@ test.each(
 
     const request = await ctx.readClaimWake();
 
-    Promise.allSettled([ctx.vms.wakeVm(request)]);
+    void Promise.allSettled([ctx.vms.wakeVm(request)]);
 
     await killer.stopped;
 
@@ -826,7 +826,7 @@ test('#readBrokenInvariants accepts the open lease of a claim wake that impd die
 
   const request = await ctx.readClaimWake();
 
-  Promise.allSettled([ctx.vms.wakeVm(request)]);
+  void Promise.allSettled([ctx.vms.wakeVm(request)]);
 
   await killer.stopped;
 
@@ -875,7 +875,7 @@ test('it leaves a claim wake that impd dies in before it wrote its operation not
 
   const request = await ctx.readClaimWake();
 
-  Promise.allSettled([ctx.vms.wakeVm(request)]);
+  void Promise.allSettled([ctx.vms.wakeVm(request)]);
 
   await killer.stopped;
 
