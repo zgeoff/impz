@@ -60,10 +60,11 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   await runShellInImp(source, 'nohup nc -ll -p 9000 -e /bin/echo hello >/dev/null 2>&1 &');
   await runShellInImp(source, 'nohup nc -ll -p 9001 -e /bin/cat >/dev/null 2>&1 &');
 
-  // the loop counts each answer that comes back over the connection, and notes when it ends
+  // The loop counts each answer that comes back over the connection, and notes when it ends. It
+  // writes the count beside the file and renames it over, so a read never finds the file empty.
   await runShellInImp(
     source,
-    "nohup sh -c 'n=0; while :; do echo ping; sleep 1; done | nc 127.0.0.1 9001 | while read line; do n=$((n+1)); echo $n > /dev/shm/pongs; done; echo ended > /dev/shm/connection' >/dev/null 2>&1 &",
+    "nohup sh -c 'n=0; while :; do echo ping; sleep 1; done | nc 127.0.0.1 9001 | while read line; do n=$((n+1)); echo $n > /dev/shm/pongs.new; mv /dev/shm/pongs.new /dev/shm/pongs; done; echo ended > /dev/shm/connection' >/dev/null 2>&1 &",
   );
 
   await waitFor('the connection to carry an answer', async () => {
@@ -113,9 +114,18 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
   );
 
   // the connection that crossed the fork goes on in the source: answers keep coming back
-  const answersText = await runShellInImp(source, 'cat /dev/shm/pongs');
+  const baseline = { answers: 0 };
 
-  const answersBefore = Number(answersText);
+  // Number('') is 0, so only a positive count is a baseline
+  await waitFor('the source to read a count of answers', async () => {
+    const answersText = await runShellInImp(source, 'cat /dev/shm/pongs');
+
+    expect(answersText).toMatch(/^[1-9]\d*$/u);
+
+    baseline.answers = Number(answersText);
+  });
+
+  const answersBefore = baseline.answers;
 
   await waitFor(
     'the source to keep answering on the connection',
