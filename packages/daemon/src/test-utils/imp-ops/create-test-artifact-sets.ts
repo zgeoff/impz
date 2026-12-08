@@ -58,14 +58,15 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
     ...(options.buildStorage !== undefined && { buildStorage: options.buildStorage }),
   };
 
-  const base = await createTestArtifacts(baseOptions);
-
   const seals = new Set<Promise<unknown>>();
 
-  // a seal that a test left running must end before the test's database closes
+  // a seal that a test left running must end before the test's database closes. Bun runs the
+  // finish callbacks in the order they were added, so this one comes before the base's.
   onTestFinished(async () => {
     await Promise.allSettled(seals);
   });
+
+  const base = await createTestArtifacts(baseOptions);
 
   // each build stands for one impd process over the same database and files
   const createHost = (hostOptions: Readonly<HostOptions> = options) => {
