@@ -6,7 +6,11 @@ import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenForks } from '../../vm/runtime/read-open-forks';
-import { CLAIM_WAKE_KIND, WakeParamsSchema } from '../../vm/runtime/wake-params';
+import {
+  CLAIM_WAKE_KIND,
+  TEMPLATE_RESTORE_KIND,
+  WakeParamsSchema,
+} from '../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { buildArtifactsDir, buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -158,21 +162,27 @@ export async function readBrokenInvariants(
     }
   }
 
-  // a lease opens only for a claim whose answer the host took: one that is queued, failed,
-  // cancelled, or undoing or running before its claim step committed has none
-  const claims = await readOperationsOfKind(ctx.db, CLAIM_WAKE_KIND);
+  // A lease opens only for a claim whose answer the host took. A boot template's claim opens it as
+  // the claim answers, inside the step that still runs. Only the newest operation of a lease counts,
+  // because a later restore reuses the lease of one that failed.
+  const claims = await readNewestClaims(ctx.db);
 
   for (const claim of claims) {
     const params = WakeParamsSchema.parse(claim.params);
     const lease = leases.find((held) => held.leaseId === params.leaseId);
 
     const isAnswered = claim.steps.some(
-      (step) => step.name === 'claimGuest' && step.state === 'succeeded',
+      (step) =>
+        step.name === 'claimGuest' &&
+        (step.state === 'succeeded' ||
+          (claim.kind === TEMPLATE_RESTORE_KIND && step.state === 'running')),
     );
 
     if (lease?.state === 'open' && claim.state !== 'succeeded' && !isAnswered) {
+      const name = claim.kind === TEMPLATE_RESTORE_KIND ? 'template restore' : 'claim wake';
+
       broken.push(
-        `imp ${params.impId}: lease ${lease.leaseId} is open, and the claim wake that wanted it is ${claim.state}`,
+        `imp ${params.impId}: lease ${lease.leaseId} is open, and the ${name} that wanted it is ${claim.state}`,
       );
     }
   }
@@ -192,4 +202,16 @@ function buildMemoryDir(dataDir: string, impId: string, storageKey: string): str
   return storageKey.includes('/')
     ? buildImpPaths(dataDir, impId).snapshotDir
     : join(buildArtifactsDir(dataDir), storageKey);
+}
+
+async function readNewestClaims(db: ImpDatabase) {
+  const newest = new Map<string, Awaited<ReturnType<typeof readOperationsOfKind>>[number]>();
+
+  for (const kind of [CLAIM_WAKE_KIND, TEMPLATE_RESTORE_KIND]) {
+    for (const operation of await readOperationsOfKind(db, kind)) {
+      newest.set(`${kind} ${WakeParamsSchema.parse(operation.params).leaseId}`, operation);
+    }
+  }
+
+  return [...newest.values()];
 }

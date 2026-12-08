@@ -1164,3 +1164,35 @@ test('#setupTemplateFile makes a template file readable by all', () => {
 
   expect(lstatSync(mem).mode & 0o777).toBe(0o644);
 });
+
+test('#prepare leaves the template files of a restore as they were, owned by impd and readable by all', async () => {
+  const ctx = setupTest();
+  const imp = ctx.createImpDir('i1');
+  const vmstate = join(ctx.dataDir, 'template-vmstate');
+  const memFile = join(ctx.dataDir, 'template-mem');
+  const placeholder = join(ctx.dataDir, 'template-placeholder.ext4');
+
+  for (const file of [vmstate, memFile, placeholder]) {
+    writeFileSync(file, 'x');
+    setupTemplateFile(file);
+  }
+
+  await ctx.jails.prepare({
+    impId: 'i1',
+    user: ctx.user,
+    paths: imp.paths,
+    readOnlyFiles: [vmstate, memFile],
+    scratchFiles: [{ path: placeholder, sizeFrom: placeholder }],
+    isDiskLate: true,
+  });
+
+  expect(
+    [vmstate, memFile].map((file) => ({
+      mode: lstatSync(file).mode & 0o777,
+      uid: lstatSync(file).uid,
+    })),
+  ).toStrictEqual([
+    { mode: 0o644, uid: process.getuid?.() ?? 0 },
+    { mode: 0o644, uid: process.getuid?.() ?? 0 },
+  ]);
+});

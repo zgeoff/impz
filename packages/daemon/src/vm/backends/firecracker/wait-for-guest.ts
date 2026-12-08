@@ -29,6 +29,8 @@ export function waitForGuest(
   return match(expect)
     .with({ kind: 'boot' }, () => waitForBootedGuest(deps, paths))
     .with({ kind: 'wake' }, (wake) => waitForWokenGuest(deps, paths, wake.hasPageHandler))
+    .with({ kind: 'parked' }, () => waitForParkedGuest(deps, paths))
+    .with({ kind: 'claimed' }, () => waitForClaimedGuest(deps, paths))
     .exhaustive();
 }
 
@@ -49,6 +51,64 @@ async function waitForBootedGuest(
   invariant(firecrackerVersion !== undefined, `VM ${paths.impId} was never configured to boot`);
 
   deps.bootVersions.delete(paths.apiSocket);
+
+  return {
+    firecrackerVersion,
+    agentVersion: ping.version,
+    timings: timer.marks,
+    guestSteps: Object.fromEntries(ping.bootSteps.map((bootStep) => [bootStep.name, bootStep.ms])),
+    identityReset: ping.identityReset,
+    bootId: ping.bootId,
+  };
+}
+
+// a restore's agent answers within tens of ms, so it is pinged often rather than on a cold boot's
+// backoff
+const RESTORE_PING_DELAY_MS = 5;
+
+// Waits for the agent of a restored boot template, which answers only `ping` and `claim` until it
+// is claimed, and sends it no `resumed`.
+async function waitForParkedGuest(
+  deps: Readonly<Pick<GuestWaitDeps, 'createClient'>>,
+  paths: ImpVmPaths,
+): Promise<GuestReady> {
+  const timer = createMarks();
+
+  const ping = await waitForAgent(createVsockDial(paths), {
+    deadlineMs: VM_DEADLINES.agentMs,
+    attemptMs: 200,
+    maxDelayMs: RESTORE_PING_DELAY_MS,
+    isParked: true,
+  });
+
+  timer.setMark('parked');
+
+  const firecrackerVersion = await deps.createClient(paths.apiSocket).readVersion();
+
+  return { firecrackerVersion, agentVersion: ping.version, timings: timer.marks };
+}
+
+// the claimed agent of a template restore gets this long to come up after its claim
+const CLAIMED_AGENT_DEADLINE_MS = 10_000;
+
+// Waits for the agent of a template to answer as itself, and reads what it reports of its boot.
+async function waitForClaimedGuest(
+  deps: Readonly<Pick<GuestWaitDeps, 'createClient'>>,
+  paths: ImpVmPaths,
+): Promise<GuestReady> {
+  const timer = createMarks();
+
+  const ping = await waitForAgent(createVsockDial(paths), {
+    deadlineMs: CLAIMED_AGENT_DEADLINE_MS,
+    maxDelayMs: RESTORE_PING_DELAY_MS,
+    isParked: false,
+  });
+
+  timer.setMark('agent');
+
+  const firecrackerVersion = await deps.createClient(paths.apiSocket).readVersion();
+
+  timer.setMark('version');
 
   return {
     firecrackerVersion,

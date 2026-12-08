@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readOperationsOfKind } from '@impz/durable';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -11,16 +12,19 @@ import { listImps, readImpByName } from '../../platform/db/list-imps';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { createStubHostLoad } from '../../test-utils/platform/create-stub-host-load';
 import { seedImpIdentityResetPending } from '../../test-utils/platform/seed-imp-identity-reset-pending';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { TEMPLATE_RESTORE_KIND } from '../../vm/runtime/wake-params';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { buildTemplateKey } from '../../vm/templates/build-template-key';
 
 async function setupTest(
   config: Readonly<{
     isJailed?: boolean;
+    wrapDatabase?: NonNullable<Parameters<typeof startTestImpd>[1]>['wrapDatabase'];
   }> = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -42,8 +46,10 @@ async function setupTest(
     ...(isJailed && { cgroups: cgroups.cgroups }),
     env: {
       IMP_BOOT_TEMPLATES: 'true',
+      IMP_GUEST_NETNS: 'true',
       IMP_JAILER: String(isJailed),
     },
+    ...(config.wrapDatabase !== undefined && { wrapDatabase: config.wrapDatabase }),
     cloneDisk: disk.cloneDisk,
     growFilesystem: disk.growFilesystem,
   });
@@ -571,11 +577,11 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
     `ENOENT: no such file or directory, stat '${join(ctx.dataDir, 'imps', fourth.id, 'disk.ext4')}'`,
   );
 
-  expect(ctx.fake.restorePlans.map((plan) => plan.claim.hostname)).toStrictEqual([
-    'second',
-    'third',
-    'fourth',
-    'fifth',
+  expect(ctx.fake.restorePlans.map((plan) => plan.impId)).toStrictEqual([
+    second.id,
+    third.id,
+    fourth.id,
+    expect.any(String),
   ]);
 
   expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
@@ -953,3 +959,164 @@ test('it lets the template go when the disk grow after its restore fails', async
 
   expect(holders).toStrictEqual([]);
 });
+
+test.each(Array.from({ length: 10 }, (_, index) => ({ cut: index + 1 })))(
+  'it settles a template restore that impd died in at write $cut with its VM stopped or committed, and keeps the template',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await baselineCtx.createTestImage('ubuntu');
+    await baselineCtx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+    await baselineCtx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+    await baselineCtx.templates.stop();
+
+    const setupWrites = baseline.countWrites();
+
+    await baselineCtx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+    const killer = buildOperationKiller({
+      stopAt: setupWrites + row.cut,
+      moment: 'after-commit',
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+    await ctx.templates.stop();
+
+    void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+
+    await killer.stopped;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const operations = await readOperationsOfKind(ctx.db, TEMPLATE_RESTORE_KIND);
+    const templateKeys = await ctx.readTemplateKeys();
+
+    expect({
+      states: operations.map((operation) => operation.state),
+      broken: await readBrokenInvariants(ctx, true),
+      claims: ctx.fake.restores.length,
+      templates: templateKeys.length,
+    }).toStrictEqual({
+      states: expect.toSatisfyAll((state: string) => state !== 'running' && state !== 'queued'),
+      broken: [],
+      claims: expect.any(Number),
+      templates: 1,
+    });
+  },
+);
+
+test('it boots the kernel and builds no template while namespaces are off', async () => {
+  const stack = new AsyncDisposableStack();
+
+  const disk = buildStubDiskTools();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, {
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'false' },
+    cloneDisk: disk.cloneDisk,
+    growFilesystem: disk.growFilesystem,
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'one', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'two', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'three', vcpus: 1, memoryMib: 256 });
+
+  expect({
+    boots: ctx.fake.boots.map((boot) => boot.hostname),
+    restores: ctx.fake.restores,
+    builds: ctx.fake.templateBuilds,
+    hasTemplates: ctx.imps.bootTemplates !== null,
+  }).toStrictEqual({
+    boots: ['one', 'two', 'three'],
+    restores: [],
+    builds: [],
+    hasTemplates: false,
+  });
+});
+
+test('it boots a stopped imp again through a restore on the namespace it kept', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.templates.stop();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+  await ctx.client.imps.start({ name: 'second' });
+
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({
+    restores: ctx.fake.restores.map((restore) => restore.hostname),
+    broken,
+  }).toStrictEqual({ restores: ['second', 'second'], broken: [] });
+});
+
+test.each(Array.from({ length: 8 }, (_, index) => ({ cut: index + 1 })))(
+  'it settles the restore of a stopped imp that impd died in at write $cut, and a later start restores again',
+  async (row) => {
+    const baseline = buildOperationKiller({
+      stopAt: Number.MAX_SAFE_INTEGER,
+      moment: 'after-commit',
+    });
+
+    const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+    await baselineCtx.createTestImage('ubuntu');
+    await baselineCtx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+    await baselineCtx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+    await baselineCtx.templates.stop();
+    await baselineCtx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await baselineCtx.client.imps.stop({ name: 'second' });
+
+    const setupWrites = baseline.countWrites();
+
+    await baselineCtx.client.imps.start({ name: 'second' });
+
+    const killer = buildOperationKiller({
+      stopAt: setupWrites + row.cut,
+      moment: 'after-commit',
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+    await ctx.templates.stop();
+    await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+    await ctx.client.imps.stop({ name: 'second' });
+
+    void Promise.allSettled([ctx.client.imps.start({ name: 'second' })]);
+
+    await killer.stopped;
+
+    await ctx.restartImpd();
+    await ctx.imps.waitForLifecycle();
+
+    const restartedBefore = ctx.fake.restores.length;
+
+    const started = await ctx.client.imps.start({ name: 'second' }).catch(() => null);
+    const imp = await readImpByName(ctx.db, 'second');
+    const broken = await readBrokenInvariants(ctx, true);
+
+    expect({
+      broken,
+      state: started?.state ?? imp?.state,
+      restoresAfter: ctx.fake.restores.length - restartedBefore,
+    }).toStrictEqual({ broken: [], state: 'running', restoresAfter: expect.any(Number) });
+  },
+);

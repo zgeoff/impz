@@ -236,6 +236,7 @@ test('it does not warn at start when the default image name is an alias', async 
 
 test('it removes a boot template of another host when it boots', async () => {
   updateEnv('IMP_BOOT_TEMPLATES', 'true');
+  updateEnv('IMP_GUEST_NETNS', 'true');
 
   const ctx = await setupTest();
 
@@ -268,6 +269,7 @@ test('it removes a boot template of another host when it boots', async () => {
 
 test('it removes a boot template folder with no whole meta.json when it boots', async () => {
   updateEnv('IMP_BOOT_TEMPLATES', 'true');
+  updateEnv('IMP_GUEST_NETNS', 'true');
 
   const ctx = await setupTest();
 
@@ -283,6 +285,7 @@ test('it removes a boot template folder with no whole meta.json when it boots', 
 
 test('it restores an imp from the template folder of an older impd after it boots', async () => {
   updateEnv('IMP_BOOT_TEMPLATES', 'true');
+  updateEnv('IMP_GUEST_NETNS', 'true');
 
   const ctx = await setupTest();
 

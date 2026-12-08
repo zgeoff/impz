@@ -1,7 +1,6 @@
 import type { GuestArch } from '@impz/api';
 import type { CpuSettings } from '../../platform/db/list-imps';
 import type { SlotLease } from '../../platform/db/slot-lease';
-import type { Claim } from '../agent-client/send-agent-request';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
@@ -117,19 +116,8 @@ interface SleepPlan extends VmPlacement {
   readonly commit?: SleepCommit;
 }
 
-interface TemplateRestorePlan extends VmPlacement {
-  readonly vmstate: string;
-  readonly memFile: string;
-  readonly hugePages: HugePages;
-  readonly systemDrivePath: string;
-  readonly placeholderPath: string;
-  readonly diskReady: Promise<number>;
-  readonly claim: Omit<Claim, 'unixMs' | 'diskBytes'>;
-}
-
 interface VmTemplates {
   readonly create: (plan: TemplateBuildPlan) => Promise<void>;
-  readonly restore: (plan: TemplateRestorePlan, lease: SlotLease) => Promise<RunningVm>;
 }
 
 export interface MemoryHotplug {

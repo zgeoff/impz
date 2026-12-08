@@ -14,6 +14,7 @@ import type { TapDevices } from '../../host-net/net/tap-devices';
 import { TEMPLATE_BUILD_UID } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CommandRunner } from '../../platform/process/run-command';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
@@ -58,6 +59,7 @@ import { createSessionLogs } from './session-logs/session-log-service';
 import type { SessionLogService } from './session-logs/session-log-service';
 import { createSessionCache } from './sessions/session-cache';
 import type { SessionCache } from './sessions/session-cache';
+import { TEMPLATES_OFF_REASON } from './templates-off-reason';
 
 interface ImpEgress {
   readonly requirePolicy: (policy: EgressPolicy) => void;
@@ -383,6 +385,13 @@ function createDefaultTemplates(
   storageGate: StorageGate,
 ): BootTemplates | null {
   if (!deps.config.bootTemplates || deps.vms.templates === null) {
+    return null;
+  }
+
+  // a restore takes a `claiming` lease, which only the namespace driver can close
+  if (deps.config.guestNetns === null) {
+    getImpdLogger('imps').info(TEMPLATES_OFF_REASON);
+
     return null;
   }
 

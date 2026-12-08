@@ -1,6 +1,5 @@
 import { defineOperation } from '@impz/durable';
-import type { Operation, OperationDefinition, StepDefinition, StepOutput } from '@impz/durable';
-import { getErrorMessage } from '@impz/shared';
+import type { Operation, OperationDefinition, StepOutput } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type * as z from 'zod';
@@ -15,12 +14,14 @@ import type { UffdStats } from '../backends/firecracker/start-uffd-handler';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
-import { VmSurvivedError } from '../imps-contract/vm-survived-error';
+import type { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { removeHold } from '../storage/artifacts/remove-hold';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { Group } from './create-group-finder';
-import { findSurvivor } from './find-survivor';
+import { createGroupStopper } from './create-group-stopper';
+import type { WakeStep } from './create-template-restore-steps';
+import { createTemplateRestoreSteps } from './create-template-restore-steps';
 import { pickClaimOutcome } from './pick-claim-outcome';
 import { pickCommittingStep } from './pick-committing-step';
 import { pickForkWakePlan } from './pick-fork-wake-plan';
@@ -34,7 +35,13 @@ import { toWakePlacement } from './to-wake-placement';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
-import { CLAIM_WAKE_KIND, SeenGuestSchema, WAKE_KIND, WakeParamsSchema } from './wake-params';
+import {
+  CLAIM_WAKE_KIND,
+  SeenGuestSchema,
+  TEMPLATE_RESTORE_KIND,
+  WAKE_KIND,
+  WakeParamsSchema,
+} from './wake-params';
 import type { WakeParams } from './wake-params';
 import { writeClaimedGuest } from './write-claimed-guest';
 import { writeWakeRunning } from './write-wake-running';
@@ -65,9 +72,11 @@ export interface WakeOperationDeps {
 
   // reads the operation that a step belongs to, for what an earlier step left in its undo record
   readonly readOperation: (id: string) => Promise<Operation | null>;
-}
 
-type WakeStep = StepDefinition<WakeParams, ImpTransaction>;
+  // resolves with the size of the imp's disk once it exists, for a boot template's restore, whose
+  // caller makes the disk while the VM launches; throws when no disk is pending, as after a restart
+  readonly awaitDisk: (impId: string) => Promise<number>;
+}
 
 // the agent asks for at least 32 bytes of seed
 const CLAIM_SEED_BYTES = 64;
@@ -82,6 +91,9 @@ export interface WakeOperation {
 
   // the wake whose guest takes a new identity: the same steps, then the claim
   readonly claimDefinition: OperationDefinition<WakeParams, ImpTransaction>;
+
+  // the restore of a boot template into a new imp, whose caller commits the imp's row
+  readonly templateDefinition: OperationDefinition<WakeParams, ImpTransaction>;
 
   // what the wake that ran in this process measured, by operation
   readonly readRun: (operationId: string) => WakeRun;
@@ -213,50 +225,10 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     }
   };
 
-  // the disk stays open until the process is gone, so a stop that fails keeps the record
-  const stopGroup = async (handle: VmHandle, operationId: string | null): Promise<void> => {
-    const group = deps.findGroup(handle);
-
-    if (group === null) {
-      return;
-    }
-
-    try {
-      await deps.steps.stop(handle, { isGraceful: false });
-    } catch (error) {
-      // a stop that fails for any reason never proved the group gone, so the group may hold the disk
-      if (operationId !== null) {
-        const survivor = findSurvivor(error);
-
-        survivors.set(
-          operationId,
-          new VmSurvivedError(
-            survivor?.pid ?? group.pid ?? 0,
-            survivor?.message ?? getErrorMessage(error),
-            handle.vmId,
-          ),
-        );
-      }
-
-      throw error;
-    }
-
-    deps.groups.remove(group.paths);
-  };
-
-  // The launch ends by writing the stage of the group, after the page handler started. A group
-  // without one was cut before that, and a load through it would find no handler.
-  const stopUnfinishedLaunch = async (handle: VmHandle): Promise<boolean> => {
-    const group = deps.findGroup(handle);
-
-    if (group === null || group.record.stage !== undefined) {
-      return false;
-    }
-
-    await stopGroup(handle, null);
-
-    return true;
-  };
+  const stopper = createGroupStopper(deps, { survivors, failures });
+  const stopGroup = stopper.stopGroup;
+  const stopUnfinishedLaunch = stopper.stopUnfinishedLaunch;
+  const undoClaim = stopper.undoClaim;
 
   const launch: WakeStep = {
     onRestart: 'unknown',
@@ -381,10 +353,14 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       keepFailure(ctx.operationId, async () => {
         const memory = requireWakeMemory(ctx.params);
 
+        invariant(memory.artifactId !== null, 'a wake of sleep memory has its artifact');
+
+        const artifactId = memory.artifactId;
+
         await readStepLease(deps.readLease, ctx.params);
 
         return async (trx: ImpTransaction) => {
-          await removeHold(trx, memory.artifactId, {
+          await removeHold(trx, artifactId, {
             tag: buildSleepTag(ctx.params.impId),
           });
         };
@@ -458,7 +434,11 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           pageHandlers.set(ctx.operationId, guest.pageHandler);
         }
 
-        if (pickCommittingStep(params.claim) === 'claimGuest') {
+        const committing = pickCommittingStep(params.claim);
+
+        invariant(committing !== 'none', 'a wake that commits no row is a template restore');
+
+        if (committing === 'claimGuest') {
           // the claim step reads what the guest was before it takes its new identity
           await ctx.writeUndo({
             firecrackerVersion: guest.firecrackerVersion,
@@ -506,14 +486,17 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         const params = ctx.params;
         const claim = params.claim;
 
-        invariant(claim !== null, 'a claim wake carries its claim');
+        invariant(claim?.kind === 'reidentify', 'a claim wake carries a reidentify claim');
 
         const lease = await readStepLease(deps.readLease, params);
         const seen = await readSeenGuest(ctx.operationId);
 
         const reidentified = await runStep(params, () =>
           deps.steps.claimGuest(buildFirecrackerHandle(params.vmId), {
-            ...claim,
+            claimId: claim.claimId,
+            hostname: claim.hostname,
+            machineId: claim.machineId,
+            isHostKeyReset: claim.isHostKeyReset,
             seed: crypto.getRandomValues(new Uint8Array(CLAIM_SEED_BYTES)),
           }),
         ).catch(rethrowOutdatedAgentAsWrongGuest);
@@ -559,26 +542,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
     // a guest never runs on an open ruleset that this undo could not close: a failure stops the
     // VM first, which the launch step's undo, behind this one, would only reach on a retry
-    undo: async (ctx) => {
-      const params = ctx.params;
-      const by = params.leaseId === null ? { slot: params.slot } : { leaseId: params.leaseId };
-
-      const stopAndRethrow = async (error: unknown): Promise<never> => {
-        await stopGroup(buildFirecrackerHandle(params.vmId), ctx.operationId);
-
-        // the VM is stopped, so the open operation holds no survivor, and its caller reads this
-        const failure = error instanceof Error ? error : new Error(String(error));
-
-        failures.set(ctx.operationId, failure);
-        throw error;
-      };
-
-      const lease = await deps.readLease(by).catch(stopAndRethrow);
-
-      if (lease?.impId === params.impId) {
-        await deps.closeLease(lease).catch(stopAndRethrow);
-      }
-    },
+    undo: (ctx) => undoClaim(ctx),
   };
 
   const wakeSteps = { launch, loadMemory, resume };
@@ -595,9 +559,27 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     steps: { ...wakeSteps, waitForGuest, claimGuest },
   });
 
+  const templateDefinition = defineOperation<WakeParams, ImpTransaction>({
+    kind: TEMPLATE_RESTORE_KIND,
+    parseParams: (value) => WakeParamsSchema.parse(value),
+    steps: createTemplateRestoreSteps({
+      operation: deps,
+      keepFailure,
+      readTimer,
+      runStep,
+      readFailure,
+      stopGroup,
+      undoClaim,
+      keepCgroup: (operationId, cgroup) => {
+        cgroups.set(operationId, cgroup);
+      },
+    }),
+  });
+
   return {
     definition,
     claimDefinition,
+    templateDefinition,
     readRun: (operationId) => ({
       timings: { ...timers.get(operationId)?.marks },
       pageHandler: pageHandlers.get(operationId),

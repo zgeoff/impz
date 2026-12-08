@@ -6,47 +6,29 @@ import { IMPD_USER } from '../../../platform/process/impd-user';
 import { stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
-import { sendClaim, sendPing } from '../../agent-client/send-agent-request';
-import type { Claim } from '../../agent-client/send-agent-request';
+import { sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { createOwnedFile } from '../../files/write-regular-file';
 import { buildVmId } from '../../imps-contract/vm-handle';
 import { waitForGuestAge } from '../../sleep/wait-for-guest-age';
 import { GROUP_RUN_FILE } from '../../storage/vm-paths';
-import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
-import type { GroupLaunch } from './create-group-launch';
 import { setupTemplateFile } from './create-jails';
 import type { JailUser, Jails, RunPaths } from './create-jails';
 import type { UffdWatch } from './create-uffd-watch';
 import { createVsockDial } from './create-vsock-dial';
 import { createFirecrackerClient } from './firecracker-client';
-import type { CreateFirecrackerClient, HugePages, LoadOptions } from './firecracker-client';
-import { readGroupRecord } from './group-record';
-import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
+import type { CreateFirecrackerClient, HugePages } from './firecracker-client';
+import { setupVm } from './setup-vm';
 import {
   buildFirecrackerCommand,
   readLogTail,
   startFirecracker,
   waitForExit,
 } from './start-firecracker';
-import {
-  explainUffdFailure,
-  removeUffdFiles,
-  requireHandlerBin,
-  startUffdHandler,
-  stopUffdHandler,
-} from './start-uffd-handler';
-import type { StartedVm } from './vm-runner';
-
-const CLAIMED_AGENT_DEADLINE_MS = 10_000;
-
-// a restore's agent answers within tens of ms, so it is pinged often rather
-// than on a cold boot's backoff
-const RESTORE_PING_DELAY_MS = 5;
 
 export interface TemplateBuildPlan {
   readonly firecrackerBin: string;
@@ -75,30 +57,12 @@ export interface TemplateBuildPlan {
   readonly memFile: string;
 }
 
-export interface TemplateRestorePlan {
-  readonly firecrackerBin: string;
-  readonly paths: ImpVmPaths;
-  readonly vmstate: string;
-  readonly memFile: string;
-  readonly hugePages: HugePages;
-  readonly systemDrivePath: string;
-  readonly placeholderPath: string;
-  readonly diskPath: string;
-  readonly tap: string;
-  readonly netns?: string | null;
-  readonly cgroup: ImpCgroup | null;
-  readonly jail: JailUser | null;
-  readonly diskReady: Promise<number>;
-  readonly claim: Omit<Claim, 'unixMs' | 'diskBytes'>;
-}
-
 export interface TemplateVmOptions {
   readonly mergeWrapper?: string | null;
   readonly createClient?: CreateFirecrackerClient;
   readonly uffdHandlerBin?: string | null;
   readonly uffdWatch?: UffdWatch;
   readonly groups?: GroupIndex;
-  readonly parkedAgentMs?: number;
 }
 
 export async function createTemplateVm(
@@ -236,203 +200,7 @@ function pickNetnsPath(plan: Readonly<Pick<TemplateBuildPlan, 'jail' | 'netns'>>
     : buildNetnsPath(plan.netns);
 }
 
-async function startRestoreProcess(
-  plan: Readonly<TemplateRestorePlan>,
-  jails: Jails,
-  mergeWrapper: string | null,
-  group: GroupLaunch,
-): Promise<number> {
-  try {
-    const argv = await setupRestoreCommand(plan, jails);
-
-    removeUffdFiles(plan.paths);
-
-    return await startFirecracker(argv, plan.paths, plan.cgroup?.procsPath ?? null, {
-      mergeWrapper,
-      netnsPath: pickNetnsPath(plan),
-      group,
-    });
-  } catch (error) {
-    group.remove();
-
-    await jails.release(plan.paths.impId);
-
-    throw error;
-  }
-}
-
-async function setupRestoreCommand(
-  plan: Readonly<TemplateRestorePlan>,
-  jails: Jails,
-): Promise<readonly string[]> {
-  if (plan.jail === null) {
-    await jails.sweepRunDir(plan.paths);
-
-    return buildFirecrackerCommand(plan.firecrackerBin, plan.paths.apiSocket);
-  }
-
-  return jails.prepare({
-    impId: plan.paths.impId,
-    user: plan.jail,
-    paths: plan.paths,
-    readOnlyFiles: [plan.vmstate, plan.memFile, plan.systemDrivePath],
-    scratchFiles: [{ path: plan.placeholderPath, sizeFrom: plan.placeholderPath }],
-    isDiskLate: true,
-    netns: plan.netns ?? null,
-  });
-}
-
 // A load or resume failure is the template's own, and so is a parked agent that
 // never answers, unless the host was too busy for it: the template store tells
 // those apart. A failure after the claim is the imp's.
 export type TemplateFault = 'load' | 'agent' | null;
-
-export class TemplateRestoreError extends Error {
-  readonly fault: TemplateFault;
-
-  constructor(message: string, fault: TemplateFault, cause: unknown) {
-    super(message, { cause });
-
-    this.name = 'TemplateRestoreError';
-    this.fault = fault;
-  }
-}
-
-export async function loadTemplateVm(
-  plan: Readonly<TemplateRestorePlan>,
-  jails: Jails,
-  options: Readonly<TemplateVmOptions> = {},
-): Promise<StartedVm> {
-  const marks = createMarks();
-  const groups = options.groups ?? createGroupIndex(null);
-
-  const group = createGroupLaunch(groups, plan.paths, {
-    vmId: buildVmId(),
-    jailUid: plan.jail?.uid ?? null,
-    isJailed: plan.jail !== null,
-  });
-
-  const pid = await startRestoreProcess(plan, jails, options.mergeWrapper ?? null, group);
-
-  marks.setMark('spawn');
-
-  const step: { fault: TemplateFault } = { fault: 'load' };
-
-  try {
-    const api = (options.createClient ?? createFirecrackerClient)(plan.paths.apiSocket);
-    const isUffd = plan.hugePages === '2M';
-
-    if (isUffd) {
-      const handlerPid = await startUffdHandler({
-        handlerBin: requireHandlerBin(options.uffdHandlerBin ?? null),
-        paths: plan.paths,
-        memFile: plan.memFile,
-        jail: plan.jail,
-        cgroup: plan.cgroup,
-      });
-
-      group.setPageHandler(handlerPid);
-      options.uffdWatch?.watch(pid, plan.paths);
-      marks.setMark('handler');
-    }
-
-    const overrides = { ifaceId: VM_DEVICES.iface, hostDevName: plan.tap };
-    const vsockPath = plan.paths.vsockSocket;
-
-    const loadOptions: LoadOptions = isUffd
-      ? {
-          resumeVm: false,
-          overrides,
-          vsockPath,
-          uffdSocket: plan.paths.uffdSocket,
-          hugePages: '2M',
-        }
-      : { resumeVm: false, overrides, vsockPath };
-
-    await api.loadSnapshot({ snapshotPath: plan.vmstate, memFilePath: plan.memFile }, loadOptions);
-
-    marks.setMark('load');
-
-    // the load binds the vsock socket, and the seal lands before guest code runs
-    jails.removeUffdDevice(plan.paths.impId);
-    jails.seal(plan.paths, pid);
-
-    await api.resume();
-
-    marks.setMark('resume');
-
-    step.fault = 'agent';
-
-    await waitForAgent(createVsockDial(plan.paths), {
-      deadlineMs: options.parkedAgentMs ?? VM_DEADLINES.agentMs,
-      attemptMs: 200,
-      maxDelayMs: RESTORE_PING_DELAY_MS,
-      isParked: true,
-    });
-
-    marks.setMark('parked');
-
-    step.fault = null;
-
-    const diskBytes = await plan.diskReady;
-
-    if (plan.jail !== null) {
-      jails.setupDiskOwner(plan.paths, plan.jail);
-    }
-
-    marks.setMark('disk');
-
-    // virtio-blk tells the guest the disk's size through this config change,
-    // and the parked agent waits for it before it touches the disk
-    await api.patchDrive(VM_DEVICES.drives.rootfs, plan.diskPath);
-
-    marks.setMark('patch');
-
-    await sendClaim(createVsockDial(plan.paths), { ...plan.claim, diskBytes, unixMs: Date.now() });
-
-    marks.setMark('claim');
-
-    const ping = await waitForAgent(createVsockDial(plan.paths), {
-      deadlineMs: CLAIMED_AGENT_DEADLINE_MS,
-      maxDelayMs: RESTORE_PING_DELAY_MS,
-      isParked: false,
-    });
-
-    marks.setMark('agent');
-
-    const firecrackerVersion = await api.readVersion();
-
-    marks.setMark('version');
-
-    return {
-      pid,
-      handle: group.handle,
-      hugePages: plan.hugePages,
-      firecrackerVersion,
-      agentVersion: ping.version,
-      timings: marks.marks,
-      guestSteps: Object.fromEntries(
-        ping.bootSteps.map((bootStep) => [bootStep.name, bootStep.ms]),
-      ),
-      identityReset: ping.identityReset,
-      bootId: ping.bootId,
-    };
-  } catch (error) {
-    const reason = explainUffdFailure(plan.paths, '/proc', getErrorMessage(error));
-
-    stopPid(pid);
-
-    await stopUffdHandler(plan.paths, '/proc', readGroupRecord(plan.paths)?.pageHandler);
-    await waitForExit(pid, plan.paths.apiSocket, VM_DEADLINES.killMs);
-
-    group.remove();
-
-    await jails.release(plan.paths.impId);
-
-    throw new TemplateRestoreError(
-      `template restore failed: ${reason}\n${readLogTail(plan.paths.logFile, 5)}`,
-      step.fault,
-      error,
-    );
-  }
-}

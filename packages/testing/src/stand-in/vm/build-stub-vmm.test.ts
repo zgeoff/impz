@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deriveSlotAddress, parseSubnet } from '@impz/daemon/host/host-net/net/derive-slot-address';
 import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
-import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
-import type { TemplateRestorePlan } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import { buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { buildMockGuestLink } from '@impz/daemon/test-utils/vm/build-mock-guest-link';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
@@ -1574,22 +1572,38 @@ test('#buildStubVmm rejects the parked-build signal of a runner from another fak
   );
 });
 
-test('#buildStubVmm starts a running VM and records the claim on a template restore', async () => {
+test('#buildStubVmm restores a template through the steps and records the claim', async () => {
   const ctx = await setupTest();
 
-  const plan: TemplateRestorePlan = {
-    firecrackerBin: '/usr/bin/firecracker',
+  const launched = await ctx.runner.launch({
+    vmId: 'v_restored',
     paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'imp1',
+    firecrackerBin: '/usr/bin/firecracker',
     cgroup: null,
     jail: null,
-    diskReady: Promise.resolve(4_294_967_296),
+    readOnlyFiles: ['/images/system.ext4', '/templates/shape-1/vmstate', '/templates/shape-1/mem'],
+    hasPageHandler: false,
+    purpose: 'restore',
+    netns: 'imp-dev-3',
+    template: {
+      placeholderPath: '/templates/shape-1/placeholder.ext4',
+      memFile: '/templates/shape-1/mem',
+    },
+  });
+
+  await ctx.runner.loadMemory(launched.group, ctx.paths, {
+    vmstate: '/templates/shape-1/vmstate',
+    memFile: '/templates/shape-1/mem',
+    tap: 'tap0',
+    vsockPath: '/data/imp-1/vsock',
+    hasDirtyTracking: false,
+  });
+
+  await ctx.runner.resume(launched.group, ctx.paths);
+
+  const parked = await ctx.runner.waitForGuest(launched.group, ctx.paths, { kind: 'parked' });
+
+  await ctx.runner.claimParkedGuest(launched.group, ctx.paths, {
     claim: {
       id: 'imp-1',
       hostname: 'alpha',
@@ -1602,45 +1616,71 @@ test('#buildStubVmm starts a running VM and records the claim on a template rest
       seed: new Uint8Array(32),
       isIdentityReset: false,
     },
-  };
-
-  const vm = await ctx.runner.loadTemplateVm(plan);
-
-  expect(vm).toStrictEqual({
-    pid: 1001,
-    handle: { vmm: 'firecracker', vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v) },
-    firecrackerVersion: 'v1.17.0',
-    agentVersion: '0.1.0',
-    timings: {},
-    hugePages: 'None',
-    guestSteps: {},
+    diskPath: ctx.paths.disk,
+    diskBytes: 4_294_967_296,
   });
 
-  expect(ctx.runner.probeVmAlive(1001, ctx.paths)).toBeTrue();
+  const claimed = await ctx.runner.waitForGuest(launched.group, ctx.paths, { kind: 'claimed' });
+
+  expect({ parked: parked.agentVersion, claimed: claimed.guestSteps }).toStrictEqual({
+    parked: '0.1.0',
+    claimed: {},
+  });
 
   expect(ctx.fake.restores).toStrictEqual([
     { hostname: 'alpha', isIdentityReset: false, memFile: '/templates/shape-1/mem' },
   ]);
 
-  expect(ctx.fake.restorePlans).toStrictEqual([plan]);
+  expect(ctx.fake.restorePlans).toStrictEqual([
+    {
+      vmId: 'v_restored',
+      impId: 'imp-1',
+      jail: null,
+      cgroup: null,
+      netns: 'imp-dev-3',
+      systemDrivePath: '/images/system.ext4',
+      vmstate: '/templates/shape-1/vmstate',
+      memFile: '/templates/shape-1/mem',
+      placeholderPath: '/templates/shape-1/placeholder.ext4',
+      tap: 'tap0',
+      vsockPath: '/data/imp-1/vsock',
+      hasDirtyTracking: false,
+    },
+  ]);
+
+  expect(ctx.fake.attachments.get('v_restored')).toStrictEqual({ netns: 'imp-dev-3', tap: 'tap0' });
 });
 
 test('#buildStubVmm reports the identity reset on a template restore whose claim asks for one', async () => {
   const ctx = await setupTest();
 
-  const vm = await ctx.runner.loadTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
+  const launched = await ctx.runner.launch({
+    vmId: 'v_restored',
     paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'imp1',
+    firecrackerBin: '/usr/bin/firecracker',
     cgroup: null,
     jail: null,
-    diskReady: Promise.resolve(4_294_967_296),
+    readOnlyFiles: ['/images/system.ext4', '/templates/shape-1/vmstate', '/templates/shape-1/mem'],
+    hasPageHandler: false,
+    purpose: 'restore',
+    netns: 'imp-dev-3',
+    template: {
+      placeholderPath: '/templates/shape-1/placeholder.ext4',
+      memFile: '/templates/shape-1/mem',
+    },
+  });
+
+  await ctx.runner.loadMemory(launched.group, ctx.paths, {
+    vmstate: '/templates/shape-1/vmstate',
+    memFile: '/templates/shape-1/mem',
+    tap: 'tap0',
+    vsockPath: '/data/imp-1/vsock',
+    hasDirtyTracking: false,
+  });
+
+  await ctx.runner.resume(launched.group, ctx.paths);
+
+  await ctx.runner.claimParkedGuest(launched.group, ctx.paths, {
     claim: {
       id: 'imp-1',
       hostname: 'alpha',
@@ -1653,225 +1693,92 @@ test('#buildStubVmm reports the identity reset on a template restore whose claim
       seed: new Uint8Array(32),
       isIdentityReset: true,
     },
+    diskPath: ctx.paths.disk,
+    diskBytes: 4_294_967_296,
   });
 
-  expect(vm.identityReset).toBe('ok');
+  const claimed = await ctx.runner.waitForGuest(launched.group, ctx.paths, { kind: 'claimed' });
+
+  expect(claimed.identityReset).toBe('ok');
 });
 
-test('#buildStubVmm rejects a failed template restore as the template fault', async () => {
+test('#buildStubVmm rejects the launch of a template restore that is queued to fail', async () => {
   const ctx = await setupTest();
 
   ctx.fake.queue('restore', 'fail');
 
-  const restoring = ctx.runner.loadTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'imp1',
-    cgroup: null,
-    jail: null,
-    diskReady: Promise.resolve(4_294_967_296),
-    claim: {
-      id: 'imp-1',
-      hostname: 'alpha',
-      ip: '10.100.0.2',
-      gw: '10.100.0.1',
-      ip6: null,
-      gw6: null,
-      dns: ['1.1.1.1'],
-      mac: '06:00:0a:64:00:02',
-      seed: new Uint8Array(32),
-      isIdentityReset: false,
-    },
-  });
-
-  expect(restoring).rejects.toThrowWithMessage(TemplateRestoreError, 'restore failed');
-
-  expect(restoring).rejects.toMatchObject({
-    fault: 'load',
-    cause: expect.toSatisfy((cause: unknown) => cause instanceof StubVmError),
-  });
+  expect(
+    ctx.runner.launch({
+      vmId: 'v_restored',
+      paths: ctx.paths,
+      firecrackerBin: '/usr/bin/firecracker',
+      cgroup: null,
+      jail: null,
+      readOnlyFiles: [
+        '/images/system.ext4',
+        '/templates/shape-1/vmstate',
+        '/templates/shape-1/mem',
+      ],
+      hasPageHandler: false,
+      purpose: 'restore',
+      netns: 'imp-dev-3',
+      template: {
+        placeholderPath: '/templates/shape-1/placeholder.ext4',
+        memFile: '/templates/shape-1/mem',
+      },
+    }),
+  ).rejects.toThrowWithMessage(StubVmError, /restore failed/u);
 });
 
-test('#buildStubVmm rejects a disk failure on a template restore as the imp fault', async () => {
-  const ctx = await setupTest();
-
-  const disk = Promise.withResolvers<number>();
-
-  disk.reject(new Error('clone failed'));
-
-  const restoring = ctx.runner.loadTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'imp1',
-    cgroup: null,
-    jail: null,
-    diskReady: disk.promise,
-    claim: {
-      id: 'imp-1',
-      hostname: 'alpha',
-      ip: '10.100.0.2',
-      gw: '10.100.0.1',
-      ip6: null,
-      gw6: null,
-      dns: ['1.1.1.1'],
-      mac: '06:00:0a:64:00:02',
-      seed: new Uint8Array(32),
-      isIdentityReset: false,
-    },
-  });
-
-  expect(restoring).rejects.toThrowWithMessage(TemplateRestoreError, 'disk failed');
-  expect(restoring).rejects.toMatchObject({ fault: null });
-});
-
-test('#buildStubVmm ends the VM when the disk fails on a template restore', async () => {
-  const ctx = await setupTest();
-
-  const disk = Promise.withResolvers<number>();
-
-  disk.reject(new Error('clone failed'));
-
-  const restoring = ctx.runner.loadTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'imp1',
-    cgroup: null,
-    jail: null,
-    diskReady: disk.promise,
-    claim: {
-      id: 'imp-1',
-      hostname: 'alpha',
-      ip: '10.100.0.2',
-      gw: '10.100.0.1',
-      ip6: null,
-      gw6: null,
-      dns: ['1.1.1.1'],
-      mac: '06:00:0a:64:00:02',
-      seed: new Uint8Array(32),
-      isIdentityReset: false,
-    },
-  });
-
-  await expect(restoring).toReject();
-
-  expect(ctx.fake.alive).toBeEmpty();
-});
-
-test('#buildStubVmm rejects a failed claim on a template restore as the imp fault', async () => {
-  const ctx = await setupTest();
-
-  ctx.fake.queue('claim', 'fail');
-
-  const restoring = ctx.runner.loadTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'imp1',
-    cgroup: null,
-    jail: null,
-    diskReady: Promise.resolve(4_294_967_296),
-    claim: {
-      id: 'imp-1',
-      hostname: 'alpha',
-      ip: '10.100.0.2',
-      gw: '10.100.0.1',
-      ip6: null,
-      gw6: null,
-      dns: ['1.1.1.1'],
-      mac: '06:00:0a:64:00:02',
-      seed: new Uint8Array(32),
-      isIdentityReset: false,
-    },
-  });
-
-  expect(restoring).rejects.toThrowWithMessage(TemplateRestoreError, 'claim failed');
-  expect(restoring).rejects.toMatchObject({ fault: null });
-});
-
-test('#buildStubVmm rejects a template restore whose parked agent never answers as an agent fault, and ends its VM', async () => {
+test('#buildStubVmm rejects a parked agent that never answers', async () => {
   const ctx = await setupTest();
 
   ctx.fake.queue('parkedAgent', 'fail');
 
-  const restoring = ctx.runner.loadTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
+  const launched = await ctx.runner.launch({
+    vmId: 'v_restored',
     paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'imp1',
+    firecrackerBin: '/usr/bin/firecracker',
     cgroup: null,
     jail: null,
-    diskReady: Promise.resolve(4_294_967_296),
-    claim: {
-      id: 'imp-1',
-      hostname: 'alpha',
-      ip: '10.100.0.2',
-      gw: '10.100.0.1',
-      ip6: null,
-      gw6: null,
-      dns: ['1.1.1.1'],
-      mac: '06:00:0a:64:00:02',
-      seed: new Uint8Array(32),
-      isIdentityReset: false,
+    readOnlyFiles: ['/images/system.ext4', '/templates/shape-1/vmstate', '/templates/shape-1/mem'],
+    hasPageHandler: false,
+    purpose: 'restore',
+    netns: 'imp-dev-3',
+    template: {
+      placeholderPath: '/templates/shape-1/placeholder.ext4',
+      memFile: '/templates/shape-1/mem',
     },
   });
 
-  const failure = await restoring.then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toBeInstanceOf(TemplateRestoreError);
-  expect(failure).toMatchObject({ fault: 'agent', message: 'the parked agent never answered' });
-  expect(ctx.fake.alive).toBeEmpty();
+  expect(
+    ctx.runner.waitForGuest(launched.group, ctx.paths, { kind: 'parked' }),
+  ).rejects.toThrowWithMessage(StubVmError, 'the parked agent never answered');
 });
 
-test('#buildStubVmm ends the VM and records no restore when the claim fails on a template restore', async () => {
+test('#buildStubVmm records no restore and counts the attempt when the claim of a template restore fails', async () => {
   const ctx = await setupTest();
 
   ctx.fake.queue('claim', 'fail');
 
-  await expect(
-    ctx.runner.loadTemplateVm({
-      firecrackerBin: '/usr/bin/firecracker',
-      paths: ctx.paths,
-      vmstate: '/templates/shape-1/vmstate',
-      memFile: '/templates/shape-1/mem',
-      hugePages: 'None',
-      systemDrivePath: '/images/system.ext4',
+  const launched = await ctx.runner.launch({
+    vmId: 'v_restored',
+    paths: ctx.paths,
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: ['/images/system.ext4', '/templates/shape-1/vmstate', '/templates/shape-1/mem'],
+    hasPageHandler: false,
+    purpose: 'restore',
+    netns: 'imp-dev-3',
+    template: {
       placeholderPath: '/templates/shape-1/placeholder.ext4',
-      diskPath: ctx.paths.disk,
-      tap: 'imp1',
-      cgroup: null,
-      jail: null,
-      diskReady: Promise.resolve(4_294_967_296),
+      memFile: '/templates/shape-1/mem',
+    },
+  });
+
+  await expect(
+    ctx.runner.claimParkedGuest(launched.group, ctx.paths, {
       claim: {
         id: 'imp-1',
         hostname: 'alpha',
@@ -1884,11 +1791,13 @@ test('#buildStubVmm ends the VM and records no restore when the claim fails on a
         seed: new Uint8Array(32),
         isIdentityReset: false,
       },
+      diskPath: ctx.paths.disk,
+      diskBytes: 4_294_967_296,
     }),
   ).toReject();
 
-  expect(ctx.fake.alive).toBeEmpty();
   expect(ctx.fake.restores).toStrictEqual([]);
+  expect(ctx.fake.claimCounts.get('v_restored')).toBe(1);
 });
 
 test('#attachments keeps the namespace of a launch and the tap that its load names', async () => {
@@ -1935,43 +1844,6 @@ test('#attachments keeps no tap for a load that names none, when no boot of its 
   });
 
   expect(ctx.fake.attachments.get('v_woken')).toStrictEqual({ netns: null, tap: null });
-});
-
-test('#attachments keeps the tap and namespace of a template restore', async () => {
-  const ctx = await setupTest();
-
-  const vm = await ctx.runner.loadTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    vmstate: '/templates/shape-1/vmstate',
-    memFile: '/templates/shape-1/mem',
-    hugePages: 'None',
-    systemDrivePath: '/images/system.ext4',
-    placeholderPath: '/templates/shape-1/placeholder.ext4',
-    diskPath: ctx.paths.disk,
-    tap: 'tap0',
-    netns: 'imp-dev-3',
-    cgroup: null,
-    jail: null,
-    diskReady: Promise.resolve(4_294_967_296),
-    claim: {
-      id: 'imp-1',
-      hostname: 'alpha',
-      ip: '10.100.0.2',
-      gw: '10.100.0.1',
-      ip6: null,
-      gw6: null,
-      dns: ['1.1.1.1'],
-      mac: '06:00:0a:64:00:02',
-      seed: new Uint8Array(32),
-      isIdentityReset: false,
-    },
-  });
-
-  expect(ctx.fake.attachments.get(vm.handle.vmId)).toStrictEqual({
-    netns: 'imp-dev-3',
-    tap: 'tap0',
-  });
 });
 
 test('#spawnOrphan keeps the attachment that it is given for the VM it names', async () => {

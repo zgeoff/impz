@@ -34,6 +34,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
   harness.fake.agent.version = '0.22.0';
 
   const claim = {
+    kind: 'reidentify' as const,
     claimId: 'claim-1',
     hostname: 'forked',
     machineId: 'ab'.repeat(16),

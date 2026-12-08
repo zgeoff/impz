@@ -210,6 +210,7 @@ test.each([
         slot: lease.slot,
         leaseId: lease.leaseId,
         claim: {
+          kind: 'reidentify',
           claimId: 'claim-1',
           hostname: 'dev',
           machineId: 'a'.repeat(32),

@@ -52,6 +52,7 @@ function setupTest(
       return Promise.resolve();
     },
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
+    claimParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     claimGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -86,6 +87,7 @@ function setupTest(
   };
 
   const operation = createWakeOperation({
+    awaitDisk: () => Promise.resolve(0),
     steps,
     groups,
     firecrackerBin: 'firecracker',

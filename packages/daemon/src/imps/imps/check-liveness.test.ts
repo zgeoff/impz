@@ -84,6 +84,11 @@ async function setupTest(options: TestImpdOptions = {}) {
     return createImpContext({
       config: harness.config,
       db: harness.db,
+      gatewayPorts: {
+        broker: harness.config.brokerPort,
+        resolver: harness.config.egressDnsPort,
+        hostTcp: harness.config.hostTcpPorts,
+      },
       taps: {
         setupTap: () => Promise.resolve(),
         removeTap: () => Promise.resolve(),
@@ -1047,7 +1052,7 @@ test('it lets go of the boot template that a lost VM restored from', async () =>
   const disk = buildStubDiskTools();
 
   const ctx = await setupTest({
-    env: { IMP_BOOT_TEMPLATES: 'true' },
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
     cloneDisk: disk.cloneDisk,
     growFilesystem: disk.growFilesystem,
   });

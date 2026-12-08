@@ -115,7 +115,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     finishWake: () => Promise.reject(new Error('the runner call is not stubbed')),
     reidentifyGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
     createTemplateVm: () => Promise.reject(new Error('the runner call is not stubbed')),
-    loadTemplateVm: () => Promise.reject(new Error('the runner call is not stubbed')),
+    claimParkedGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
     readGuestMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
     requestPluggedMib: () => Promise.reject(new Error('the runner call is not stubbed')),
     adoptVm: () => null,
@@ -2831,52 +2831,6 @@ test('#wakeVm commits the imp as running in the step that sees its guest answer'
   const imp = await operations.readImp('vm');
 
   expect(imp?.state).toBe('running');
-});
-
-test('#restore of a template attaches the guest to the tap and namespace that its lease names', async () => {
-  const loaded: unknown[] = [];
-
-  const ctx = setupTest({
-    lease: { attachment: { kind: 'netns', netns: 'imp-dev-3', tap: 'tap0', hostIf: 'imp3' } },
-    runner: () => ({
-      loadTemplateVm: (plan) => {
-        loaded.push({ tap: plan.tap, netns: plan.netns });
-
-        return Promise.reject(new Error('stop after the call'));
-      },
-    }),
-  });
-
-  invariant(ctx.runtime.templates, 'the runtime has templates');
-
-  await ctx.runtime.templates
-    .restore(
-      {
-        ...ctx.placement,
-        vmstate: 'vmstate',
-        memFile: 'mem',
-        hugePages: 'None',
-        systemDrivePath: 'system.squashfs',
-        placeholderPath: 'placeholder',
-        diskReady: Promise.resolve(0),
-        claim: {
-          id: 'vm',
-          hostname: 'vm',
-          ip: '10.66.0.14',
-          gw: '10.66.0.13',
-          ip6: null,
-          gw6: null,
-          dns: [],
-          mac: '06:00:0a:42:00:0e',
-          seed: new Uint8Array(),
-          isIdentityReset: false,
-        },
-      },
-      ctx.lease,
-    )
-    .catch(() => {});
-
-  expect(loaded).toStrictEqual([{ tap: 'tap0', netns: 'imp-dev-3' }]);
 });
 
 test('#wakeVm fails with a lease error, and boots nothing fresh, when a step cannot read its lease', async () => {

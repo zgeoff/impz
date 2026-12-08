@@ -102,6 +102,7 @@ test('#readOpenWakes returns an open claim wake with its claim', async () => {
   const ctx = await createTestDatabase();
 
   const claim = {
+    kind: 'reidentify' as const,
     claimId: 'claim-1',
     hostname: 'forked',
     machineId: 'ab'.repeat(16),

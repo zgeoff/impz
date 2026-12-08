@@ -248,7 +248,7 @@ test('it finishes a running template build before it removes its data dir', asyn
   const logs: string[] = [];
 
   const harness = await startTestImpd(stack, {
-    env: { IMP_BOOT_TEMPLATES: 'true' },
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
     onLog: (message) => {
       logs.push(message);
     },
@@ -311,7 +311,9 @@ test('it releases a hung template build before it waits for the build', async ()
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { env: { IMP_BOOT_TEMPLATES: 'true' } });
+  const harness = await startTestImpd(stack, {
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
+  });
 
   await harness.createTestImage('ubuntu');
 
@@ -335,7 +337,9 @@ test('it never waits for the template build of an impd that restartImpd replaced
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { env: { IMP_BOOT_TEMPLATES: 'true' } });
+  const harness = await startTestImpd(stack, {
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
+  });
 
   await harness.createTestImage('ubuntu');
 
@@ -372,7 +376,7 @@ test('it settles the template build of a replaced impd before it closes the data
   const logs: string[] = [];
 
   const harness = await startTestImpd(stack, {
-    env: { IMP_BOOT_TEMPLATES: 'true' },
+    env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
     onLog: (message) => {
       logs.push(message);
     },

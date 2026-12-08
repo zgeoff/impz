@@ -1,6 +1,7 @@
 import type { GuestArch } from '@impz/api';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
 import type { GuestLink } from '../../../platform/db/slot-lease';
+import type { Claim } from '../../agent-client/send-agent-request';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser, ScratchFile } from './create-jails';
@@ -25,7 +26,7 @@ export interface LaunchPlan {
 
   // a restore of 2 MiB pages through a page handler
   readonly hasPageHandler: boolean;
-  readonly purpose: 'boot' | 'wake';
+  readonly purpose: 'boot' | 'wake' | 'restore';
 
   // the guest's network namespace; none when its tap is on the host
   readonly netns?: string | null;
@@ -34,6 +35,11 @@ export interface LaunchPlan {
   // which is another imp's. The load opens it, and the resume step patches the drive to the real
   // disk before the guest runs.
   readonly scratchDisk?: ScratchFile;
+
+  // A boot template's restore: the jail holds a placeholder drive, and the imp's disk comes late.
+  // The template's files reach the jail only as read-only files, so no jail takes the ownership of
+  // what every imp shares, and the page handler reads the memory file from here.
+  readonly template?: { readonly placeholderPath: string; readonly memFile: string };
 }
 
 // What a boot configures in a launched VM.
@@ -76,6 +82,10 @@ export interface LoadPlan {
 
   // the VM's own vsock socket, for a memory that names another VM's
   readonly vsockPath?: string;
+
+  // whether Firecracker tracks the pages the guest writes, which a diff snapshot builds on; on when
+  // left out. A boot template's restore tracks none.
+  readonly hasDirtyTracking?: boolean;
 }
 
 export interface ResumeOptions {
@@ -85,7 +95,13 @@ export interface ResumeOptions {
 
 export type GuestExpectation =
   | { readonly kind: 'boot' }
-  | { readonly kind: 'wake'; readonly hasPageHandler: boolean };
+  | { readonly kind: 'wake'; readonly hasPageHandler: boolean }
+
+  // a boot template's restored guest, which answers only `ping` and `claim` and is sent no `resumed`
+  | { readonly kind: 'parked' }
+
+  // the guest of a template, once its claim answered
+  | { readonly kind: 'claimed' };
 
 export interface GuestReady {
   readonly firecrackerVersion: string;
@@ -106,4 +122,12 @@ export interface ReidentifiedGuest {
 export interface MemoryBase {
   readonly snapshotType: SnapshotType;
   readonly timings: StepTimings;
+}
+
+// What a boot template's parked guest is given as the imp it becomes: the identity, and the disk
+// that its root drive moves to before the guest touches it
+export interface ParkedClaim {
+  readonly claim: Omit<Claim, 'diskBytes' | 'unixMs'>;
+  readonly diskPath: string;
+  readonly diskBytes: number;
 }

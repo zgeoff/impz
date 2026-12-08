@@ -33,6 +33,9 @@ interface WakeDeps {
   readonly operation: WakeOperation;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly readOperation: VmOperations['readOperation'];
+
+  // the size of each imp's disk, still being made, that a template restore's claim step waits for
+  readonly pendingDisks: Map<string, Promise<number>>;
 }
 
 export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
@@ -60,6 +63,12 @@ function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
 }
 
 function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): UnusableMemory | null {
+  // a boot template's key hashes the guest kernel, system drive, Firecracker and snapshot versions,
+  // the host kernel and the CPU, so its restore checks no memory identity and no agent version
+  if (request.claim?.kind === 'template') {
+    return null;
+  }
+
   if (request.memory === undefined) {
     return { code: 'none' };
   }
@@ -88,6 +97,9 @@ function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): Unu
 // whether the load reached resume, after which the guest may have written its disk
 interface WakeProgress {
   isResumeStarted: boolean;
+
+  // the step that failed, which a restore of a boot template maps to the template's fault
+  failedStep?: string | null;
 }
 
 // What the sleep memory becomes once its restore is given up: memory that no guest resumed from
@@ -99,16 +111,18 @@ async function runFallback(
   reason: UnusableMemory,
   progress: Readonly<WakeProgress>,
 ): Promise<WakeOutcome> {
-  await deps.wake.releaseMemory(request.impId);
+  // a boot template's files are shared, and no sleep memory of the imp is spent or kept
+  const isTemplate = request.claim?.kind === 'template';
 
-  const fallback: Fallback = {
-    reason,
-    atMs: Date.now(),
-    isMemoryKept: await probeMemoryKept(deps, request.impId, progress),
-  };
+  if (!isTemplate) {
+    await deps.wake.releaseMemory(request.impId);
+  }
+
+  const isMemoryKept = isTemplate ? false : await probeMemoryKept(deps, request.impId, progress);
+  const fallback: Fallback = { reason, atMs: Date.now(), isMemoryKept };
 
   if (request.onUnusableMemory === 'fail') {
-    throw new UnusableMemoryError(fallback);
+    throw new UnusableMemoryError(fallback, progress.failedStep ?? null);
   }
 
   const vm = await request.bootFresh(fallback);
@@ -179,6 +193,8 @@ async function runRestoreOrFallback(
     throw new Error(refusal);
   }
 
+  const template = request.template ?? null;
+
   const params: WakeParams = {
     vmId: buildVmId(),
     impId: request.impId,
@@ -193,23 +209,33 @@ async function runRestoreOrFallback(
     expectedAgentVersion: request.expectedAgentVersion ?? null,
     claim: request.claim,
     fork: request.fork ?? null,
+    template: template === null ? null : { placeholderPath: template.placeholderPath },
   };
 
-  const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
-    params,
-    principal: 'impd',
-    targetId: request.impId,
-    parentId: null,
-    retryKey: null,
-  });
+  // nothing is pending after a restart, which fails a restore that it cut
+  if (template !== null) {
+    deps.pendingDisks.set(request.impId, template.diskReady);
+  }
 
   try {
-    await deps.operations.run(queued.operationId);
+    const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
+      params,
+      principal: 'impd',
+      targetId: request.impId,
+      parentId: null,
+      retryKey: null,
+    });
 
-    return await settleWake(deps, request, queued.operationId, params);
+    try {
+      await deps.operations.run(queued.operationId);
+
+      return await settleWake(deps, request, queued.operationId, params);
+    } finally {
+      deps.operation.removeRecords(queued.operationId);
+      deps.operation.forgetAdmitted(request.impId);
+    }
   } finally {
-    deps.operation.removeRecords(queued.operationId);
-    deps.operation.forgetAdmitted(request.impId);
+    deps.pendingDisks.delete(request.impId);
   }
 }
 
@@ -239,7 +265,14 @@ function pickWakeDefinition(
   operation: WakeOperation,
   claim: WakeRequest['claim'],
 ): WakeOperation['definition'] {
-  return claim === null ? operation.definition : operation.claimDefinition;
+  if (claim === null) {
+    return operation.definition;
+  }
+
+  return match(claim)
+    .with({ kind: 'reidentify' }, () => operation.claimDefinition)
+    .with({ kind: 'template' }, () => operation.templateDefinition)
+    .exhaustive();
 }
 
 const OomRecordSchema = z.object({ oomKills: z.number() });
@@ -268,6 +301,8 @@ async function settleWake(
         agentVersion: guest.agentVersion,
         timings: run.timings,
         bootId: guest.bootId ?? undefined,
+        ...(guest.guestSteps !== null && { guestSteps: guest.guestSteps }),
+        ...(guest.identityReset !== null && { identityReset: guest.identityReset }),
         ...(run.pageHandler !== undefined && { pageHandler: run.pageHandler }),
       } satisfies RunningVm,
     };
@@ -308,8 +343,11 @@ async function settleWake(
   const isResumeStarted = resume !== undefined && resume.state !== 'queued';
 
   // A lease that is gone before the resume says nothing about the memory, which stays asleep with
-  // its tag. After it, a guest ran from the memory, which the fallback drops.
-  if (error instanceof LeaseLostError && !isResumeStarted) {
+  // its tag. After it, a guest ran from the memory, which the fallback drops. A boot template's
+  // restore boots no kernel on a lost lease, which is the imp's and not the template's.
+  const isTemplate = request.claim?.kind === 'template';
+
+  if (error instanceof LeaseLostError && (isTemplate || !isResumeStarted)) {
     throw error;
   }
 
@@ -324,8 +362,10 @@ async function settleWake(
   });
 
   const isOomKill = kills !== null && counted.length > 0 && kills > Math.min(...counted);
+  const failedStep = operation.steps.find((step) => step.state === 'failed')?.name ?? null;
 
   return runFallback(deps, request, buildLoadFailure(error, isOomKill), {
     isResumeStarted,
+    failedStep,
   });
 }
