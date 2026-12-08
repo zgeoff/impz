@@ -70,13 +70,17 @@ async function rebuildArtifacts(trx: Kysely<NoTables>): Promise<void> {
   await sql`CREATE INDEX "artifacts_parent_id" on "artifacts" ("parent_id")`.execute(trx);
 }
 
+// GLOB reads text only up to its first NUL, so the NUL check reads the bytes
 async function rebuildArtifactHolders(trx: Kysely<NoTables>): Promise<void> {
   await sql`
     CREATE TABLE artifact_holders_rebuilt (
       "artifact_id" text not null references "artifacts" ("id"),
       "holder" text not null check (
-        holder GLOB 'imp:?*' OR holder GLOB 'artifact:?*' OR holder GLOB 'pin:?*'
-          OR holder GLOB 'operation:?*' OR holder GLOB 'set:?*'
+        (holder GLOB 'imp:?*' OR holder GLOB 'artifact:?*' OR holder GLOB 'pin:?*'
+          OR holder GLOB 'operation:?*' OR holder GLOB 'set:?*')
+        AND instr(CAST(holder AS BLOB), x'00') = 0
+        AND holder NOT GLOB
+          '*[' || char(1) || '-' || char(31) || char(127) || '-' || char(159) || ']*'
       ),
       constraint "artifact_holders_pk" primary key ("artifact_id", "holder")
     )

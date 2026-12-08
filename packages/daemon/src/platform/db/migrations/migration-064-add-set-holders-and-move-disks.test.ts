@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
+import { isArtifactHolder } from '../../../vm/storage/artifacts/is-artifact-holder';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
 async function setupTest() {
@@ -97,6 +98,28 @@ test.each(['owner:t1', 'set:', 'sets:t1'])('it refuses the holder "%s"', async (
   await ctx.insertArtifact('img-1', 'image');
 
   expect(ctx.insertHolder('img-1', holder)).rejects.toThrow();
+});
+
+test.each([
+  { name: 'a set name', holder: 'set:move/t1' },
+  { name: 'a name with a letter past ASCII', holder: 'set:move/é' },
+  { name: 'a name with a space', holder: 'pin:keep this' },
+  { name: 'an empty name', holder: 'set:' },
+  { name: 'a lone NUL', holder: 'set:\0' },
+  { name: 'a NUL inside', holder: 'set:move\0t1' },
+  { name: 'a newline', holder: 'set:move\nt1' },
+  { name: 'a SOH', holder: 'set:move\u0001t1' },
+  { name: 'a DEL', holder: 'set:move\u007Ft1' },
+  { name: 'a C1 control', holder: 'set:move\u0085t1' },
+  { name: 'an unknown kind', holder: 'owner:t1' },
+])('it stores a holder with $name exactly when isArtifactHolder accepts it', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.insertArtifact('img-1', 'image');
+
+  const [inserted] = await Promise.allSettled([ctx.insertHolder('img-1', row.holder)]);
+
+  expect(inserted.status === 'fulfilled').toBe(isArtifactHolder(row.holder));
 });
 
 test('it refuses an artifact of an unknown kind', async () => {
