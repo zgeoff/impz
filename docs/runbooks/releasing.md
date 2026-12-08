@@ -223,19 +223,6 @@ to publish stays missing until the next release, which ships with the fix. A fix
 needs a new release. A published file is never replaced: when a person must replace one, delete it
 from the release first.
 
-To attach files to a release whose own run cannot, such as one whose upload failed half way,
-dispatch `main.yml` on `main` with the release's tag:
-
-```sh
-gh workflow run main.yml --ref main -f tag=vX.Y.Z
-```
-
-Leave `tests` empty, because the files come from `host-image`, `arm64-guest` and `release-build`.
-The run builds the files from `main`'s head and attaches each one the release lacks, without
-checking which commit the tag names. Before you dispatch, check that no commit since the tag changed
-those files. A failed upload can leave an empty file of the same name on the release: delete it
-first, or the run fails on it.
-
 ## A version tag that names another image
 
 A published `imp-base` tag never moves, because consumers pin it by digest, and neither does
