@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { trackAgentStreams } from './track-agent-streams';
@@ -42,9 +42,14 @@ test('#close ends the open streams of a VM after another of its streams closed',
 
   await goneClosed;
 
+  const destroyGone = spyOn(gone, 'destroy');
+
   ctx.streams.close('v_1');
 
   await openClosed;
 
-  expect([gone.closed, open.closed]).toStrictEqual([true, true]);
+  expect({ destroysOfClosed: destroyGone.mock.calls.length, open: open.closed }).toStrictEqual({
+    destroysOfClosed: 0,
+    open: true,
+  });
 });

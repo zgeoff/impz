@@ -55,6 +55,9 @@ interface ForkOperation {
   // the VM that would not resume and would not stop, whichever way the operation ended
   readonly findSurvivor: (operationId: string) => VmSurvivedError | undefined;
 
+  // whether this process called the snapshot of the fork, which resets the vsock of its source
+  readonly hasSnapshotBegun: (operationId: string) => boolean;
+
   // the source of a live fork holds its admission and its cgroup, so the undo of the pause resumes
   // the VM without asking admission again
   readonly markLive: (impId: string, cgroup: ImpCgroup | null) => void;
@@ -71,6 +74,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
   const timers = new Map<string, ReturnType<typeof createMarks>>();
   const failures = new Map<string, Error>();
   const survivors = new Map<string, VmSurvivedError>();
+  const snapshotsBegun = new Set<string>();
   const cgroups = new Map<string, ImpCgroup | null>();
   const live = new Map<string, ImpCgroup | null>();
 
@@ -366,6 +370,9 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
               throw new Error('the type of the snapshot is lost');
             }
 
+            // from the call on, the snapshot may have reset the vsock
+            snapshotsBegun.add(ctx.operationId);
+
             await deps.steps.writeMemory(buildFirecrackerHandle(params.vmId), target, type);
 
             readTimer(ctx.operationId).setMark('snapshot');
@@ -515,6 +522,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
     readTimings: (operationId) => ({ ...timers.get(operationId)?.marks }),
     findFailure: (operationId) => failures.get(operationId),
     findSurvivor: (operationId) => survivors.get(operationId),
+    hasSnapshotBegun: (operationId) => snapshotsBegun.has(operationId),
     markLive: (impId, cgroup) => {
       live.set(impId, cgroup);
     },
@@ -525,6 +533,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
       timers.delete(operationId);
       failures.delete(operationId);
       survivors.delete(operationId);
+      snapshotsBegun.delete(operationId);
       cgroups.delete(operationId);
     },
   };

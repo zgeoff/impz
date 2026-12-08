@@ -15,12 +15,13 @@ import type { ImpVmOps } from './imp-vm-ops';
 
 // The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
 // included. Booted ones belong to a boot in any state. Wakes and sleeps belong to one that is still
-// open after recovery, so its undo could not stop the VM.
+// open after recovery, so its undo could not stop the VM. Forks name the VM of their source.
 interface OperationVms {
   readonly held: ReadonlySet<string>;
   readonly booted: ReadonlySet<string>;
   readonly wakes: ReadonlySet<string>;
   readonly sleeps: ReadonlySet<string>;
+  readonly forks: ReadonlySet<string>;
 }
 
 export interface VmReconciler {
@@ -208,6 +209,17 @@ export function createVmReconciler(
         operationVms.sleeps.has(vm.handle.vmId)
       ) {
         return holdSurvivor(imp, vm, 'could not stop a VM a sleep left');
+      }
+
+      // A fork that is open after recovery could neither resume nor stop its source's VM, which
+      // stays paused and may hold the disk: the row names it, as it does for a sleep.
+      if (
+        vm !== undefined &&
+        imp.state === 'running' &&
+        vm.handle.vmId === owned &&
+        operationVms.forks.has(vm.handle.vmId)
+      ) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a fork left');
       }
 
       // an operation that is undoing owns this VM, and the sweep after the settle agrees

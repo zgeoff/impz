@@ -11,6 +11,7 @@ import { createWakeOperation } from './create-wake-operation';
 import { LeaseLostError } from './lease-lost-error';
 import type { VmPhase } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
+import type { WakeParams } from './wake-params';
 
 function setupTest(
   phase: VmPhase,
@@ -132,7 +133,11 @@ function setupTest(
     });
   };
 
-  const run = (stepName: string, undoRecord: unknown) => {
+  const run = (
+    stepName: string,
+    undoRecord: unknown,
+    params: WakeParams = buildMockWakeParams(),
+  ) => {
     const step = operation.definition.steps.find((candidate) => candidate.name === stepName);
 
     invariant(step, `step ${stepName} is missing`);
@@ -140,7 +145,7 @@ function setupTest(
     return step.run({
       operationId: 'op-1',
       targetId: 'imp-1',
-      params: buildMockWakeParams(),
+      params,
       signal: new AbortController().signal,
       undoRecord,
       writeUndo: () => Promise.resolve(),
@@ -295,6 +300,26 @@ test('it loads the memory of a guest on a host tap with no NIC override', async 
     launch: [expect.objectContaining({ netns: null })],
     load: [{ vmstate: '/artifacts/sl-1/vmstate', memFile: '/artifacts/sl-1/mem' }],
   });
+});
+
+test('it loads no memory of a fork into a VM launched while the imp has no jail', async () => {
+  const ctx = setupTest('launched', 'launched', {
+    kind: 'netns',
+    netns: 'imp-dev-7',
+    tap: 'tap0',
+    hostIf: 'imp1',
+  });
+
+  const loading = ctx.run(
+    'loadMemory',
+    null,
+    buildMockWakeParams({ fork: { sourceDiskPath: '/source/disk' } }),
+  );
+
+  await Promise.allSettled([loading]);
+
+  expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+  expect(ctx.calls).toStrictEqual([]);
 });
 
 test('it fails the load of a wake whose lease another lease replaced since its launch', async () => {

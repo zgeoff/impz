@@ -331,13 +331,15 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         const lease = await readStepLease(deps.readLease, params);
 
         const nic = pickGuestNic(lease);
-        const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
+
+        requireForkSandbox(params, deps.findJail(toWakePlacement(params)), nic.netns);
+
         const memory = requireWakeMemory(params);
 
         const plan = {
           vmstate: memory.vmstate,
           memFile: memory.memFile,
-          ...tapPlan,
+          ...(nic.netns === null ? {} : { tap: nic.tap }),
           ...pickForkWakePlan(params, deps.findVmPaths(params.impId)).load,
           ...(params.hugePages !== null && { hugePages: params.hugePages }),
         };

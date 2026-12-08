@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { copyFile } from 'node:fs/promises';
+import { copyFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -357,6 +358,42 @@ test('it ends the open agent connections of a source when the commit fails after
   }).toStrictEqual({ source: 'running', vm: 'Running', copy: undefined });
 });
 
+test('it keeps the open agent connections of a source when the fork fails before it calls the snapshot', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const source = await readImpByName(ctx.db, 'dev');
+
+  invariant(source);
+
+  await ctx.fake.startGuestAgent(source.id, () => {}, stack);
+
+  const connection = await ctx.imps.dialImp(source).connect(1024);
+
+  // the pause has landed and the snapshot step has not begun: its type file is lost
+  const hold = ctx.fake.holdCall('pause', 'after');
+  const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  await hold.reached;
+
+  for await (const file of new Bun.Glob('**/mem.type.new').scan(ctx.dataDir)) {
+    await rm(join(ctx.dataDir, file));
+  }
+
+  hold.release();
+
+  await expect(forking).rejects.toThrow();
+
+  expect({
+    isConnectionDestroyed: connection.destroyed,
+    source: await ctx.readImpState('dev'),
+    vm: await ctx.readVmState('dev'),
+  }).toStrictEqual({ isConnectionDestroyed: false, source: 'running', vm: 'Running' });
+});
+
 test('it stops a source that its VM refuses to resume twice after a fork, and leaves no fork', async () => {
   await using stack = new AsyncDisposableStack();
 
@@ -617,6 +654,30 @@ test('it boots a fork fresh on its first wake once jails are off, and never load
   const loadsBefore = ctx.fake.loads.length;
 
   await ctx.restartImpd(undefined, { env: { IMP_JAILER: 'false' } });
+
+  const woken = await ctx.client.imps.wake({ name: 'copy' });
+
+  expect({
+    state: woken.state,
+    loads: ctx.fake.loads.length - loadsBefore,
+    boots: ctx.fake.boots.filter((boot) => boot.hostname === 'copy').length,
+  }).toStrictEqual({ state: 'running', loads: 0, boots: 1 });
+});
+
+test('it boots a fork fresh on its first wake once namespaces are off, and never loads its memory', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+
+  // impd starts without namespaces only when no guest holds one
+  await ctx.client.imps.destroy({ name: 'dev' });
+
+  const loadsBefore = ctx.fake.loads.length;
+
+  await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'false' } });
 
   const woken = await ctx.client.imps.wake({ name: 'copy' });
 

@@ -113,6 +113,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const openForks = await readOpenForks(context.db);
 
     const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
+    const forkSourceVms = new Set(openForks.map((fork) => fork.vmId));
 
     const pendingForkIds = await readMemoryForkPendingIds(context.db);
 
@@ -146,6 +147,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               booted: bootedByOperations,
               wakes: wakesByOperations,
               sleeps: sleepsByOperations,
+              forks: forkSourceVms,
             });
 
             const handle = findImpHandle(imp);

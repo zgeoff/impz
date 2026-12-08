@@ -236,3 +236,44 @@ test('it leaves the creating row of a fork to its operation on the restart that 
     broken: [],
   });
 });
+
+test('it names the VM of a source in the error row of its imp when a restart cuts a fork whose undo can neither resume nor stop it', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
+
+  await baselineCtx.createWokenDev();
+
+  const setupWrites = baseline.countWrites();
+
+  await using stack = new AsyncDisposableStack();
+
+  // the cut falls in the write that fails the snapshot, so the restart undoes the fork
+  const killer = buildOperationKiller({ stopAt: setupWrites + 7, moment: 'after-commit' });
+
+  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
+
+  await ctx.createWokenDev();
+
+  const source = await ctx.readSource();
+
+  ctx.fake.queue('guestResume', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
+  ctx.fake.queue('stop', 'fail', 'fail', 'fail', 'fail', 'fail', 'fail');
+  void Promise.allSettled([ctx.forkDev()]);
+
+  await killer.stopped;
+
+  await ctx.restartImpd();
+
+  const recovered = await ctx.readSource();
+
+  expect({ state: recovered.state, vmId: recovered.vmId }).toStrictEqual({
+    state: 'error',
+    vmId: source.vmId,
+  });
+});
