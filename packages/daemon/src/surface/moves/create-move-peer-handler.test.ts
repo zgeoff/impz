@@ -97,6 +97,9 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     receive: mock<MovePeerCalls['receive']>(() => Promise.resolve({ kind: 'part', part: 0 })),
     commit: mock<MovePeerCalls['commit']>(() => Promise.resolve({ isCommitted: true })),
     abort: mock<MovePeerCalls['abort']>(() => Promise.resolve({ isCommitted: false })),
+    open: mock<MovePeerCalls['open']>(() =>
+      Promise.resolve({ ticket: 'id.secret', firstReadByMs: NOW_MS + 1_800_000 }),
+    ),
     ...overrides,
   };
 
@@ -335,6 +338,108 @@ test.each([
   expect(response.status).toBe(401);
   expect(rows).toStrictEqual([{ count: 0 }]);
   expect(ctx.calls.commit).not.toHaveBeenCalled();
+});
+
+test('it hands a signed open call to the receiver with the caller, the nonce and the input', async () => {
+  const ctx = await setupTest();
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 200,
+    body: { ticket: 'id.secret', firstReadByMs: ctx.nowMs + 1_800_000 },
+  });
+
+  expect(ctx.calls.open).toHaveBeenCalledExactlyOnceWith(
+    { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
+    { nonce: expect.any(String), createdAtMs: expect.any(Number) },
+    { name: 'web', project: null, bytes: 4096 },
+  );
+});
+
+test('it refuses an open call whose body changed after it was signed, and claims no nonce', async () => {
+  const ctx = await setupTest();
+
+  const signed = ctx.buildRequest({
+    step: 'open',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+  });
+
+  const altered = new Request(signed.url, {
+    method: 'POST',
+    headers: signed.headers,
+    body: JSON.stringify({ name: 'web', project: null, bytes: 1 }),
+  });
+
+  const response = await ctx.respond(altered);
+  const nonces = await ctx.countNonces();
+
+  expect({ status: response.status, nonces }).toStrictEqual({
+    status: 400,
+    nonces: [{ count: 0 }],
+  });
+
+  expect(ctx.calls.open).not.toHaveBeenCalled();
+});
+
+test('it answers a refusal of an open call as the receiver worded it', async () => {
+  const ctx = await setupTest({
+    open: mock<MovePeerCalls['open']>(() =>
+      Promise.reject(
+        new MoveRequestError('CONFLICT', 'the name of this move is in use on this host'),
+      ),
+    ),
+  });
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 409,
+    body: expect.objectContaining({
+      code: 'CONFLICT',
+      error: 'the name of this move is in use on this host',
+    }),
+  });
+});
+
+test('it keeps the text of an unplanned failure out of the answer to an open call', async () => {
+  const ctx = await setupTest({
+    open: mock<MovePeerCalls['open']>(() =>
+      Promise.reject(new Error('cannot write /var/lib/imp/secret-file')),
+    ),
+  });
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const text = await response.text();
+
+  expect({ status: response.status, hasPath: text.includes('/var/lib/imp') }).toStrictEqual({
+    status: 500,
+    hasPath: false,
+  });
 });
 
 test('it refuses a part with a changed part number, and writes no nonce', async () => {

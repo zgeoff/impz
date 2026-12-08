@@ -1,6 +1,13 @@
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { MoveCommitReply, MoveOfferReply, MoveOfferSchema, WarmHost } from '@impz/api';
+import type {
+  MoveCommitReply,
+  MoveOfferReply,
+  MoveOfferSchema,
+  MoveOpen,
+  MoveOpenReply,
+  WarmHost,
+} from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type * as z from 'zod';
 import type { ImageService } from '../../imps/images/image-service';
@@ -40,6 +47,7 @@ import { createTicketIssuer } from './create-ticket-issuer';
 import type { TicketIssuer } from './create-ticket-issuer';
 import { MoveHeaderRefusedError } from './move-header-refused-error';
 import { MoveRequestError } from './move-request-error';
+import { openSetMove } from './open-set-move';
 import type { PeerSigner } from './peer-signer';
 import { readMoveStream } from './read-move-stream';
 import { readSettled } from './read-settled';
@@ -82,6 +90,13 @@ export interface MovePeerCalls {
     request: PartRequest,
   ) => Promise<ReceivedPart>;
   readonly commit: (caller: PeerCaller, checked: CheckedTicket) => Promise<MoveCommitReply>;
+
+  // mints a set ticket for the caller, with the request's nonce, in one transaction
+  readonly open: (
+    caller: PeerCaller,
+    claim: Readonly<{ nonce: string; createdAtMs: number }>,
+    input: MoveOpen,
+  ) => Promise<MoveOpenReply>;
   readonly abort: (caller: PeerCaller, checked: CheckedTicket) => Promise<MoveCommitReply>;
 }
 
@@ -94,7 +109,7 @@ export interface MoveReceiver extends TicketIssuer {
 }
 
 export interface MoveReceiverDeps {
-  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns'>;
+  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns' | 'moves'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<
@@ -489,13 +504,27 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       receive,
       commit,
       abort,
+      open: (caller, claim, input) =>
+        openSetMove(
+          {
+            db: deps.db,
+            imps: deps.imps,
+            diskBudget: deps.diskBudget,
+            signer: deps.signer,
+            isEnabled: deps.config.moves.sets,
+            now: deps.now,
+          },
+          { caller, claim, input },
+        ),
     },
 
     recover: async () => {
       const rows = await listMoveTickets(deps.db);
 
       for (const row of rows) {
-        const isCutShort = row.stream_used_at !== null && row.receipt === null;
+        const isCutShort =
+          row.kind === 'stream' && row.stream_used_at !== null && row.receipt === null;
+
         const isUnused = row.stream_used_at === null && deps.now() > row.stream_by;
 
         const isSpent =

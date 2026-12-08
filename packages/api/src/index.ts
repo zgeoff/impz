@@ -154,6 +154,7 @@ export {
 } from './schemas/move-status-schema';
 
 export { movePeerContract } from './contract/move-peer-contract';
+export { moveOpenContract } from './contract/move-open-contract';
 
 export {
   MoveCommitReplySchema,
@@ -162,7 +163,15 @@ export {
   SystemDriveSchema,
 } from './schemas/move-offer-schema';
 
-export type { MoveCommitReply, MoveOffer, MoveOfferReply } from './schemas/move-offer-schema';
+export { MoveOpenReplySchema, MoveOpenSchema } from './schemas/move-offer-schema';
+
+export type {
+  MoveCommitReply,
+  MoveOffer,
+  MoveOfferReply,
+  MoveOpen,
+  MoveOpenReply,
+} from './schemas/move-offer-schema';
 
 export type {
   MovePlan,

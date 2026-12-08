@@ -506,7 +506,7 @@ async function startImpdParts(
       operations,
       retention,
       artifactSealer: governed.artifactSealer,
-      sendExpirer: moves.sendExpirer,
+      moveExpirers: [moves.sendExpirer, moves.ticketExpirer],
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });

@@ -78,3 +78,26 @@ test.each([
     requireMoveTicket(ctx.db, new Request('http://peer.test/move/commit', { headers })),
   ).rejects.toMatchObject({ code: 'UNAUTHORIZED', message });
 });
+
+test('it refuses a set ticket on the stream path as an unknown ticket', async () => {
+  const ctx = await setupTest();
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({
+      id: 'set-1',
+      kind: 'set',
+      set_secret: 's3cret',
+      secret_sha256: hashSecret('s3cret').toString('hex'),
+    }),
+  );
+
+  const checking = requireMoveTicket(
+    ctx.db,
+    new Request('http://peer.test/move/receive', {
+      headers: { 'imp-move-ticket': 'set-1.s3cret' },
+    }),
+  );
+
+  expect(checking).rejects.toThrowWithMessage(Error, 'unknown move ticket');
+});

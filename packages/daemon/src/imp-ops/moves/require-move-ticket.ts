@@ -20,8 +20,10 @@ export async function requireMoveTicket(db: ImpQueries, request: Request): Promi
 
   const row = await readMoveTicket(db, ticket.id);
 
+  // a set ticket opens a read of a set and nothing on the stream path
   if (
     row === undefined ||
+    row.kind !== 'stream' ||
     !isSameHash(row.secret_sha256, hashSecret(ticket.secret).toString('hex'))
   ) {
     throw new MoveRequestError('UNAUTHORIZED', 'unknown move ticket');

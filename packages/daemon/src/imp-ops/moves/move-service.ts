@@ -5,6 +5,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildPeerRanges } from './build-peer-ranges';
+import { createMoveTicketExpirer } from './create-move-ticket-expirer';
 import { createSendTicketExpirer } from './create-send-ticket-expirer';
 import { createSendTickets } from './create-send-tickets';
 import type { SendCalls, SendTickets } from './create-send-tickets';
@@ -29,6 +30,7 @@ export type MoveService = MoveSender &
     // the receiver's signed calls on that record
     readonly sendCalls: SendCalls;
     readonly sendExpirer: ReconcilerDefinition<ImpTransaction>;
+    readonly ticketExpirer: ReconcilerDefinition<ImpTransaction>;
   };
 
 type SharedKeys = 'storage' | 'imps' | 'grants' | 'egress' | 'readWarmHost';
@@ -103,6 +105,7 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     recordSendTicket: tickets.record,
     sendCalls: tickets.calls,
     sendExpirer: createSendTicketExpirer(tickets),
+    ticketExpirer: createMoveTicketExpirer({ db: deps.db, now: deps.now }),
     recover: async () => {
       await receiver.recover();
       await tickets.recover();

@@ -1,5 +1,4 @@
 import { movePeerContract } from '@impz/api';
-import { getErrorMessage } from '@impz/shared';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement } from '@orpc/server';
 import { match } from 'ts-pattern';
@@ -24,11 +23,10 @@ import type {
 import type { ApiAudit, AuditedImp } from '../../platform/audit/api-audit';
 import { buildHostPrincipal } from '../../platform/principal/build-host-principal';
 import { decide } from '../../platform/principal/decide';
-import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
-import { withInternalErrors } from '../with-internal-errors';
+import { createOpenResponder } from './create-open-responder';
 import { describeExpiry } from './describe-expiry';
 import { describeNonceRefusal } from './describe-nonce-refusal';
 import { encodePeerError } from './encode-peer-error';
@@ -36,6 +34,7 @@ import { isBodyMatching } from './is-body-matching';
 import { isSendCallAllowed } from './is-send-call-allowed';
 import { parsePeerClaim } from './parse-peer-claim';
 import type { PeerClaim } from './parse-peer-claim';
+import { peerHandlerOptions } from './peer-handler-options';
 import { readBoundedBody } from './read-bounded-body';
 import { readRoutedFailure } from './read-routed-failure';
 import { readSetRoute } from './read-set-route';
@@ -226,18 +225,13 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     ),
   });
 
-  const handler = new OpenAPIHandler(router, {
-    errorStatusMap: { ...ERROR_STATUS_MAP },
-    errorResponseBodyEncoder: encodePeerError,
-    clientInterceptors: [
-      (call) =>
-        withInternalErrors(
-          () => call.next(),
-          (failure) => {
-            getImpdLogger('move').error('{error}', { error: getErrorMessage(failure) });
-          },
-        ),
-    ],
+  const handler = new OpenAPIHandler(router, peerHandlerOptions);
+
+  const respondOpen = createOpenResponder({
+    calls: deps.calls,
+    now: deps.now,
+    record: (step, auth, startedAt, failure) =>
+      record({ step, auth, imp: null, startedAt }, failure),
   });
 
   const respondRouted = (step: 'offer' | 'commit' | 'abort', auth: Verified): Promise<Response> => {
@@ -379,6 +373,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     return match(step)
       .with('receive', () => respondReceive(auth))
       .with('offer', 'commit', 'abort', (routed) => respondRouted(routed, auth))
+      .with('open', () => respondOpen(auth))
       .with('send/accept', () => respondSend('accept', auth))
       .with('send/abort', () => respondSend('abort', auth))
       .with('send/ask', () => respondSend('ask', auth))
