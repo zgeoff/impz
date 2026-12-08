@@ -125,10 +125,9 @@ before its colon. The check passes a change that only adds lines. Some of those 
 as a required input or a new enum value in a CLI output, so mark them.
 
 To mark a change, put a `!` before the colon of the PR title, as in `feat(#412)!: drop imps.get`.
-The repository squash-merges the title into the commit, and the check reads only the title. A
-`BREAKING CHANGE: <what breaks>` footer also bumps the major, but the check never reads it. A
-`BEGIN_COMMIT_OVERRIDE` block in the PR body replaces the message release-please reads. Editing the
-title runs the check again.
+The repository squash-merges the title into the commit, and the check reads only the title, never a
+`BREAKING CHANGE:` footer. A `BEGIN_COMMIT_OVERRIDE` block in the PR body replaces the message
+release-please reads. Editing the title runs the check again.
 
 ## Set up a repository for releases
 
