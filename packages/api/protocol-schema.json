@@ -21453,6 +21453,13 @@
                 "pattern": "^[A-Za-z0-9_-]{43}$"
               }
             },
+            "url": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time"
@@ -21464,6 +21471,7 @@
             "kind",
             "keys",
             "thumbprints",
+            "url",
             "createdAt"
           ],
           "additionalProperties": false
@@ -21516,6 +21524,10 @@
               "kid"
             ],
             "additionalProperties": false
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
           }
         },
         "required": [
@@ -21588,6 +21600,13 @@
               "pattern": "^[A-Za-z0-9_-]{43}$"
             }
           },
+          "url": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -21599,6 +21618,7 @@
           "kind",
           "keys",
           "thumbprints",
+          "url",
           "createdAt"
         ],
         "additionalProperties": false

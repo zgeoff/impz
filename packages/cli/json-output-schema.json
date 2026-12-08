@@ -2094,6 +2094,13 @@
               "pattern": "^[A-Za-z0-9_-]{43}$"
             }
           },
+          "url": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2105,6 +2112,7 @@
           "kind",
           "keys",
           "thumbprints",
+          "url",
           "createdAt"
         ],
         "additionalProperties": false
@@ -2187,6 +2195,13 @@
                 "pattern": "^[A-Za-z0-9_-]{43}$"
               }
             },
+            "url": {
+              "default": null,
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time"
@@ -2198,6 +2213,7 @@
             "kind",
             "keys",
             "thumbprints",
+            "url",
             "createdAt"
           ],
           "additionalProperties": false
