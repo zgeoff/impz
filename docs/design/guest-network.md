@@ -166,6 +166,15 @@ carries it in the imp's row.
 
 - A lease in `claiming` admits traffic only on the guest agent's vsock. `openLease` opens it once
   the new imp's identity is in place.
+- Only a netns lease can be `claiming`. A host-tap lease has no closed ruleset, so `setupSlot`
+  refuses a `claiming` claim for it, and for a netns claim that carries no namespaces.
+- `openLease` holds the slot's lock. It loads the open ruleset before it writes the `open` row, so a
+  stop between the two leaves a `claiming` row that a second call opens. It returns on an `open`
+  lease, and it throws when the lease is gone or `retiring`.
+- Every setup and restore of an existing netns lease, impd's start included, loads the ruleset that
+  the lease's state asks for, so a namespace that drifted does not keep another state's rules.
+- `pickSetupAction` refuses a claim whose state differs from the lease it finds for the slot, and
+  `pickColdBootSetup` replaces a `claiming` lease, because a cold boot has no identity to claim.
 - `releaseSlot` first sets the lease to `retiring` in one write. From then on, `findLease` doesn't
   return it, and new tunnels, grants and flows for it are refused.
 - `releaseSlot` then removes the namespace, so no new packet can carry `outsideIp`. It then runs

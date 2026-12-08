@@ -10,7 +10,7 @@ export const CLAIM_WAKE_KIND = 'vm.claim-wake';
 // The identity that a claim wake gives its guest. The caller mints the claim ID and the machine ID
 // (32 lower-case hex digits). The seed is drawn each time the step runs, which is safe because the
 // agent answers a repeat of a claim ID with its first answer.
-export const GuestClaimSchema = z.object({
+const GuestClaimSchema = z.object({
   claimId: z.string(),
   hostname: z.string(),
   machineId: z.string(),

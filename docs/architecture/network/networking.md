@@ -96,8 +96,9 @@ namespace: the jailer takes `--netns`, and without the jailer `ksm-exec` or `nse
 before it starts Firecracker. The NIC attaches to `tap0`, and a restore renames the NIC to `tap0`
 whatever tap the snapshot names.
 
-A lease that is `claiming` has a table that drops everything from `tap0`, and `openLease` loads the
-full table when it opens. `tap0` answers on the guest's gateway address with the gateway MAC of the
+A lease that is `claiming` has a table that drops everything from `tap0`. `openLease` loads the full
+table first and writes the `open` row after it. Every setup and restore loads the table that the
+lease's state asks for. `tap0` answers on the guest's gateway address with the gateway MAC of the
 lease's link. A packet from the guest crosses the namespace's table in this order:
 
 1. The table drops a frame from `tap0` whose source is not the link's address, except IPv6 neighbour
