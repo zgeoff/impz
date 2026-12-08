@@ -28,6 +28,8 @@ import type { ImpRuntime } from './imp-runtime';
 import { createImpVmOps } from './imp-vm-ops';
 import type { ImpVmOps } from './imp-vm-ops';
 import { KERNEL_OOPS_REASON } from './kernel-oops-watch';
+import { makeMemoryFork } from './make-memory-fork';
+import type { MemoryFork } from './make-memory-fork';
 import { readRunningImpUsage } from './read-running-imp-usage';
 import { createServiceApi } from './services/service-api';
 import type { ServiceApi } from './services/service-api';
@@ -61,6 +63,9 @@ export interface ImpCheckpointHooks {
   readonly bootImp: (imp: LockedImp) => Promise<LockedImp>;
 
   readonly requireRunningImp: (imp: LockedImp) => Promise<LockedImp>;
+
+  // forks a running imp's memory into a new imp
+  readonly memoryFork: MemoryFork;
   readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
 }
@@ -164,6 +169,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     haltImp: ops.stopImpVm,
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
+    memoryFork: makeMemoryFork(context, ops),
     dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
     events,

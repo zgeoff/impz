@@ -6,6 +6,7 @@ import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
 import type { ImpDatabase } from './open-database';
 import { requireTransition } from './require-transition';
+import type { TransitionVia } from './require-transition';
 import { toImpRecord } from './to-imp-record';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
@@ -27,6 +28,9 @@ export interface ImpStateChange {
   readonly awakeUntil?: Date;
 
   readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback'>;
+
+  // the kind of action that makes an edge legal, when the state change is not an ordinary one
+  readonly via?: TransitionVia;
 }
 
 interface ImpStateWrite {
@@ -131,7 +135,7 @@ export async function writeImpStateChange(
   }
 
   if (change.state !== current.state) {
-    requireTransition(current.state, change.state, `move to ${change.state}`);
+    requireTransition(current.state, change.state, `move to ${change.state}`, change.via);
   }
 
   const row = await trx

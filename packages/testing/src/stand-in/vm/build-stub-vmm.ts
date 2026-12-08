@@ -114,6 +114,7 @@ export type VmCall =
   | 'copyMemoryBase'
   | 'pause'
   | 'writeMemory'
+  | 'finishMemory'
   | 'stopVm'
   | 'commitMemory'
   | 'removeJail';
@@ -229,6 +230,15 @@ export function buildStubVmm() {
 
   // the memory folder of every load that landed, so a test sees a memory that loads twice
   const loads: string[] = [];
+
+  // the vsock socket that each load named in place of the snapshot's, by VM
+  const vsockOverrides = new Map<string, string>();
+
+  // each resume with the disk its root drive was patched to before the guest ran, in order
+  const resumes: { vmId: string; patchedDisk: string | null }[] = [];
+
+  // the disk each snapshot of a VM would name for its root drive, after a patch
+  const patchedDisks = new Map<string, string>();
 
   // the VMs that a wake launched, whose resume lets a guest run from the snapshot
   const wokenVmIds = new Set<string>();
@@ -576,16 +586,26 @@ export function buildStubVmm() {
             vm.state = 'Paused';
           }
 
+          if (plan.vsockPath !== undefined) {
+            vsockOverrides.set(group.vmId, plan.vsockPath);
+          }
+
           loadedMemory.set(group.vmId, dirname(plan.memFile));
           loads.push(dirname(plan.memFile));
 
           setStubStage(paths, 'loaded');
         }),
-      resume: (group, paths) =>
+      resume: (group, paths, options) =>
         runCall('resume', async () => {
           if ((await chooseOutcome('guestResume')) !== 'ok') {
             throw new StubVmError('resume failed');
           }
+
+          if (options?.diskPath !== undefined) {
+            patchedDisks.set(group.vmId, options.diskPath);
+          }
+
+          resumes.push({ vmId: group.vmId, patchedDisk: options?.diskPath ?? null });
 
           const vm = findServing(paths);
 
@@ -687,6 +707,15 @@ export function buildStubVmm() {
           return Promise.resolve();
         }),
       checkMemory: () => {},
+
+      // a woken guest that did not load huge pages tracks its dirty pages
+      readDirtyTracking: (paths) =>
+        runInGeneration(() => {
+          const vmId = readGroupRecord(paths)?.vmId;
+          const wakePlan = wakePlans[wakePlanByVm.get(vmId ?? '') ?? -1];
+
+          return Promise.resolve(wakePlan !== undefined && wakePlan.hugePages !== '2M');
+        }),
       copyMemoryBase: (_paths, _target, cloneBase) =>
         runCall('copyMemoryBase', async () => {
           if (cloneBase === null) {
@@ -728,6 +757,7 @@ export function buildStubVmm() {
             written.add(pid);
           }
         }),
+      finishMemory: () => runCall('finishMemory', () => Promise.resolve({})),
       commitMemory: () =>
         runCall('commitMemory', async () => {
           await readHold('commit');
@@ -1064,6 +1094,9 @@ export function buildStubVmm() {
     usedSnapshots,
     snapshotTypes,
     loads,
+    vsockOverrides,
+    resumes,
+    patchedDisks,
     wakes,
     reidentifies,
     identityRuns,

@@ -116,6 +116,12 @@ export function createVmReconciler(
         throw new Error('its API does not answer');
       }
 
+      // The memory of a fork holds the source's identity and names its drive: only the wake that
+      // claims the guest and patches the drive may run it.
+      if (meta?.fork !== undefined) {
+        throw new Error('it holds the memory of a fork, which only its own wake may resume');
+      }
+
       // The guest runs from the memory once it resumes, so the memory loses its `sleep` tag first
       // and stays as the guest's base: a restart that lands after the resume never wakes from
       // memory that a guest has run past.

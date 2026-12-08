@@ -101,6 +101,9 @@ export const impsContract = {
         project: ProjectNameSchema.nullable().optional(),
         labels: LabelsSchema.optional(),
         checkpoint: CheckpointRefSchema.optional(),
+
+        // also copies the memory of a running source, so the fork wakes with its processes running
+        memory: z.boolean().default(false),
       }),
     )
     .output(ForkResultSchema),

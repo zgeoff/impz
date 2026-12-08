@@ -37,6 +37,7 @@ export interface ImpsConfig extends VmConfig {
   // a guest slept too young loses its clock on the next wake
   readonly sleepMinGuestUptimeMs: number;
   readonly bootTemplates: boolean;
+  readonly memoryForks: boolean;
   readonly defaultVcpus: number;
   readonly defaultMemoryMib: number;
   readonly defaultDiskBytes: number;

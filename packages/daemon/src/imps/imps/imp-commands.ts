@@ -25,6 +25,7 @@ import { resolveMaxMemoryMib } from '../../vm/runtime';
 import type { RemovedCheckpoint } from '../../vm/storage/storage-backend';
 import { checkLiveness } from './check-liveness';
 import { createImpRecord } from './create-imp-record';
+import { createMemoryForkedImp } from './create-memory-forked-imp';
 import { findImpHandle } from './find-imp-handle';
 import { MIB, buildDiskTooSmallError, growDiskFile, readFileBytes } from './grow-disk-file';
 import type { ImpContext, ImpGuest, ImpHost, ImpVms } from './imp-context';
@@ -55,6 +56,10 @@ interface CreateImpInput {
   readonly diskMib?: number | undefined;
 
   readonly prepareDisk?: (impId: string) => Promise<void>;
+
+  // Makes the imp from a running imp's memory and disk instead of a disk copy and a boot, under the
+  // new imp's lock. The imp ends asleep, or the call removes it again.
+  readonly memoryFork?: (imp: LockedImp) => Promise<void>;
 
   readonly imageDigest?: string;
 
@@ -279,6 +284,17 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           await ops.writeFailure(imp, error);
 
           throw error;
+        }
+
+        if (input.memoryFork !== undefined) {
+          return createMemoryForkedImp({
+            context,
+            presenter,
+            imp,
+            memoryFork: input.memoryFork,
+            releaseSlot: () => releaseImpSlot(imp),
+            removeFiles: () => removeImpFiles(context, imp.id, []),
+          });
         }
 
         const timing = { cloneMs: 0, sizeMs: 0 };
@@ -600,7 +616,7 @@ async function resolveDiskBytes(
 ): Promise<number | undefined> {
   const requested = input.diskMib === undefined ? undefined : input.diskMib * MIB;
 
-  if (input.prepareDisk !== undefined) {
+  if (input.prepareDisk !== undefined || input.memoryFork !== undefined) {
     return requested;
   }
 

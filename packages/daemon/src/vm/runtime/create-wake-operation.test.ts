@@ -48,6 +48,8 @@ function setupTest(
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
     pause: () => Promise.reject(new Error('the step call is not stubbed')),
     writeMemory: () => Promise.reject(new Error('the step call is not stubbed')),
+    readDirtyTracking: () => Promise.reject(new Error('the step call is not stubbed')),
+    finishMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     commitMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     stop: (handle) => {
       calls.push(`stop ${handle.vmId}`);

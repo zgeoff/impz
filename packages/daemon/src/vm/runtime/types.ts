@@ -45,6 +45,9 @@ export interface WakeRequest extends VmPlacement {
   // `open` lease. Any other pair is refused before the wake queues.
   readonly claim: GuestClaim | null;
 
+  // set for the memory of a memory fork, which names the source's disk
+  readonly fork?: { readonly sourceDiskPath: string } | null;
+
   // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
   // asks for the RAM. A refusal that the caller reports as no-room is a fallback; one it throws
   // reaches the wake's caller.

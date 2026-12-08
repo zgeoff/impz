@@ -24,9 +24,11 @@ import type { Group } from './create-group-finder';
 import { findSurvivor } from './find-survivor';
 import { pickClaimOutcome } from './pick-claim-outcome';
 import { pickCommittingStep } from './pick-committing-step';
+import { pickForkWakePlan } from './pick-fork-wake-plan';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
 import { requireWakeMemory } from './require-wake-memory';
+import { resumeWakeVm } from './resume-wake-vm';
 import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
 import { toWakePlacement } from './to-wake-placement';
 import type { WakeDependencies } from './types';
@@ -193,6 +195,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         hasPageHandler: params.hugePages === '2M',
         purpose: 'wake',
         netns: nic.netns,
+        ...pickForkWakePlan(params, deps.findVmPaths(params.impId)).launch,
       });
 
       readTimer(operationId).addMarks(launched);
@@ -333,6 +336,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           vmstate: memory.vmstate,
           memFile: memory.memFile,
           ...tapPlan,
+          ...pickForkWakePlan(params, deps.findVmPaths(params.impId)).load,
           ...(params.hugePages !== null && { hugePages: params.hugePages }),
         };
 
@@ -396,7 +400,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
         // A restart after the start recorded skips start, so the run checks the lease again.
         await readStepLease(deps.readLease, params);
-        await runStep(params, () => deps.steps.resume(buildFirecrackerHandle(params.vmId)));
+        await runStep(params, () => resumeWakeVm(deps, params));
         await applyLimit(ctx.operationId, params);
 
         readTimer(ctx.operationId).setMark('load');

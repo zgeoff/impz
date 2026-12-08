@@ -29,6 +29,8 @@ import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
+import { readPluggedMib } from './read-plugged-mib';
+import { readSleepRamMib } from './read-sleep-ram-mib';
 
 const SLEEP_SHRINK_LIMIT_MS = 2000;
 const SERVICES_FOR_SLEEP_MS = 1000;
@@ -104,42 +106,8 @@ export function makeSleepImpVm(
         .with({ imp: imp.name })
         .warning('no shrink before the sleep: {error}', { error: getErrorMessage(error) });
 
-      return readPluggedMib(imp, handle);
+      return readPluggedMib(context, imp, handle);
     }
-  };
-
-  const readPluggedMib = async (imp: LockedImp, handle: VmHandle): Promise<number> => {
-    const hotplug = context.vms.hotplug;
-
-    if (imp.maxMemoryMib <= imp.memoryMib || hotplug === null) {
-      return 0;
-    }
-
-    try {
-      const memory = await hotplug.readGuestMemory(handle);
-
-      return Math.max(memory.pluggedMib, memory.requestedMib);
-    } catch {
-      return imp.maxMemoryMib - imp.memoryMib;
-    }
-  };
-
-  // With IMP_KSM a sleep records the unshared size instead of the Pss, since a wake splits what KSM
-  // merged.
-  const readSleepRamMib = async (imp: LockedImp): Promise<number | null> => {
-    const handle = findImpHandle(imp);
-
-    if (handle === null) {
-      return null;
-    }
-
-    if (context.config.ksm !== null) {
-      return context.host.readUnsharedRamMib(handle);
-    }
-
-    const ram = await context.host.readVmRam(handle);
-
-    return ram?.ramMib ?? null;
   };
 
   const sleepWithRoom = async (options: SleepWithRoomOptions): Promise<LockedImp> => {
@@ -150,7 +118,7 @@ export function makeSleepImpVm(
     const waitedMs = options.waitedMs;
 
     const pluggedMib = await shrinkForSleep(imp, handle);
-    const sleepRamMib = await readSleepRamMib(imp);
+    const sleepRamMib = await readSleepRamMib(context, imp);
 
     const ramMib = sleepRamMib ?? 0;
 
@@ -318,7 +286,7 @@ export function makeSleepImpVm(
 
     // The memory file is written in full before its holes are dug, so no wait
     // or pause starts unless the disk has room for all of it.
-    const memFileMib = imp.memoryMib + (await readPluggedMib(imp, handle));
+    const memFileMib = imp.memoryMib + (await readPluggedMib(context, imp, handle));
 
     const slept = await context.diskBudget.withRoom(memFileMib * 1024 * 1024, async () => {
       const waitedMs = youngGuest.wait

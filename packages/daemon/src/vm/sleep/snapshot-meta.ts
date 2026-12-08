@@ -71,6 +71,10 @@ export const SnapshotMetaSchema = SnapshotIdentitySchema.extend({
   pluggedMib: z.int().nonnegative().optional(),
   sessions: z.array(SeenSessionJsonSchema).readonly().optional(),
   services: ServicesListJsonSchema.optional(),
+
+  // Set on the memory of a memory fork: the machine ID that the fork's guest takes on its first
+  // wake, and the source's disk path that the memory names for its root drive.
+  fork: z.object({ machineId: z.string(), sourceDiskPath: z.string() }).optional(),
 });
 
 export type SnapshotIdentity = z.infer<typeof SnapshotIdentitySchema>;

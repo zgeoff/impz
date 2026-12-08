@@ -47,7 +47,7 @@ import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
 import type { MemoryHotplug, VmRuntime } from '../vm/runtime/vm-runtime';
-import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
+import { readHostIdentity, readVmIdentity, writeVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
 import { createArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
@@ -280,6 +280,21 @@ export function createImpdImps(
       return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
     },
     readLegacyPids: () => readLegacyVmPids(deps.db),
+    copyIdentity: (sourceId, forkId) => {
+      const sourceIdentity = readVmIdentity(deps.storage.resolveImpPaths(sourceId));
+
+      if (sourceIdentity !== null) {
+        writeVmIdentity(deps.storage.resolveImpPaths(forkId), {
+          ...sourceIdentity,
+          bootReason: null,
+          fallback: null,
+        });
+      }
+    },
+
+    // a fork resumes its source, so the guest must run in a jail and a namespace, where its
+    // restore can keep the source's path to its drive and socket
+    hasForks: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
   });
 
   const boundaries = resolveImpBoundaries(deps.imps ?? {});

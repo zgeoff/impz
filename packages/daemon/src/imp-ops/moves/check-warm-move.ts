@@ -74,6 +74,12 @@ export async function checkWarmMove(
     mismatches.push(tapMismatch);
   }
 
+  // The memory of a fork holds the source's identity and names the source's disk, which only the
+  // fork's own first wake on this host claims and patches.
+  if (meta.fork !== undefined) {
+    mismatches.push('its memory is a fork whose first wake has not run');
+  }
+
   const members = await listNetworkMembers(deps.db);
 
   const networks = members

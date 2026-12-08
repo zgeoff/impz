@@ -8,6 +8,7 @@ import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { readBootedVmIds } from '../../vm/runtime/read-booted-vm-ids';
 import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
+import { readForkedImpIds, readOpenForks } from '../../vm/runtime/read-open-forks';
 import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
@@ -15,10 +16,19 @@ import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
 import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
-import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type {
+  ImpClock,
+  ImpDisk,
+  ImpGuest,
+  ImpHost,
+  ImpMemory,
+  ImpNetwork,
+  ImpVms,
+} from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { startCounting } from './read-running-imp-usage';
+import { removeFailedFork } from './remove-failed-fork';
 import { resumeSlotLeases } from './resume-slot-leases';
 
 interface ReconcileParts {
@@ -27,6 +37,7 @@ interface ReconcileParts {
     ImpVms &
     ImpMemory &
     ImpGuest &
+    ImpNetwork &
     Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;
@@ -97,6 +108,13 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     const openSleeps = await readOpenSleeps(context.db);
 
     const sleepsByOperations = new Set(openSleeps.map((sleep) => sleep.vmId));
+
+    // a fork's imp is a `creating` row that its operation still owns
+    const openForks = await readOpenForks(context.db);
+
+    const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
+
+    const forkedImpIds = await readForkedImpIds(context.db);
 
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
@@ -175,7 +193,14 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            if (imp.state !== 'creating') {
+            if (imp.state !== 'creating' || forksByOperations.has(imp.id)) {
+              return;
+            }
+
+            // a fork that ended with no memory for its imp leaves nothing of it
+            if (forkedImpIds.has(imp.id)) {
+              await removeFailedFork(context, imp);
+
               return;
             }
 

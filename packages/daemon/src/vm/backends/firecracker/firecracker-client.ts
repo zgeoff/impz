@@ -105,12 +105,14 @@ interface SnapshotFiles {
 interface SnapshotOverrides {
   readonly ifaceId: string;
   readonly hostDevName: string;
-  readonly vsockPath?: string;
 }
 
 export interface LoadOptions {
   readonly resumeVm: boolean;
   readonly overrides?: SnapshotOverrides;
+
+  // the vsock socket of the restored VM, in place of the one the snapshot names
+  readonly vsockPath?: string;
   readonly isTrackingDirtyPages?: boolean;
 
   // a handler's socket in place of the memory file, which then goes unread
@@ -358,9 +360,9 @@ export function createFirecrackerClient(
             network_overrides: [
               { iface_id: options.overrides.ifaceId, host_dev_name: options.overrides.hostDevName },
             ],
-            ...(options.overrides.vsockPath !== undefined && {
-              vsock_override: { uds_path: options.overrides.vsockPath },
-            }),
+          }),
+          ...(options.vsockPath !== undefined && {
+            vsock_override: { uds_path: options.vsockPath },
           }),
         },
         timeouts.snapshotMs,

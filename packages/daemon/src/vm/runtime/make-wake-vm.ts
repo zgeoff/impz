@@ -192,6 +192,7 @@ async function runRestoreOrFallback(
     memory: request.memoryFiles,
     expectedAgentVersion: request.expectedAgentVersion ?? null,
     claim: request.claim,
+    fork: request.fork ?? null,
   };
 
   const queued = await deps.operations.start(pickWakeDefinition(deps.operation, request.claim), {
@@ -303,12 +304,15 @@ async function settleWake(
     throw error;
   }
 
-  // a lease that is gone says nothing about the memory, which stays asleep with its tag
-  if (error instanceof LeaseLostError) {
+  const resume = operation.steps.find((step) => step.name === 'resume');
+  const isResumeStarted = resume !== undefined && resume.state !== 'queued';
+
+  // A lease that is gone before the resume says nothing about the memory, which stays asleep with
+  // its tag. After it, a guest ran from the memory, which the fallback drops.
+  if (error instanceof LeaseLostError && !isResumeStarted) {
     throw error;
   }
 
-  const resume = operation.steps.find((step) => step.name === 'resume');
   const kills = deps.wake.readOomKills(params.impId);
 
   // the launch and the load each counted the kills before they began, and the first count is the
@@ -322,6 +326,6 @@ async function settleWake(
   const isOomKill = kills !== null && counted.length > 0 && kills > Math.min(...counted);
 
   return runFallback(deps, request, buildLoadFailure(error, isOomKill), {
-    isResumeStarted: resume !== undefined && resume.state !== 'queued',
+    isResumeStarted,
   });
 }
