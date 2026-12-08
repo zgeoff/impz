@@ -1388,6 +1388,23 @@ test.each([
   expect(answer.status).toBe(row.status);
 });
 
+test('it leaves the phase of an expired ticket alone when an accept is refused', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  await runSql(peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+
+  peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  await peer.post('accept', { atMs: peer.source.clock.now() });
+
+  const ticket = await readSendTicket(peer.source.db, 't1');
+
+  expect(ticket?.phase).toBe('open');
+});
+
 test('it still answers an ask and a done after the ticket expired', async () => {
   const peer = await createSetPeer();
 

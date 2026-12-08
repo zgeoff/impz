@@ -316,6 +316,11 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         throw new MoveRequestError('BAD_REQUEST', `a ${call} has no body`);
       }
 
+      // the accept settles the fetch, so an expired ticket is refused before that write
+      if (call === 'accept' && deps.now() >= checked.row.expires_at) {
+        throw new MoveRequestError('GONE', describeExpiry(call));
+      }
+
       const current = call === 'accept' ? await deps.sends.writeFetched(checked) : checked;
 
       requireMoveAllowed(

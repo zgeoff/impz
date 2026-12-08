@@ -19,25 +19,31 @@ export async function writeSendFetched(
     return ticket;
   }
 
-  const parts = new Map<string, boolean[]>();
-
   for (const blob of progress.closure.values()) {
-    const isRead = progress.read.has(blob.digest);
-
-    if (blob.origin.kind === 'text') {
-      if (!isRead) {
-        return ticket;
-      }
-
-      continue;
+    if (blob.origin.kind === 'text' && !progress.read.has(blob.digest)) {
+      return ticket;
     }
-
-    const key = blob.origin.storageKey;
-
-    parts.set(key, [...(parts.get(key) ?? []), isRead]);
   }
 
-  if (![...parts.values()].every((each) => each.every(Boolean) || !each.some(Boolean))) {
+  // an artifact that the receiver holds has none of its parts read, except a part that it shares
+  // with an artifact that the receiver read to its end
+  const readInFull = progress.artifactParts.filter((parts) =>
+    [...parts].every((digest) => progress.read.has(digest)),
+  );
+
+  const covered = new Set<string>();
+
+  for (const parts of readInFull) {
+    for (const digest of parts) {
+      covered.add(digest);
+    }
+  }
+
+  const isSettled = progress.artifactParts.every((parts) =>
+    [...parts].every((digest) => !progress.read.has(digest) || covered.has(digest)),
+  );
+
+  if (!isSettled) {
     return ticket;
   }
 

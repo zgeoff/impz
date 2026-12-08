@@ -1,9 +1,12 @@
 import { expect, mock, test } from 'bun:test';
+import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { buildTicketHeader } from './build-ticket-header';
+import { readSendProgress } from './read-send-progress';
 
 async function setupTest() {
   const peer = await createSetPeer();
@@ -17,6 +20,7 @@ async function setupTest() {
   return {
     peer,
     memDigest: `sha256:${published.memHex}`,
+    sleep: published.sleep,
     requireChecked,
     readTicket: () => readSendTicket(peer.source.db, 't1'),
     readImp: () => readImpById(peer.source.db, peer.impId),
@@ -120,6 +124,65 @@ test('it accepts after a read that skipped the parts of an artifact the receiver
     accepted: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
   });
 });
+
+test.each([
+  { held: 'first', heldIndex: 0 },
+  { held: 'second', heldIndex: 1 },
+])(
+  'it accepts after a read that skipped an artifact whose part digest the other artifact shares, with the $held held',
+  async (row) => {
+    const ctx = await setupTest();
+
+    // both sleeps share the vmstate part and differ in the mem part
+    const first = ctx.sleep;
+
+    const second = await ctx.peer.source.createSleep('imp-a', {
+      vmstate: 'the vm state',
+      mem: 'other memory',
+    });
+
+    await ctx.peer.source.sets.publishSet({
+      name: 'move/t1',
+      repository: 'peer',
+      artifactIds: [first.id, second.id],
+      holder: 'set:move/t1',
+      annotations: {},
+    });
+
+    const mems = [
+      await readPartDigest(ctx.peer.source.db, first.id, 'mem'),
+      await readPartDigest(ctx.peer.source.db, second.id, 'mem'),
+    ];
+
+    const unread = new Set(mems.filter((_, index) => index === row.heldIndex));
+
+    const ticket = await ctx.readTicket();
+
+    invariant(ticket !== null, 'the ticket exists');
+
+    const progress = await readSendProgress(ctx.peer.source.db, ticket);
+
+    const reads = [...(progress?.closure.keys() ?? [])].filter((digest) => !unread.has(digest));
+
+    await runSql(ctx.peer.source.db, 'DELETE FROM move_send_reads');
+    await runSql(ctx.peer.source.db, "UPDATE move_send_tickets SET phase = 'open'");
+
+    for (const digest of reads) {
+      await runSql(
+        ctx.peer.source.db,
+        'INSERT INTO move_send_reads (ticket_id, digest) VALUES (?, ?)',
+        ['t1', digest],
+      );
+    }
+
+    const accepted = await ctx.peer.post('accept');
+
+    expect(accepted).toStrictEqual({
+      status: 200,
+      body: { outcome: 'moved', phase: 'committed' },
+    });
+  },
+);
 
 test('it refuses an accept after a read that stopped inside the parts of an artifact', async () => {
   const ctx = await setupTest();

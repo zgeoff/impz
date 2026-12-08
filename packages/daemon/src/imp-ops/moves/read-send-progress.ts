@@ -2,11 +2,15 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import type { ServedBlob } from '../artifact-sets/build-served-blobs';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
-import { readSetBlobs } from '../artifact-sets/read-set-blobs';
+import { readServedBlobs } from '../artifact-sets/read-served-blobs';
+import { readSetArtifacts } from '../artifact-sets/read-set-blobs';
 
 export interface SendProgress {
   // the blobs of the set's closure
   readonly closure: ReadonlyMap<string, ServedBlob>;
+
+  // the part digests of each artifact of the set, shared digests included in every artifact
+  readonly artifactParts: readonly ReadonlySet<string>[];
 
   // the digests that the receiver read to their end
   readonly read: ReadonlySet<string>;
@@ -27,7 +31,20 @@ export async function readSendProgress(
     return null;
   }
 
-  const closure = await readSetBlobs(db, OciIndexSchema.parse(JSON.parse(stored.index_json)));
+  const rows = await readSetArtifacts(db, OciIndexSchema.parse(JSON.parse(stored.index_json)));
+  const closure = await readServedBlobs(db, rows);
+
+  const artifactParts = await Promise.all(
+    rows.map(async (row) => {
+      const served = await readServedBlobs(db, [row]);
+
+      return new Set(
+        [...served.values()]
+          .filter((blob) => blob.origin.kind === 'part')
+          .map((blob) => blob.digest),
+      );
+    }),
+  );
 
   const reads = await db
     .selectFrom('move_send_reads')
@@ -35,5 +52,5 @@ export async function readSendProgress(
     .where('ticket_id', '=', ticket.id)
     .execute();
 
-  return { closure, read: new Set(reads.map((row) => row.digest)) };
+  return { closure, artifactParts, read: new Set(reads.map((row) => row.digest)) };
 }
