@@ -429,7 +429,8 @@ them. Check an asset or the image against them:
 
 ```sh
 sha256sum -c SHA256SUMS
-gh attestation verify impz-linux-x64 -R zgeoff/impz
+gh attestation verify impz-linux-x64 -R zgeoff/impz \
+  --signer-workflow zgeoff/tools/.github/workflows/release-assets.yml
 gh attestation verify oci://ghcr.io/zgeoff/imp-host:<version> -R zgeoff/impz
 ```
 
