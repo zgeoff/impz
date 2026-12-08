@@ -1165,7 +1165,7 @@ test('it leaves a set holder in place when impd starts', async () => {
   expect(holders).toStrictEqual(['pin:test', 'set:move/t1']);
 });
 
-test('it leaves no set holder when a publish fails before the index is written, and keeps the holder of an earlier publish under the same name', async () => {
+test('it keeps the set holder on every artifact of a publish that fails before the index is written, beside an earlier publish under the same holder', async () => {
   const ctx = await setupTest();
   const first = await ctx.source.createImage('imp-a', 'the first disk');
   const second = await ctx.source.createImage('imp-b', 'the second disk');
@@ -1205,14 +1205,15 @@ test('it leaves no set holder when a publish fails before the index is written, 
     hasIndex: (await ctx.memory.repository.readIndex('move/t2', ctx.signal)) !== undefined,
   }).toStrictEqual({
     first: ['pin:test', 'set:move/t1'],
-    second: ['pin:test'],
+    second: ['pin:test', 'set:move/t1'],
     hasIndex: false,
   });
 });
 
-test('it refuses a publish under a holder that another publish holds until that one ends, and leaves neither holder nor index when the first fails', async () => {
+test('it keeps one holder that two publishes share, whichever fails, until the caller drops it once from each artifact', async () => {
   const ctx = await setupTest();
-  const image = await ctx.source.createImage('imp-a', 'a disk');
+  const shared = await ctx.source.createImage('imp-a', 'the shared disk');
+  const other = await ctx.source.createImage('imp-b', 'the other disk');
 
   const atIndex = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
@@ -1235,43 +1236,60 @@ test('it refuses a publish under a holder that another publish holds until that 
   const first = pausing.sets.publishSet({
     name: 'move/t1',
     repository: 'registry',
-    artifactIds: [image.id],
+    artifactIds: [shared.id],
     holder: 'set:move/t1',
     annotations: {},
   });
 
   await atIndex.promise;
 
-  const second = ctx.source.sets.publishSet({
+  await ctx.source.sets.publishSet({
     name: 'move/t2',
     repository: 'registry',
-    artifactIds: [image.id],
+    artifactIds: [shared.id, other.id],
     holder: 'set:move/t1',
     annotations: {},
   });
-
-  expect(second).rejects.toMatchObject({ code: 'HOLD_REFUSED' });
-
-  await Promise.allSettled([second]);
-
-  const holdersWhileFirstRuns = await readArtifactHolders(ctx.source.db, image.id);
 
   resume.resolve();
 
   const [firstOutcome] = await Promise.allSettled([first]);
 
+  const holders = {
+    shared: await readArtifactHolders(ctx.source.db, shared.id),
+    other: await readArtifactHolders(ctx.source.db, other.id),
+  };
+
+  for (const artifact of [shared, other]) {
+    await ctx.source.artifacts.releaseArtifact(artifact.id, { holder: 'pin:test' });
+  }
+
+  await ctx.source.retention.reconcile(ctx.source.reconcilerContext);
+
+  const keptRows = await readArtifacts(ctx.source.db);
+
+  for (const artifact of [shared, other]) {
+    await ctx.source.artifacts.releaseArtifact(artifact.id, { holder: 'set:move/t1' });
+  }
+
+  await ctx.source.retention.reconcile(ctx.source.reconcilerContext);
+
+  const afterRows = await readArtifacts(ctx.source.db);
+
   expect({
-    holdersWhileFirstRuns: holdersWhileFirstRuns.filter((holder) => holder.startsWith('set:')),
     first: firstOutcome.status,
-    holders: await readArtifactHolders(ctx.source.db, image.id),
     hasFirstIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
     hasSecondIndex: (await ctx.memory.repository.readIndex('move/t2', ctx.signal)) !== undefined,
+    holders,
+    kept: keptRows.map((artifact) => artifact.id).toSorted(),
+    after: afterRows.map((artifact) => artifact.id),
   }).toStrictEqual({
-    holdersWhileFirstRuns: ['set:move/t1'],
     first: 'rejected',
-    holders: ['pin:test'],
     hasFirstIndex: false,
-    hasSecondIndex: false,
+    hasSecondIndex: true,
+    holders: { shared: ['pin:test', 'set:move/t1'], other: ['pin:test', 'set:move/t1'] },
+    kept: [shared.id, other.id].toSorted(),
+    after: [],
   });
 });
 
@@ -1306,7 +1324,7 @@ test('it keeps the set holder of a publish whose registry stored the index and t
   }).toStrictEqual({ holders: ['pin:test', 'set:move/t1'], hasIndex: true });
 });
 
-test('it leaves a publish whose registry stored the index and then failed the read-back too unsettled, and settles it with the set holder once the registry answers', async () => {
+test('it ends a publish whose registry stored the index and then failed the read-back too as failed, with the index and the set holder', async () => {
   const ctx = await setupTest();
   const image = await ctx.source.createImage('imp-a', 'a disk');
 
@@ -1333,24 +1351,16 @@ test('it leaves a publish whose registry stored the index and then failed the re
   });
 
   const [outcome] = await Promise.allSettled([publishing]);
-  const [unsettled] = await readOperationsOfKind(ctx.source.db, ARTIFACT_PUBLISH_KIND);
-
-  invariant(unsettled, 'the publish was queued');
-
-  await ctx.source.createHost({ repositories: ctx.repositories }).runner.recover();
-
-  const settled = await readOperation(ctx.source.db, unsettled.id);
+  const operations = await readOperationsOfKind(ctx.source.db, ARTIFACT_PUBLISH_KIND);
 
   expect({
     outcome: outcome.status,
-    stateWhileUnknown: unsettled.state,
-    state: settled?.state,
+    states: operations.map((operation) => operation.state),
     holders: await readArtifactHolders(ctx.source.db, image.id),
     hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
   }).toStrictEqual({
     outcome: 'rejected',
-    stateWhileUnknown: 'running',
-    state: 'failed',
+    states: ['failed'],
     holders: ['pin:test', 'set:move/t1'],
     hasIndex: true,
   });
@@ -1430,9 +1440,8 @@ test.each([
   ['seal', 'succeeded'],
   ['upload', 'running'],
   ['upload', 'succeeded'],
-  ['index', 'running'],
 ] as const)(
-  'it ends a publish that a restart cut when its %s step was %s and whose registry then refuses the index with no set holder and no index',
+  'it ends a publish that a restart cut when its %s step was %s and whose registry then refuses the index as failed with no index and the set holder, until the caller drops it',
   async (step, state) => {
     const ctx = await setupTest();
     const image = await ctx.source.createImage('imp-a', 'a disk');
@@ -1464,12 +1473,25 @@ test.each([
     await refusing.runner.recover();
 
     const operations = await readOperationsOfKind(ctx.source.db, ARTIFACT_PUBLISH_KIND);
+    const holders = await readArtifactHolders(ctx.source.db, image.id);
+
+    await ctx.source.artifacts.releaseArtifact(image.id, { holder: 'pin:test' });
+    await ctx.source.artifacts.releaseArtifact(image.id, { holder: 'set:move/t1' });
+    await ctx.source.retention.reconcile(ctx.source.reconcilerContext);
 
     expect({
       states: operations.map((operation) => operation.state),
       hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
-      holders: await readArtifactHolders(ctx.source.db, image.id),
-    }).toStrictEqual({ states: ['failed'], hasIndex: false, holders: ['pin:test'] });
+      holders,
+      rowsAfterDrop: await readArtifacts(ctx.source.db),
+      keysAfterDrop: ctx.source.readStoredKeys(),
+    }).toStrictEqual({
+      states: ['failed'],
+      hasIndex: false,
+      holders: ['pin:test', 'set:move/t1'],
+      rowsAfterDrop: [],
+      keysAfterDrop: [],
+    });
   },
 );
 
@@ -1544,7 +1566,7 @@ test('it holds the set holder from the end of the hold step, before any blob lea
   });
 });
 
-test('it ends a publish with no set holder when the restarted host has no repository before the index was tried', async () => {
+test('it ends a publish as failed with the set holder when the restarted host has no repository before the index was tried', async () => {
   const ctx = await setupTest();
   const image = await ctx.source.createImage('imp-a', 'a disk');
 
@@ -1569,40 +1591,50 @@ test('it ends a publish with no set holder when the restarted host has no reposi
   expect({
     states: operations.map((operation) => operation.state),
     holders: await readArtifactHolders(ctx.source.db, image.id),
-  }).toStrictEqual({ states: ['failed'], holders: ['pin:test'] });
+  }).toStrictEqual({ states: ['failed'], holders: ['pin:test', 'set:move/t1'] });
 });
 
-test('it refuses a publish whose holder holds a NUL with no blob, no index and no holder row', async () => {
+test.each([
+  ['a NUL', 'set:move\0t1'],
+  ['a newline', 'set:move\nt1'],
+  ['a C1 control', 'set:move\u0085t1'],
+] as const)(
+  'it refuses a publish whose holder holds %s with no blob, no index and no holder row',
+  async (_name, holder) => {
+    const ctx = await setupTest();
+    const image = await ctx.source.createImage('imp-a', 'a disk');
+
+    const publishing = ctx.source.sets.publishSet({
+      name: 'move/t1',
+      repository: 'registry',
+      artifactIds: [image.id],
+      holder,
+      annotations: {},
+    });
+
+    const [outcome] = await Promise.allSettled([publishing]);
+
+    expect({
+      outcome: outcome.status,
+      holders: await readArtifactHolders(ctx.source.db, image.id),
+      blobs: ctx.memory.readBlobDigests(),
+      hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
+    }).toStrictEqual({ outcome: 'rejected', holders: ['pin:test'], blobs: [], hasIndex: false });
+  },
+);
+
+test('it ends a publish whose index put and read-back both fail as failed, with the set holder and no index', async () => {
   const ctx = await setupTest();
-  const image = await ctx.source.createImage('imp-a', 'a disk');
-
-  const publishing = ctx.source.sets.publishSet({
-    name: 'move/t1',
-    repository: 'registry',
-    artifactIds: [image.id],
-    holder: 'set:move\0t1',
-    annotations: {},
-  });
-
-  const [outcome] = await Promise.allSettled([publishing]);
-
-  expect({
-    outcome: outcome.status,
-    holders: await readArtifactHolders(ctx.source.db, image.id),
-    blobs: ctx.memory.readBlobDigests(),
-    hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
-  }).toStrictEqual({ outcome: 'rejected', holders: ['pin:test'], blobs: [], hasIndex: false });
-});
-
-test('it leaves a publish whose index put and read-back fail unsettled, and settles it with no holder and no index once the registry answers', async () => {
-  const ctx = await setupTest();
-
-  const registry = createStubRegistry();
-
   const image = await ctx.source.createImage('imp-a', 'a disk');
 
   const unreachable = ctx.source.createHost({
-    repositories: { registry: registry.createFailingRepository(['index-put', 'index-get']) },
+    repositories: {
+      registry: {
+        ...ctx.memory.repository,
+        putIndex: () => Promise.reject(new Error('the registry is unreachable')),
+        readIndex: () => Promise.reject(new Error('the registry is unreachable')),
+      },
+    },
   });
 
   const publishing = unreachable.sets.publishSet({
@@ -1614,31 +1646,17 @@ test('it leaves a publish whose index put and read-back fail unsettled, and sett
   });
 
   const [outcome] = await Promise.allSettled([publishing]);
-  const [unsettled] = await readOperationsOfKind(ctx.source.db, ARTIFACT_PUBLISH_KIND);
-
-  invariant(unsettled, 'the publish was queued');
-
-  const holdersWhileUnknown = await readArtifactHolders(ctx.source.db, image.id);
-
-  const answering = registry.createRepository();
-
-  await ctx.source.createHost({ repositories: { registry: answering } }).runner.recover();
-
-  const settled = await readOperation(ctx.source.db, unsettled.id);
+  const operations = await readOperationsOfKind(ctx.source.db, ARTIFACT_PUBLISH_KIND);
 
   expect({
     outcome: outcome.status,
-    stateWhileUnknown: unsettled.state,
-    holdersWhileUnknown,
-    state: settled?.state,
+    states: operations.map((operation) => operation.state),
     holders: await readArtifactHolders(ctx.source.db, image.id),
-    hasIndex: (await answering.readIndex('move/t1', ctx.signal)) !== undefined,
+    hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
   }).toStrictEqual({
     outcome: 'rejected',
-    stateWhileUnknown: 'running',
-    holdersWhileUnknown: [`operation:${unsettled.id}`, 'pin:test', 'set:move/t1'],
-    state: 'failed',
-    holders: ['pin:test'],
+    states: ['failed'],
+    holders: ['pin:test', 'set:move/t1'],
     hasIndex: false,
   });
 });

@@ -12,8 +12,6 @@ interface Stall {
   readonly mediaType?: string;
 }
 
-type StubCommand = 'blob-has' | 'blob-put' | 'blob-get' | 'index-put' | 'index-get';
-
 // A stand-in for oci-fetch that keeps each blob and index in a folder, and exits 3 for one it lacks.
 // A repository built with a stall answers every command but the stalled one as usual. The stalled
 // one writes its process ID, sends `part` first when it is a blob-get, and then sleeps.
@@ -22,9 +20,6 @@ store="$STUB_STORE"
 echo "$@" >> "$store/calls.log"
 command="$1"
 shift 2
-case " $STUB_FAIL_COMMANDS " in
-  *" $command "*) echo "the registry is unreachable" >&2; exit 1 ;;
-esac
 if [ "$command" = "$STUB_STALL_COMMAND" ]; then
   case "$2" in
     "$STUB_STALL_MEDIA"*)
@@ -56,29 +51,17 @@ export function createStubRegistry() {
   writeFileSync(bin, STUB);
   chmodSync(bin, 0o755);
 
-  const createStubRepository = (
-    stall: Readonly<Stall> | undefined,
-    failing: readonly StubCommand[],
-  ) =>
-    createRegistryRepository({
-      repository: 'registry.example/impz/artifacts',
-      bin,
-      env: {
-        STUB_STORE: directory,
-        STUB_STALL_COMMAND: stall?.command ?? 'none',
-        STUB_STALL_MEDIA: stall?.mediaType ?? '',
-        STUB_FAIL_COMMANDS: failing.join(' '),
-      },
-    });
-
   return {
     createRepository: (stall?: Readonly<Stall>): ArtifactRepository =>
-      createStubRepository(stall, []),
-
-    // a repository over the same store whose listed commands exit 1 before they touch the store,
-    // as an unreachable registry would, and whose others answer
-    createFailingRepository: (failing: readonly StubCommand[]): ArtifactRepository =>
-      createStubRepository(undefined, failing),
+      createRegistryRepository({
+        repository: 'registry.example/impz/artifacts',
+        bin,
+        env: {
+          STUB_STORE: directory,
+          STUB_STALL_COMMAND: stall?.command ?? 'none',
+          STUB_STALL_MEDIA: stall?.mediaType ?? '',
+        },
+      }),
 
     // the process ID of the command that stalled
     readPid: (): number => Number(readFileSync(join(directory, 'pid'), 'utf8')),

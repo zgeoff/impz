@@ -36,33 +36,6 @@ test('#createStubRegistry stalls only the blob-get of the media type it names', 
   });
 });
 
-test('#createStubRegistry fails only the commands it names, and stores nothing for a failed put', async () => {
-  const ctx = setupTest();
-  const failing = ctx.registry.createFailingRepository(['index-put', 'index-get']);
-  const working = ctx.registry.createRepository();
-
-  const putting = failing.putIndex(
-    'set-1',
-    {
-      schemaVersion: 2,
-      mediaType: 'application/vnd.oci.image.index.v1+json',
-      manifests: [],
-      annotations: {},
-    },
-    ctx.signal,
-  );
-
-  const [put] = await Promise.allSettled([putting]);
-  const [read] = await Promise.allSettled([failing.readIndex('set-1', ctx.signal)]);
-
-  expect({
-    put: put.status,
-    read: read.status,
-    hasBlob: await failing.hasBlob(ctx.blob, ctx.signal),
-    stored: await working.readIndex('set-1', ctx.signal),
-  }).toStrictEqual({ put: 'rejected', read: 'rejected', hasBlob: false, stored: undefined });
-});
-
 test('#createStubRegistry leaves a stalled blob-get running until its signal aborts', async () => {
   const ctx = setupTest();
 

@@ -57,8 +57,8 @@ interface PublishRequest {
   readonly artifactIds: readonly string[];
 
   // Held on every artifact that the set names, parents included, from before the first upload until
-  // the caller drops it with `ArtifactService`: a set stays while its receiver fetches it. A publish
-  // that ends without its index drops the rows of it that it wrote.
+  // the caller drops it with `ArtifactService`: a set stays while its receiver fetches it. The
+  // publish never drops it, even when it fails, so the caller drops it at the end of the set's life.
   readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
 }
