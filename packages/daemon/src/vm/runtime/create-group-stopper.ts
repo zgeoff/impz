@@ -93,7 +93,16 @@ export function createGroupStopper(
     const by = params.leaseId === null ? { slot: params.slot } : { leaseId: params.leaseId };
 
     const stopAndRethrow = async (error: unknown): Promise<never> => {
-      await stopGroup(buildFirecrackerHandle(params.vmId), ctx.operationId);
+      // a stop that fails too keeps the failure that made it necessary, beside its own
+      try {
+        await stopGroup(buildFirecrackerHandle(params.vmId), ctx.operationId);
+      } catch (stopError) {
+        throw new AggregateError(
+          [error, stopError],
+          `${getErrorMessage(error)}; the VM did not stop: ${getErrorMessage(stopError)}`,
+          { cause: stopError },
+        );
+      }
 
       // the VM is stopped, so the open operation holds no survivor, and its caller reads this
       const failure = error instanceof Error ? error : new Error(String(error));

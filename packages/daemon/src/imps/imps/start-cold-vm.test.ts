@@ -1527,6 +1527,45 @@ test('it fails the start with the close error and lets the template go when the 
   });
 });
 
+test('it keeps the close error of the lease when the first stop of the VM fails and the retry succeeds', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+  await ctx.prepareShape();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+
+  const hold = ctx.fake.holdCall('waitForGuest', 'before');
+  const starting = ctx.client.imps.start({ name: 'second' });
+
+  await hold.reached;
+
+  const aliveBefore = ctx.fake.alive.size;
+
+  failure.arm();
+
+  ctx.closedRulesetFailure.isArmed = true;
+
+  ctx.fake.queue('stop', 'fail');
+  hold.release();
+
+  const outcome = await waitForOutcome(starting, 5000);
+  const imp = await readImpByName(ctx.db, 'second');
+
+  expect({
+    outcome,
+    imp: imp?.state,
+    error: imp?.error,
+    aliveAfter: ctx.fake.alive.size - aliveBefore,
+  }).toStrictEqual({
+    outcome: 'failed',
+    imp: 'error',
+    error: expect.stringMatching(/did not close: cannot load the closed ruleset/u),
+    aliveAfter: -1,
+  });
+});
+
 test('it loads the closed ruleset at the next start of an imp whose failed template restore could not close its lease', async () => {
   const failure = buildTransactionFailure();
 
