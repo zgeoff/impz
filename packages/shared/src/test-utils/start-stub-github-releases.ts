@@ -5,6 +5,9 @@ interface StubGithubReleasesOptions {
   // redirects to the releases page
   readonly latest: string | null;
   readonly assets: Readonly<Record<string, string>>;
+
+  // a mirror redirects /latest to <mirror>/tag/<tag>, with no /releases in it
+  readonly mirrorRedirect?: boolean;
 }
 
 export interface StubGithubReleases {
@@ -24,7 +27,10 @@ export function startStubGithubReleases(options: StubGithubReleasesOptions): Stu
     requests.push(path);
 
     if (path === '/latest') {
-      const location = options.latest === null ? '/releases' : `/releases/tag/${options.latest}`;
+      const location =
+        options.latest === null
+          ? '/releases'
+          : `${options.mirrorRedirect === true ? '' : '/releases'}/tag/${options.latest}`;
 
       return Response.redirect(location, 302);
     }

@@ -10,6 +10,14 @@ test('it redirects /latest to the latest tag page', async () => {
   expect(response.headers.get('location')).toBe('/releases/tag/v1.2.3');
 });
 
+test('it redirects /latest to a /tag/ page when it stands for a mirror', async () => {
+  const releases = startStubGithubReleases({ latest: 'v1.2.3', mirrorRedirect: true, assets: {} });
+
+  const response = await fetch(`${releases.url}/latest`, { redirect: 'manual' });
+
+  expect(response.headers.get('location')).toBe('/tag/v1.2.3');
+});
+
 test('it redirects /latest to the releases page when there is no release', async () => {
   const releases = startStubGithubReleases({ latest: null, assets: {} });
 
