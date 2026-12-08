@@ -362,9 +362,10 @@ host/oci-fetch/                              OCI layout and registry reads and w
   settles it. Until then, `registry` ships behind a setting. `peer` has no upload: the bench
   `packages/daemon/bench/measure-peer-fetch.ts` moved 2 GiB of random bytes between two test impds
   over the sender's API server in 3.4 s, 3.9 s and 2.7 s. The sender's peak resident memory was 189
-  MiB in each run, and the receiver's 316 to 420 MiB. A 16 GiB fetch took 50 s with the receiver at
-  541 MiB, so the receiver holds no part in memory. [Moves](./moves.md) keep the move stream until a
-  move publishes to `peer`.
+  MiB in each run, and the receiver's 316 to 420 MiB. A 16 GiB fetch took 25 to 50 s with the
+  receiver at 541 MiB. With the garbage collector forced every 3 s, the receiver held 144 to 175 MiB
+  through the whole 16 GiB, so the fetch holds no part in memory. [Moves](./moves.md) keep the move
+  stream until a move publishes to `peer`.
 - **How do backups leave restic?** A registry could hold backups as chunked, encrypted OCI layers.
   That needs its own design. Until then, backups stay on restic.
 - **Does e2fsprogs build with libarchive on macOS?** A build on the Mac CI runner settles it. Until
