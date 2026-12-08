@@ -1,6 +1,14 @@
 import * as z from 'zod';
 
-const ArtifactKindSchema = z.enum(['image', 'template', 'checkpoint', 'sleep', 'boot-template']);
+const ArtifactKindSchema = z.enum([
+  'image',
+  'template',
+  'checkpoint',
+  'sleep',
+  'boot-template',
+  'move-disk',
+]);
+
 const ImpDiskSourceSchema = z.object({ kind: z.literal('imp-disk'), impId: z.string() });
 
 const TarSourceSchema = z.object({

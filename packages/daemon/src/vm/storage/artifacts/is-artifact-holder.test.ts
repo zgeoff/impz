@@ -6,6 +6,8 @@ test.each([
   { holder: 'artifact:img-1', expected: true },
   { holder: 'pin:keep', expected: true },
   { holder: 'operation:op-1', expected: true },
+  { holder: 'set:move/t1', expected: true },
+  { holder: 'set:', expected: false },
   { holder: 'pin:', expected: false },
   { holder: 'imp', expected: false },
   { holder: 'owner:imp-a', expected: false },

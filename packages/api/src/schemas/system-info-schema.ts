@@ -163,7 +163,7 @@ const BadPartSchema = z.object({
 
 const BadArtifactSchema = z.object({
   id: z.string(),
-  kind: z.enum(['image', 'template', 'checkpoint', 'sleep', 'boot-template']),
+  kind: z.enum(['image', 'template', 'checkpoint', 'sleep', 'boot-template', 'move-disk']),
 
   // an image's or template's name tag, a checkpoint's label in its imp's scope, else null
   name: z.string().nullable(),

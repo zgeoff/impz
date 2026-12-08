@@ -6,4 +6,5 @@ export const ArtifactKindSchema = z.enum([
   'checkpoint',
   'sleep',
   'boot-template',
+  'move-disk',
 ]);

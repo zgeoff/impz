@@ -729,7 +729,8 @@
                         "template",
                         "checkpoint",
                         "sleep",
-                        "boot-template"
+                        "boot-template",
+                        "move-disk"
                       ]
                     },
                     "name": {

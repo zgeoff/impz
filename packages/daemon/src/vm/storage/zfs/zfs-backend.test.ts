@@ -1141,6 +1141,54 @@ test.skipIf(readZfsTestPool() === null)(
   },
 );
 
+test.skipIf(readZfsTestPool() === null)(
+  'it captures and seals the disk of a stopped imp as a move-disk on a real pool',
+  async () => {
+    const ctx = setupTest();
+
+    const pool = await ctx.createPoolBackend();
+
+    await pool.backend.start({
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+      templateKeys: new Set(),
+    });
+
+    const artifacts = await createTestArtifacts({ buildStorage: () => pool.backend });
+
+    await artifacts.seed.impDisk('imp-a', 'disk of a stopped imp');
+
+    const created = await artifacts.artifacts.createArtifact({
+      kind: 'move-disk',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      holder: 'set:move/t1',
+    });
+
+    const disk = artifacts.requireCreated(created);
+
+    await artifacts.sealer.reconciler.reconcile(artifacts.reconcilerContext);
+
+    const [sealed] = await readArtifacts(artifacts.db);
+    const path = await pool.backend.openPart(disk.id, 'disk');
+
+    expect({
+      kind: sealed?.kind,
+      parts: sealed?.parts,
+      hasDigest: sealed?.digest?.startsWith('sha256:'),
+      content: readFileSync(path, 'utf8'),
+    }).toStrictEqual({
+      kind: 'move-disk',
+      parts: ['disk'],
+      hasDigest: true,
+      content: 'disk of a stopped imp',
+    });
+  },
+);
+
 test('#createImpDisk makes an imp disk a mounted clone of the image', async () => {
   const ctx = setupTest();
 
