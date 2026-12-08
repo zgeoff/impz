@@ -1,6 +1,6 @@
 import invariant from 'tiny-invariant';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
-import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
+import { buildArtifactDocuments } from '../../vm/storage/artifacts/build-artifact-documents';
 import { parsePartDigests } from '../../vm/storage/artifacts/parse-part-digests';
 import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
 import type { PartName } from '../../vm/storage/artifacts/types';
@@ -18,8 +18,8 @@ export interface ServedBlob {
 }
 
 // The blobs that an artifact serves: its manifest, its config and each part, named by the digests
-// that the row stores. Hashes nothing. Null for an artifact that is not sealed, has no stored part
-// digests, or whose stored digests no longer build its manifest's digest.
+// that the row stores. Hashes nothing. Null for an artifact that is not sealed or has no stored part
+// digests.
 export function buildServedBlobs(
   row: Readonly<ArtifactRow>,
   parentDigest: string | null,
@@ -36,37 +36,36 @@ export function buildServedBlobs(
   }
 
   const parts = artifact.parts.map((part) => {
-    const each = stored[part];
+    const each = stored.parts[part];
 
     invariant(each !== undefined, `the part digests lack part ${part}`);
 
     return { part, digest: each.digest, sizeBytes: each.sizeBytes };
   });
 
-  const built = buildArtifactManifest({
-    kind: artifact.kind,
-    parts: parts.map((entry) => ({
-      part: entry.part,
-      sizeBytes: entry.sizeBytes,
-      sha256: entry.digest.slice('sha256:'.length),
-    })),
-    parentDigest,
-    meta: artifact.meta,
-  });
-
-  if (built.digest !== row.digest) {
-    return null;
-  }
+  const built = buildArtifactDocuments(
+    {
+      kind: artifact.kind,
+      parts: parts.map((entry) => ({
+        part: entry.part,
+        sizeBytes: entry.sizeBytes,
+        sha256: entry.digest.slice('sha256:'.length),
+      })),
+      parentDigest,
+      meta: artifact.meta,
+    },
+    () => stored.configDigest,
+  );
 
   const documents: ServedBlob[] = [
     {
-      digest: built.digest,
+      digest: row.digest,
       mediaType: 'application/vnd.oci.image.manifest.v1+json',
       sizeBytes: Buffer.byteLength(built.manifest),
       origin: { kind: 'text', text: built.manifest },
     },
     {
-      digest: built.configDigest,
+      digest: stored.configDigest,
       mediaType: 'application/vnd.impz.artifact.config.v1+json',
       sizeBytes: Buffer.byteLength(built.config),
       origin: { kind: 'text', text: built.config },

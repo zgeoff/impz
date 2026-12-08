@@ -64,7 +64,7 @@ test('it writes the manifest digest of an artifact and clears its seal error', a
   });
 });
 
-test('it stores the digest and size of each part with the manifest digest', async () => {
+test('it stores the digest and size of each part, and the config digest, with the manifest digest', async () => {
   const ctx = await setupTest();
   const created = await ctx.create('image', 'a');
 
@@ -77,7 +77,7 @@ test('it stores the digest and size of each part with the manifest digest', asyn
     .executeTakeFirst();
 
   expect(row?.part_digests).toBe(
-    '{"disk":{"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","sizeBytes":3}}',
+    '{"configDigest":"sha256:c2dd60575bc96d36fd62a49f50a43319dd23d65d0115d46f7db4153cffa7a641","parts":{"disk":{"digest":"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad","sizeBytes":3}}}',
   );
 });
 

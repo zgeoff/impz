@@ -177,3 +177,16 @@ export interface ArtifactService {
   // seal has failed 3 times, and when the signal aborts.
   readonly waitForSeals: (ids: readonly string[], signal: AbortSignal) => Promise<Artifact[]>;
 }
+
+interface ArtifactManifestPart {
+  readonly part: PartName;
+  readonly sizeBytes: number;
+  readonly sha256: string;
+}
+
+export interface ArtifactManifestInput {
+  readonly kind: ArtifactKind;
+  readonly parts: readonly ArtifactManifestPart[];
+  readonly parentDigest: string | null;
+  readonly meta: JsonValue | null;
+}

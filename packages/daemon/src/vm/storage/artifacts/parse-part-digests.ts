@@ -1,16 +1,22 @@
 import * as z from 'zod';
 import type { PartName } from './types';
 
-const PartDigestsSchema = z.partialRecord(
-  z.enum(['disk', 'config', 'vmstate', 'mem']),
-  z.object({ digest: z.string(), sizeBytes: z.int().nonnegative() }),
-);
+const PartDigestSchema = z.object({ digest: z.string(), sizeBytes: z.int().nonnegative() });
+const PartNamesSchema = z.enum(['disk', 'config', 'vmstate', 'mem']);
 
-export type PartDigests = Readonly<
-  Partial<Record<PartName, { readonly digest: string; readonly sizeBytes: number }>>
->;
+const PartDigestsSchema = z.object({
+  configDigest: z.string(),
+  parts: z.partialRecord(PartNamesSchema, PartDigestSchema),
+});
 
-// The parts' digests that a row stores, or null for a row that stores none or lacks a part.
+export type PartDigests = Readonly<{
+  configDigest: string;
+  parts: Readonly<
+    Partial<Record<PartName, { readonly digest: string; readonly sizeBytes: number }>>
+  >;
+}>;
+
+// The digests that a row stores, or null for a row that stores none or lacks a part.
 export function parsePartDigests(
   text: string | null,
   parts: readonly PartName[],
@@ -21,5 +27,5 @@ export function parsePartDigests(
 
   const parsed = PartDigestsSchema.parse(JSON.parse(text));
 
-  return parts.every((part) => parsed[part] !== undefined) ? parsed : null;
+  return parts.every((part) => parsed.parts[part] !== undefined) ? parsed : null;
 }

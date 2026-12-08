@@ -28,8 +28,9 @@ Four tables in impd's database hold the artifacts and the sets.
   its storage key, its state, its parts and its size. `state` is `ready` or `removing`. `digest` is
   empty until the seal writes it, except on a row that a [fetch](#fetching) wrote. The storage key
   is unique. Four more columns belong to the [seal](#sealing): `seal_error`, `seal_failures`,
-  `seal_retry_at` and `seal_deferred`. `part_digests` holds the sha256 and size of each part as
-  JSON, written by the seal, a publish or a fetch, and is empty on a row sealed by an earlier impd.
+  `seal_retry_at` and `seal_deferred`. `part_digests` holds the sha256 and size of each part, and
+  the digest of the config document, as JSON, written by the seal, a publish or a fetch, and is
+  empty on a row sealed by an earlier impd.
 - `artifact_tags` maps a scope and a name to one artifact. The scope is `images`, `boot`, or
   `imp:<id>` for the labels of one imp, so a scope and a name name one artifact at a time.
 - `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
@@ -376,21 +377,24 @@ no signature, or a body that stalls past the idle limit, whatever its status, fa
 no row and no staged folder.
 
 The sender serves only blobs in the closure of the index: the manifests it names, their configs and
-their parts. It rebuilds each manifest and config from the row and its `part_digests`, and serves
-nothing for a row with missing digests or a rebuilt manifest whose digest differs from the row's.
-Dropping the holder of one artifact leaves the index. The artifact's blobs then get a signed `404`
-once nothing else keeps the artifact: a tag or another hold keeps it ready, and the sender still
-serves it.
+their parts. It rebuilds the text of each manifest and config from the row and its `part_digests`,
+and names them by the digests the row stores, so a read hashes nothing. It serves nothing for a row
+with missing digests. Dropping the holder of one artifact leaves the index, and the artifact's blobs
+stay readable until retention marks the artifact `removing`. Retention does that only when no tag
+and no hold is left, so a tag or another hold keeps the sender serving it.
 
 A publish under a name that already has an index replaces the index and drops the old holder's hold
 on the artifacts that the old index named. `releaseSet` drops the holder's hold on the artifacts of
 the index it removes, and no other hold of that holder, so a holder such as `pin:keep` keeps its
-hold on an artifact that no set names.
+hold on an artifact that no set names. Another set that has the same holder and names the same
+artifact keeps that hold, in a release and in a republish alike.
 
 `packages/daemon/bench/measure-peer-fetch.ts` starts a sender and a receiver, each in a process of
 its own, fetches a move-disk of random bytes between them over HTTP, and prints the time, the bytes
 per second and the peak resident memory of each process. Run it with `--data-dir` set to a folder on
-a real disk, which the script refuses on a tmpfs, and `--bytes` set to the size.
+a real disk, which the script refuses on a tmpfs, and `--bytes` set to the size. The script works in
+a new folder under `--data-dir` and removes only that folder. Each process runs the artifact stack
+and the signed routes, with no impd around them, because impd publishes to no peer yet.
 
 ### The registry repository
 

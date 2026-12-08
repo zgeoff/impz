@@ -125,7 +125,7 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
         .updateTable('artifacts')
         .set({
           digest: built.digest,
-          part_digests: buildPartDigests(artifact.parts, hashes),
+          part_digests: buildPartDigests(artifact.parts, hashes, built.configDigest),
           seal_error: null,
           seal_failures: 0,
           seal_retry_at: null,

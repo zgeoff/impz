@@ -174,7 +174,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
       withImpTransaction(deps.db, async (trx) => {
         const index = await trx
           .selectFrom('set_indexes')
-          .select(['index_json', 'holder'])
+          .select(['name', 'index_json', 'holder'])
           .where('name', '=', name)
           .executeTakeFirst();
 

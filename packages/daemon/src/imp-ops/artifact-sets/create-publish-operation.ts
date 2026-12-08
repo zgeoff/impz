@@ -148,7 +148,7 @@ export function createPublishOperation(
     // a read of this artifact by a peer finds its parts by these, and never hashes a file
     await deps.db
       .updateTable('artifacts')
-      .set({ part_digests: buildPartDigests(artifact.parts, hashes) })
+      .set({ part_digests: buildPartDigests(artifact.parts, hashes, built.configDigest) })
       .where('id', '=', artifact.id)
       .where('state', '=', 'ready')
       .execute();

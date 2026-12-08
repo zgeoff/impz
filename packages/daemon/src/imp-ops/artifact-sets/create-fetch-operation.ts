@@ -77,6 +77,7 @@ type StagedStep = FetchPlan['artifacts'][number];
 
 interface StagedItem {
   readonly id: string;
+  readonly configDigest: string;
   readonly config: {
     readonly kind: ArtifactKind;
     readonly parts: readonly ('disk' | 'config' | 'vmstate' | 'mem')[];
@@ -205,6 +206,7 @@ export function createFetchOperation(
       described.push({
         id,
         digest: entry.digest,
+        configDigest: manifest.config.digest,
         config,
         layers: manifest.layers,
         tags: TagsAnnotationSchema.parse(JSON.parse(tagsText)),
@@ -323,6 +325,7 @@ export function createFetchOperation(
           sizeBytes: layer.size,
           sha256: layer.digest.slice('sha256:'.length),
         })),
+        item.configDigest,
       ),
       tags: item.tags,
       isNew: !existing.has(item.id),

@@ -1,7 +1,7 @@
 // Times one fetch of a set of random bytes between two processes over HTTP, and prints the time and
 // the peak memory of each as JSON. Run it as `bun packages/daemon/bench/measure-peer-fetch.ts
 // --data-dir <folder on a real disk> --bytes <n>`; each process runs under `bun test` for the utils.
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -88,7 +88,9 @@ async function main(): Promise<void> {
     throw new Error(`--data-dir is on ${filesystem}, which holds the bytes in RAM`);
   }
 
-  const env = { PEER_BENCH_DATA_DIR: dataDir, PEER_BENCH_BYTES: String(sizeBytes) };
+  // a folder of this run's own, so the cleanup removes nothing that --data-dir held before
+  const runDir = mkdtempSync(join(dataDir, 'peer-bench-'));
+  const env = { PEER_BENCH_DATA_DIR: runDir, PEER_BENCH_BYTES: String(sizeBytes) };
   const sender = startChild('serve-peer-set.ts', env);
   const senderLines = readLines(sender.stdout);
 
@@ -131,8 +133,7 @@ async function main(): Promise<void> {
   } finally {
     sender.kill();
 
-    rmSync(join(dataDir, 'sender'), { recursive: true, force: true });
-    rmSync(join(dataDir, 'receiver'), { recursive: true, force: true });
+    rmSync(runDir, { recursive: true, force: true });
   }
 }
 

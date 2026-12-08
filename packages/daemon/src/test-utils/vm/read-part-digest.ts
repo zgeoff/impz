@@ -16,7 +16,7 @@ export async function readPartDigest(
     .executeTakeFirst();
 
   const stored = parsePartDigests(row?.part_digests ?? null, [part]);
-  const digest = stored?.[part]?.digest;
+  const digest = stored?.parts[part]?.digest;
 
   invariant(digest !== undefined, `artifact ${artifactId} stores no digest for part ${part}`);
 

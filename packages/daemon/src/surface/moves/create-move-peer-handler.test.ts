@@ -1114,6 +1114,24 @@ test('it answers a blob read with a signed 404 after retention removed the artif
   });
 });
 
+test('it serves a blob after the set holder is dropped and retention ran, while another hold keeps the artifact', async () => {
+  const peer = await createSetPeer();
+  const published = await peer.publishSleep();
+
+  await peer.source.artifacts.holdArtifact(published.sleep.id, { holder: 'imp:imp-a' });
+  await peer.source.artifacts.releaseArtifact(published.sleep.id, { holder: 'set:move/t1' });
+  await peer.source.retention.reconcile(peer.source.reconcilerContext);
+
+  const request = peer.buildRequest(`/move/set/blob/${published.memHex}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({ status: answer.status, body: await answer.text() }).toStrictEqual({
+    status: 200,
+    body: 'the memory',
+  });
+});
+
 test('it answers a PUT to a set route with the not found of a route that does not exist', async () => {
   const peer = await createSetPeer();
 

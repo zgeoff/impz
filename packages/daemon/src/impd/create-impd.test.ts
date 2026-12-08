@@ -23,15 +23,25 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
-import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from '../imp-ops/artifact-sets/constants';
+import {
+  ARTIFACT_FETCH_KIND,
+  ARTIFACT_PUBLISH_KIND,
+  INDEX_MEDIA_TYPE,
+} from '../imp-ops/artifact-sets/constants';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
+import { signPeerAnswer } from '../imp-ops/moves/sign-peer-answer';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
+import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-command';
+import {
+  buildTrustedRecord,
+  createStubPeerHost,
+} from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
@@ -1208,7 +1218,9 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
   });
 });
 
-test('it reads a peer in the startup recovery of a fetch that a restart cut', async () => {
+test('it finishes the startup recovery of a fetch that a restart cut by reading a signed set from the peer', async () => {
+  const sender = await createStubPeerHost([]);
+
   const requests: string[] = [];
 
   const ctx = await setupTest({
@@ -1217,11 +1229,24 @@ test('it reads a peer in the startup recovery of a fetch that a restart cut', as
         fetch: (request) => {
           requests.push(new URL(request.url).pathname);
 
-          return Promise.resolve(new Response('', { status: 404 }));
+          return signPeerAnswer(
+            sender.signer,
+            { method: request.method, targetUri: request.url, headers: request.headers },
+            Response.json({
+              schemaVersion: 2,
+              mediaType: INDEX_MEDIA_TYPE,
+              manifests: [],
+              annotations: {},
+            }),
+          );
         },
       },
     },
   });
+
+  await writeTrustedIssuer(ctx.db, buildTrustedRecord(sender, 'sender'), () => ({
+    action: 'insert',
+  }));
 
   // only the shape of the operation is read, to queue it; impd's own runner runs it
   const [, fetch] = createArtifactSets({
@@ -1250,7 +1275,7 @@ test('it reads a peer in the startup recovery of a fetch that a restart cut', as
         repository: {
           kind: 'peer',
           url: 'http://100.64.0.2:7070',
-          issuer: 'peer-a',
+          issuer: sender.issuer,
           ticket: 't1.s',
         },
         holder: 'pin:test',
@@ -1268,9 +1293,9 @@ test('it reads a peer in the startup recovery of a fetch that a restart cut', as
 
   const [operation] = await readOperationsOfKind(ctx.db, ARTIFACT_FETCH_KIND);
 
-  expect({ requests: requests.length, error: operation?.error?.message }).toStrictEqual({
-    requests: 1,
-    error: expect.not.stringContaining('before the moves were built'),
+  expect({ requests, state: operation?.state }).toStrictEqual({
+    requests: ['/move/set/index'],
+    state: 'succeeded',
   });
 });
 

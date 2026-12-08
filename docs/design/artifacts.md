@@ -214,15 +214,17 @@ interface ArtifactRepository {
 ### References and retention
 
 - An artifact with a tag or any holder is never removed.
-- A seal stores the digest and size of each part of an artifact in `part_digests`, beside the
-  manifest digest, and a publish or a fetch fills them in for a row that has none. A read of a part
-  never hashes it.
+- A seal stores the digest and size of each part of an artifact, and the digest of its config
+  document, in `part_digests`, beside the manifest digest, and a publish or a fetch fills them in
+  for a row that has none. A read of a part, a manifest or a config never hashes it.
 - A publish to `peer` writes the set's index to `set_indexes` under the request's `holder`.
   `releaseSet(name)` drops that row and the holder's hold on each artifact that the index names, in
   one transaction, and is the only call that does. A holder that holds other artifacts keeps those
-  holds. A publish under a name that has an index drops the old holder's hold the same way. Dropping
-  the holder of one artifact with `ArtifactService` leaves the index, and a later read of that
-  artifact's blobs gets a signed `404` once no tag or other hold keeps the artifact.
+  holds, and so does another set with the same holder that names the same artifact. A publish under
+  a name that has an index drops the old holder's hold the same way. Dropping the holder of one
+  artifact with `ArtifactService` leaves the index, and a read of that artifact's blobs gets a
+  signed `404` only once retention has marked the artifact `removing`, which it does when no tag and
+  no hold is left.
 - The retention reconciler marks a row `removing` in the same transaction that finds no tag and no
   holder, then removes its files.
 - A child drops its `artifact:` hold on its parent only after its own files are gone.

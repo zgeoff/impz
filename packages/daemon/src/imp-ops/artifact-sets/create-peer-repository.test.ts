@@ -27,10 +27,10 @@ async function setupTest(options: Parameters<typeof createSetPeer>[0] = {}) {
     });
   };
 
-  const publishSleep = async () => {
+  const publishSleep = async (mem = 'the memory') => {
     const sleep = await peer.source.createSleep('imp-a', {
       vmstate: 'the vm state',
-      mem: 'the memory',
+      mem,
     });
 
     await publish(sleep.id);
@@ -137,7 +137,8 @@ test('it stores the part digests of the artifacts that a fetch commits', async (
 });
 
 test('it fails a fetch whose memory part differs from its digest after a chunk arrived, with no row and no staged file', async () => {
-  const memoryPath = `/move/set/blob/${new Bun.CryptoHasher('sha256').update('the memory').digest('hex')}`;
+  const memory = 'm'.repeat(2 * 4096);
+  const memoryPath = `/move/set/blob/${new Bun.CryptoHasher('sha256').update(memory).digest('hex')}`;
 
   const ctx = await setupTest({
     rewriteAnswer: (answer, request) => {
@@ -174,7 +175,7 @@ test('it fails a fetch whose memory part differs from its digest after a chunk a
     },
   });
 
-  await ctx.publishSleep();
+  await ctx.publishSleep(memory);
 
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
@@ -246,7 +247,8 @@ test('it reads a signed 404 of the index as a missing set', async () => {
 });
 
 test('it fails a fetch whose memory part stalls for the idle limit after a chunk arrived, with no row and no staged file', async () => {
-  const memoryPath = `/move/set/blob/${new Bun.CryptoHasher('sha256').update('the memory').digest('hex')}`;
+  const memory = 'm'.repeat(2 * 4096);
+  const memoryPath = `/move/set/blob/${new Bun.CryptoHasher('sha256').update(memory).digest('hex')}`;
   const timers = createStubStartTimer();
 
   const ctx = await setupTest({
@@ -261,7 +263,7 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
       const reader = body.getReader();
       let isFirst = true;
 
-      // the first chunk arrives, and the body then stays silent
+      // the first block arrives, and the body then stays silent
       return new Response(
         new ReadableStream<Uint8Array>({
           pull: async (controller) => {
@@ -274,7 +276,7 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
             const next = await reader.read();
 
             if (!next.done) {
-              controller.enqueue(next.value.subarray(0, 1));
+              controller.enqueue(next.value.subarray(0, 4096));
             }
           },
         }),
@@ -283,7 +285,7 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
     },
   });
 
-  await ctx.publishSleep();
+  await ctx.publishSleep(memory);
 
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
@@ -291,6 +293,15 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
     await Promise.resolve();
 
     expect(timers.readWaiting()).toHaveLength(1);
+  });
+
+  // the sparse writer has put the first block on disk, so the failure leaves a partial file
+  const [key] = ctx.peer.target.readStoredKeys();
+
+  invariant(key, 'the fetch has staged a folder');
+
+  await waitFor(() => {
+    expect(ctx.peer.target.readStoredFile(key, 'mem')).toHaveLength(4096);
   });
 
   const [idle] = timers.readWaiting();

@@ -60,7 +60,7 @@ export function createLocalPeerRepository(
       await withImpTransaction(deps.db, async (trx) => {
         const previous = await trx
           .selectFrom('set_indexes')
-          .select(['index_json', 'holder'])
+          .select(['name', 'index_json', 'holder'])
           .where('name', '=', name)
           .executeTakeFirst();
 

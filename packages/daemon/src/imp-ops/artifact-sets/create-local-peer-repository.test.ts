@@ -179,6 +179,52 @@ test('it leaves no holder of a name that was published under two holders once it
   expect(holders).toStrictEqual(['pin:test']);
 });
 
+test('it keeps the hold that another set of the same holder names on the same artifact once one is released', async () => {
+  const ctx = await setupTest();
+
+  for (const name of ['move/a', 'move/b']) {
+    await ctx.host.sets.publishSet({
+      name,
+      repository: 'peer',
+      artifactIds: [ctx.image.id],
+      holder: 'set:shared',
+      annotations: {},
+    });
+  }
+
+  await ctx.host.sets.releaseSet('move/a');
+
+  const holders = await readArtifactHolders(ctx.host.db, ctx.image.id);
+
+  expect(holders).toStrictEqual(['pin:test', 'set:move/t1', 'set:shared']);
+});
+
+test('it keeps the hold that another set names when a set republishes under a new holder', async () => {
+  const ctx = await setupTest();
+
+  for (const name of ['move/a', 'move/b']) {
+    await ctx.host.sets.publishSet({
+      name,
+      repository: 'peer',
+      artifactIds: [ctx.image.id],
+      holder: 'set:shared',
+      annotations: {},
+    });
+  }
+
+  await ctx.host.sets.publishSet({
+    name: 'move/a',
+    repository: 'peer',
+    artifactIds: [ctx.image.id],
+    holder: 'set:moved',
+    annotations: {},
+  });
+
+  const holders = await readArtifactHolders(ctx.host.db, ctx.image.id);
+
+  expect(holders).toStrictEqual(['pin:test', 'set:moved', 'set:move/t1', 'set:shared'].toSorted());
+});
+
 test('it keeps the index when one artifact drops the set holder alone', async () => {
   const ctx = await setupTest();
 
