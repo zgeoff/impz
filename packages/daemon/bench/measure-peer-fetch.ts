@@ -93,6 +93,10 @@ async function main(): Promise<void> {
 
     const served = PEER_BENCH_MESSAGES.served.parse(servedLine);
 
+    if ((await sender.exited) !== 0) {
+      throw new Error('the sender failed');
+    }
+
     process.stdout.write(
       `${JSON.stringify({
         sizeBytes,
@@ -102,8 +106,6 @@ async function main(): Promise<void> {
         receiverPeakRssMiB: fetched.peakRssMiB,
       })}\n`,
     );
-
-    await sender.exited;
   } finally {
     receiver.kill();
     sender.kill();
