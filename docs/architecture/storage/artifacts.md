@@ -302,11 +302,13 @@ and `release`:
    set stays while a receiver fetches it, and the caller drops the holder with `ArtifactService`
    when the set is done with.
 
-Every step reruns after a restart. When a publish fails or is cancelled, the undo of `hold` keeps
-the request's holder exactly when the index was written. The undo reads nothing when `index`
-succeeded or never recorded a digest. Otherwise it reads the index from the repository and compares
-digests. When that read fails too, the undo throws and drops nothing. The publish then stays open
-until the next run or the recovery at startup reads the index again.
+Every step reruns after a restart. When a publish fails or is cancelled, the undo of `hold` drops
+the request's holder only from the artifacts that this publish gave it, and only when the index was
+not written. An artifact that already held the request's holder from an earlier publish keeps it.
+The undo reads nothing when `index` succeeded or never recorded a digest. Otherwise it reads the
+index from the repository and compares digests. When that read fails too, the undo throws and drops
+nothing. The publish then stays open until the next run or the recovery at startup reads the index
+again.
 
 ### Fetching
 

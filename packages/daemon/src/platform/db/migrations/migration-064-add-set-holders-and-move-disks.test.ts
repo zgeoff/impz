@@ -81,6 +81,27 @@ test('it keeps every artifact, tag and holder of a database that has the older t
   });
 });
 
+test('it keeps the artifact of a holder that has a control character in its name', async () => {
+  const old = createUnmigratedDatabase();
+
+  await runMigrationsTo(old, '063_add_imp_memory_fork_pending');
+
+  await sql`
+    INSERT INTO artifacts (id, kind, storage_key, state, parts, size_bytes, created_at, last_used_at)
+    VALUES ('img-1', 'image', 'img-1', 'ready', '["disk"]', 1, 1, 1)
+  `.execute(old);
+
+  await sql`
+    INSERT INTO artifact_holders (artifact_id, holder) VALUES ('img-1', 'pin:old' || char(10) || 'name')
+  `.execute(old);
+
+  await runMigrations(old);
+
+  const holders = await sql`SELECT artifact_id, holder FROM artifact_holders`.execute(old);
+
+  expect(holders.rows).toStrictEqual([{ artifact_id: 'img-1', holder: 'pin:old_name' }]);
+});
+
 test('it accepts a set holder and a move-disk artifact', async () => {
   const ctx = await setupTest();
 

@@ -1,6 +1,7 @@
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
+import * as z from 'zod';
 import type { NoTables } from './no-tables';
 
 // SQLite cannot alter a CHECK, so `artifacts` and `artifact_holders` are rebuilt by its documented
@@ -70,6 +71,8 @@ async function rebuildArtifacts(trx: Kysely<NoTables>): Promise<void> {
   await sql`CREATE INDEX "artifacts_parent_id" on "artifacts" ("parent_id")`.execute(trx);
 }
 
+const HolderRowsSchema = z.array(z.object({ artifact_id: z.string(), holder: z.string() }));
+
 // GLOB reads text only up to its first NUL, so the NUL check reads the bytes
 async function rebuildArtifactHolders(trx: Kysely<NoTables>): Promise<void> {
   await sql`
@@ -86,10 +89,20 @@ async function rebuildArtifactHolders(trx: Kysely<NoTables>): Promise<void> {
     )
   `.execute(trx);
 
-  await sql`
-    INSERT INTO artifact_holders_rebuilt (artifact_id, holder)
+  // an earlier check let a control character into a holder name, so each one becomes an underscore
+  // and the row, with the artifact it keeps, survives the new check
+  const result = await sql`
     SELECT artifact_id, holder FROM artifact_holders
   `.execute(trx);
+
+  const existing = HolderRowsSchema.parse(result.rows);
+
+  for (const row of existing) {
+    await sql`
+      INSERT OR IGNORE INTO artifact_holders_rebuilt (artifact_id, holder)
+      VALUES (${row.artifact_id}, ${row.holder.replaceAll(/\p{Cc}/gu, '_')})
+    `.execute(trx);
+  }
 
   await sql`DROP TABLE artifact_holders`.execute(trx);
   await sql`ALTER TABLE artifact_holders_rebuilt RENAME TO artifact_holders`.execute(trx);
