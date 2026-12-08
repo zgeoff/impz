@@ -889,265 +889,276 @@ test('it leaves the next impd an error record and no VM when impd dies mid-creat
   expect(imp).toMatchObject({ state: 'error', vmId: null });
 });
 
-test('it leaves consistent records after concurrent lifecycle calls on a few imps', async () => {
-  const nameArb = fc.constantFrom('a', 'b', 'c', 'd');
+// a case takes about 250 ms, most of it building 3 imps through impd, so the 15 cases run 5 to a
+// test, each test far inside the time limit
+test.each([1, 2, 3])(
+  'it leaves consistent records after concurrent lifecycle calls on a few imps, part %i of 3',
+  async () => {
+    const nameArb = fc.constantFrom('a', 'b', 'c', 'd');
 
-  const opArb = fc.oneof(
-    { arbitrary: fc.record({ kind: fc.constant('hold' as const), name: nameArb }), weight: 2 },
-    fc.record({
-      kind: fc.constantFrom(
-        'create' as const,
-        'sleep' as const,
-        'wake' as const,
-        'start' as const,
-        'stop' as const,
-        'restore' as const,
-        'destroy' as const,
-        'crash' as const,
-        'outdate' as const,
-      ),
-      name: nameArb,
-    }),
-    fc.record({ kind: fc.constantFrom('enforce' as const, 'tick' as const, 'sigterm' as const) }),
-  );
+    const opArb = fc.oneof(
+      { arbitrary: fc.record({ kind: fc.constant('hold' as const), name: nameArb }), weight: 2 },
+      fc.record({
+        kind: fc.constantFrom(
+          'create' as const,
+          'sleep' as const,
+          'wake' as const,
+          'start' as const,
+          'stop' as const,
+          'restore' as const,
+          'destroy' as const,
+          'crash' as const,
+          'outdate' as const,
+        ),
+        name: nameArb,
+      }),
+      fc.record({ kind: fc.constantFrom('enforce' as const, 'tick' as const, 'sigterm' as const) }),
+    );
 
-  const outcomeArb: fc.Arbitrary<VmOutcome> = fc.oneof(
-    { arbitrary: fc.constant('ok' as const), weight: 2 },
-    { arbitrary: fc.constantFrom('fail' as const, 'die' as const, 'hang' as const), weight: 1 },
-  );
+    const outcomeArb: fc.Arbitrary<VmOutcome> = fc.oneof(
+      { arbitrary: fc.constant('ok' as const), weight: 2 },
+      { arbitrary: fc.constantFrom('fail' as const, 'die' as const, 'hang' as const), weight: 1 },
+    );
 
-  const scriptArb = fc.record({
-    boot: fc.array(outcomeArb, { maxLength: 4 }),
-    wake: fc.array(outcomeArb, { maxLength: 4 }),
-    sleep: fc.array(outcomeArb, { maxLength: 4 }),
-    stop: fc.array(outcomeArb, { maxLength: 4 }),
-    agentReady: fc.array(outcomeArb, { maxLength: 4 }),
-  });
+    const scriptArb = fc.record({
+      boot: fc.array(outcomeArb, { maxLength: 4 }),
+      wake: fc.array(outcomeArb, { maxLength: 4 }),
+      sleep: fc.array(outcomeArb, { maxLength: 4 }),
+      stop: fc.array(outcomeArb, { maxLength: 4 }),
+      agentReady: fc.array(outcomeArb, { maxLength: 4 }),
+    });
 
-  const poolStack = new AsyncDisposableStack();
+    const poolStack = new AsyncDisposableStack();
 
-  onTestFinished(() => poolStack.disposeAsync());
+    onTestFinished(() => poolStack.disposeAsync());
 
-  const pool = createTestImpdPool(poolStack, {
-    impd: {
-      env: {
-        IMP_RAM_BUDGET_MIB: '900',
-        IMP_DEFAULT_MEMORY_MIB: '512',
-        IMP_BOOT_RESERVE_PERCENT: '80',
-        IMP_WAKE_RESERVE_MIB: '410',
+    const pool = createTestImpdPool(poolStack, {
+      impd: {
+        env: {
+          IMP_RAM_BUDGET_MIB: '900',
+          IMP_DEFAULT_MEMORY_MIB: '512',
+          IMP_BOOT_RESERVE_PERCENT: '80',
+          IMP_WAKE_RESERVE_MIB: '410',
+        },
       },
-    },
-    prepareImpd: async (impd) => {
-      await impd.createTestImage('ubuntu');
-    },
-  });
+      prepareImpd: async (impd) => {
+        await impd.createTestImage('ubuntu');
+      },
+    });
 
-  await fc.assert(
-    fc.asyncProperty(
-      fc.scheduler(),
-      fc.array(opArb, { minLength: 4, maxLength: 16 }),
-      scriptArb,
+    await fc.assert(
+      fc.asyncProperty(
+        fc.scheduler(),
+        fc.array(opArb, { minLength: 4, maxLength: 16 }),
+        scriptArb,
 
-      (scheduler, ops, script) => {
-        const governorSleeps: Promise<{ readonly name: string; readonly held: boolean }>[] = [];
+        (scheduler, ops, script) => {
+          const governorSleeps: Promise<{ readonly name: string; readonly held: boolean }>[] = [];
 
-        return pool.withImpd(
-          (lease) =>
-            runWithStack(async (stack) => {
-              const ctx = lease.ctx;
-              const client = ctx.client;
+          return pool.withImpd(
+            (lease) =>
+              runWithStack(async (stack) => {
+                const ctx = lease.ctx;
+                const client = ctx.client;
 
-              await client.imps.create({ name: 'c' });
-              await client.checkpoints.create({ name: 'c', label: 'base' });
-              await client.imps.sleep({ name: 'c' });
-              await client.imps.create({ name: 'a' });
-              await client.checkpoints.create({ name: 'a', label: 'base' });
-              await client.imps.create({ name: 'b' });
-              await client.checkpoints.create({ name: 'b', label: 'base' });
+                await client.imps.create({ name: 'c' });
+                await client.checkpoints.create({ name: 'c', label: 'base' });
+                await client.imps.sleep({ name: 'c' });
+                await client.imps.create({ name: 'a' });
+                await client.checkpoints.create({ name: 'a', label: 'base' });
+                await client.imps.create({ name: 'b' });
+                await client.checkpoints.create({ name: 'b', label: 'base' });
 
-              ctx.fake.queue('boot', ...script.boot);
-              ctx.fake.queue('wake', ...script.wake);
-              ctx.fake.queue('sleep', ...script.sleep);
-              ctx.fake.queue('stop', ...script.stop);
-              ctx.fake.queue('agentReady', ...script.agentReady);
-              ctx.fake.setPace(() => scheduler.schedule(Promise.resolve()));
+                ctx.fake.queue('boot', ...script.boot);
+                ctx.fake.queue('wake', ...script.wake);
+                ctx.fake.queue('sleep', ...script.sleep);
+                ctx.fake.queue('stop', ...script.stop);
+                ctx.fake.queue('agentReady', ...script.agentReady);
+                ctx.fake.setPace(() => scheduler.schedule(Promise.resolve()));
 
-              const runOp = async (op: (typeof ops)[number]): Promise<void> => {
-                await match(op)
-                  .returnType<unknown>()
-                  .with({ kind: 'create' }, (create) => client.imps.create({ name: create.name }))
-                  .with({ kind: 'sleep' }, (sleep) => client.imps.sleep({ name: sleep.name }))
-                  .with({ kind: 'wake' }, (wake) => client.imps.wake({ name: wake.name }))
-                  .with({ kind: 'start' }, (start) => client.imps.start({ name: start.name }))
-                  .with({ kind: 'stop' }, (stop) => client.imps.stop({ name: stop.name }))
-                  .with({ kind: 'restore' }, (restore) =>
-                    client.checkpoints.restore({ name: restore.name, checkpoint: 'base' }),
-                  )
-                  .with({ kind: 'hold' }, (hold) =>
-                    client.imps.hold({ name: hold.name, seconds: 30 }),
-                  )
-                  .with({ kind: 'destroy' }, (destroy) =>
-                    client.imps.destroy({ name: destroy.name }),
-                  )
-                  .with({ kind: 'crash' }, async (crash) => {
-                    const imp = await readImpByName(ctx.db, crash.name);
+                const runOp = async (op: (typeof ops)[number]): Promise<void> => {
+                  await match(op)
+                    .returnType<unknown>()
+                    .with({ kind: 'create' }, (create) => client.imps.create({ name: create.name }))
+                    .with({ kind: 'sleep' }, (sleep) => client.imps.sleep({ name: sleep.name }))
+                    .with({ kind: 'wake' }, (wake) => client.imps.wake({ name: wake.name }))
+                    .with({ kind: 'start' }, (start) => client.imps.start({ name: start.name }))
+                    .with({ kind: 'stop' }, (stop) => client.imps.stop({ name: stop.name }))
+                    .with({ kind: 'restore' }, (restore) =>
+                      client.checkpoints.restore({ name: restore.name, checkpoint: 'base' }),
+                    )
+                    .with({ kind: 'hold' }, (hold) =>
+                      client.imps.hold({ name: hold.name, seconds: 30 }),
+                    )
+                    .with({ kind: 'destroy' }, (destroy) =>
+                      client.imps.destroy({ name: destroy.name }),
+                    )
+                    .with({ kind: 'crash' }, async (crash) => {
+                      const imp = await readImpByName(ctx.db, crash.name);
 
-                    ctx.fake.alive.delete(ctx.fake.findStartedPid(imp?.vmId ?? '') ?? 0);
-                  })
-                  .with({ kind: 'outdate' }, async (outdate) => {
-                    const imp = await readImpByName(ctx.db, outdate.name);
+                      ctx.fake.alive.delete(ctx.fake.findStartedPid(imp?.vmId ?? '') ?? 0);
+                    })
+                    .with({ kind: 'outdate' }, async (outdate) => {
+                      const imp = await readImpByName(ctx.db, outdate.name);
 
-                    const paths = buildTestVmPaths(ctx.dataDir, imp?.id ?? '');
+                      const paths = buildTestVmPaths(ctx.dataDir, imp?.id ?? '');
 
-                    const meta = await readSleepMeta(ctx.db, paths.impId);
+                      // in one transaction, so a call running beside it cannot drop the memory
+                      // between the read and the write
+                      await ctx.db.transaction().execute(async (trx) => {
+                        const meta = await readSleepMeta(trx, paths.impId);
 
-                    if (meta !== null) {
-                      await seedSleepMeta(ctx.db, paths.impId, {
-                        ...meta,
-                        firecrackerVersion: 'v0.1.0',
+                        if (meta !== null) {
+                          await seedSleepMeta(trx, paths.impId, {
+                            ...meta,
+                            firecrackerVersion: 'v0.1.0',
+                          });
+                        }
                       });
-                    }
-                  })
-                  .with({ kind: 'enforce' }, () => ctx.governor.enforce())
+                    })
+                    .with({ kind: 'enforce' }, () => ctx.governor.enforce())
 
-                  .with({ kind: 'sigterm' }, () => {
-                    lease.retire();
+                    .with({ kind: 'sigterm' }, () => {
+                      lease.retire();
 
-                    return ctx.imps.sleepAllImps();
-                  })
-                  .with({ kind: 'tick' }, () => {
-                    ctx.advance(40_000);
-                  })
-                  .exhaustive();
-              };
+                      return ctx.imps.sleepAllImps();
+                    })
+                    .with({ kind: 'tick' }, () => {
+                      ctx.advance(40_000);
+                    })
+                    .exhaustive();
+                };
 
-              const all = Promise.all(
-                ops.map(async (op) => {
-                  await scheduler.schedule(Promise.resolve());
+                const all = Promise.all(
+                  ops.map(async (op) => {
+                    await scheduler.schedule(Promise.resolve());
 
-                  return runOp(op).then(
-                    () => null,
-                    (error: unknown) => error,
-                  );
-                }),
-              );
+                    return runOp(op).then(
+                      () => null,
+                      (error: unknown) => error,
+                    );
+                  }),
+                );
 
-              stack.defer(async () => {
-                ctx.fake.setPace(() => Promise.resolve());
-                ctx.fake.clearQueues();
-                ctx.fake.releaseHangs();
-
-                await scheduler.waitIdle();
-
-                await all;
-
-                await ctx.imps.waitForLifecycle();
-              });
-
-              await waitFor(
-                async () => {
-                  await scheduler.waitIdle();
-
+                stack.defer(async () => {
+                  ctx.fake.setPace(() => Promise.resolve());
+                  ctx.fake.clearQueues();
                   ctx.fake.releaseHangs();
 
-                  if (Bun.peek.status(all) === 'pending') {
-                    throw new Error('a call never settled');
-                  }
-                },
-                { intervalMs: 0 },
-              );
+                  await scheduler.waitIdle();
 
-              const errors = await all;
+                  await all;
 
-              ctx.fake.setPace(() => Promise.resolve());
-              ctx.fake.clearQueues();
+                  await ctx.imps.waitForLifecycle();
+                });
 
-              await ctx.imps.waitForLifecycle();
+                await waitFor(
+                  async () => {
+                    await scheduler.waitIdle();
 
-              const unknown = errors.filter(
-                (error) =>
-                  error !== null &&
-                  !(
-                    typeof error === 'object' &&
-                    'code' in error &&
-                    [
-                      'NOT_FOUND',
-                      'CONFLICT',
-                      'INVALID_STATE',
-                      'RAM_BUDGET_EXCEEDED',
-                      'INTERNAL_SERVER_ERROR',
-                      'SERVICE_UNAVAILABLE',
-                    ].includes(String(error.code))
-                  ),
-              );
+                    ctx.fake.releaseHangs();
 
-              const realErrors = ctx.rpcFailures.filter((error) => !(error instanceof StubVmError));
-
-              const sleeps = await Promise.all(governorSleeps);
-
-              const pinnedSleeps = sleeps.filter((sleep) => sleep.held);
-
-              const quiescent = await readBrokenInvariants(ctx, false);
-
-              await client.imps.list();
-
-              const repaired = await readBrokenInvariants(ctx, true);
-              const afterOps = await listImps(ctx.db);
-
-              const busy = afterOps.filter(
-                (imp) => ctx.imps.isImpBusy(imp.id) || ctx.imps.tracker.count(imp.id) > 0,
-              );
-
-              expect(unknown).toBeEmpty();
-              expect(realErrors).toBeEmpty();
-              expect(pinnedSleeps).toBeEmpty();
-              expect(quiescent).toBeEmpty();
-              expect(repaired).toBeEmpty();
-              expect(busy).toBeEmpty();
-
-              await ctx.governor.enforce();
-
-              const usage = await ctx.governor.readUsage();
-              const imps = await listImps(ctx.db);
-
-              const runningUnheld = imps.filter(
-                (imp) =>
-                  imp.state === 'running' &&
-                  (imp.holdUntil === null || imp.holdUntil.getTime() <= ctx.now()),
-              );
-
-              const sleepableOverBudget =
-                usage.usedMib > ctx.config.ramBudgetMib ? runningUnheld : [];
-
-              expect(sleepableOverBudget).toBeEmpty();
-            }),
-          {
-            onLog: (message, impd) => {
-              const asleep =
-                /^impd: (?<name>\S+): asleep in \d+ms \((?:to make room for \S+|RAM over budget)\)/u.exec(
-                  message,
+                    if (Bun.peek.status(all) === 'pending') {
+                      throw new Error('a call never settled');
+                    }
+                  },
+                  { intervalMs: 0 },
                 );
 
-              const name = asleep?.groups?.['name'];
+                const errors = await all;
 
-              if (name !== undefined) {
-                const at = impd.now();
+                ctx.fake.setPace(() => Promise.resolve());
+                ctx.fake.clearQueues();
 
-                governorSleeps.push(
-                  readImpByName(impd.db, name).then((imp) => ({
-                    name,
-                    held: (imp?.holdUntil?.getTime() ?? 0) > at,
-                  })),
+                await ctx.imps.waitForLifecycle();
+
+                const unknown = errors.filter(
+                  (error) =>
+                    error !== null &&
+                    !(
+                      typeof error === 'object' &&
+                      'code' in error &&
+                      [
+                        'NOT_FOUND',
+                        'CONFLICT',
+                        'INVALID_STATE',
+                        'RAM_BUDGET_EXCEEDED',
+                        'INTERNAL_SERVER_ERROR',
+                        'SERVICE_UNAVAILABLE',
+                      ].includes(String(error.code))
+                    ),
                 );
-              }
+
+                const realErrors = ctx.rpcFailures.filter(
+                  (error) => !(error instanceof StubVmError),
+                );
+
+                const sleeps = await Promise.all(governorSleeps);
+
+                const pinnedSleeps = sleeps.filter((sleep) => sleep.held);
+
+                const quiescent = await readBrokenInvariants(ctx, false);
+
+                await client.imps.list();
+
+                const repaired = await readBrokenInvariants(ctx, true);
+                const afterOps = await listImps(ctx.db);
+
+                const busy = afterOps.filter(
+                  (imp) => ctx.imps.isImpBusy(imp.id) || ctx.imps.tracker.count(imp.id) > 0,
+                );
+
+                expect(unknown).toBeEmpty();
+                expect(realErrors).toBeEmpty();
+                expect(pinnedSleeps).toBeEmpty();
+                expect(quiescent).toBeEmpty();
+                expect(repaired).toBeEmpty();
+                expect(busy).toBeEmpty();
+
+                await ctx.governor.enforce();
+
+                const usage = await ctx.governor.readUsage();
+                const imps = await listImps(ctx.db);
+
+                const runningUnheld = imps.filter(
+                  (imp) =>
+                    imp.state === 'running' &&
+                    (imp.holdUntil === null || imp.holdUntil.getTime() <= ctx.now()),
+                );
+
+                const sleepableOverBudget =
+                  usage.usedMib > ctx.config.ramBudgetMib ? runningUnheld : [];
+
+                expect(sleepableOverBudget).toBeEmpty();
+              }),
+            {
+              onLog: (message, impd) => {
+                const asleep =
+                  /^impd: (?<name>\S+): asleep in \d+ms \((?:to make room for \S+|RAM over budget)\)/u.exec(
+                    message,
+                  );
+
+                const name = asleep?.groups?.['name'];
+
+                if (name !== undefined) {
+                  const at = impd.now();
+
+                  governorSleeps.push(
+                    readImpByName(impd.db, name).then((imp) => ({
+                      name,
+                      held: (imp?.holdUntil?.getTime() ?? 0) > at,
+                    })),
+                  );
+                }
+              },
             },
-          },
-        );
-      },
-    ),
-    { numRuns: 15 },
-  );
-});
+          );
+        },
+      ),
+      { numRuns: 5 },
+    );
+  },
+);
 
 test('it boots a fixed imp on 2 MiB pages with huge pages on, and records them', async () => {
   updateEnv('IMP_HUGE_PAGES', '2M');
