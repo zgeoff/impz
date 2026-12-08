@@ -469,9 +469,8 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   the VM is from `inspect`.
 - **A memory fork needs a jail, namespaces and the `IMP_MEMORY_FORKS` setting, which is on by
   default.** With any of them off, `VmRuntime.forks` is `null` and `imps.fork` with `memory: true`
-  fails with `PRECONDITION_FAILED`. The end-to-end journey `memory-forks` settled the claim: a TCP
-  listener in the fork accepts a new connection, and a connection open across the fork fails at
-  once.
+  fails with `PRECONDITION_FAILED`. The end-to-end journey `memory-forks` showed that a TCP listener
+  in the fork accepts a new connection, and a connection open across the fork fails at once.
 
 ## Builder decides
 

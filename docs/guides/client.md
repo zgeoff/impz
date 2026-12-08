@@ -260,11 +260,10 @@ An older impd drops `project` and `labels` unread, so a create or fork makes an 
 project you named, and an update changes nothing of the two. Call `requireFeatures` for `projects`
 before you send either.
 
-An impd from before memory forks drops `memory` on `imps.fork` unread and copies the disk. One that
-reads `memory` already can make a memory fork, but only an impd with `memoryForks` says so. Call
-`requireFeatures` for `memoryForks` before you send `memory: true`, and it refuses an impd that does
-not advertise the flag, whichever one it is. The flag says the impd reads `memory`, not that the
-host has memory forks on: a host with `IMP_MEMORY_FORKS` off still refuses the call.
+An impd from before memory forks drops `memory` on `imps.fork` unread and copies the disk. Every
+impd that reads `memory` reports `memoryForks`. Call `requireFeatures` for `memoryForks` before you
+send `memory: true`. The flag says the impd reads `memory`, not that the host has memory forks on: a
+host with `IMP_MEMORY_FORKS` off still refuses the call.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd
