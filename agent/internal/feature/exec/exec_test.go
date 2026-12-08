@@ -311,7 +311,7 @@ func TestKillAllEndsACommandThatServeDetachedForIgnoringSIGHUP(t *testing.T) {
 	assert.Equal(t, f.Type, proto.TypeStdout, "the ready line")
 	assert.Check(t, cmp.ErrorContains(h.hangUp(t, m.hangupGrace+2*time.Second), "ignored SIGHUP"))
 
-	err := m.KillAll()
+	err := killAll(m)
 
 	assert.NilError(t, err)
 	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
@@ -325,7 +325,7 @@ func TestKillAllReturnsOnlyOnceTheCommandHasExited(t *testing.T) {
 	f := h.next(t, 5*time.Second)
 	assert.Equal(t, f.Type, proto.TypeStdout, "the ready line")
 
-	err := m.KillAll()
+	err := killAll(m)
 
 	assert.NilError(t, err)
 	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
@@ -337,7 +337,7 @@ func TestKillAllEndsACommandThatWasStartingWhenItBegan(t *testing.T) {
 	h := startExec(t, m, &proto.Request{Argv: []string{"sleep", "30"}})
 	<-paused.entered
 	killed := make(chan error, 1)
-	go func() { killed <- m.KillAll() }()
+	go func() { killed <- killAll(m) }()
 
 	close(paused.release)
 	pid := h.started(t)
@@ -391,4 +391,12 @@ func TestServeReadsHostFramesThatArriveAfterTheExit(t *testing.T) {
 
 	assert.Check(t, writeErr, "host write after EXIT")
 	assert.Check(t, served, "Serve")
+}
+
+// killAll ends the commands that run now and lets later starts through.
+func killAll(m *Manager) error {
+	release := m.Hold()
+	running := m.running()
+	release()
+	return m.end(running)
 }

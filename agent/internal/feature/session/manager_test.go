@@ -638,7 +638,7 @@ func TestKillAllReturnsOnlyOnceEverySessionHasExitedEvenOneThatIgnoresSIGHUP(t *
 	polite.until(t, "ready")
 	stubborn.until(t, "ready")
 
-	err := m.KillAll()
+	err := killAll(m)
 
 	assert.NilError(t, err)
 	for _, pid := range pids {
@@ -666,7 +666,7 @@ func TestKillAllEndsASessionThatWasStartingWhenItBegan(t *testing.T) {
 	h := start(t, m, "main", "sleep 30")
 	<-paused.entered
 	killed := make(chan error, 1)
-	go func() { killed <- m.KillAll() }()
+	go func() { killed <- killAll(m) }()
 
 	close(paused.release)
 	pid := int(h.started(t).Pid)
@@ -674,4 +674,12 @@ func TestKillAllEndsASessionThatWasStartingWhenItBegan(t *testing.T) {
 
 	assert.NilError(t, <-killed)
 	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+}
+
+// killAll ends the sessions that exist now and lets later starts through.
+func killAll(m *Manager) error {
+	release := m.Hold()
+	all := m.takeSessions()
+	release()
+	return m.end(all)
 }

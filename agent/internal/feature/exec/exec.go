@@ -195,19 +195,10 @@ func (m *Manager) Hold() (release func()) {
 	return m.starting.Unlock
 }
 
-// KillAll ends every command that runs now, as a host that hung up would: a
+// KillHeld ends every command that runs now, as a host that hung up would: a
 // SIGHUP to its group, and a SIGKILL after killAllGrace for what ignored it. It
-// returns once each has exited, or says which did not. A start that comes
-// after KillAll took the commands is not ended: a caller that must end it too
-// calls Hold first and KillHeld.
-func (m *Manager) KillAll() error {
-	release := m.Hold()
-	running := m.running()
-	release()
-	return m.end(running)
-}
-
-// KillHeld is KillAll for a caller that holds starts with Hold.
+// returns once each has exited, or says which did not. The caller holds starts
+// with Hold, so no start slips past it.
 func (m *Manager) KillHeld() error {
 	return m.end(m.running())
 }

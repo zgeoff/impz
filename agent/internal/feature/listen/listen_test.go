@@ -608,7 +608,7 @@ func TestCloseAllClosesAReverseForwardOfEachKind(t *testing.T) {
 	_, port := requireListening(t, m, "tcp", "127.0.0.1:0")
 	_, agent := listen(t, m)
 
-	m.CloseAll()
+	closeAll(m)
 
 	poll.WaitOn(t, func(poll.LogT) poll.Result {
 		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port.GetPort()))
@@ -685,7 +685,7 @@ func TestTheCleanupOfAForwardThatCloseAllClosedLeavesItsReplacementAlone(t *test
 	oldHost, _ := requireListening(t, m, "unix", path)
 	// opened while the old forward holds dirFD, so it has a number of its own
 	again := openDir(t, dir)
-	m.CloseAll()
+	closeAll(m)
 	// the replacement's directory takes the number CloseAll released
 	assert.NilError(t, unix.Dup3(again, dirFD, unix.O_CLOEXEC))
 	assert.NilError(t, unix.Close(again))
@@ -734,7 +734,7 @@ func TestCloseAllClosesAForwardThatWasBindingWhenItBegan(t *testing.T) {
 		// CloseAll begins while the bind is in flight, then the bind goes on
 		<-paused.entered
 		go func() {
-			m.CloseAll()
+			closeAll(m)
 			close(closed)
 		}()
 		close(paused.release)
@@ -751,4 +751,12 @@ func TestCloseAllClosesAForwardThatWasBindingWhenItBegan(t *testing.T) {
 		}
 		return poll.Success()
 	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+}
+
+// closeAll closes the listeners that exist now and lets later opens through.
+func closeAll(m *Manager) {
+	release := m.Hold()
+	all := m.listening()
+	release()
+	m.closeEach(all)
 }

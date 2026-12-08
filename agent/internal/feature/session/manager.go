@@ -116,19 +116,10 @@ func (m *Manager) Hold() (release func()) {
 	return m.starting.Unlock
 }
 
-// KillAll ends every named session as Kill does, for a guest that takes
+// KillHeld ends every named session as Kill does, for a guest that takes
 // another identity, and returns once each has exited, or says which did not.
-// A session that already ended keeps its record. A start that comes after
-// KillAll took the sessions is not ended: a caller that must end it too calls
-// Hold first and KillHeld.
-func (m *Manager) KillAll() error {
-	release := m.Hold()
-	all := m.takeSessions()
-	release()
-	return m.end(all)
-}
-
-// KillHeld is KillAll for a caller that holds starts with Hold.
+// A session that already ended keeps its record. The caller holds starts with
+// Hold, so no start slips past it.
 func (m *Manager) KillHeld() error {
 	return m.end(m.takeSessions())
 }

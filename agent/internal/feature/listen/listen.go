@@ -275,17 +275,8 @@ func (m *Manager) Hold() (release func()) {
 	return m.opening.Unlock
 }
 
-// CloseAll closes every listener, the reverse forwards of a host that is
-// gone. An open that comes after CloseAll took the listeners is not closed: a
-// caller that must close it too calls Hold first and CloseHeld.
-func (m *Manager) CloseAll() {
-	release := m.Hold()
-	all := m.listening()
-	release()
-	m.closeEach(all)
-}
-
-// CloseHeld is CloseAll for a caller that holds opens with Hold.
+// CloseHeld closes every listener, the reverse forwards of a host that is gone.
+// The caller holds opens with Hold, so no open slips past it.
 func (m *Manager) CloseHeld() {
 	m.closeEach(m.listening())
 }
