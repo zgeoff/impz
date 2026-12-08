@@ -48,8 +48,10 @@ export type StubWakePlan = Pick<
 > &
   LoadPlan;
 
+type StubGuestReady = Awaited<ReturnType<VmRunner['waitForGuest']>>;
+
 // a VM that a boot or a wake has run through every step
-export type StubStartedVm = Awaited<ReturnType<VmRunner['waitForGuest']>> & {
+export type StubStartedVm = StubGuestReady & {
   readonly pid: number;
   readonly handle: VmHandle;
   readonly hugePages: NonNullable<LoadPlan['hugePages']> | 'None';
@@ -123,6 +125,7 @@ export type VmCall =
   | 'loadMemory'
   | 'resume'
   | 'waitForGuest'
+  | 'waitForParkedGuest'
   | 'reidentifyGuest'
   | 'claimParkedGuest'
   | 'copyMemoryBase'
@@ -714,15 +717,8 @@ export function buildStubVmm() {
           }
         }),
       waitForGuest: (group, paths, expect) =>
-        runCall('waitForGuest', () =>
+        runCall<StubGuestReady>('waitForGuest', () =>
           match(expect)
-            .with({ kind: 'parked' }, async () => {
-              if ((await chooseOutcome('parkedAgent')) !== 'ok') {
-                throw new StubVmError('the parked agent never answered');
-              }
-
-              return { firecrackerVersion: 'v1.17.0', agentVersion: agent.version, timings: {} };
-            })
             .with({ kind: 'claimed' }, () =>
               Promise.resolve({
                 firecrackerVersion: 'v1.17.0',
@@ -800,6 +796,14 @@ export function buildStubVmm() {
             answeredBootId: answered,
             pingedBootId: bootIds.get(paths.apiSocket),
           });
+        }),
+      waitForParkedGuest: () =>
+        runCall('waitForParkedGuest', async () => {
+          if ((await chooseOutcome('parkedAgent')) !== 'ok') {
+            throw new StubVmError('the parked agent never answered');
+          }
+
+          return { timings: {} };
         }),
       claimParkedGuest: (group, _paths, request) =>
         runCall('claimParkedGuest', async () => {

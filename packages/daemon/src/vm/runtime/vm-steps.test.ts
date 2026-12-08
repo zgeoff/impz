@@ -10,6 +10,7 @@ import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import { createFirecrackerClient } from '../backends/firecracker/firecracker-client';
 import { writeGroupRecord } from '../backends/firecracker/group-record';
 import type { GroupRecord } from '../backends/firecracker/group-record';
+import type { LaunchPlan } from '../backends/firecracker/types';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { createVmSteps } from './vm-steps';
@@ -45,6 +46,40 @@ function setupTest() {
       stateWaitMs: 50,
     });
 
+  // the plans that reach the runner's launch, and the stand-in jail's view of what it was handed
+  const createLaunchSteps = () => {
+    const plans: LaunchPlan[] = [];
+    const stubJails = buildStubJails();
+
+    const steps = createVmSteps({
+      runner: {
+        ...createVmRunner(stubJails.jails, { readFile: readFileSync }),
+        launch: (plan) => {
+          plans.push(plan);
+
+          return Promise.resolve({
+            group: {
+              impId: plan.paths.impId,
+              vmId: plan.vmId,
+              jailUid: null,
+              vmm: { pid: 4242, startTicks: 0 },
+              jailer: null,
+              pageHandler: null,
+              apiSocket: plan.paths.apiSocket,
+            },
+            timings: {},
+          });
+        },
+      },
+      groups: createGroupIndex(dataDir),
+      findVmPaths: findPaths,
+      prepareLaunchPaths: findPaths,
+      stateWaitMs: 50,
+    });
+
+    return { steps, plans, paths: findPaths('vm') };
+  };
+
   const writeGroup = (stage: GroupRecord['stage']) => {
     writeGroupRecord(paths, {
       impId: 'vm',
@@ -70,8 +105,76 @@ function setupTest() {
       answers: { 'GET /': { status: 500, body: { fault_message: 'not ready' } } },
     });
 
-  return { createSteps, writeGroup, startApi, startFailingApi };
+  return { createSteps, createLaunchSteps, writeGroup, startApi, startFailingApi };
 }
+
+test('#launch of a boot template restore passes the jail its files only as read-only files', async () => {
+  const ctx = setupTest();
+  const launching = ctx.createLaunchSteps();
+
+  await launching.steps.launch({
+    vmId: 'v_restored',
+    impId: 'vm',
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: ['/images/system.ext4', '/templates/shape-1/vmstate', '/templates/shape-1/mem'],
+    hasPageHandler: false,
+    purpose: 'restore',
+    netns: 'imp-dev-3',
+    template: {
+      placeholderPath: '/templates/shape-1/placeholder.ext4',
+      memFile: '/templates/shape-1/mem',
+    },
+  });
+
+  expect(launching.plans).toStrictEqual([
+    {
+      vmId: 'v_restored',
+      firecrackerBin: '/usr/bin/firecracker',
+      cgroup: null,
+      jail: null,
+      readOnlyFiles: [
+        '/images/system.ext4',
+        '/templates/shape-1/vmstate',
+        '/templates/shape-1/mem',
+      ],
+      hasPageHandler: false,
+      purpose: 'restore',
+      netns: 'imp-dev-3',
+      template: {
+        placeholderPath: '/templates/shape-1/placeholder.ext4',
+        memFile: '/templates/shape-1/mem',
+      },
+      paths: launching.paths,
+    },
+  ]);
+});
+
+test('#launch of a wake passes the jail the memory files in the paths that it owns', async () => {
+  const ctx = setupTest();
+  const launching = ctx.createLaunchSteps();
+
+  await launching.steps.launch({
+    vmId: 'v_woken',
+    impId: 'vm',
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: ['/images/system.ext4'],
+    hasPageHandler: false,
+    purpose: 'wake',
+    memory: { vmstate: '/artifacts/sl-1/vmstate', memFile: '/artifacts/sl-1/mem' },
+  });
+
+  expect(launching.plans.map((plan) => plan.paths)).toStrictEqual([
+    {
+      ...launching.paths,
+      vmstate: '/artifacts/sl-1/vmstate',
+      memFile: '/artifacts/sl-1/mem',
+    },
+  ]);
+});
 
 test.each([
   { phase: 'launched', state: 'Not started', stage: 'launched' },

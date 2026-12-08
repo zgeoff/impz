@@ -9,7 +9,7 @@ import { createVsockDial } from './create-vsock-dial';
 import type { CreateFirecrackerClient } from './firecracker-client';
 import { createMarks } from './setup-vm';
 import { readUffdStats } from './start-uffd-handler';
-import type { GuestExpectation, GuestReady } from './types';
+import type { GuestExpectation, GuestReady, ParkedGuest } from './types';
 
 interface GuestWaitDeps {
   readonly createClient: CreateFirecrackerClient;
@@ -29,7 +29,6 @@ export function waitForGuest(
   return match(expect)
     .with({ kind: 'boot' }, () => waitForBootedGuest(deps, paths))
     .with({ kind: 'wake' }, (wake) => waitForWokenGuest(deps, paths, wake.hasPageHandler))
-    .with({ kind: 'parked' }, () => waitForParkedGuest(deps, paths))
     .with({ kind: 'claimed' }, () => waitForClaimedGuest(deps, paths))
     .exhaustive();
 }
@@ -68,13 +67,10 @@ const RESTORE_PING_DELAY_MS = 5;
 
 // Waits for the agent of a restored boot template, which answers only `ping` and `claim` until it
 // is claimed, and sends it no `resumed`.
-async function waitForParkedGuest(
-  deps: Readonly<Pick<GuestWaitDeps, 'createClient'>>,
-  paths: ImpVmPaths,
-): Promise<GuestReady> {
+export async function waitForParkedGuest(paths: ImpVmPaths): Promise<ParkedGuest> {
   const timer = createMarks();
 
-  const ping = await waitForAgent(createVsockDial(paths), {
+  await waitForAgent(createVsockDial(paths), {
     deadlineMs: VM_DEADLINES.agentMs,
     attemptMs: 200,
     maxDelayMs: RESTORE_PING_DELAY_MS,
@@ -83,9 +79,7 @@ async function waitForParkedGuest(
 
   timer.setMark('parked');
 
-  const firecrackerVersion = await deps.createClient(paths.apiSocket).readVersion();
-
-  return { firecrackerVersion, agentVersion: ping.version, timings: timer.marks };
+  return { timings: timer.marks };
 }
 
 // the claimed agent of a template restore gets this long to come up after its claim

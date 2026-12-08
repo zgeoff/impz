@@ -183,7 +183,8 @@ move carries it in its header, and the target stores it in the imp's row.
   loads the closed table for. A claim wake whose commit fails after it opened the lease calls it in
   its undo, and so does a boot template restore's undo. A cold boot of a stopped imp, whose own
   lease is `open`, calls it to restore into the namespace it kept. It returns for a lease that is
-  gone or `retiring`.
+  gone or `retiring`. A setup that finds a `claiming` lease on the same link calls it again, because
+  an earlier close may have written the row and failed before it loaded the closed ruleset.
 - Every setup and restore of an existing netns lease, impd's start included, loads the ruleset that
   the lease's state asks for, so a namespace that drifted does not keep another state's rules.
 - `pickSetupAction` refuses a claim whose state differs from the lease it finds for the slot, and

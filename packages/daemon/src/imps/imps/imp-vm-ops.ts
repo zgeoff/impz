@@ -39,6 +39,7 @@ import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
+import { setUpBootLease } from './set-up-boot-lease';
 import { setUpColdBootLease } from './set-up-cold-boot-lease';
 import type { ColdBootLeasePurpose } from './set-up-cold-boot-lease';
 import { startColdVm } from './start-cold-vm';
@@ -196,13 +197,18 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
       setUpColdBootLease(context, imp, { purpose, link, address: admitted.address });
 
     // the boot attaches to the lease that this setup ends with: the one it kept or the one it made
-    const purpose = template === null ? 'kernel' : 'template';
+    const booting = await setUpBootLease(
+      {
+        releaseTemplate: async (files) => {
+          await context.templates?.release(files, imp.id);
+        },
+      },
+      imp,
+      template,
+      setUpLease,
+    );
 
-    const held = await setUpLease(purpose).catch(async (error: unknown) => {
-      await releaseTemplate(imp, template);
-
-      throw error;
-    });
+    const held = booting.lease;
 
     const hostSteps = {
       admit: Math.round(setupStarted - admitted.admitStarted),
@@ -217,7 +223,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
       imp,
       paths: admitted.paths,
       lease: held,
-      template,
+      template: booting.template,
       setUpKernelLease: () => setUpLease('kernel'),
       runRestore: templateSlots.run,
       hugePages: admitted.hugePages,
@@ -225,15 +231,6 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
       loadBefore,
       diskReady,
     });
-  };
-
-  const releaseTemplate = async (
-    imp: LockedImp,
-    template: Awaited<ReturnType<typeof holdColdTemplate>>,
-  ): Promise<void> => {
-    if (template !== null) {
-      await context.templates?.release(template, imp.id);
-    }
   };
 
   const writeColdBootRecord = async (

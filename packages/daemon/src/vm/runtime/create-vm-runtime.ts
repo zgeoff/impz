@@ -188,6 +188,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     now: deps.operations.now,
     setupCgroup: takeCgroup,
     awaitDisk: (impId) => requirePendingDisk(templateDisks, impId),
+    isDiskPending: (impId) => templateDisks.has(impId),
     readLease: deps.readLease,
     openLease: deps.openLease,
     closeLease: deps.closeLease,

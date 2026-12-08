@@ -10,6 +10,7 @@ import type {
   LoadPlan,
   MemoryBase,
   ParkedClaim,
+  ParkedGuest,
   ReidentifiedGuest,
   ResumeOptions,
   StepTimings,
@@ -64,6 +65,9 @@ export interface VmSteps {
   // disk path, the root drive is patched to it before the guest runs.
   readonly resume: (handle: VmHandle, options?: ResumeOptions) => Promise<void>;
   readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<GuestReady>;
+
+  // waits for a restored boot template's parked agent, and sends it no `resumed`
+  readonly waitForParkedGuest: (handle: VmHandle) => Promise<ParkedGuest>;
 
   // sends the guest its new identity, then pings it: the boot ID of the answer and the one the ping
   // reports after. The caller judges them. Safe to send again: the agent answers a repeated claim
@@ -191,6 +195,11 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
       const group = requireGroup(handle);
 
       return runner.waitForGuest(group.record, group.paths, expect);
+    },
+    waitForParkedGuest: (handle) => {
+      const group = requireGroup(handle);
+
+      return runner.waitForParkedGuest(group.paths);
     },
     claimGuest: (handle, identity) => {
       const group = requireGroup(handle);

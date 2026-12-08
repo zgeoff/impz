@@ -162,9 +162,9 @@ export async function readBrokenInvariants(
     }
   }
 
-  // A lease opens only for a claim whose answer the host took. A boot template's claim opens it as
-  // the claim answers, inside the step that still runs. Only the newest operation of a lease counts,
-  // because a later restore reuses the lease of one that failed.
+  // A lease opens only for a claim whose answer the host took. A template's claim step opens it
+  // while it runs, after the claim answered and the step wrote its undo record. Only the newest
+  // operation of a lease counts: a later restore reuses the lease of one that failed.
   const claims = await readNewestClaims(ctx.db);
 
   for (const claim of claims) {
@@ -175,7 +175,9 @@ export async function readBrokenInvariants(
       (step) =>
         step.name === 'claimGuest' &&
         (step.state === 'succeeded' ||
-          (claim.kind === TEMPLATE_RESTORE_KIND && step.state === 'running')),
+          (claim.kind === TEMPLATE_RESTORE_KIND &&
+            step.state === 'running' &&
+            step.undoRecord !== null)),
     );
 
     if (lease?.state === 'open' && claim.state !== 'succeeded' && !isAnswered) {

@@ -1,7 +1,10 @@
 import { expect, test } from 'bun:test';
+import type { OperationDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { NetAttachment, SlotLease } from '../../platform/db/slot-lease';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
+import { buildMockTemplateWakeParams } from '../../test-utils/vm/build-mock-template-wake-params';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -27,6 +30,9 @@ function setupTest(
   jails?: TestJails,
 ) {
   const calls: string[] = [];
+
+  // whether the caller of a boot template restore still makes the imp's disk
+  const disk = { isPending: true };
   const launchPlans: unknown[] = [];
   const loadPlans: unknown[] = [];
   const paths = buildTestVmPaths('/data', 'imp-1');
@@ -52,6 +58,7 @@ function setupTest(
       return Promise.resolve();
     },
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
+    waitForParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     claimParkedGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     claimGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -88,6 +95,7 @@ function setupTest(
 
   const operation = createWakeOperation({
     awaitDisk: () => Promise.resolve(0),
+    isDiskPending: () => disk.isPending,
     steps,
     groups,
     firecrackerBin: 'firecracker',
@@ -147,8 +155,9 @@ function setupTest(
     stepName: string,
     undoRecord: unknown,
     params: WakeParams = buildMockWakeParams(),
+    definition: OperationDefinition<WakeParams, ImpTransaction> = operation.definition,
   ) => {
-    const step = operation.definition.steps.find((candidate) => candidate.name === stepName);
+    const step = definition.steps.find((candidate) => candidate.name === stepName);
 
     invariant(step, `step ${stepName} is missing`);
 
@@ -170,7 +179,7 @@ function setupTest(
     return step.start({ operationId: 'op-1', targetId: 'imp-1', params: buildMockWakeParams() });
   };
 
-  return { calls, launchPlans, loadPlans, held, resolve, run, start, operation };
+  return { calls, launchPlans, loadPlans, held, disk, resolve, run, start, operation };
 }
 
 test.each([
@@ -427,4 +436,108 @@ test('it starts the resume of a wake whose lease it still holds', () => {
   const ctx = setupTest('loaded');
 
   expect(ctx.start('resume')).resolves.toBeFunction();
+});
+
+test('it fails every step of a boot template restore that a restart cut, and asks none to resolve', () => {
+  const ctx = setupTest('running');
+
+  expect(
+    ctx.operation.templateDefinition.steps.map((step) => ({
+      name: step.name,
+      onRestart: step.onRestart,
+      resolve: step.resolve,
+    })),
+  ).toStrictEqual(
+    ['launch', 'loadMemory', 'resume', 'waitForGuest', 'claimGuest'].map((name) => ({
+      name,
+      onRestart: 'fail',
+      resolve: null,
+    })),
+  );
+});
+
+test('it launches a boot template restore with its files read-only and a placeholder drive', async () => {
+  const ctx = setupTest('gone', 'launched', {
+    kind: 'netns',
+    netns: 'imp-dev-7',
+    tap: 'tap0',
+    hostIf: 'imp1',
+  });
+
+  await ctx.run('launch', null, buildMockTemplateWakeParams(), ctx.operation.templateDefinition);
+
+  expect(ctx.launchPlans).toStrictEqual([
+    {
+      vmId: 'v_wake',
+      impId: 'imp-1',
+      firecrackerBin: 'firecracker',
+      cgroup: null,
+      jail: null,
+      readOnlyFiles: [
+        '/images/system.ext4',
+        '/templates/shape-1/vmstate',
+        '/templates/shape-1/mem',
+      ],
+      hasPageHandler: false,
+      purpose: 'restore',
+      netns: 'imp-dev-7',
+      template: {
+        placeholderPath: '/templates/shape-1/placeholder.ext4',
+        memFile: '/templates/shape-1/mem',
+      },
+    },
+  ]);
+});
+
+test('it loads a boot template onto the namespace tap and the imp socket, tracking no dirty pages', async () => {
+  const ctx = setupTest('launched', 'launched', {
+    kind: 'netns',
+    netns: 'imp-dev-7',
+    tap: 'tap0',
+    hostIf: 'imp1',
+  });
+
+  await ctx.run(
+    'loadMemory',
+    null,
+    buildMockTemplateWakeParams(),
+    ctx.operation.templateDefinition,
+  );
+
+  expect(ctx.loadPlans).toStrictEqual([
+    {
+      vmstate: '/templates/shape-1/vmstate',
+      memFile: '/templates/shape-1/mem',
+      tap: 'tap0',
+      vsockPath: '/data/imps/imp-1/run/vsock.sock',
+      hasDirtyTracking: false,
+    },
+  ]);
+});
+
+test('it launches nothing for a boot template restore that no pending disk waits for', async () => {
+  const ctx = setupTest('gone', 'launched', {
+    kind: 'netns',
+    netns: 'imp-dev-7',
+    tap: 'tap0',
+    hostIf: 'imp1',
+  });
+
+  ctx.disk.isPending = false;
+
+  const launching = ctx.run(
+    'launch',
+    null,
+    buildMockTemplateWakeParams(),
+    ctx.operation.templateDefinition,
+  );
+
+  expect(launching).rejects.toThrowWithMessage(
+    Error,
+    /no disk is pending for imp imp-1, so a restart cut its boot template restore/u,
+  );
+
+  await launching.catch(() => {});
+
+  expect(ctx.calls).toStrictEqual([]);
 });

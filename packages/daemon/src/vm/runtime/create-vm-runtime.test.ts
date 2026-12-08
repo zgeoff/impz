@@ -90,6 +90,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     loadMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
     resume: () => Promise.reject(new Error('the runner call is not stubbed')),
     waitForGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
+    waitForParkedGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
     checkMemory: () => {},
     copyMemoryBase: () => Promise.reject(new Error('the runner call is not stubbed')),
     pause: () => Promise.reject(new Error('the runner call is not stubbed')),

@@ -2,11 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import type { SlotAddress } from '../net/derive-slot-address';
 import type { GuestLink, SlotLease } from './types';
 
-export type TemplateSetup = 'setup' | 'keep' | 'close' | 'replace';
+export type TemplateSetup = 'setup' | 'close' | 'replace';
 
-// What a boot template's restore does to its imp's slot. The restore needs a `claiming` lease on
-// the boot link in a namespace. A lease that is open with the same link, such as a stopped imp's
-// own, closes, so the imp keeps its namespace; any other lease goes, and its drains run.
+// What a boot template's restore does to its imp's slot: it needs a `claiming` lease on the boot
+// link in a namespace. A lease with that link closes, claiming or not, so the closed ruleset loads
+// again after a close that failed past its row. Any other lease goes, and its drains run.
 export function pickTemplateSetup(
   lease: Pick<SlotLease, 'attachment' | 'state' | 'link' | 'outsideIp' | 'outsideIp6'> | null,
   link: Readonly<GuestLink>,
@@ -23,9 +23,5 @@ export function pickTemplateSetup(
     return 'replace';
   }
 
-  if (lease.state === 'claiming') {
-    return 'keep';
-  }
-
-  return lease.state === 'open' ? 'close' : 'replace';
+  return lease.state === 'retiring' ? 'replace' : 'close';
 }

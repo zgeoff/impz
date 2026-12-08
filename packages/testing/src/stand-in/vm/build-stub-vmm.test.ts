@@ -1601,7 +1601,7 @@ test('#buildStubVmm restores a template through the steps and records the claim'
 
   await ctx.runner.resume(launched.group, ctx.paths);
 
-  const parked = await ctx.runner.waitForGuest(launched.group, ctx.paths, { kind: 'parked' });
+  const parked = await ctx.runner.waitForParkedGuest(ctx.paths);
 
   await ctx.runner.claimParkedGuest(launched.group, ctx.paths, {
     claim: {
@@ -1622,8 +1622,8 @@ test('#buildStubVmm restores a template through the steps and records the claim'
 
   const claimed = await ctx.runner.waitForGuest(launched.group, ctx.paths, { kind: 'claimed' });
 
-  expect({ parked: parked.agentVersion, claimed: claimed.guestSteps }).toStrictEqual({
-    parked: '0.1.0',
+  expect({ parked: parked.timings, claimed: claimed.guestSteps }).toStrictEqual({
+    parked: {},
     claimed: {},
   });
 
@@ -1735,7 +1735,7 @@ test('#buildStubVmm rejects a parked agent that never answers', async () => {
 
   ctx.fake.queue('parkedAgent', 'fail');
 
-  const launched = await ctx.runner.launch({
+  await ctx.runner.launch({
     vmId: 'v_restored',
     paths: ctx.paths,
     firecrackerBin: '/usr/bin/firecracker',
@@ -1751,9 +1751,10 @@ test('#buildStubVmm rejects a parked agent that never answers', async () => {
     },
   });
 
-  expect(
-    ctx.runner.waitForGuest(launched.group, ctx.paths, { kind: 'parked' }),
-  ).rejects.toThrowWithMessage(StubVmError, 'the parked agent never answered');
+  expect(ctx.runner.waitForParkedGuest(ctx.paths)).rejects.toThrowWithMessage(
+    StubVmError,
+    'the parked agent never answered',
+  );
 });
 
 test('#buildStubVmm records no restore and counts the attempt when the claim of a template restore fails', async () => {

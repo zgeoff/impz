@@ -69,11 +69,12 @@ import type {
   LoadPlan,
   MemoryBase,
   ParkedClaim,
+  ParkedGuest,
   ProcessGroup,
   ResumeOptions,
   StepTimings,
 } from './types';
-import { waitForGuest, waitForWokenGuest } from './wait-for-guest';
+import { waitForGuest, waitForParkedGuest, waitForWokenGuest } from './wait-for-guest';
 import { writeVmMemory } from './write-vm-memory';
 
 const UFFD_WATCH_INTERVAL_MS = 100;
@@ -131,6 +132,10 @@ export interface VmRunner {
     paths: ImpVmPaths,
     expect: GuestExpectation,
   ) => Promise<GuestReady>;
+
+  // Waits for the agent of a restored boot template, which answers only `ping` and `claim` until it
+  // is claimed. It sends the agent no `resumed`.
+  readonly waitForParkedGuest: (paths: ImpVmPaths) => Promise<ParkedGuest>;
 
   // refuses a VM whose page handler is gone, and changes nothing
   readonly checkMemory: (paths: ImpVmPaths) => void;
@@ -447,6 +452,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     waitForGuest: (_group, paths, expect) =>
       waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
+    waitForParkedGuest: (paths) => waitForParkedGuest(paths),
     claimParkedGuest: (group, paths, request) =>
       claimParkedGuest({ createClient, jails }, group, paths, request),
     checkMemory: makeMemoryCheck(procRoot),

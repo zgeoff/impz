@@ -92,13 +92,22 @@ interface VmSpec {
   readonly limits: { readonly cpuPercent: number | null; readonly cpuWeight: number | null };
 }
 
-// The identity a restored guest takes, set by a wake that carries it.
-interface GuestClaim {
-  readonly claimId: string; // keys the agent's reidentify, so a repeat after a restart changes nothing
-  readonly hostname: string;
-  readonly machineId: string;
-  readonly isHostKeyReset: boolean; // new SSH host keys, then a restart of the `ssh` or `sshd` service
-}
+// The identity a restored guest takes, set by a wake that carries it. A claim stored with no
+// `kind` reads as a `reidentify`.
+type GuestClaim =
+  | {
+      readonly kind: 'reidentify';
+      readonly claimId: string; // keys the agent's reidentify, so a repeat after a restart changes nothing
+      readonly hostname: string;
+      readonly machineId: string;
+      readonly isHostKeyReset: boolean; // new SSH host keys, then a restart of the `ssh` or `sshd` service
+    }
+  | {
+      readonly kind: 'template'; // a parked boot template's claim; its ID is the imp's
+      readonly hostname: string;
+      readonly dns: readonly string[];
+      readonly isIdentityReset: boolean;
+    };
 
 interface WakeRequest {
   readonly memory: Artifact | undefined; // undefined boots fresh with code 'none'
@@ -288,16 +297,21 @@ the source's broker state fails in the fork because its lease differs.
   again in its undo, and a lease that a release took mid-claim is a lost lease, which boots nothing
   fresh. The memory is spent, because `resume` has started. Broker credentials in the guest's memory
   name the source lease, so they fail.
-- A boot template restore runs as the operation `vm.template-restore`: `launch`, `loadMemory`,
-  `resume`, `waitForGuest` and `claimGuest`. Each step fails at a restart, `launch` too, because a
-  parked agent takes its claim once and nobody commits a restore that a restart cut. `waitForGuest`
-  waits for the parked agent and sends it no `resumed`. `claimGuest` waits for the imp's disk, moves
-  the guest's root drive to it and sends `claim`, then opens the lease as the claim answers, and
-  waits for the claimed agent. The operation writes no row: the caller of `wakeVm` does, so a
-  restore that succeeded before its row committed is a cold boot that no row names, and a restart
-  stops it. A template restore has no memory to check, so it skips the compatibility, agent version
-  and `reidentify` checks. It needs namespaces: it runs in the guest's namespace, on a `claiming`
-  lease.
+- A boot template restore runs as the operation `vm.template-restore`, with the same five steps as
+  the claim wake and the code that they share. Only `waitForGuest` and `claimGuest` branch on the
+  claim's `kind`. Each step fails at a restart, `launch` too, because a parked agent takes its claim
+  once and nobody commits a restore that a restart cut. `launch` also fails when no disk is pending
+  for the imp, so a recovery that finds the operation queued starts no VM. `waitForGuest` waits for
+  the parked agent and sends it no version request and no `resumed`. A `template` claim's
+  `claimGuest` waits for the imp's disk, moves the guest's root drive to it, sends `claim`, writes
+  its undo and opens the lease as the claim answers, then waits for the claimed agent. A
+  `reidentify` claim's `claimGuest` is the claim wake's. The two differ in who commits the row: the
+  claim wake's `claimGuest` commits the imp row, and a template restore writes none, so the caller
+  of `wakeVm` does. A restore that succeeded before its row committed is a cold boot that no row
+  names, and a restart stops it. A template restore has no memory to check, so it skips the
+  compatibility, agent version and `reidentify` checks. It needs namespaces: it runs in the guest's
+  namespace, on a `claiming` lease. When its `operations.run` throws, `makeWakeVm` stops the
+  restored VM before the caller falls back, and boots no kernel while that VM survives.
 - `makeWakeVm` refuses a claim over a lease that is not `claiming`, and a wake with no claim over a
   `claiming` lease, before it queues any operation.
 - `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on

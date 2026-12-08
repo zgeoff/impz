@@ -1,6 +1,5 @@
 import { defineOperation } from '@impz/durable';
-import type { Operation, OperationDefinition, StepOutput } from '@impz/durable';
-import invariant from 'tiny-invariant';
+import type { Operation, OperationDefinition, StepDefinition, StepOutput } from '@impz/durable';
 import { match } from 'ts-pattern';
 import type * as z from 'zod';
 import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
@@ -18,19 +17,18 @@ import type { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { removeHold } from '../storage/artifacts/remove-hold';
 import type { ImpVmPaths } from '../storage/vm-paths';
+import { claimReidentifiedGuest } from './claim-reidentified-guest';
+import { claimTemplateGuest } from './claim-template-guest';
 import type { Group } from './create-group-finder';
 import { createGroupStopper } from './create-group-stopper';
-import type { WakeStep } from './create-template-restore-steps';
-import { createTemplateRestoreSteps } from './create-template-restore-steps';
-import { pickClaimOutcome } from './pick-claim-outcome';
+import type { GroupStopper } from './create-group-stopper';
 import { pickCommittingStep } from './pick-committing-step';
-import { pickForkWakePlan } from './pick-fork-wake-plan';
+import { pickRestorePlan } from './pick-restore-plan';
 import { readStepLease } from './read-step-lease';
 import type { ReadLease } from './read-step-lease';
 import { requireForkSandbox } from './require-fork-sandbox';
 import { requireWakeMemory } from './require-wake-memory';
 import { resumeWakeVm } from './resume-wake-vm';
-import { rethrowOutdatedAgentAsWrongGuest } from './rethrow-outdated-agent-as-wrong-guest';
 import { toWakePlacement } from './to-wake-placement';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
@@ -43,7 +41,6 @@ import {
   WakeParamsSchema,
 } from './wake-params';
 import type { WakeParams } from './wake-params';
-import { writeClaimedGuest } from './write-claimed-guest';
 import { writeWakeRunning } from './write-wake-running';
 import { WrongGuestError } from './wrong-guest-error';
 
@@ -76,10 +73,12 @@ export interface WakeOperationDeps {
   // resolves with the size of the imp's disk once it exists, for a boot template's restore, whose
   // caller makes the disk while the VM launches; throws when no disk is pending, as after a restart
   readonly awaitDisk: (impId: string) => Promise<number>;
+
+  // whether a disk is pending, which a boot template's restore checks before it launches
+  readonly isDiskPending: (impId: string) => boolean;
 }
 
-// the agent asks for at least 32 bytes of seed
-const CLAIM_SEED_BYTES = 64;
+type WakeStep = StepDefinition<WakeParams, ImpTransaction>;
 
 interface WakeRun {
   readonly timings: Readonly<Record<string, number>>;
@@ -103,6 +102,10 @@ export interface WakeOperation {
   readonly findSurvivor: (operationId: string) => VmSurvivedError | undefined;
   readonly findFailure: (operationId: string) => Error | undefined;
   readonly removeRecords: (operationId: string) => void;
+
+  // stops the processes of a VM that a run which threw left behind, and keeps the survivor when the
+  // stop fails
+  readonly stopGroup: GroupStopper['stopGroup'];
 
   // The live wake asks admission before it queues the operation, so its resume step finds the imp
   // admitted in this process. A wake that a restart cut has no such mark, and its resume asks.
@@ -192,10 +195,13 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
     cgroups.set(operationId, cgroup);
 
-    // The load restores what the guest held plugged, so the host limit allows it first.
-    await deps.wake.limitGuestMemory(params.impId);
+    // The load restores what the guest held plugged, so the host limit allows it first. A boot
+    // template's guest held nothing plugged.
+    if (params.template === null) {
+      await deps.wake.limitGuestMemory(params.impId);
 
-    cgroup?.liftLimit();
+      cgroup?.liftLimit();
+    }
 
     try {
       const launched = await deps.steps.launch({
@@ -205,11 +211,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         cgroup,
         jail,
         readOnlyFiles: [...params.readOnlyFiles, memory.vmstate, memory.memFile],
-        memory: { vmstate: memory.vmstate, memFile: memory.memFile },
         hasPageHandler: params.hugePages === '2M',
-        purpose: 'wake',
         netns: nic.netns,
-        ...pickForkWakePlan(params, deps.findVmPaths(params.impId)).launch,
+        ...pickRestorePlan(params, memory, deps.findVmPaths(params.impId), nic).launch,
       });
 
       readTimer(operationId).addMarks(launched);
@@ -234,6 +238,14 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     onRestart: 'unknown',
     run: (ctx) =>
       keepFailure(ctx.operationId, async () => {
+        // A restart cuts a boot template's restore before its launch too, and nothing is pending
+        // after one: the restore fails before anything spawns.
+        if (ctx.params.template !== null && !deps.isDiskPending(ctx.params.impId)) {
+          throw new Error(
+            `no disk is pending for imp ${ctx.params.impId}, so a restart cut its boot template restore`,
+          );
+        }
+
         // before the spawn, so an undo finds the group of a launch that a restart cut
         await ctx.writeUndo({
           vmId: ctx.params.vmId,
@@ -311,12 +323,15 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         const plan = {
           vmstate: memory.vmstate,
           memFile: memory.memFile,
-          ...(nic.netns === null ? {} : { tap: nic.tap }),
-          ...pickForkWakePlan(params, deps.findVmPaths(params.impId)).load,
-          ...(params.hugePages !== null && { hugePages: params.hugePages }),
+          ...pickRestorePlan(params, memory, deps.findVmPaths(params.impId), nic).load,
         };
 
         await runStep(params, () => deps.steps.loadMemory(handle, plan));
+
+        // a template's restore marks the load apart from the resume that follows
+        if (params.template !== null) {
+          readTimer(ctx.operationId).setMark('load');
+        }
 
         return {};
       }),
@@ -351,13 +366,14 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     // The wake's hold keeps the files as the guest's base until the next sleep commits.
     start: (ctx) =>
       keepFailure(ctx.operationId, async () => {
-        const memory = requireWakeMemory(ctx.params);
-
-        invariant(memory.artifactId !== null, 'a wake of sleep memory has its artifact');
-
-        const artifactId = memory.artifactId;
+        const artifactId = requireWakeMemory(ctx.params).artifactId;
 
         await readStepLease(deps.readLease, ctx.params);
+
+        // a boot template's files are shared, and no `sleep` tag names them
+        if (artifactId === null) {
+          return;
+        }
 
         return async (trx: ImpTransaction) => {
           await removeHold(trx, artifactId, {
@@ -383,7 +399,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         await runStep(params, () => resumeWakeVm(deps, params));
         await applyLimit(ctx.operationId, params);
 
-        readTimer(ctx.operationId).setMark('load');
+        const mark = params.template === null ? 'load' : 'resume';
+
+        readTimer(ctx.operationId).setMark(mark);
 
         return {};
       }),
@@ -410,6 +428,17 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         const params = ctx.params;
         const timer = readTimer(ctx.operationId);
 
+        // a boot template's parked agent is sent no `resumed`, and its caller commits the row
+        if (params.template !== null) {
+          const parked = await runStep(params, () =>
+            deps.steps.waitForParkedGuest(buildFirecrackerHandle(params.vmId)),
+          );
+
+          timer.addMarks(parked.timings);
+
+          return {};
+        }
+
         const guest = await runStep(params, () =>
           deps.steps.waitForGuest(buildFirecrackerHandle(params.vmId), {
             kind: 'wake',
@@ -434,11 +463,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           pageHandlers.set(ctx.operationId, guest.pageHandler);
         }
 
-        const committing = pickCommittingStep(params.claim);
-
-        invariant(committing !== 'none', 'a wake that commits no row is a template restore');
-
-        if (committing === 'claimGuest') {
+        if (pickCommittingStep(params.claim) === 'claimGuest') {
           // the claim step reads what the guest was before it takes its new identity
           await ctx.writeUndo({
             firecrackerVersion: guest.firecrackerVersion,
@@ -476,68 +501,19 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     return SeenGuestSchema.parse(wait?.undoRecord);
   };
 
-  // Reidentifies the guest and opens its lease, then commits the row. A restart reruns it: the
-  // agent answers a repeat of the claim ID with its first answer, and opening an open lease is a
-  // no-op. A claim that fails after it opened the lease shuts it again in its undo.
+  // A claim that fails after it opened the lease shuts it again in its undo. A boot template's
+  // restore takes the template branch, which its caller commits.
   const claimGuest: WakeStep = {
     onRestart: 'rerun',
     run: (ctx) =>
-      keepFailure(ctx.operationId, async (): Promise<StepOutput<ImpTransaction>> => {
-        const params = ctx.params;
-        const claim = params.claim;
-
-        invariant(claim?.kind === 'reidentify', 'a claim wake carries a reidentify claim');
-
-        const lease = await readStepLease(deps.readLease, params);
-        const seen = await readSeenGuest(ctx.operationId);
-
-        const reidentified = await runStep(params, () =>
-          deps.steps.claimGuest(buildFirecrackerHandle(params.vmId), {
-            claimId: claim.claimId,
-            hostname: claim.hostname,
-            machineId: claim.machineId,
-            isHostKeyReset: claim.isHostKeyReset,
-            seed: crypto.getRandomValues(new Uint8Array(CLAIM_SEED_BYTES)),
-          }),
-        ).catch(rethrowOutdatedAgentAsWrongGuest);
-
-        const outcome = pickClaimOutcome({ seenBootId: seen.bootId, ...reidentified });
-
-        if (outcome.kind === 'wrong-guest') {
-          throw new WrongGuestError(outcome.detail);
-        }
-
-        // before the lease opens, so an undo shuts a lease that this step opened
-        await ctx.writeUndo({});
-
-        // a release that won after the read above is a lost lease, which leaves the memory alone
-        await deps.openLease(lease).catch(async (error: unknown) => {
-          await readStepLease(deps.readLease, params);
-
-          throw error;
-        });
-
+      keepFailure(ctx.operationId, () => {
         const timer = readTimer(ctx.operationId);
 
-        timer.setMark('claim');
+        if (ctx.params.claim?.kind === 'template') {
+          return claimTemplateGuest({ ...deps, timer, runStep }, ctx);
+        }
 
-        const marks = { ...timer.marks };
-
-        return {
-          result: {
-            firecrackerVersion: seen.firecrackerVersion,
-            agentVersion: seen.agentVersion,
-            bootId: outcome.bootId,
-          },
-          write: (trx) =>
-            writeClaimedGuest(trx, {
-              params,
-              at: deps.now(),
-              firecrackerVersion: seen.firecrackerVersion,
-              marks,
-              bootId: outcome.bootId,
-            }),
-        };
+        return claimReidentifiedGuest({ ...deps, readSeenGuest, timer, runStep }, ctx);
       }),
 
     // a guest never runs on an open ruleset that this undo could not close: a failure stops the
@@ -562,18 +538,13 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
   const templateDefinition = defineOperation<WakeParams, ImpTransaction>({
     kind: TEMPLATE_RESTORE_KIND,
     parseParams: (value) => WakeParamsSchema.parse(value),
-    steps: createTemplateRestoreSteps({
-      operation: deps,
-      keepFailure,
-      readTimer,
-      runStep,
-      readFailure,
-      stopGroup,
-      undoClaim,
-      keepCgroup: (operationId, cgroup) => {
-        cgroups.set(operationId, cgroup);
-      },
-    }),
+    steps: {
+      launch: failOnRestart(launch),
+      loadMemory: failOnRestart(loadMemory),
+      resume: failOnRestart(resume),
+      waitForGuest: failOnRestart(waitForGuest),
+      claimGuest: failOnRestart(claimGuest),
+    },
   });
 
   return {
@@ -592,6 +563,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     forgetAdmitted: (impId) => {
       admitted.delete(impId);
     },
+    stopGroup,
     removeRecords: (operationId) => {
       timers.delete(operationId);
       pageHandlers.delete(operationId);
@@ -599,5 +571,16 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       failures.delete(operationId);
       cgroups.delete(operationId);
     },
+  };
+}
+
+// A boot template's restore runs the claim wake's steps, and a restart fails each of them: the
+// parked agent's claim cannot be sent twice, and nobody would commit a restore that a restart cut.
+function failOnRestart(step: WakeStep): WakeStep {
+  return {
+    onRestart: 'fail',
+    run: step.run,
+    ...(step.start !== undefined && { start: step.start }),
+    ...(step.undo !== undefined && { undo: step.undo }),
   };
 }

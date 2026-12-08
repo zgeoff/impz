@@ -14,7 +14,7 @@ import { systemClock } from '@zgeoff/std';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
 import { createFirecrackerClient } from './firecracker-client';
-import { waitForGuest } from './wait-for-guest';
+import { waitForGuest, waitForParkedGuest } from './wait-for-guest';
 
 async function setupTest(stage: string) {
   const directory = mkdtempSync(join(tmpdir(), 'imp-wait-'));
@@ -28,7 +28,7 @@ async function setupTest(stage: string) {
 
   mkdirSync(paths.runDir, { recursive: true });
 
-  startStubFirecrackerApi(paths.apiSocket, {
+  const api = startStubFirecrackerApi(paths.apiSocket, {
     answers: { 'GET /version': { status: 200, body: { firecracker_version: 'v1.17.0' } } },
   });
 
@@ -57,17 +57,20 @@ async function setupTest(stage: string) {
       expectation,
     );
 
-  return { wait, ops };
+  const waitParked = () => waitForParkedGuest(paths);
+
+  return { wait, waitParked, ops, apiCalls: api.calls };
 }
 
 test('#waitForGuest sends a parked guest nothing but pings', async () => {
   const ctx = await setupTest('template');
-  const ready = await ctx.wait({ kind: 'parked' });
+  const ready = await ctx.waitParked();
 
-  expect({ ops: [...new Set(ctx.ops)], marks: Object.keys(ready.timings) }).toStrictEqual({
-    ops: ['ping'],
-    marks: ['parked'],
-  });
+  expect({
+    ops: [...new Set(ctx.ops)],
+    marks: Object.keys(ready.timings),
+    apiCalls: ctx.apiCalls,
+  }).toStrictEqual({ ops: ['ping'], marks: ['parked'], apiCalls: [] });
 });
 
 test('#waitForGuest sends a woken guest the resumed message', async () => {

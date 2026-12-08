@@ -17,7 +17,7 @@ test.each([
       outsideIp6: 'fd00:1::a42:6',
       link: buildMockGuestLink(),
     },
-    expected: 'keep',
+    expected: 'close',
   },
   {
     name: 'an open namespace lease with the link',

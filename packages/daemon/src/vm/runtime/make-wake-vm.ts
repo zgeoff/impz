@@ -227,7 +227,7 @@ async function runRestoreOrFallback(
     });
 
     try {
-      await deps.operations.run(queued.operationId);
+      await runOperation(deps, queued.operationId, params);
 
       return await settleWake(deps, request, queued.operationId, params);
     } finally {
@@ -273,6 +273,29 @@ function pickWakeDefinition(
     .with({ kind: 'reidentify' }, () => operation.claimDefinition)
     .with({ kind: 'template' }, () => operation.templateDefinition)
     .exhaustive();
+}
+
+// A run that throws, such as on a database error, ends before the operation's undo stops anything.
+// A boot template's restore may hold the imp's disk by then, so its VM stops here, before the
+// caller can boot a kernel on that disk; a VM that will not stop is reported as the survivor.
+async function runOperation(
+  deps: Readonly<WakeDeps>,
+  operationId: string,
+  params: WakeParams,
+): Promise<void> {
+  try {
+    await deps.operations.run(operationId);
+  } catch (error) {
+    if (params.template === null) {
+      throw error;
+    }
+
+    await deps.operation.stopGroup(buildFirecrackerHandle(params.vmId), operationId).catch(() => {
+      throw deps.operation.findSurvivor(operationId) ?? error;
+    });
+
+    throw error;
+  }
 }
 
 const OomRecordSchema = z.object({ oomKills: z.number() });

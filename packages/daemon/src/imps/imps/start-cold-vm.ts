@@ -6,7 +6,6 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
-import { LeaseLostError } from '../../vm/runtime/lease-lost-error';
 import { UnusableMemoryError } from '../../vm/runtime/unusable-memory-error';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -87,9 +86,10 @@ export async function startColdVm(
 
       return vm;
     } catch (error) {
-      // a VM that will not die may hold the disk, so no kernel boots beside it, and a lease that is
-      // lost is not the template's fault
-      if (error instanceof VmSurvivedError || error instanceof LeaseLostError) {
+      // Only a restore that the runtime gave up on boots the kernel. Any other error, such as a VM
+      // that will not die, a lease that is lost or a database that fails, may leave the restored
+      // guest holding the disk, and a lost lease is not the template's fault.
+      if (!(error instanceof UnusableMemoryError)) {
         throw error;
       }
 
@@ -108,10 +108,8 @@ export async function startColdVm(
           error: getErrorMessage(error),
         });
 
-      const failedStep = error instanceof UnusableMemoryError ? error.failedStep : null;
-
       await context.templates?.reportFailure(template, {
-        fault: pickTemplateFault(failedStep),
+        fault: pickTemplateFault(error.failedStep),
         restoredBefore,
       });
     }

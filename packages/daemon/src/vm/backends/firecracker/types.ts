@@ -97,9 +97,6 @@ export type GuestExpectation =
   | { readonly kind: 'boot' }
   | { readonly kind: 'wake'; readonly hasPageHandler: boolean }
 
-  // a boot template's restored guest, which answers only `ping` and `claim` and is sent no `resumed`
-  | { readonly kind: 'parked' }
-
   // the guest of a template, once its claim answered
   | { readonly kind: 'claimed' };
 
@@ -111,6 +108,11 @@ export interface GuestReady {
   readonly guestSteps?: Readonly<Record<string, number>> | undefined;
   readonly identityReset?: string | undefined;
   readonly pageHandler?: UffdStats | undefined;
+}
+
+// A boot template's restored guest, which answers only `ping` and `claim` and is sent no `resumed`.
+export interface ParkedGuest {
+  readonly timings: StepTimings;
 }
 
 // what a guest's agent says about its boot ID after a new identity: in its answer, and in a ping

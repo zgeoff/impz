@@ -75,13 +75,14 @@ generator at once, sets its MAC, waits for the disk to report the claimed size, 
 cold boot does, in the same process. It never reads the kernel command line again, since a restored
 guest's is the template's.
 
-From there the imp is an ordinary cold-booted imp. When the load, the resume or the parked ping
-fails, impd removes that build of the template and boots the kernel, and a later cold boot of the
-shape builds it again. A failure from the claim on is the imp's own, and the template stays. A VM
-that survives its undo, or a lease that a release took, boots no kernel. impd backs off after failed
-builds and failed restores, and turns off a key that keeps failing until it restarts. It keeps a
-small number of templates, and past that it takes the tag off the least recently restored one.
-Retention removes the files once no restored imp holds the artifact.
+From there the imp is an ordinary cold-booted imp. When the lease for the template cannot be set up,
+impd lets the template go and boots the kernel on a lease of its own. When the load, the resume or
+the parked ping fails, impd removes that build of the template and boots the kernel, and a later
+cold boot of the shape builds it again. A failure from the claim on is the imp's own, and the
+template stays. A VM that survives its undo, or a lease that a release took, boots no kernel. impd
+backs off after failed builds and failed restores, and turns off a key that keeps failing until it
+restarts. It keeps a small number of templates, and past that it takes the tag off the least
+recently restored one. Retention removes the files once no restored imp holds the artifact.
 
 At start, before the storage sweep runs, impd turns each template folder that an older impd left in
 `templates/` into a `boot-template` artifact where the folder lies, with no copy, when its
