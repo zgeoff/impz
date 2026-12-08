@@ -275,18 +275,18 @@ function pickWakeDefinition(
     .exhaustive();
 }
 
-// A run or a read that throws ends before the operation's undo stops anything. A boot template's
-// restore may hold the imp's disk and the lease its claim opened, so both go here, before a kernel
-// boots on that disk. A VM that will not stop is reported as the survivor.
 async function runOperation(
   deps: Readonly<WakeDeps>,
   operationId: string,
   params: WakeParams,
 ): Promise<void> {
-  await guardTemplateRestore(deps, operationId, params, () => deps.operations.run(operationId));
+  await withTemplateCleanup(deps, operationId, params, () => deps.operations.run(operationId));
 }
 
-async function guardTemplateRestore<T>(
+// A throw here ends before the operation's undo, so a template restore's lease and VM go here,
+// before a kernel boots on its disk. A VM that will not stop is thrown as the survivor, and a lease
+// that will not close is thrown beside the first error, so no caller takes it for closed.
+async function withTemplateCleanup<T>(
   deps: Readonly<WakeDeps>,
   operationId: string,
   params: WakeParams,
@@ -299,12 +299,22 @@ async function guardTemplateRestore<T>(
       throw error;
     }
 
-    // an undo that cannot shut the lease stops the VM itself, so its error is not the one reported
-    await deps.operation.undoClaim({ operationId, params }).catch(() => {});
+    const closeFailure = await deps.operation.undoClaim({ operationId, params }).then(
+      () => null,
+      (closeError: unknown) => closeError,
+    );
 
     await deps.operation.stopGroup(buildFirecrackerHandle(params.vmId), operationId).catch(() => {
       throw deps.operation.findSurvivor(operationId) ?? error;
     });
+
+    if (closeFailure !== null) {
+      throw new AggregateError(
+        [error, closeFailure],
+        `${getErrorMessage(error)}; the lease that the claim opened did not close: ${getErrorMessage(closeFailure)}`,
+        { cause: error },
+      );
+    }
 
     throw error;
   }
@@ -319,7 +329,7 @@ async function settleWake(
   operationId: string,
   params: WakeParams,
 ): Promise<WakeOutcome> {
-  const operation = await guardTemplateRestore(deps, operationId, params, async () => {
+  const operation = await withTemplateCleanup(deps, operationId, params, async () => {
     const read = await deps.readOperation(operationId);
 
     invariant(read !== null, `the wake operation ${operationId} has no row`);
@@ -328,7 +338,7 @@ async function settleWake(
   });
 
   if (operation.state === 'succeeded') {
-    return guardTemplateRestore(deps, operationId, params, () =>
+    return withTemplateCleanup(deps, operationId, params, () =>
       Promise.resolve(readRestored(deps, operation, operationId, params)),
     );
   }

@@ -221,6 +221,9 @@ export async function startTestImpd(
   const tapFailure: { on: boolean; only: string | null } = { on: false, only: null };
   const removedTaps: string[] = [];
 
+  // a test sets `isArmed` to make the next load of a namespace's closed ruleset fail, once
+  const closedRulesetFailure = { isArmed: false };
+
   // the namespaces that impd built and removed, by name
   const netnsBuilt: string[] = [];
   const netnsRemoved: string[] = [];
@@ -481,6 +484,12 @@ export async function startTestImpd(
         writeRuleset: (plan) => {
           const rules = plan.isOpen ? 'open' : 'claiming';
 
+          if (!plan.isOpen && closedRulesetFailure.isArmed) {
+            closedRulesetFailure.isArmed = false;
+
+            return Promise.reject(new Error(`cannot load the closed ruleset of ${plan.netns}`));
+          }
+
           netnsRulesets.set(plan.netns, rules);
 
           return Promise.resolve();
@@ -662,6 +671,7 @@ export async function startTestImpd(
     tickers,
     taps,
     tapFailure,
+    closedRulesetFailure,
     removedTaps,
     netnsBuilt,
     netnsPlans,

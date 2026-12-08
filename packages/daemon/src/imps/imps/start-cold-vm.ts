@@ -6,6 +6,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
+import { findSurvivor } from '../../vm/runtime/find-survivor';
 import { UnusableMemoryError } from '../../vm/runtime/unusable-memory-error';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -70,7 +71,7 @@ export async function startColdVm(
     const restoredBefore = context.templates?.countRestored(template) ?? 0;
 
     try {
-      const vm = await start.runRestore(() => restoreTemplate(context, start, template, diskBytes));
+      const vm = await runHeldRestore(context, start, template, diskBytes);
 
       context.templates?.reportRestored(template);
 
@@ -92,10 +93,6 @@ export async function startColdVm(
       if (!(error instanceof UnusableMemoryError)) {
         throw error;
       }
-
-      // the restored guest is gone whether or not the disk failed, so the imp lets the template go
-      // before the disk's own error ends the start
-      await context.templates?.release(template, imp.id);
 
       if (disk.isFailed) {
         await diskBytes;
@@ -160,6 +157,32 @@ export async function startColdVm(
     });
 
   return vm;
+}
+
+// The imp holds the template while a restored guest maps its memory. A restore that throws with no
+// VM of it alive lets the hold go, whatever it failed on, before the caller boots the kernel or ends
+// the start. A VM that survived its stop still maps the memory, and the stop that ends it lets go.
+async function runHeldRestore(
+  context: ImpHost & ImpVms,
+  start: Readonly<ColdVmStart>,
+  template: Readonly<TemplateFiles>,
+  diskBytes: Promise<number>,
+): Promise<RunningVm> {
+  try {
+    return await start.runRestore(() => restoreTemplate(context, start, template, diskBytes));
+  } catch (error) {
+    if (findSurvivor(error) === null) {
+      await context.templates?.release(template, start.imp.id).catch((releaseError: unknown) => {
+        throw new AggregateError(
+          [error, releaseError],
+          `${getErrorMessage(error)}; the hold on the template did not go: ${getErrorMessage(releaseError)}`,
+          { cause: error },
+        );
+      });
+    }
+
+    throw error;
+  }
 }
 
 // Restores the template through the runtime's wake, which fails on a template that cannot restore

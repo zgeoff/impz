@@ -349,12 +349,13 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
   expect(keys).not.toContain(key);
 });
 
-test('it boots no kernel beside a restored VM that survives its kill', async () => {
+test('it boots no kernel beside a restored VM that survives its kill, and keeps the template held for it', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
-  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
 
   ctx.fake.queue('claim', 'fail');
   ctx.fake.queue('restoreKill', 'fail');
@@ -368,7 +369,8 @@ test('it boots no kernel beside a restored VM that survives its kill', async () 
   expect({
     state: second?.state,
     boots: ctx.fake.boots.map((boot) => boot.hostname),
-  }).toStrictEqual({ state: 'error', boots: ['first'] });
+    holders: await readArtifactHolders(ctx.db, built.artifactId),
+  }).toStrictEqual({ state: 'error', boots: ['first'], holders: [`imp:${second?.id}`] });
 });
 
 test('it counts the template a build left ready in the host info', async () => {
@@ -1424,13 +1426,17 @@ test.each([
     arm: (failure: Failure) => failure.armRead('operations'),
   },
 ])(
-  'it stops the restored VM, shuts its lease and boots no kernel when $name after its claim answered',
+  'it stops the restored VM, shuts its lease, lets the template go and boots no kernel when $name after its claim answered',
   async (row) => {
     const failure = buildTransactionFailure();
 
     const ctx = await setupTest({ wrapDatabase: failure.wrap });
 
     await ctx.prepareShape();
+
+    const [template] = await readBootTemplates(ctx.db);
+
+    invariant(template, 'the shape has no template');
 
     // the claim step's own commit is the next transaction after the claimed agent is awaited
     const hold = ctx.fake.holdCall('waitForGuest', 'before');
@@ -1455,6 +1461,7 @@ test.each([
       imp: imp?.state,
       lease: lease?.state,
       ruleset: await ctx.readRuleset('second'),
+      holders: await readArtifactHolders(ctx.db, template.artifact.id),
     }).toStrictEqual({
       outcome: 'failed',
       bootsAfter: 0,
@@ -1462,9 +1469,99 @@ test.each([
       imp: 'error',
       lease: 'claiming',
       ruleset: 'claiming',
+      holders: [],
     });
   },
 );
+
+test('it fails the start with the close error and lets the template go when the lease of a failed template restore will not close', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+  await ctx.prepareShape();
+
+  const [template] = await readBootTemplates(ctx.db);
+
+  invariant(template, 'the shape has no template');
+
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+
+  const hold = ctx.fake.holdCall('waitForGuest', 'before');
+  const starting = ctx.client.imps.start({ name: 'second' });
+
+  await hold.reached;
+
+  failure.arm();
+
+  ctx.closedRulesetFailure.isArmed = true;
+
+  hold.release();
+
+  const outcome = await waitForOutcome(starting, 5000);
+  const imp = await readImpByName(ctx.db, 'second');
+  const lease = await ctx.readLease('second');
+
+  expect({
+    outcome,
+    imp: imp?.state,
+    error: imp?.error,
+    lease: lease?.state,
+    ruleset: await ctx.readRuleset('second'),
+    holders: await readArtifactHolders(ctx.db, template.artifact.id),
+  }).toStrictEqual({
+    outcome: 'failed',
+    imp: 'error',
+    error: expect.stringMatching(/did not close: cannot load the closed ruleset/u),
+    lease: 'claiming',
+    ruleset: 'open',
+    holders: [],
+  });
+});
+
+test('it loads the closed ruleset at the next start of an imp whose failed template restore could not close its lease', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ wrapDatabase: failure.wrap });
+
+  await ctx.prepareShape();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.stop({ name: 'second' });
+
+  const failedHold = ctx.fake.holdCall('waitForGuest', 'before');
+  const failing = ctx.client.imps.start({ name: 'second' });
+
+  await failedHold.reached;
+
+  failure.arm();
+
+  ctx.closedRulesetFailure.isArmed = true;
+
+  failedHold.release();
+
+  await Promise.allSettled([failing]);
+
+  const hold = ctx.fake.holdCall('claimParkedGuest', 'before');
+  const starting = ctx.client.imps.start({ name: 'second' });
+
+  await hold.reached;
+
+  const rulesetAtClaim = await ctx.readRuleset('second');
+
+  hold.release();
+
+  await starting;
+
+  const imp = await readImpByName(ctx.db, 'second');
+
+  expect({
+    rulesetAtClaim,
+    imp: imp?.state,
+    ruleset: await ctx.readRuleset('second'),
+    broken: await readBrokenInvariants(ctx, true),
+  }).toStrictEqual({ rulesetAtClaim: 'claiming', imp: 'running', ruleset: 'open', broken: [] });
+});
 
 test('it shuts the lease that a template restore opened, and stops the VM, when impd restarts before the claim step commits', async () => {
   const ctx = await setupTest();
@@ -1510,15 +1607,16 @@ test('it shuts the lease that a template restore opened, and stops the VM, when 
   });
 });
 
-// The wake of a sleeping imp whose memory no longer loads restores a template, and its last write
-// is the operation that ends. impd dies there, before the boot record of the imp commits.
-test('it stops the VM that a wake fallback restored, and keeps the imp from running, when impd restarts before the boot record commits', async () => {
+// A sleeping imp whose memory no longer fits the host gives the wake up before any load, so the
+// row stays `sleeping` while a template restore boots it. The restore's last write is the operation
+// that ends, and impd dies there, before the boot record of the imp commits.
+test('it stops the VM that a wake fallback restored, and stops the still-sleeping imp for a wake_fallback boot, when impd restarts before the boot record commits', async () => {
   const baseline = buildOperationKiller({
     stopAt: Number.MAX_SAFE_INTEGER,
     moment: 'after-commit',
   });
 
-  const sleepWithOldAgent = async (ctx: Awaited<ReturnType<typeof setupTest>>) => {
+  const sleepOnIncompatibleMemory = async (ctx: Awaited<ReturnType<typeof setupTest>>) => {
     await ctx.prepareShape();
     await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
     await ctx.client.imps.sleep({ name: 'second' });
@@ -1531,12 +1629,14 @@ test('it stops the VM that a wake fallback restored, and keeps the imp from runn
 
     invariant(meta);
 
-    await seedSleepMeta(ctx.db, imp.id, { ...meta, agentVersion: '0.0.1' });
+    await seedSleepMeta(ctx.db, imp.id, { ...meta, snapshotVersion: '0.0.1' });
+
+    return imp.id;
   };
 
   const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
 
-  await sleepWithOldAgent(baselineCtx);
+  await sleepOnIncompatibleMemory(baselineCtx);
 
   await baselineCtx.client.imps.wake({ name: 'second' });
 
@@ -1546,8 +1646,7 @@ test('it stops the VM that a wake fallback restored, and keeps the imp from runn
   });
 
   const ctx = await setupTest({ wrapDatabase: killer.wrap });
-
-  await sleepWithOldAgent(ctx);
+  const impId = await sleepOnIncompatibleMemory(ctx);
 
   void Promise.allSettled([ctx.client.imps.wake({ name: 'second' })]);
 
@@ -1557,22 +1656,33 @@ test('it stops the VM that a wake fallback restored, and keeps the imp from runn
 
   const restore = restores.at(-1);
   const restoredVm = WakeParamsSchema.parse(restore?.params).vmId;
-  const atCut = { operation: restore?.state, isVmAlive: ctx.fake.findPid(restoredVm) !== null };
+
+  const impAtCut = await readImpByName(ctx.db, 'second');
+
+  const atCut = {
+    operation: restore?.state,
+    isVmAlive: ctx.fake.findPid(restoredVm) !== null,
+    imp: impAtCut?.state,
+  };
 
   await ctx.restartImpd();
   await ctx.imps.waitForLifecycle();
 
-  const imp = await readImpByName(ctx.db, 'second');
+  const imp = await ctx.db
+    .selectFrom('imps')
+    .select(['state', 'next_boot_cause'])
+    .where('id', '=', impId)
+    .executeTakeFirst();
 
   expect({
     atCut,
     isVmAlive: ctx.fake.findPid(restoredVm) !== null,
-    imp: imp?.state,
+    imp,
     broken: await readBrokenInvariants(ctx, true),
   }).toStrictEqual({
-    atCut: { operation: 'succeeded', isVmAlive: true },
+    atCut: { operation: 'succeeded', isVmAlive: true, imp: 'sleeping' },
     isVmAlive: false,
-    imp: 'stopped',
+    imp: { state: 'stopped', next_boot_cause: 'wake_fallback' },
     broken: [],
   });
 });
