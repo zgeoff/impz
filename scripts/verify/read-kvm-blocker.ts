@@ -7,17 +7,13 @@ import { REPO_ROOT } from '../lib/repo-root.ts';
 import { pickKvmBlocker } from './pick-kvm-blocker.ts';
 
 // Probes what `scripts/dev/dev.sh up` needs on this machine, and names the first thing missing.
-// The kernel follows dev.sh: IMP_KERNEL, else kernel/out/vmlinux, else .cache/vmlinux-ci.
+// The kernel follows dev.sh: IMP_KERNEL, else kernel/out/vmlinux.
 export async function readKvmBlocker(
   env: Readonly<Record<string, string | undefined>>,
 ): Promise<string | null> {
   const built = join(REPO_ROOT, 'kernel', 'out', 'vmlinux');
   const setting = env['IMP_KERNEL'] ?? '';
-
-  const hasBuilt = await probeAccess(built, constants.R_OK);
-
-  const fallback = hasBuilt ? built : join(REPO_ROOT, '.cache', 'vmlinux-ci');
-  const kernelPath = setting === '' ? fallback : setting;
+  const kernelPath = setting === '' ? built : setting;
 
   const root = await realpath(REPO_ROOT);
 
