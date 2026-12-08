@@ -18,6 +18,7 @@ import { createLocalPeerRepository } from './create-local-peer-repository';
 import type { PeerTarget } from './create-peer-repository';
 import { createPublishOperation } from './create-publish-operation';
 import type { PublishParams } from './create-publish-operation';
+import { removeSetHolds } from './remove-set-holds';
 import { SetDescriptorSchema } from './set-descriptor-schema';
 import type {
   ArtifactRepository,
@@ -173,12 +174,13 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
       withImpTransaction(deps.db, async (trx) => {
         const index = await trx
           .selectFrom('set_indexes')
-          .select('holder')
+          .select(['index_json', 'holder'])
           .where('name', '=', name)
           .executeTakeFirst();
 
         if (index !== undefined) {
-          await trx.deleteFrom('artifact_holders').where('holder', '=', index.holder).execute();
+          await removeSetHolds(trx, index);
+
           await trx.deleteFrom('set_indexes').where('name', '=', name).execute();
         }
       }),

@@ -2,9 +2,8 @@ import type { Config } from '../config';
 import { createRevocations } from '../identity/auth/revocations';
 import { loadTokenStore } from '../identity/auth/token-store';
 import { createImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
-import { createTrustBundle } from '../identity/trust/create-trust-bundle';
+import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import type { ImpdDeps } from './impd-deps';
-import type { ImpdHost } from './load-impd-host';
 
 interface GrantRemoval {
   remove: (tokenID: string) => Promise<void>;
@@ -14,7 +13,7 @@ export async function loadImpdAccess(
   config: Config,
   deps: Readonly<ImpdDeps>,
   isFileKey: (blob: Buffer) => boolean,
-  host: Readonly<ImpdHost>,
+  parts: Readonly<{ hostId: string; trust: TrustBundle }>,
 ) {
   const now = deps.now ?? Date.now;
   const revocations = createRevocations();
@@ -27,7 +26,7 @@ export async function loadImpdAccess(
     db: deps.db,
     rootToken: deps.rootToken,
     now,
-    hostId: host.id,
+    hostId: parts.hostId,
     onRemove: revocations.revoke,
     removeGrants: (tokenID) => grants.remove(tokenID),
     isFileKey,
@@ -39,19 +38,12 @@ export async function loadImpdAccess(
     revocations,
     config: config.publicMcp,
     now,
-    hostId: host.id,
+    hostId: parts.hostId,
   });
 
   grants.remove = oauth.removeTokenGrants;
 
-  const trust = createTrustBundle({
-    db: deps.db,
-    self: { issuer: host.key.kid, key: host.key },
-    sign: host.sign,
-    now,
-  });
-
-  return { revocations, tokens, oauth, trust };
+  return { revocations, tokens, oauth, trust: parts.trust };
 }
 
 export type ImpdAccess = Readonly<Awaited<ReturnType<typeof loadImpdAccess>>>;

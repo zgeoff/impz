@@ -54,7 +54,7 @@ async function setupTest() {
     sets: {
       readSetReader: () => Promise.resolve(null),
       reads: {
-        readIndexText: () => Promise.resolve(undefined),
+        readIndex: () => Promise.resolve(undefined),
         readBlob: () => Promise.resolve(null),
       },
     },

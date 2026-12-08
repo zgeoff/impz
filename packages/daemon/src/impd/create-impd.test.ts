@@ -23,7 +23,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
-import { ARTIFACT_PUBLISH_KIND } from '../imp-ops/artifact-sets/constants';
+import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from '../imp-ops/artifact-sets/constants';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
@@ -76,7 +76,7 @@ interface SetupOptions {
   readonly cgroups?: CpuCgroups;
   readonly boundaries?: Pick<
     ImpdBoundaries,
-    'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images'
+    'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images' | 'moves'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
@@ -1205,6 +1205,72 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
   expect({ state: operation?.state, hasDigest: sealed?.digest !== null }).toStrictEqual({
     state: 'failed',
     hasDigest: true,
+  });
+});
+
+test('it reads a peer in the startup recovery of a fetch that a restart cut', async () => {
+  const requests: string[] = [];
+
+  const ctx = await setupTest({
+    boundaries: {
+      moves: {
+        fetch: (request) => {
+          requests.push(new URL(request.url).pathname);
+
+          return Promise.resolve(new Response('', { status: 404 }));
+        },
+      },
+    },
+  });
+
+  // only the shape of the operation is read, to queue it; impd's own runner runs it
+  const [, fetch] = createArtifactSets({
+    db: ctx.db,
+    storage: ctx.storage,
+    now: ctx.now,
+    hashParts: runPartHashes,
+    diskBudget: ctx.diskBudget,
+    findRunner: () => {
+      throw new Error('this definition only queues the operation');
+    },
+    findArtifacts: () => ctx.artifacts,
+    repositories: {},
+    connectPeer: () => {
+      throw new Error('this definition only queues the operation');
+    },
+  }).definitions;
+
+  invariant(fetch !== undefined);
+
+  await ctx.db.transaction().execute((trx) =>
+    queueOperation(trx, fetch, {
+      params: {
+        requestId: 'request-1',
+        name: 'move/t1',
+        repository: {
+          kind: 'peer',
+          url: 'http://100.64.0.2:7070',
+          issuer: 'peer-a',
+          ticket: 't1.s',
+        },
+        holder: 'pin:test',
+        tags: 'drop',
+      },
+      principal: 'impd',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+      now: Date.UTC(2026, 0, 1),
+    }),
+  );
+
+  await ctx.restartImpd();
+
+  const [operation] = await readOperationsOfKind(ctx.db, ARTIFACT_FETCH_KIND);
+
+  expect({ requests: requests.length, error: operation?.error?.message }).toStrictEqual({
+    requests: 1,
+    error: expect.not.stringContaining('before the moves were built'),
   });
 });
 

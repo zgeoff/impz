@@ -9,9 +9,17 @@ interface SetBlob {
   readonly open: () => ReadableStream<Uint8Array>;
 }
 
+interface StoredIndex {
+  readonly text: string;
+
+  // `sha256:` and the hex of the text's hash
+  readonly digest: string;
+}
+
 export interface SetReads {
-  // the index of the set that a publish to `peer` stored, in the bytes it digests
-  readonly readIndexText: (setName: string) => Promise<string | undefined>;
+  // The index of the set that a publish to `peer` stored, in the bytes it digests, with the digest
+  // that the publish stored. Hashes nothing.
+  readonly readIndex: (setName: string) => Promise<StoredIndex | undefined>;
 
   // The blob with this sha256 (hex), when the set's index names an artifact that serves it. Reads
   // the stored digests and hashes nothing.
@@ -25,23 +33,23 @@ interface SetReadsDeps {
 
 // What the signed routes serve of this host's own sets: only the blobs in an index's closure.
 export function createSetReads(deps: Readonly<SetReadsDeps>): SetReads {
-  const readIndexText = async (setName: string): Promise<string | undefined> => {
+  const readIndex = async (setName: string): Promise<StoredIndex | undefined> => {
     const row = await deps.db
       .selectFrom('set_indexes')
-      .select('index_json')
+      .select(['index_json', 'digest'])
       .where('name', '=', setName)
       .executeTakeFirst();
 
-    return row?.index_json;
+    return row === undefined ? undefined : { text: row.index_json, digest: row.digest };
   };
 
   return {
-    readIndexText,
+    readIndex,
 
     readBlob: async (setName, sha256Hex) => {
-      const text = await readIndexText(setName);
+      const stored = await readIndex(setName);
 
-      const index = text === undefined ? null : OciIndexSchema.parse(JSON.parse(text));
+      const index = stored === undefined ? null : OciIndexSchema.parse(JSON.parse(stored.text));
       const served = index === null ? null : await readSetBlobs(deps.db, index);
       const blob = served?.get(`sha256:${sha256Hex}`);
 

@@ -102,7 +102,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     sets: {
       readSetReader: () => Promise.resolve(null),
       reads: {
-        readIndexText: () => Promise.resolve(undefined),
+        readIndex: () => Promise.resolve(undefined),
         readBlob: () => Promise.resolve(null),
       },
     },
@@ -846,12 +846,39 @@ test('it answers a signed read of a set index with the index that the publish st
   });
 });
 
+test('it signs an index answer with the digest that the publish stored, and hashes nothing', async () => {
+  const hex = 'cd'.repeat(32);
+
+  const peer = await createSetPeer({
+    reads: {
+      readIndex: () => Promise.resolve({ text: '{}', digest: `sha256:${hex}` }),
+      readBlob: () => Promise.resolve(null),
+    },
+  });
+
+  await peer.openSend(peer.ticket);
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect({
+    status: answer.status,
+    digest: answer.headers.get('content-digest'),
+    isSigned: answer.headers.has('signature'),
+  }).toStrictEqual({
+    status: 200,
+    digest: `sha-256=:${Buffer.from(hex, 'hex').toString('base64')}:`,
+    isSigned: true,
+  });
+});
+
 test('it signs a blob answer before a byte of its body exists, from the digest that the route names', async () => {
   const hex = 'ab'.repeat(32);
 
   const peer = await createSetPeer({
     reads: {
-      readIndexText: () => Promise.resolve(undefined),
+      readIndex: () => Promise.resolve(undefined),
       readBlob: () =>
         Promise.resolve({
           // a body that never produces a byte, so only the headers can have been signed

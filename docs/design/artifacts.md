@@ -218,9 +218,11 @@ interface ArtifactRepository {
   manifest digest, and a publish or a fetch fills them in for a row that has none. A read of a part
   never hashes it.
 - A publish to `peer` writes the set's index to `set_indexes` under the request's `holder`.
-  `releaseSet(name)` drops that row and the `set:` holder rows of its artifacts in one transaction,
-  and is the only call that does. Dropping the holder of one artifact with `ArtifactService` leaves
-  the index, and a later read of that artifact's blobs gets a signed `404`.
+  `releaseSet(name)` drops that row and the holder's hold on each artifact that the index names, in
+  one transaction, and is the only call that does. A holder that holds other artifacts keeps those
+  holds. A publish under a name that has an index drops the old holder's hold the same way. Dropping
+  the holder of one artifact with `ArtifactService` leaves the index, and a later read of that
+  artifact's blobs gets a signed `404` once no tag or other hold keeps the artifact.
 - The retention reconciler marks a row `removing` in the same transaction that finds no tag and no
   holder, then removes its files.
 - A child drops its `artifact:` hold on its parent only after its own files are gone.

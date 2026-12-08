@@ -1,6 +1,6 @@
 import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServedBlob } from './build-served-blobs';
-import { ANNOTATION_ARTIFACT_ID } from './constants';
+import { collectIndexArtifactIDs } from './collect-index-artifact-ids';
 import { readServedBlobs } from './read-served-blobs';
 import type { OciIndex } from './types';
 
@@ -11,11 +11,7 @@ export async function readSetBlobs(
   db: ImpQueries,
   index: Readonly<OciIndex>,
 ): Promise<Map<string, ServedBlob>> {
-  const ids = index.manifests.flatMap((entry) => {
-    const id = entry.annotations[ANNOTATION_ARTIFACT_ID];
-
-    return id === undefined ? [] : [id];
-  });
+  const ids = collectIndexArtifactIDs(index);
 
   if (ids.length === 0) {
     return new Map();

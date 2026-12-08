@@ -142,6 +142,43 @@ test('it drops the index and every holder row of the set together on release', a
   expect({ indexes, holders }).toStrictEqual({ indexes: [], holders: ['pin:test'] });
 });
 
+test('it keeps the hold of a shared holder on an artifact that the released set does not name', async () => {
+  const ctx = await setupTest();
+  const other = await ctx.host.createImage('imp-b', 'the other disk');
+
+  await ctx.host.sets.publishSet({
+    name: 'move/shared',
+    repository: 'peer',
+    artifactIds: [ctx.image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  await ctx.host.sets.releaseSet('move/shared');
+
+  const holders = await readArtifactHolders(ctx.host.db, other.id);
+
+  expect(holders).toStrictEqual(['pin:test']);
+});
+
+test('it leaves no holder of a name that was published under two holders once it is released', async () => {
+  const ctx = await setupTest();
+
+  await ctx.host.sets.publishSet({
+    name: 'move/t1',
+    repository: 'peer',
+    artifactIds: [ctx.image.id],
+    holder: 'set:other',
+    annotations: {},
+  });
+
+  await ctx.host.sets.releaseSet('move/t1');
+
+  const holders = await readArtifactHolders(ctx.host.db, ctx.image.id);
+
+  expect(holders).toStrictEqual(['pin:test']);
+});
+
 test('it keeps the index when one artifact drops the set holder alone', async () => {
   const ctx = await setupTest();
 

@@ -467,15 +467,18 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
   const serveSet = async (route: SetRoute, setName: string, auth: Verified): Promise<Response> => {
     if (route.kind === 'index') {
-      const text = await deps.sets.reads.readIndexText(setName);
+      const stored = await deps.sets.reads.readIndex(setName);
 
-      if (text === undefined) {
+      if (stored === undefined) {
         throw new MoveRequestError('NOT_FOUND', 'this ticket has no set');
       }
 
-      return signAnswer(
-        auth,
-        new Response(text, { headers: { 'content-type': 'application/json' } }),
+      // signed from the digest that the publish stored, so a read hashes nothing
+      return signPeerStream(
+        deps.signer,
+        { method: auth.request.method, targetUri: auth.targetUri, headers: auth.request.headers },
+        new Response(stored.text, { headers: { 'content-type': 'application/json' } }),
+        stored.digest.slice('sha256:'.length),
       );
     }
 

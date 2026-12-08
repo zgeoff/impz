@@ -78,19 +78,10 @@ test.each(['sleep', 'move-disk'] as const)(
 
     const source = ctx.peer.source;
 
-    await source.seed.impDisk('imp-a', 'the disk of a stopped imp');
-
-    const sleep = await source.createSleep('imp-b', { vmstate: 'the vm state', mem: 'the memory' });
-
-    const diskResult = await source.artifacts.createArtifact({
-      kind: 'move-disk',
-      origin: { impId: 'imp-a' },
-      source: { kind: 'imp-disk', impId: 'imp-a' },
-      holder: 'set:move/t1',
-    });
-
-    const disk = source.requireCreated(diskResult);
-    const created = kind === 'sleep' ? sleep : disk;
+    const created =
+      kind === 'sleep'
+        ? await source.createSleep('imp-b', { vmstate: 'the vm state', mem: 'the memory' })
+        : await ctx.peer.createMoveDisk();
 
     const descriptor = await ctx.publish(created.id);
     const fetched = await ctx.peer.target.sets.fetchSet(ctx.request);
@@ -145,17 +136,18 @@ test('it stores the part digests of the artifacts that a fetch commits', async (
   }).toStrictEqual({ id: [sleep.id], isStored: true, isSame: true });
 });
 
-test('it fails a fetch whose blob body differs from its digest, with no row and no staged file', async () => {
+test('it fails a fetch whose memory part differs from its digest after a chunk arrived, with no row and no staged file', async () => {
+  const memoryPath = `/move/set/blob/${new Bun.CryptoHasher('sha256').update('the memory').digest('hex')}`;
+
   const ctx = await setupTest({
     rewriteAnswer: (answer, request) => {
       const body = answer.body;
 
-      if (!request.url.includes('/move/set/blob/') || answer.status !== 200 || body === null) {
+      if (!request.url.endsWith(memoryPath) || answer.status !== 200 || body === null) {
         return answer;
       }
 
       const reader = body.getReader();
-      let isFirst = true;
 
       return new Response(
         new ReadableStream<Uint8Array>({
@@ -168,15 +160,13 @@ test('it fails a fetch whose blob body differs from its digest, with no row and 
               return;
             }
 
-            const chunk = new Uint8Array(next.value);
+            // the first byte arrives intact, and the rest of the chunk arrives changed
+            const rest = new Uint8Array(next.value.subarray(1));
 
-            if (isFirst && chunk.length > 0) {
-              chunk[0] = (chunk[0] ?? 0) ^ 0xff;
-            }
+            rest[0] = (rest[0] ?? 0) ^ 0xff;
 
-            isFirst = false;
-
-            controller.enqueue(chunk);
+            controller.enqueue(next.value.subarray(0, 1));
+            controller.enqueue(rest);
           },
         }),
         { status: answer.status, headers: answer.headers },
@@ -255,22 +245,41 @@ test('it reads a signed 404 of the index as a missing set', async () => {
   await Promise.allSettled([fetching]);
 });
 
-test('it fails a fetch whose blob stalls for the idle limit, with no row and no staged file', async () => {
+test('it fails a fetch whose memory part stalls for the idle limit after a chunk arrived, with no row and no staged file', async () => {
+  const memoryPath = `/move/set/blob/${new Bun.CryptoHasher('sha256').update('the memory').digest('hex')}`;
   const timers = createStubStartTimer();
 
   const ctx = await setupTest({
     startPeerDeadline: timers.startTimer,
     rewriteAnswer: (answer, request) => {
-      const isStalling =
-        request.url.includes('/move/set/blob/') && answer.status === 200 && answer.body !== null;
+      const body = answer.body;
 
-      // the headers arrive and the body then stays silent
-      return isStalling
-        ? new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }), {
-            status: answer.status,
-            headers: answer.headers,
-          })
-        : answer;
+      if (!request.url.endsWith(memoryPath) || answer.status !== 200 || body === null) {
+        return answer;
+      }
+
+      const reader = body.getReader();
+      let isFirst = true;
+
+      // the first chunk arrives, and the body then stays silent
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          pull: async (controller) => {
+            if (!isFirst) {
+              await new Promise(() => {});
+            }
+
+            isFirst = false;
+
+            const next = await reader.read();
+
+            if (!next.done) {
+              controller.enqueue(next.value.subarray(0, 1));
+            }
+          },
+        }),
+        { status: answer.status, headers: answer.headers },
+      );
     },
   });
 
@@ -296,6 +305,44 @@ test('it fails a fetch whose blob stalls for the idle limit, with no row and no 
 
   expect(staged).toStrictEqual({ rows: [], keys: [] });
 });
+
+test.each([
+  ['the index body', '/move/set/index', 200],
+  ['an error body', '/move/set/index', 500],
+] as const)(
+  'it fails a fetch whose %s stalls after its headers arrived, at the deadline of the request',
+  async (_title, path, status) => {
+    const timers = createStubStartTimer();
+
+    const ctx = await setupTest({
+      startPeerDeadline: timers.startTimer,
+      rewriteAnswer: (answer, request) =>
+        request.url.endsWith(path)
+          ? new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }), {
+              status,
+              headers: answer.headers,
+            })
+          : answer,
+    });
+
+    await ctx.publishSleep();
+
+    const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
+
+    await waitFor(async () => {
+      await Promise.resolve();
+
+      expect(timers.readWaiting()).toHaveLength(1);
+    });
+
+    const [deadline] = timers.readWaiting();
+
+    deadline?.fire();
+    expect(fetching).rejects.toThrow('the target sent no body in 1 minutes');
+
+    await Promise.allSettled([fetching]);
+  },
+);
 
 test.each([
   ['stage', 'running'],

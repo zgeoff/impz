@@ -1,14 +1,21 @@
-// Times one fetch of a set of random bytes over the peer routes. Run it as
-// `BENCH_DATA_DIR=<real disk> BENCH_BYTES=<n> bun test ./packages/daemon/bench/measure-peer-fetch.ts
-// --timeout 3600000`: the hosts come from test utils, and bun test drops flags it does not know.
-import { expect, test } from 'bun:test';
-import { randomFillSync } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, writeSync } from 'node:fs';
-import { createSetPeer } from '../src/test-utils/imp-ops/create-set-peer';
+// Times one fetch of a set of random bytes between two processes over HTTP, and prints the time and
+// the peak memory of each as JSON. Run it as `bun packages/daemon/bench/measure-peer-fetch.ts
+// --data-dir <folder on a real disk> --bytes <n>`; each process runs under `bun test` for the utils.
+import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
 
-const CHUNK_BYTES = 16 * 1024 * 1024;
 const GIB = 1024 ** 3;
-const MIB = 1024 ** 2;
+const TEST_TIMEOUT_MS = 3_600_000;
+const SenderStartSchema = z.object({ url: z.string(), ticket: z.string() });
+const SenderEndSchema = z.object({ peakRssMiB: z.number() });
+const ReceiverEndSchema = z.object({ seconds: z.number(), peakRssMiB: z.number() });
+
+function readFlag(name: string): string | undefined {
+  const at = process.argv.indexOf(`--${name}`);
+
+  return at === -1 ? undefined : process.argv[at + 1];
+}
 
 async function readFilesystemType(path: string): Promise<string> {
   const child = Bun.spawn(['stat', '-f', '-c', '%T', path], { stdout: 'pipe' });
@@ -20,24 +27,57 @@ async function readFilesystemType(path: string): Promise<string> {
   return text.trim();
 }
 
-function writeRandomFile(path: string, sizeBytes: number): void {
-  const descriptor = openSync(path, 'w');
-  const chunk = Buffer.allocUnsafe(CHUNK_BYTES);
-
-  for (let written = 0; written < sizeBytes; written += CHUNK_BYTES) {
-    randomFillSync(chunk);
-    writeSync(descriptor, chunk, 0, Math.min(CHUNK_BYTES, sizeBytes - written));
-  }
-
-  closeSync(descriptor);
+function startChild(file: string, env: Readonly<Record<string, string>>) {
+  return Bun.spawn(
+    ['bun', 'test', join(import.meta.dir, file), '--timeout', String(TEST_TIMEOUT_MS)],
+    { env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' },
+  );
 }
 
-test('it fetches a set of random bytes over the peer routes', async () => {
-  const dataDir = process.env['BENCH_DATA_DIR'];
-  const sizeBytes = Number(process.env['BENCH_BYTES'] ?? 2 * GIB);
+// the first line of the child's output that is JSON, and the lines after it
+async function readJsonLine(lines: AsyncIterator<string>): Promise<unknown> {
+  for (;;) {
+    const next = await lines.next();
+
+    if (next.done) {
+      throw new Error('the process ended before it printed its result');
+    }
+
+    if (next.value.startsWith('{')) {
+      return JSON.parse(next.value);
+    }
+  }
+}
+
+async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
+  const decoder = new TextDecoder();
+
+  let rest = '';
+
+  for await (const chunk of stream) {
+    rest += decoder.decode(chunk, { stream: true });
+
+    const parts = rest.split('\n');
+
+    rest = parts.pop() ?? '';
+    yield* parts;
+  }
+
+  if (rest !== '') {
+    yield rest;
+  }
+}
+
+async function main(): Promise<void> {
+  const dataDir = readFlag('data-dir');
+  const sizeBytes = Number(readFlag('bytes') ?? 2 * GIB);
 
   if (dataDir === undefined) {
-    throw new Error('set BENCH_DATA_DIR to a folder on a real disk');
+    throw new Error('pass --data-dir <a folder on a real disk>');
+  }
+
+  if (!Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) {
+    throw new Error('--bytes is not a positive whole number');
   }
 
   mkdirSync(dataDir, { recursive: true });
@@ -45,63 +85,55 @@ test('it fetches a set of random bytes over the peer routes', async () => {
   const filesystem = await readFilesystemType(dataDir);
 
   if (filesystem === 'tmpfs' || filesystem === 'ramfs') {
-    throw new Error(`BENCH_DATA_DIR is on ${filesystem}, which holds the bytes in RAM`);
+    throw new Error(`--data-dir is on ${filesystem}, which holds the bytes in RAM`);
   }
 
-  const peer = await createSetPeer({ parentDir: dataDir });
+  const env = { PEER_BENCH_DATA_DIR: dataDir, PEER_BENCH_BYTES: String(sizeBytes) };
+  const sender = startChild('serve-peer-set.ts', env);
+  const senderLines = readLines(sender.stdout);
 
-  await peer.source.seed.impDisk('imp-a', '');
+  try {
+    const started = await readJsonLine(senderLines);
 
-  writeRandomFile(peer.source.storage.resolveImpPaths('imp-a').disk, sizeBytes);
+    const start = SenderStartSchema.parse(started);
 
-  const created = await peer.source.artifacts.createArtifact({
-    kind: 'move-disk',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    holder: 'set:move/t1',
-  });
+    const receiver = startChild('fetch-peer-set.ts', {
+      ...env,
+      PEER_BENCH_URL: start.url,
+      PEER_BENCH_TICKET: start.ticket,
+    });
 
-  const disk = peer.source.requireCreated(created);
+    const receiverEnd = await readJsonLine(readLines(receiver.stdout));
 
-  await peer.openSend(peer.ticket);
+    const received = ReceiverEndSchema.parse(receiverEnd);
 
-  await peer.source.sets.publishSet({
-    name: 'move/t1',
-    repository: 'peer',
-    artifactIds: [disk.id],
-    holder: 'set:move/t1',
-    annotations: {},
-  });
+    if ((await receiver.exited) !== 0) {
+      throw new Error('the receiver failed');
+    }
 
-  let peakRssBytes = process.memoryUsage().rss;
-  const baselineRssBytes = peakRssBytes;
+    sender.stdin.write('done\n');
 
-  const sampler = setInterval(() => {
-    peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss);
-  }, 100);
+    await sender.stdin.end();
 
-  const startedAtMs = performance.now();
+    const senderEnd = await readJsonLine(senderLines);
 
-  await peer.target.sets.fetchSet({
-    name: 'move/t1',
-    repository: { kind: 'peer', ...peer.readTarget(peer.ticket) },
-    holder: 'set:move/t1',
-    tags: 'drop',
-  });
+    const served = SenderEndSchema.parse(senderEnd);
 
-  const seconds = (performance.now() - startedAtMs) / 1000;
+    process.stdout.write(
+      `${JSON.stringify({
+        sizeBytes,
+        seconds: received.seconds,
+        bytesPerSecond: Math.round(sizeBytes / received.seconds),
+        senderPeakRssMiB: served.peakRssMiB,
+        receiverPeakRssMiB: received.peakRssMiB,
+      })}\n`,
+    );
+  } finally {
+    sender.kill();
 
-  clearInterval(sampler);
+    rmSync(join(dataDir, 'sender'), { recursive: true, force: true });
+    rmSync(join(dataDir, 'receiver'), { recursive: true, force: true });
+  }
+}
 
-  process.stdout.write(
-    `${JSON.stringify({
-      sizeBytes,
-      seconds,
-      bytesPerSecond: Math.round(sizeBytes / seconds),
-      baselineRssMiB: Math.round(baselineRssBytes / MIB),
-      peakRssMiB: Math.round(peakRssBytes / MIB),
-    })}\n`,
-  );
-
-  expect(seconds).toBeGreaterThan(0);
-});
+await main();

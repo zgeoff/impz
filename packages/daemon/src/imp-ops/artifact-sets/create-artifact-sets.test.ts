@@ -13,6 +13,8 @@ import { createTestBackendSets } from '../../test-utils/imp-ops/create-test-back
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readArtifactInvariantBreaks } from '../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
+import { readPartDigest } from '../../test-utils/vm/read-part-digest';
+import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { removeStaleOperationHolders } from '../../vm/storage/artifacts/remove-stale-operation-holders';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from './constants';
@@ -352,6 +354,32 @@ test('it adds the holder to an artifact that exists here with the same digest an
     holders: ['imp:imp-z', 'pin:test'],
     keys: [image.id],
   });
+});
+
+test('it fills the part digests of an artifact that exists here with the same digest and none stored', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const sealed = await readPartDigest(ctx.source.db, image.id, 'disk');
+
+  await seedMissingPartDigests(ctx.source.db);
+
+  await ctx.source.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'imp:imp-z',
+    tags: 'drop',
+  });
+
+  expect(readPartDigest(ctx.source.db, image.id, 'disk')).resolves.toBe(sealed);
 });
 
 test('it refuses a fetch of a blob whose bytes do not match its digest and leaves no row', async () => {

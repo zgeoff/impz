@@ -113,7 +113,23 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
   };
 
   if (options.stream === undefined || response.status !== 200) {
-    return readPeerResponse(deps.signer, answer);
+    const expired = Promise.withResolvers<never>();
+
+    // the request's deadline ended with its headers, so a body that stalls needs its own
+    const cancel = (deps.startPeerDeadline ?? startRealTimer)(() => {
+      const error = new Error(
+        `${path}: the target sent no body in ${String(durationMs / 60_000)} minutes`,
+      );
+
+      stop.abort(error);
+      expired.reject(error);
+    }, durationMs);
+
+    try {
+      return await Promise.race([readPeerResponse(deps.signer, answer), expired.promise]);
+    } finally {
+      cancel();
+    }
   }
 
   return readPeerStream(deps.signer, {

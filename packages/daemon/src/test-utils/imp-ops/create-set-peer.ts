@@ -32,6 +32,14 @@ interface SetPeerOptions {
   // changes the answer on its way from the source to the target, as a path that cannot be trusted
   readonly rewriteAnswer?: (answer: Response, request: Request) => Response;
 
+  // Gives the two hosts keys that follow from these names, so two processes that each call this
+  // trust each other. The target then reads over HTTP, as a host does, and its handler stays the
+  // source's to serve.
+  readonly processes?: Readonly<{ sender: string; receiver: string }>;
+
+  // the sender's URL, which a signed read names, in place of a tailnet address
+  readonly url?: string;
+
   // the timer for the idle limit of a read
   readonly startPeerDeadline?: StartTimer;
 
@@ -52,6 +60,7 @@ interface RequestOptions {
 // and the target reads them through `createPeerRepository`, with each request going straight to the
 // source's handler. Both keep the clock of the source's artifact stack.
 export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
+  const peerUrl = options.url ?? SET_PEER_URL;
   const trustedBySender: Parameters<typeof createStubPeerHost>[0] = [];
   const trustedByReceiver: Parameters<typeof createStubPeerHost>[0] = [];
   const hostOptions = options.parentDir === undefined ? {} : { parentDir: options.parentDir };
@@ -60,8 +69,14 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
   const now = source.clock.now;
 
-  const senderHost = await createStubPeerHost(trustedBySender, now);
-  const receiverHost = await createStubPeerHost(trustedByReceiver, now);
+  const senderHost = await createStubPeerHost(trustedBySender, now, options.processes?.sender);
+
+  const receiverHost = await createStubPeerHost(
+    trustedByReceiver,
+    now,
+    options.processes?.receiver,
+  );
+
   const stranger = await createStubPeerHost([], now);
   const outsider = await createStubPeerHost([], now);
 
@@ -76,7 +91,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     calls: {
       ranges: buildPeerRanges(null),
       requireTicket: () => Promise.reject(new Error('a read of a set checks no receive ticket')),
-      readPeerUrl: () => Promise.resolve(SET_PEER_URL),
+      readPeerUrl: () => Promise.resolve(peerUrl),
       claimNonce: (issuer, nonce, createdAtMs) =>
         writePeerNonce(source.db, { issuer, nonce, createdAtMs }, now),
       readDeadline: () => Promise.reject(new Error('a read of a set has no receive deadline')),
@@ -104,11 +119,13 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     createPeerRepository(
       {
         signer: receiverHost.signer,
-        fetch: async (request) => {
-          const answer = await respond(request);
+        ...(options.processes === undefined && {
+          fetch: async (request: Request) => {
+            const answer = await respond(request);
 
-          return options.rewriteAnswer?.(answer, request) ?? answer;
-        },
+            return options.rewriteAnswer?.(answer, request) ?? answer;
+          },
+        }),
         ...(options.startPeerDeadline !== undefined && {
           startPeerDeadline: options.startPeerDeadline,
         }),
@@ -119,7 +136,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const target = await createTestArtifactSets({ ...hostOptions, connectPeer });
 
   const readTarget = (ticket: string): PeerTarget => ({
-    url: SET_PEER_URL,
+    url: peerUrl,
     issuer: senderHost.issuer,
     ticket,
   });
@@ -159,6 +176,20 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       return { sleep, descriptor, memHex: memDigest.slice('sha256:'.length) };
     },
 
+    // a move-disk of the source's imp disk, held by the set's holder
+    createMoveDisk: async () => {
+      await source.seed.impDisk('imp-a', 'the disk of a stopped imp');
+
+      const result = await source.artifacts.createArtifact({
+        kind: 'move-disk',
+        origin: { impId: 'imp-a' },
+        source: { kind: 'imp-disk', impId: 'imp-a' },
+        holder: 'set:move/t1',
+      });
+
+      return source.requireCreated(result);
+    },
+
     countNonces: () => runSql(source.db, 'SELECT count(*) AS count FROM peer_nonces'),
 
     // reads an answer as the receiver does, which also proves that the sender signed it
@@ -190,7 +221,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     // a GET of a route, signed by a host as the receiver would
     buildRequest: (path: string, init: Readonly<RequestOptions> = {}): Request => {
-      const url = `${SET_PEER_URL}${path}`;
+      const url = `${peerUrl}${path}`;
       const by = init.by ?? receiverHost;
 
       const headers = signPeerRequest(

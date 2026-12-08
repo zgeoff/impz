@@ -372,19 +372,25 @@ A fetch from `peer` reads the index and each blob with signed GETs, signed as th
 reader checks each answer's signature, and for a blob checks that its `Content-Digest` names the
 digest it asked for, then hashes the bytes as the fetch writes them. A signed `404` of the index
 fails the fetch with `SET_MISSING`, and a signed `404` of a blob with `BLOB_MISSING`. An answer with
-no signature, or a body that stalls past the idle limit, fails the fetch with no row and no staged
-folder.
+no signature, or a body that stalls past the idle limit, whatever its status, fails the fetch with
+no row and no staged folder.
 
 The sender serves only blobs in the closure of the index: the manifests it names, their configs and
 their parts. It rebuilds each manifest and config from the row and its `part_digests`, and serves
 nothing for a row with missing digests or a rebuilt manifest whose digest differs from the row's.
-Dropping the holder of one artifact leaves the index, and a later read of that artifact's blobs gets
-a signed `404`.
+Dropping the holder of one artifact leaves the index. The artifact's blobs then get a signed `404`
+once nothing else keeps the artifact: a tag or another hold keeps it ready, and the sender still
+serves it.
 
-`packages/daemon/bench/measure-peer-fetch.ts` fetches a move-disk of random bytes between two test
-hosts and prints the time, the bytes per second and the peak resident memory. Run it with
-`BENCH_DATA_DIR` set to a folder on a real disk and `BENCH_BYTES` set to the size, under `bun test`
-with a long `--timeout`, and read the header of the file for the command.
+A publish under a name that already has an index replaces the index and drops the old holder's hold
+on the artifacts that the old index named. `releaseSet` drops the holder's hold on the artifacts of
+the index it removes, and no other hold of that holder, so a holder such as `pin:keep` keeps its
+hold on an artifact that no set names.
+
+`packages/daemon/bench/measure-peer-fetch.ts` starts a sender and a receiver, each in a process of
+its own, fetches a move-disk of random bytes between them over HTTP, and prints the time, the bytes
+per second and the peak resident memory of each process. Run it with `--data-dir` set to a folder on
+a real disk, which the script refuses on a tmpfs, and `--bytes` set to the size.
 
 ### The registry repository
 

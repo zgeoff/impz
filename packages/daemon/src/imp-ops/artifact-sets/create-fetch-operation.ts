@@ -479,6 +479,18 @@ export function createFetchOperation(
           }
         }
 
+        // an artifact sealed before part digests existed has none, and the manifest that matched its
+        // digest holds the ones its files have
+        if (!isInserted && artifact.partDigests !== null) {
+          await trx
+            .updateTable('artifacts')
+            .set({ part_digests: artifact.partDigests })
+            .where('id', '=', artifact.id)
+            .where('state', '=', 'ready')
+            .where('part_digests', 'is', null)
+            .execute();
+        }
+
         await hold(artifact.id, buildOperationHolder(operationId));
         await hold(artifact.id, params.holder);
 
