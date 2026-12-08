@@ -85,6 +85,10 @@ sender's calls as `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask`
 - A ticket expires 24 h after it was issued. At expiry, the sender records `aborted` for a ticket
   with no outcome yet. `decide()` still passes `ask` and `done` for an expired ticket, so a receiver
   that restarts late learns the outcome.
+- The sender removes its record of a ticket 7 days after the ticket expires, when the outcome is
+  `aborted`, or `moved` with its `done` finished. It never removes a `moved` ticket before its
+  `done` finishes, so a receiver that gets `401` for a ticket it still holds in `fetched` or
+  `accepted` can treat the move as `aborted`.
 
 ## Decisions
 

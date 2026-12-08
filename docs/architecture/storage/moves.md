@@ -101,7 +101,9 @@ While an imp has a ticket that is neither `aborted` nor done, only that ticket's
 move state. Startup recovery leaves the imp alone, and `prepare`, `send` and `resume` refuse it. An
 `abort` through the API writes `aborted` with the same write as the receiver's, and refuses when the
 outcome on record is `moved`. A reconciler records `aborted` for each ticket past its expiry that
-has no outcome, at startup and each minute.
+has no outcome, at startup and each minute. The same reconciler removes a ticket that is `aborted`,
+or `moved` with `done_at` set, with its reads and outcome, a fixed time after its expiry. A `moved`
+ticket without `done_at` stays, because the sender keeps the imp's files until the `done` finishes.
 
 ## The stream
 

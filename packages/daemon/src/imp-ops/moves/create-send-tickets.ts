@@ -9,6 +9,7 @@ import {
   readSendTicket,
 } from '../../platform/db/read-send-ticket';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
+import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
 import type { SendWriteBound } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
@@ -65,9 +66,15 @@ export interface SendTickets {
   // aborts each ticket past its expiry that has no outcome; the number of tickets it aborted
   readonly expire: () => Promise<number>;
 
+  // removes each finished ticket that expired more than 7 days ago; the number it removed
+  readonly removeFinished: () => Promise<number>;
+
   // finishes each `done` that a restart cut short
   readonly recover: () => Promise<void>;
 }
+
+// how long a finished ticket stays after its expiry, for a receiver that restarts late to ask
+const FINISHED_TICKET_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function createSendTickets(deps: SendTicketsDeps): SendTickets {
   const readAnswer = async (ticketId: string): Promise<SendAnswer> => {
@@ -323,6 +330,8 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
       return expired.length;
     },
+
+    removeFinished: () => removeFinishedSendTickets(deps.db, deps.now() - FINISHED_TICKET_KEEP_MS),
 
     recover: async () => {
       for (const ticket of await listUnfinishedSendDones(deps.db)) {
