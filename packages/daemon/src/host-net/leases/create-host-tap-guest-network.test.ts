@@ -176,21 +176,36 @@ test('#findLease returns no lease for an IPv6 address that no lease holds', asyn
   expect(ctx.network.findLease({ outsideIp: 'fd00:1::a42:a' })).toBeNull();
 });
 
-test('#openLease opens a claiming lease', async () => {
+test('#setupSlot refuses a claiming lease, because a host tap cannot close the guest network', async () => {
   const ctx = await setupTest();
 
-  const lease = await ctx.network.setupSlot({
+  const refused = ctx.network.setupSlot({
     slot: 1,
     impId: 'imp-a',
     link: ctx.slotLink(1),
     state: 'claiming',
   });
 
-  await ctx.network.openLease(lease);
+  await expect(refused).rejects.toThrow('cannot be claimed');
 
-  const found = ctx.network.findLease({ slot: 1 });
+  const rows = await listSlotLeases(ctx.db);
 
-  expect(found).toStrictEqual({ ...lease, state: 'open' });
+  expect(rows).toStrictEqual([]);
+});
+
+test('#openLease throws for a lease that is gone', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 1,
+    impId: 'imp-a',
+    link: ctx.slotLink(1),
+    state: 'open',
+  });
+
+  await ctx.network.releaseSlot(lease);
+
+  await expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
 });
 
 test('#releaseSlot removes the tap, runs each drain once and deletes the row', async () => {

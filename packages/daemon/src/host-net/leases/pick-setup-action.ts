@@ -39,5 +39,12 @@ export function pickSetupAction(facts: Readonly<SetupFacts>): SetupAction {
     };
   }
 
+  if (facts.bySlot.state !== facts.claim.state) {
+    return {
+      kind: 'refuse',
+      reason: `the lease of slot ${String(facts.claim.slot)} is ${facts.bySlot.state}, and the claim asks for ${facts.claim.state}`,
+    };
+  }
+
   return { kind: 'reuse', lease: facts.bySlot };
 }

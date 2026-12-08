@@ -23,6 +23,7 @@ export function createHostTapDriver(deps: Readonly<HostTapDriverDeps>): Attachme
   };
 
   return {
+    canClose: false,
     buildAttachment: (slot) => ({ kind: 'host-tap', tap: deps.findAddress(slot).tap }),
     setup,
     open: () => Promise.resolve(),

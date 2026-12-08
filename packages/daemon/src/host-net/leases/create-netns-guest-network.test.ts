@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { parsePrefix64 } from '../net/derive-guest-ip6';
@@ -107,6 +108,14 @@ async function setupTest() {
       instance: 'dev1',
       ports: { broker: 7000, resolver: 7053, hostTcp: [] },
     }),
+    startNetworkOn: (db: ImpDatabase) =>
+      createNetnsGuestNetwork({
+        ...shared,
+        db,
+        devices,
+        instance: 'dev1',
+        ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+      }),
     startNetwork: () =>
       createNetnsGuestNetwork({
         ...shared,
@@ -165,7 +174,7 @@ test('#setupSlot builds the namespace again only when it is missing', async () =
   expect([third, rows, ctx.events]).toStrictEqual([
     first,
     [first],
-    ['namespace up imp-dev1-7', 'namespace up imp-dev1-7'],
+    ['namespace up imp-dev1-7', 'ruleset imp-dev1-7 open', 'namespace up imp-dev1-7'],
   ]);
 });
 
@@ -301,7 +310,7 @@ test('#setupSlot builds the moved namespace from the stored link', async () => {
   expect(ctx.ruleSetups).toStrictEqual(['imp-dev1-7 10.66.0.30 10.66.0.30/30']);
 });
 
-test('#setupSlot writes nothing on a second wake after the move', async () => {
+test('#setupSlot writes no row on a second wake after the move, and loads the open ruleset again', async () => {
   const ctx = await setupTest();
 
   await ctx.hostTapNetwork.setupSlot({
@@ -323,7 +332,7 @@ test('#setupSlot writes nothing on a second wake after the move', async () => {
 
   const rowsAfter = await listSlotLeases(ctx.db);
 
-  expect([ctx.events, rowsAfter]).toStrictEqual([[], rowsBefore]);
+  expect([ctx.events, rowsAfter]).toStrictEqual([['ruleset imp-dev1-7 open'], rowsBefore]);
 });
 
 test('#releaseSlot removes the tap of a lease that is still a host tap', async () => {
@@ -353,7 +362,10 @@ test('#setupSlot of two concurrent calls for one imp builds its namespace once',
     ctx.network.setupSlot(claim),
   ]);
 
-  expect([second, ctx.events]).toStrictEqual([first, ['namespace up imp-dev1-7']]);
+  expect([second, ctx.events]).toStrictEqual([
+    first,
+    ['namespace up imp-dev1-7', 'ruleset imp-dev1-7 open'],
+  ]);
 });
 
 test('#releaseSlot of a lease during its setup leaves no open lease behind', async () => {
@@ -415,4 +427,151 @@ test('#setupSlot builds a claiming namespace closed, and #openLease loads the op
     ['claiming'],
     ['namespace up imp-dev1-7', 'ruleset imp-dev1-7 open'],
   ]);
+});
+
+test('#openLease throws for a lease that is gone', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  await ctx.network.releaseSlot(lease);
+
+  await expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
+});
+
+test('#openLease opens a lease once when two calls come at once', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  ctx.events.length = 0;
+
+  await Promise.all([ctx.network.openLease(lease), ctx.network.openLease(lease)]);
+
+  expect([ctx.events, ctx.network.findLease({ slot: 7 })?.state]).toStrictEqual([
+    ['ruleset imp-dev1-7 open'],
+    'open',
+  ]);
+});
+
+test('#openLease does nothing for a lease that is open already', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'open',
+  });
+
+  ctx.events.length = 0;
+
+  await ctx.network.openLease(lease);
+
+  expect(ctx.events).toStrictEqual([]);
+});
+
+test('#openLease loads the open ruleset before it writes the row, so a stop between them leaves a claiming row that a second call opens', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  ctx.events.length = 0;
+
+  // a database whose row write is the stop that comes after the ruleset
+  const stopped = new Proxy(ctx.db, {
+    get: (target, property) => {
+      if (property === 'updateTable') {
+        return () => {
+          throw new Error('impd stopped');
+        };
+      }
+
+      const value: unknown = Reflect.get(target, property, target);
+
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+
+  await expect(ctx.startNetworkOn(stopped).openLease(lease)).rejects.toThrow('impd stopped');
+
+  const [stoppedRow] = await listSlotLeases(ctx.db);
+
+  await ctx.startNetwork().openLease(lease);
+
+  const [openedRow] = await listSlotLeases(ctx.db);
+
+  expect([stoppedRow?.state, openedRow?.state, ctx.events]).toStrictEqual([
+    'claiming',
+    'open',
+    ['ruleset imp-dev1-7 open', 'ruleset imp-dev1-7 open'],
+  ]);
+});
+
+test('#ensureSlots loads the closed ruleset for a claiming lease and the open one for an open lease, into namespaces that stand', async () => {
+  const ctx = await setupTest();
+
+  await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  await ctx.network.setupSlot({ slot: 8, impId: 'imp-b', link: ctx.slotLink(8), state: 'open' });
+
+  ctx.events.length = 0;
+
+  await ctx.startNetwork().ensureSlots();
+
+  expect(ctx.events).toStrictEqual(['ruleset imp-dev1-7 claiming', 'ruleset imp-dev1-8 open']);
+});
+
+test('#setupSlot loads the closed ruleset again for a claiming lease that it reuses', async () => {
+  const ctx = await setupTest();
+
+  const claim = { slot: 7, impId: 'imp-a', link: ctx.slotLink(7), state: 'claiming' as const };
+
+  await ctx.network.setupSlot(claim);
+
+  ctx.events.length = 0;
+
+  await ctx.network.setupSlot(claim);
+
+  expect(ctx.events).toStrictEqual(['ruleset imp-dev1-7 claiming']);
+});
+
+test('#setupSlot refuses an open claim over a claiming lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  const refused = ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'open',
+  });
+
+  await expect(refused).rejects.toThrow('is claiming, and the claim asks for open');
 });

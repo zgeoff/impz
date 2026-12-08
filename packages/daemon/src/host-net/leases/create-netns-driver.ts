@@ -100,13 +100,24 @@ export function createNetnsDriver(deps: Readonly<NetnsDriverDeps>): AttachmentDr
     const isPresent = await probePresent(lease);
 
     return match(pickNamespaceAction(lease.attachment, isPresent))
-      .with('keep', () => lease)
+      .with('keep', async () => {
+        // A kept namespace may hold the table of another state: a stop between the ruleset and the
+        // row of an opening leaves one. The lease's row decides.
+        if (lease.attachment.kind === 'netns') {
+          const plan = await readPlan(lease, lease.attachment);
+
+          await deps.devices.writeRuleset(plan);
+        }
+
+        return lease;
+      })
       .with('build', () => setupNamespace(lease))
       .with('move', () => moveToNamespace(lease))
       .exhaustive();
   };
 
   return {
+    canClose: true,
     buildAttachment,
     setup,
     open: async (lease) => {

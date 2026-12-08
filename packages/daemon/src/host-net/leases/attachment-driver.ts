@@ -3,6 +3,10 @@ import type { NetAttachment, SlotLease } from './types';
 // What a lease's devices are: a host tap, or a namespace. The lease's service keeps the rows, the
 // drains and the open leases, and asks the driver for the devices.
 export interface AttachmentDriver {
+  // whether the devices can shut a guest's network until its lease opens: a namespace can, and a
+  // host tap closes nothing
+  readonly canClose: boolean;
+
   // the attachment of a lease that a claim of the slot creates
   readonly buildAttachment: (slot: number) => NetAttachment;
 
@@ -13,7 +17,8 @@ export interface AttachmentDriver {
   // at impd start: rebuilds the devices that a restart took
   readonly restore: (lease: SlotLease, isImpRunning: boolean) => Promise<void>;
 
-  // a claiming lease opens: its devices admit the guest's traffic
+  // loads what a lease in the state it is given admits: the lease that opens passes the state it
+  // is about to have
   readonly open: (lease: SlotLease) => Promise<void>;
 
   readonly remove: (lease: SlotLease) => Promise<void>;
