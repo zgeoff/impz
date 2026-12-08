@@ -770,21 +770,17 @@ test('it lets a builder exec wait past 2 s for its agent to answer the connectio
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
   const path = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
-  const connected = Promise.withResolvers<void>();
-  const release = Promise.withResolvers<void>();
+  const held: Socket[] = [];
+  const bothHeld = Promise.withResolvers<void>();
 
-  // answers the CONNECT only once released, with the agent's start frame behind its OK
+  // holds each connection, so the test decides when the agent answers its CONNECT
   const server = createServer((socket) => {
     socket.on('error', () => {});
+    held.push(socket);
 
-    socket.once('data', async () => {
-      connected.resolve();
-
-      await release.promise;
-
-      socket.write('OK 1\n');
-      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
-    });
+    if (held.length === 2) {
+      bothHeld.resolve();
+    }
   });
 
   mkdirSync(dirname(path), { recursive: true });
@@ -807,10 +803,14 @@ test('it lets a builder exec wait past 2 s for its agent to answer the connectio
   const plain = ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined);
   const settled = Promise.allSettled([builder, plain]);
 
-  await connected.promise;
+  await bothHeld.promise;
 
   jest.advanceTimersByTime(2500);
-  release.resolve();
+
+  for (const socket of held) {
+    socket.write('OK 1\n');
+    socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+  }
 
   const [builderResult, plainResult] = await settled;
 
