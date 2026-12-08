@@ -62,9 +62,12 @@ restore replaces.
   the imp was awake. The kill skips the guest's shutdown, because its disk and memory are being
   thrown away. A swap that fails after the kill leaves the imp stopped on its old disk, as after a
   power cut, which ext4's journal handles.
-- **Fork.** impd clones a disk or a checkpoint into a new imp. A fork is disk only, because a memory
-  fork would duplicate entropy and IDs across the copies. Its first boot gives it a new machine-id
-  and new SSH host keys, through the [identity reset](../../guides/templates.md#identity).
+- **Fork.** impd clones a disk or a checkpoint into a new imp. By default a fork is disk only, and
+  its first boot gives it a new machine-id and new SSH host keys, through the
+  [identity reset](../../guides/templates.md#identity). With `IMP_MEMORY_FORKS` on, a fork of a
+  running imp can take `memory: true`: impd also writes the source's memory for the fork, and the
+  fork's first wake resumes from it with a new identity
+  ([memory forks](../../design/vm-runtime.md#memory-forks)).
 
 A restore keeps every other checkpoint, older and newer: nothing is rolled back, and each stays a
 clone of the disk it was taken from.

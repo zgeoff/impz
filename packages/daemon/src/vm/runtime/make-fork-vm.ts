@@ -18,6 +18,10 @@ interface ForkDeps {
   readonly cgroups: Pick<CpuCgroups, 'setup'>;
   readonly requireGroup: (handle: VmHandle) => Group;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
+
+  // the snapshot's vsock reset ends the guest's side of every connection, and the host's side
+  // would stay open for ever
+  readonly closeAgentStreams: (vmId: string) => void;
 }
 
 // Queues the fork's operation and runs it to its end, holding the source's admission and cgroup
@@ -63,10 +67,14 @@ export function makeForkVm(deps: Readonly<ForkDeps>): NonNullable<VmRuntime['for
       try {
         await deps.operations.run(queued.operationId);
 
-        return await settleFork(
+        const settled = await settleFork(
           { operations: deps.readOperation, fork: deps.fork },
           queued.operationId,
         );
+
+        deps.closeAgentStreams(handle.vmId);
+
+        return settled;
       } finally {
         deps.fork.removeRecords(queued.operationId);
       }

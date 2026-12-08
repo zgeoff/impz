@@ -38,6 +38,7 @@ import { requireLeasePlacement } from './require-lease-placement';
 import { settleSleep } from './settle-sleep';
 import { SleepParamsSchema } from './sleep-params';
 import { stopStrays } from './stop-strays';
+import { trackAgentStreams } from './track-agent-streams';
 import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
@@ -117,6 +118,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const findGroup = finder.findGroup;
   const requireGroup = finder.requireGroup;
   const stateWaitMs = deps.stateWaitMs ?? STATE_WAIT_MS;
+  const agentStreams = trackAgentStreams();
 
   const steps = createVmSteps({
     runner,
@@ -493,6 +495,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       connect: async (port, signal) => {
         const stream = await createVsockDial(requireGroup(handle).paths).connect(port, signal);
 
+        agentStreams.add(handle.vmId, stream);
+
         return stream;
       },
     }),
@@ -527,6 +531,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
             cgroups: deps.cgroups,
             requireGroup,
             findVmPaths,
+            closeAgentStreams: agentStreams.close,
           }),
         }
       : null,

@@ -24,6 +24,10 @@ add or a build, has a streamed twin that yields progress events. Procedures take
 a GET is what a link or an image on any page can make a browser send. impd answers a GET on a
 procedure's path with 404, even one that carries a valid token.
 
+`imps.fork` takes `memory: true` to fork a running imp with its memory. impd refuses it with
+`PRECONDITION_FAILED` while `IMP_MEMORY_FORKS` is off, or when the jail or namespaces are off, and
+with `BAD_REQUEST` when the call also names a checkpoint.
+
 A checkpoint create that would pass the imp's checkpoint count or byte budget fails with
 `CHECKPOINT_BUDGET_EXCEEDED` before anything is captured. Its data names the budget, the limit, what
 the imp uses and what the create asked for. `DISK_FULL` is the error for a host disk with no room.

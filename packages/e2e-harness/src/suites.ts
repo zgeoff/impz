@@ -240,6 +240,16 @@ export const SUITES: readonly Suite[] = [
     images: ['e2e-bare'],
     journeys: ['jail', 'jail-rollback', 'jail-oom', 'jail-remove'],
   },
+
+  // A fork of a running imp takes its memory, which needs the jail and the namespaces the
+  // instance runs with by default.
+  {
+    name: 'memory-forks',
+    prefix: 'e2e-mf-',
+    images: ['e2e-bare'],
+    journeys: ['memory-forks'],
+    settings: () => ({ IMP_MEMORY_FORKS: 'true' }),
+  },
   {
     name: 'memory',
     prefix: 'e2e-mem-',
@@ -304,7 +314,7 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
     'boot-templates',
     'socket',
   ],
-  ['sleep', 'reverse', 'jail', 'huge-pages'],
+  ['sleep', 'reverse', 'jail', 'memory-forks', 'huge-pages'],
   ['mcp', 'mcp-oauth', 'proxy', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
   ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet'],
 ];

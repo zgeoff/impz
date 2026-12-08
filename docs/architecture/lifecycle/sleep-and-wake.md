@@ -97,6 +97,15 @@ release of admission, the list of the blocks the page handler served, the memory
 line. A sleep that recovery finished skips the list, the warm-up and the log line, so its next wake
 on huge pages reads cold.
 
+### A memory fork
+
+A fork of a running imp with `memory: true` takes a snapshot as a sleep does, but the source keeps
+running: impd pauses it, writes the memory into a `sleep` artifact of the new imp, clones its disk,
+and resumes it. The new imp ends the operation `sleeping`, and its first wake is a claim wake that
+gives the guest a new identity ([memory forks](../../design/vm-runtime.md#memory-forks)). The
+snapshot costs the source its vsock connections and the dirty page log, so its next sleep takes a
+full snapshot.
+
 ### The sleep of a woken VM
 
 A woken VM takes a diff snapshot, which writes only the pages the guest wrote since the wake. A full

@@ -212,6 +212,9 @@ interface ArtifactRepository {
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
   with an `imp:` holder until the next sleep commits. impd removes a sleep artifact that has lost
   its `sleep` tag and has no holder on the next retention pass.
+- A memory fork commits a `sleep` artifact for the new imp with `origin` set to the source imp and
+  the `sleep` tag in the new imp's scope. Its `meta` holds the fork's machine ID and the path of the
+  source's disk, which its first wake reads.
 - Image re-add makes a new artifact and moves the image's name tag to it, so an image's ID changes
   on re-add. The CLI and the API address images by name.
 - Above the high-water mark, image eviction drops the name tag of the `image` artifact with no
