@@ -68,16 +68,14 @@ async function main(): Promise<void> {
 
     const receiverKey = PEER_BENCH_MESSAGES.receiverKey.parse(receiverLine);
 
-    sender.stdin.write(`${JSON.stringify(receiverKey)}\n`);
-
+    await sender.stdin.write(`${JSON.stringify(receiverKey)}\n`);
     await sender.stdin.flush();
 
     const readyLine = await senderLines.readNext();
 
     const ready = PEER_BENCH_MESSAGES.senderReady.parse(readyLine);
 
-    receiver.stdin.write(`${JSON.stringify(ready)}\n`);
-
+    await receiver.stdin.write(`${JSON.stringify(ready)}\n`);
     await receiver.stdin.end();
 
     const fetchedLine = await receiverLines.readNext();
@@ -88,8 +86,7 @@ async function main(): Promise<void> {
       throw new Error('the receiver failed');
     }
 
-    sender.stdin.write('{}\n');
-
+    await sender.stdin.write('{}\n');
     await sender.stdin.end();
 
     const servedLine = await senderLines.readNext();

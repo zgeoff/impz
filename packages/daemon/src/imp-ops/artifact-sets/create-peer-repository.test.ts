@@ -142,7 +142,7 @@ test('it fails a fetch whose memory part differs from its digest after a chunk a
 
   const ctx = await setupTest({
     rewriteAnswer: (answer, request) => {
-      const body = answer.body;
+      const body: ReadableStream<Uint8Array> | null = answer.body;
 
       if (!request.url.endsWith(memoryPath) || answer.status !== 200 || body === null) {
         return answer;
@@ -254,7 +254,7 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
   const ctx = await setupTest({
     startPeerDeadline: timers.startTimer,
     rewriteAnswer: (answer, request) => {
-      const body = answer.body;
+      const body: ReadableStream<Uint8Array> | null = answer.body;
 
       if (!request.url.endsWith(memoryPath) || answer.status !== 200 || body === null) {
         return answer;
@@ -298,7 +298,7 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
   // the sparse writer has put the first block on disk, so the failure leaves a partial file
   const [key] = ctx.peer.target.readStoredKeys();
 
-  invariant(key, 'the fetch has staged a folder');
+  invariant(key !== undefined, 'the fetch has staged a folder');
 
   await waitFor(() => {
     expect(ctx.peer.target.readStoredFile(key, 'mem')).toHaveLength(4096);
