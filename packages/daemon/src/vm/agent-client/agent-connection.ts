@@ -1,8 +1,11 @@
 import type { Duplex } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { buildFrameDecoder, encodeFrame, encodeJsonFrame } from '@impz/agent-protocol';
 import type { AgentFrame, FrameType } from '@impz/agent-protocol';
 import type { AgentDial } from '../imps-contract/agent-dial';
+import { AgentDialError } from '../imps-contract/agent-dial-error';
+import { AgentConnectTimeoutError } from './agent-connect-timeout-error';
 
 const AGENT_PORT = 1024;
 
@@ -55,7 +58,12 @@ export async function openAgentConnection(
 
       // a stream that connected as the caller gave up has no owner
       void destroyLateStream(connecting);
-      throw new Error(`agent connection timed out after ${String(timeoutMs)} ms`);
+
+      const failure = await readDialFailure(connecting);
+
+      const dialed = failure instanceof AgentDialError ? failure : null;
+
+      throw new AgentConnectTimeoutError(timeoutMs, dialed);
     }
 
     return wrapConnection(winner);
@@ -71,6 +79,22 @@ async function destroyLateStream(connecting: Promise<Duplex>): Promise<void> {
     late.destroy();
   } catch {
     // the dial failed, so no stream is left to destroy
+  }
+}
+
+// A dial that honours the abort rejects within the same turn of the event loop, however many awaits
+// it takes; one that doesn't has nothing to report, so the next turn ends the wait.
+function readDialFailure(connecting: Promise<Duplex>): Promise<unknown> {
+  return Promise.race([captureDialFailure(connecting), setImmediate(null)]);
+}
+
+async function captureDialFailure(connecting: Promise<Duplex>): Promise<unknown> {
+  try {
+    await connecting;
+
+    return null;
+  } catch (error) {
+    return error;
   }
 }
 

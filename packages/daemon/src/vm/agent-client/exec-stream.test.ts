@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, jest, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,6 +15,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubEchoExecAgent } from '../../test-utils/vm/start-stub-echo-exec-agent';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import { AgentWaitError } from './agent-wait-error';
 import { openAttachStream, openExecStream, openTapStream } from './exec-stream';
 
@@ -101,7 +102,11 @@ test('#openExecStream rejects and closes its connection when STARTED never comes
   });
 
   expect(
-    openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['sleep'], tty: false }, 1),
+    openExecStream(
+      dialStubAgent(ctx.vsockPath),
+      { argv: ['sleep'], tty: false },
+      { startTimeoutMs: 1 },
+    ),
   ).rejects.toThrowWithMessage(AgentWaitError, 'the agent sent no exec start within 1 ms');
 
   await expect(closed.promise).toResolve();
@@ -771,4 +776,80 @@ test.each([
     Error,
     'agent exec: STARTED names a session, generation or boot the agent never makes',
   );
+});
+
+test('#openExecStream starts when its dial answers after 2000 ms inside the connect budget it is given', async () => {
+  const ctx = setupTest();
+  const gate = Promise.withResolvers<void>();
+
+  await startStubAgent(ctx.vsockPath, (socket) => {
+    socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42 }));
+  });
+
+  const stubDial = dialStubAgent(ctx.vsockPath);
+
+  const dial: AgentDial = {
+    connect: async (port, signal) => {
+      await gate.promise;
+
+      return stubDial.connect(port, signal);
+    },
+  };
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const opening = openExecStream(
+    dial,
+    { argv: ['docker', 'info'], tty: false },
+    { connectTimeoutMs: 10_000 },
+  );
+
+  jest.advanceTimersByTime(2500);
+  gate.resolve();
+
+  const stream = await opening;
+
+  stream.close();
+
+  expect(stream.pid).toBe(42);
+});
+
+test('#openExecStream rejects when its dial is still silent after the connect budget it is given', () => {
+  const dial: AgentDial = { connect: () => new Promise(() => {}) };
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const opening = openExecStream(
+    dial,
+    { argv: ['docker', 'info'], tty: false },
+    { connectTimeoutMs: 20 },
+  );
+
+  jest.advanceTimersByTime(20);
+
+  expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 20 });
+});
+
+test('#openExecStream gives a connection 2000 ms when no budget is given', () => {
+  const dial: AgentDial = { connect: () => new Promise(() => {}) };
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const opening = openExecStream(dial, { argv: ['true'], tty: false });
+
+  jest.advanceTimersByTime(2000);
+
+  expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 2000 });
 });

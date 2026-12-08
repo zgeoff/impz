@@ -1,6 +1,8 @@
 import { createConnection } from 'node:net';
 import { requireSocket } from '../../files/write-regular-file';
 import type { AgentDial } from '../../imps-contract/agent-dial';
+import { AgentDialError } from '../../imps-contract/agent-dial-error';
+import type { AgentDialStage } from '../../imps-contract/types';
 import type { VmPaths } from '../../storage/vm-paths';
 
 // A caller bounds its own wait, so this only frees a handshake that nobody waits for.
@@ -14,16 +16,24 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
       new Promise((resolve, reject) => {
         const vsockPath = paths.vsockSocket;
 
-        signal?.throwIfAborted();
+        if (signal?.aborted === true) {
+          throw new AgentDialError('vsock handshake abandoned', 'connecting', 0);
+        }
+
         requireSocket(vsockPath);
 
         const socket = createConnection({ path: vsockPath });
         let line = '';
+        const startedMs = performance.now();
+        let stage: AgentDialStage = 'connecting';
+
+        const fail = (reason: string, cause?: unknown): AgentDialError =>
+          new AgentDialError(reason, stage, Math.round(performance.now() - startedMs), cause);
 
         const timer = setTimeout(() => {
           socket.destroy();
 
-          reject(new Error('vsock handshake timed out'));
+          reject(fail('vsock handshake timed out'));
         }, HANDSHAKE_CAP_MS);
 
         const onAbort = (): void => {
@@ -31,7 +41,7 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
 
           socket.destroy();
 
-          reject(new Error('vsock handshake abandoned'));
+          reject(fail('vsock handshake abandoned'));
         };
 
         signal?.addEventListener('abort', onAbort, { once: true });
@@ -56,7 +66,7 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
           if (!line.startsWith('OK ')) {
             socket.destroy();
 
-            reject(new Error(`vsock handshake refused: ${JSON.stringify(line)}`));
+            reject(fail(`vsock handshake refused: ${JSON.stringify(line)}`));
 
             return;
           }
@@ -76,19 +86,21 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
         socket.on('data', onData);
 
         socket.once('connect', () => {
+          stage = 'awaiting-ok';
+
           socket.write(`CONNECT ${String(port)}\n`);
         });
 
         socket.once('error', (error) => {
           clearTimeout(timer);
           signal?.removeEventListener('abort', onAbort);
-          reject(error);
+          reject(fail(error.message, error));
         });
 
         socket.once('close', () => {
           clearTimeout(timer);
           signal?.removeEventListener('abort', onAbort);
-          reject(new Error('vsock closed during the handshake'));
+          reject(fail('vsock closed during the handshake'));
         });
       }),
   };

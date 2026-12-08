@@ -1,7 +1,10 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, jest, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
+import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
+import { startHoldingVsock } from '../test-utils/vm/start-holding-vsock';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -10,7 +13,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { rootToken: 'root-token' });
 
-  return Object.assign(harness, { port: new URL(harness.url).port });
+  return Object.assign(harness, { stack, port: new URL(harness.url).port });
 }
 
 test.each([
@@ -149,4 +152,49 @@ test('it redeems an exec ticket issued by an imp ID with the imp’s project and
     type: 'error',
     message: expect.stringContaining('vsock.sock'),
   });
+});
+
+test('it answers an exec whose agent never answers the connection with BAD_GATEWAY and the imp and op', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const vsock = await startHoldingVsock(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    connections: 1,
+    stack: ctx.stack,
+  });
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const trying = tryExecSocket(ctx.port, '', 'dev', {
+    authorization: 'Bearer root-token',
+  });
+
+  await vsock.connected;
+
+  jest.advanceTimersByTime(2000);
+
+  const reply = await trying;
+
+  expect(JSON.parse(reply)).toStrictEqual({
+    type: 'error',
+    code: 'BAD_GATEWAY',
+    message: expect.stringMatching(
+      /^dev: the agent connection for exec failed: agent connection timed out after 2000 ms \(the dial was at the awaiting-ok stage after \d+ ms\)$/u,
+    ),
+  });
+
+  expect(
+    logs.filter((line) => line.includes('the agent connection for exec failed')),
+  ).toStrictEqual([
+    'WARNING impd.imps imp=dev the agent connection for exec failed at the awaiting-ok stage after 2000 ms',
+  ]);
 });

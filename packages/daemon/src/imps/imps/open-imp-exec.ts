@@ -21,6 +21,7 @@ import type { ImpVmOps } from './imp-vm-ops';
 import { requireFeature } from './require-feature';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { withColdBoots } from './with-cold-boots';
+import { withConnectFailure } from './with-connect-failure';
 
 interface ExecParts {
   readonly context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest;
@@ -66,13 +67,17 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
   if (request.outer === true) {
     requireFeature(paths, 'outer-exec');
 
-    return openExecStream(dialImpAgent(context.vms, options.imp), request);
+    return withConnectFailure({ imp: options.imp.name, op: 'exec.outer' }, () =>
+      openExecStream(dialImpAgent(context.vms, options.imp), request),
+    );
   }
 
   const startWithBroker = async (target: ImpRecord): Promise<ExecStream> => {
     const dial = dialImpAgent(context.vms, target);
 
-    const broker = await context.readExecEnv(target, dial);
+    const broker = await withConnectFailure({ imp: target.name, op: 'exec' }, () =>
+      context.readExecEnv(target, dial),
+    );
 
     const base = broker.kind === 'ready' ? broker.env : [];
     const env = mergeEnv(base, request.env ?? []);
@@ -91,7 +96,9 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     const listed: SessionInfo[] = [];
 
     if (requiresBroker && session !== undefined) {
-      const activity = await sendActivity(dial);
+      const activity = await withConnectFailure({ imp: target.name, op: 'exec' }, () =>
+        sendActivity(dial),
+      );
 
       listed.push(...activity.sessions);
 
@@ -107,10 +114,12 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
       }
     }
 
-    const opening = openExecStream(dial, {
-      ...request,
-      ...(env.length > 0 && { env }),
-    });
+    const opening = withConnectFailure({ imp: target.name, op: 'exec' }, () =>
+      openExecStream(dial, {
+        ...request,
+        ...(env.length > 0 && { env }),
+      }),
+    );
 
     if (session === undefined) {
       return opening;
