@@ -13,11 +13,15 @@ import type { MoveReceiver, MoveReceiverDeps } from './move-receiver';
 import { createMoveSender } from './move-sender';
 import type { MoveSender, MoveSenderDeps } from './move-sender';
 import { readWarmHost } from './read-warm-host';
+import { requireHostUrl } from './require-host-url';
 
 export type MoveService = MoveSender &
   Pick<MoveReceiver, 'issueTicket' | 'reissueTicket' | 'peerCalls' | 'failIssuerSessions'> & {
     readonly recover: () => Promise<void>;
     readonly readFacts: () => WarmHost;
+
+    // the bare origin of a host URL that is a credential-free literal tailnet address; refuses any other
+    readonly requirePeerUrl: (url: string) => string;
 
     // opens the sender's record of a move that the receiver's ticket names
     readonly recordSendTicket: SendTickets['record'];
@@ -95,6 +99,7 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     peerCalls: receiver.peerCalls,
     failIssuerSessions: receiver.failIssuerSessions,
     readFacts: readWarm,
+    requirePeerUrl: (url) => requireHostUrl(ranges, url),
     recordSendTicket: tickets.record,
     sendCalls: tickets.calls,
     sendExpirer: createSendTicketExpirer(tickets),

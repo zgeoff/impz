@@ -5,27 +5,37 @@ import type { Endpoints } from '@wringer/core';
 import { createRunClient } from './create-run-client.ts';
 
 const PEER_NAME = 'wv-peer';
+const PEER_URL = 'http://100.64.0.99:7070';
 
-// Reads this host's key, trusts a new Ed25519 key as wv-peer, lists it, is refused a second,
-// different key under that name, untrusts it, and lists none. A wv-peer left by an earlier run is
+// Reads this host's key, trusts a new key as wv-peer with a URL, lists it, is refused another key
+// and another URL under that name, untrusts it, and lists none. A wv-peer left by an earlier run is
 // untrusted first.
 export async function tryHostTrust(endpoints: Endpoints): Promise<{
   readonly issuer: string;
   readonly thumbprint: string;
   readonly listed: readonly string[];
+  readonly url: string | null;
   readonly refused: string;
+  readonly refusedUrl: string;
   readonly remaining: readonly string[];
 }> {
   const operator = await createRunClient(endpoints);
   const own = await operator.hosts.readKey();
 
   await operator.hosts.untrust({ name: PEER_NAME }).catch(ignoreMissing);
-  await operator.hosts.trust({ name: PEER_NAME, key: buildPeerKey() });
+
+  const key = buildPeerKey();
+
+  await operator.hosts.trust({ name: PEER_NAME, key, url: PEER_URL });
 
   const trusted = await operator.hosts.list();
 
   const refusal = await operator.hosts
     .trust({ name: PEER_NAME, key: buildPeerKey() })
+    .then(() => 'allowed', readCode);
+
+  const urlRefusal = await operator.hosts
+    .trust({ name: PEER_NAME, key, url: 'http://100.64.0.98:7070' })
     .then(() => 'allowed', readCode);
 
   await operator.hosts.untrust({ name: PEER_NAME });
@@ -36,7 +46,9 @@ export async function tryHostTrust(endpoints: Endpoints): Promise<{
     issuer: own.issuer,
     thumbprint: own.thumbprint,
     listed: trusted.map((host) => host.name).filter((name) => name === PEER_NAME),
+    url: trusted.find((host) => host.name === PEER_NAME)?.url ?? null,
     refused: refusal,
+    refusedUrl: urlRefusal,
     remaining: remaining.map((host) => host.name).filter((name) => name === PEER_NAME),
   };
 }

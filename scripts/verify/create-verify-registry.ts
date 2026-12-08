@@ -57,7 +57,9 @@ const hostTrustData = z.strictObject({
   issuer: z.string(),
   thumbprint: z.string(),
   listed: z.array(z.string()),
+  url: z.string().nullable(),
   refused: z.string(),
+  refusedUrl: z.string(),
   remaining: z.array(z.string()),
 });
 
@@ -232,7 +234,7 @@ export function createVerifyRegistry(): Wringer {
     .action({
       name: 'try-host-trust',
       summary:
-        "Read this host's key, trust a new key as wv-peer, list it, be refused a second key under that name, untrust it and list none",
+        "Read this host's key, trust a new key as wv-peer with a URL, list it with the URL, be refused a second key under that name and the same key under another URL, untrust it and list none",
       effect: 'write',
       targets: LAUNCH_TARGETS,
       input: noInput,

@@ -9,6 +9,7 @@ test('it builds a host whose issuer is the kid of its key', () => {
     kind: 'host',
     name: expect.stringMatching(/^[a-z]{10}$/v),
     keys: [expect.objectContaining({ kty: 'OKP' })],
+    url: null,
     createdAt: expect.toBeValidDate(),
   });
 });

@@ -10,6 +10,9 @@ export interface TrustedIssuerRecord {
   readonly kind: 'host';
   readonly name: string;
   readonly keys: readonly HostKey[];
+
+  // where a move to this host goes, or null when the host was trusted with none
+  readonly url: string | null;
   readonly createdAt: Date;
 }
 
@@ -67,6 +70,7 @@ function readRecord(row: Readonly<Row>): TrustedIssuerRecord | null {
     kind: row.kind,
     name: row.name,
     keys,
+    url: row.url,
     createdAt: new Date(row.created_at),
   };
 }
@@ -92,6 +96,7 @@ export function writeTrustedIssuer<Choice extends { readonly action: string }>(
           kind: 'host',
           name: row.name,
           keys: [],
+          url: row.url,
           createdAt: new Date(row.created_at),
         },
     );
@@ -106,6 +111,7 @@ export function writeTrustedIssuer<Choice extends { readonly action: string }>(
           kind: record.kind,
           name: record.name,
           keys: JSON.stringify(record.keys),
+          url: record.url,
           created_at: record.createdAt.getTime(),
         })
         .execute();

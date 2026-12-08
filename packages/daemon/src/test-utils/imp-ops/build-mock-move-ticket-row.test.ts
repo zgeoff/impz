@@ -17,6 +17,8 @@ test('it builds a default move ticket row', () => {
     slot: null,
     peer_issuer: null,
     project: null,
+    kind: 'stream',
+    set_secret: null,
   });
 });
 
@@ -53,6 +55,8 @@ test('it applies overrides on top of the defaults', () => {
     slot: 2,
     peer_issuer: 'host:abc',
     project: 'forge',
+    kind: 'stream',
+    set_secret: null,
   });
 });
 

@@ -27,6 +27,25 @@ export const TrustedHostNameSchema = z
     'must be 1 to 63 lowercase letters, digits, ".", "_" or "-"',
   );
 
+// Where a move to a host goes: an http or https origin with no credentials, path, query or
+// fragment, kept as its origin. Whether the address is on the tailnet is for impd to check.
+export const HostUrlSchema = z
+  .url({ protocol: /^https?$/u })
+  .refine((text) => isBareOrigin(new URL(text)), {
+    message: 'must be an http or https origin with no credentials, path, query or fragment',
+  })
+  .transform((text) => new URL(text).origin);
+
+function isBareOrigin(url: URL): boolean {
+  return (
+    url.username === '' &&
+    url.password === '' &&
+    url.pathname === '/' &&
+    url.search === '' &&
+    url.hash === ''
+  );
+}
+
 export const ThumbprintSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 
 export const HostKeyInfoSchema = z.object({
@@ -43,6 +62,9 @@ export const TrustedHostSchema = z.object({
   kind: z.literal('host'),
   keys: z.array(HostKeySchema).readonly(),
   thumbprints: z.array(ThumbprintSchema).readonly(),
+
+  // where a move to this host goes; null for a host trusted with none, and for an older impd
+  url: z.string().nullable().default(null),
   createdAt: z.date(),
 });
 

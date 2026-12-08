@@ -168,6 +168,7 @@ const EnvSchema = z.object({
   IMP_PEER_URL: z.url().optional(),
   IMP_ARTIFACT_REGISTRY: ArtifactRegistrySchema.optional(),
   IMP_MOVE_TEST_CIDR: z.cidrv4().optional(),
+  IMP_MOVE_SETS: z.enum(['true', 'false']).default('false'),
   ...HttpsEnvSchema.shape,
   ...TailnetNamesEnvSchema.shape,
   ...PublicMcpEnvSchema.shape,
@@ -445,7 +446,11 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     publicMcp,
     tailnetNames: parseTailnetNamesConfig(parsed, parsed.IMP_DATA_DIR, isTailnetNode),
     artifactRegistry: parsed.IMP_ARTIFACT_REGISTRY ?? null,
-    moves: { peerUrl: parsed.IMP_PEER_URL ?? null, testCidr: parsed.IMP_MOVE_TEST_CIDR ?? null },
+    moves: {
+      peerUrl: parsed.IMP_PEER_URL ?? null,
+      testCidr: parsed.IMP_MOVE_TEST_CIDR ?? null,
+      sets: parsed.IMP_MOVE_SETS === 'true',
+    },
     warnings: listHttpsWarnings(parsed),
   };
 }

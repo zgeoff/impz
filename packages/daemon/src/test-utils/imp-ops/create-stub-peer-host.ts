@@ -46,5 +46,12 @@ export function buildTrustedRecord(
   host: Readonly<StubPeerHost>,
   name: string,
 ): TrustedIssuerRecord {
-  return { issuer: host.issuer, kind: 'host', name, keys: [host.key], createdAt: new Date(0) };
+  return {
+    issuer: host.issuer,
+    kind: 'host',
+    name,
+    keys: [host.key],
+    url: null,
+    createdAt: new Date(0),
+  };
 }

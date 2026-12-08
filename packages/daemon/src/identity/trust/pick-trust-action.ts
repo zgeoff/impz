@@ -4,6 +4,9 @@ import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers
 export interface WantedTrust {
   readonly name: string;
   readonly key: HostKey;
+
+  // where a move to the host goes, or null for a host trusted with none
+  readonly url: string | null;
 }
 
 export type TrustAction =
@@ -15,9 +18,9 @@ export type TrustAction =
   | { readonly action: 'key-in-use'; readonly holder: TrustedIssuerRecord | null }
   | { readonly action: 'conflict'; readonly stored: TrustedIssuerRecord };
 
-// Chooses what trusting the wanted host does. The same name, issuer and key again changes nothing.
-// Anything else stored under the name or the issuer is a conflict, this host's own issuer is never
-// trusted, and a key of this host or of another issuer is refused: one key, one issuer.
+// Chooses what trusting the wanted host does. The same name, issuer, key and URL again changes
+// nothing. Anything else stored under the name or the issuer is a conflict, this host's own issuer
+// is never trusted, and a key of this host or of another issuer is refused.
 export function pickTrustAction(
   wanted: Readonly<WantedTrust>,
   stored: readonly TrustedIssuerRecord[],
@@ -58,7 +61,12 @@ function isSameTrust(
 ): boolean {
   const [only] = record.keys;
 
-  return record.issuer === wanted.key.kid && record.keys.length === 1 && only?.x === wanted.key.x;
+  return (
+    record.issuer === wanted.key.kid &&
+    record.keys.length === 1 &&
+    only?.x === wanted.key.x &&
+    record.url === wanted.url
+  );
 }
 
 function conflict(stored: TrustedIssuerRecord): TrustAction {
