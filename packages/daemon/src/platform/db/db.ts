@@ -53,6 +53,7 @@ export interface Artifacts {
   meta: string | null;
   origin_imp_id: string | null;
   parent_id: string | null;
+  part_digests: string | null;
   parts: string;
   seal_deferred: Generated<number>;
   seal_error: string | null;
@@ -471,6 +472,14 @@ export interface Session {
   userId: string;
 }
 
+export interface SetIndexes {
+  created_at: number;
+  digest: string;
+  holder: string;
+  index_json: string;
+  name: string;
+}
+
 export interface SlotLeases {
   attachment: string;
   imp_id: string;
@@ -573,6 +582,7 @@ export interface DB {
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;
   session: Session;
+  set_indexes: SetIndexes;
   slot_leases: SlotLeases;
   token_ssh_keys: TokenSshKeys;
   tokens: Tokens;
