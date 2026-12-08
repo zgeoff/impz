@@ -1360,9 +1360,9 @@ jobs:
   # Attaches what this run built to the release whose vX.Y.Z tag points at this run's commit: the
   # shared release-assets workflow of zgeoff/tools checks SHA256SUMS against the SHA-256 that
   # release-assets output, uploads each file the release lacks, then SHA256SUMS, and attests the
-  # files. It replaces nothing, so a rerun finishes what an earlier attempt left. The release job
-  # tags the release PR's merge commit, a later commit than the one its run tested, so the run of
-  # that merge commit attaches its own build. A run whose commit no tag names fails when the newest
+  # files. It replaces nothing. The release job tags
+  # the release PR's merge commit, a later commit than the one its run tested, so the run of that
+  # merge commit attaches its own build. A run whose commit no tag names fails when the newest
   # release has no SHA256SUMS; ship the next release to clear it.
   attach:
     needs: [release, release-assets]

@@ -7,7 +7,7 @@ test('it redirects /latest to the latest tag page', async () => {
   const response = await fetch(`${releases.url}/latest`, { redirect: 'manual' });
 
   expect(response.status).toBe(302);
-  expect(response.headers.get('location')).toBe('/tag/v1.2.3');
+  expect(response.headers.get('location')).toBe('/releases/tag/v1.2.3');
 });
 
 test('it redirects /latest to the releases page when there is no release', async () => {
@@ -16,7 +16,7 @@ test('it redirects /latest to the releases page when there is no release', async
   const response = await fetch(`${releases.url}/latest`, { redirect: 'manual' });
 
   expect(response.status).toBe(302);
-  expect(response.headers.get('location')).toBe('/');
+  expect(response.headers.get('location')).toBe('/releases');
 });
 
 test('it answers on a tag page', async () => {

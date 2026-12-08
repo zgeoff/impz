@@ -1,8 +1,8 @@
 import { onTestFinished } from 'bun:test';
 
 interface StubGithubReleasesOptions {
-  // null stands for a repo with no release, whose /latest GitHub redirects to
-  // the releases page
+  // null stands for a repo with no release, whose /releases/latest GitHub
+  // redirects to the releases page
   readonly latest: string | null;
   readonly assets: Readonly<Record<string, string>>;
 }
@@ -16,12 +16,15 @@ export function startStubGithubReleases(options: StubGithubReleasesOptions): Stu
   const requests: string[] = [];
 
   const handleRequest = (request: Request) => {
-    const path = new URL(request.url).pathname;
+    const full = new URL(request.url).pathname;
+
+    // served under /releases, as GitHub does, so a redirect to /releases/tag/<tag> matches
+    const path = full.startsWith('/releases') ? full.slice('/releases'.length) || '/' : full;
 
     requests.push(path);
 
     if (path === '/latest') {
-      const location = options.latest === null ? '/' : `/tag/${options.latest}`;
+      const location = options.latest === null ? '/releases' : `/releases/tag/${options.latest}`;
 
       return Response.redirect(location, 302);
     }
@@ -45,5 +48,5 @@ export function startStubGithubReleases(options: StubGithubReleasesOptions): Stu
 
   onTestFinished(() => server.stop(true));
 
-  return { url: `http://127.0.0.1:${String(server.port)}`, requests };
+  return { url: `http://127.0.0.1:${String(server.port)}/releases`, requests };
 }

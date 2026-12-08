@@ -84,8 +84,8 @@ fi
 [ "$got" = "$want" ] || fail "$asset does not match SHA256SUMS for $tag; nothing installed"
 
 # gh asks the GitHub API for the attestation, which needs a login
-if command -v gh > /dev/null 2>&1 && gh auth status > /dev/null 2>&1; then
-  gh attestation verify "$tmp/$asset" -R "$repo" > /dev/null ||
+if command -v gh > /dev/null 2>&1 && gh auth status --active --hostname github.com > /dev/null 2>&1; then
+  gh attestation verify "$tmp/$asset" -R "$repo" --signer-workflow zgeoff/tools/.github/workflows/release-assets.yml > /dev/null ||
     fail "could not verify provenance of $asset from $repo; nothing installed"
   echo "impz: provenance verified"
 elif command -v gh > /dev/null 2>&1; then
