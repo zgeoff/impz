@@ -1,14 +1,14 @@
 # Artifacts
 
 An artifact is a set of stored files that impd keeps for as long as something refers to it. It has a
-kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders,
-each a reason for it to stay. impd removes an artifact only when no tag, no holder and no child row
-names it.
+kind (`image`, `template`, `checkpoint`, `sleep`, `boot-template` or `move-disk`), an ID, and tags
+and holders, each a reason for it to stay. impd removes an artifact only when no tag, no holder and
+no child row names it.
 
-Images, templates, checkpoints, sleeps and boot templates are artifacts. An image name is a name tag
-in the `images` scope, an alias is a second tag on the same artifact that records the name it points
-at, and an imp's checkpoint label is a tag in the scope of that imp. An imp's `sleep` tag, in the
-same scope, names the snapshot its next wake loads
+Images, templates, checkpoints, sleeps, boot templates and move-disks are artifacts. An image name
+is a name tag in the `images` scope, an alias is a second tag on the same artifact that records the
+name it points at, and an imp's checkpoint label is a tag in the scope of that imp. An imp's `sleep`
+tag, in the same scope, names the snapshot its next wake loads
 ([sleep and wake](../lifecycle/sleep-and-wake.md)). A boot template is a tag in the `boot` scope,
 named by the template's key, and each imp restored from it holds it
 ([boot templates](../lifecycle/boot-templates.md)). The old `images`, `image_aliases`,
@@ -32,8 +32,9 @@ Three tables in impd's database hold the artifacts.
 - `artifact_tags` maps a scope and a name to one artifact. The scope is `images`, `boot`, or
   `imp:<id>` for the labels of one imp, so a scope and a name name one artifact at a time.
 - `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
-  `artifact:<id>` for a child that needs its parent's files, `pin:<subject>`, or `operation:<id>`
-  for a running operation.
+  `artifact:<id>` for a child that needs its parent's files, `pin:<subject>`, `operation:<id>` for a
+  running operation, or `set:<name>` for a set in flight, such as `set:move/<ticketId>`. Startup
+  drops no `set:` holder: the caller that named it drops it when the set is done with.
 - An imp whose disk is a ZFS clone of a checkpoint's snapshot also holds that checkpoint as
   `imp:<id>:disk`, besides the `imp:<id>` holder on its own checkpoints. Deleting the checkpoint
   drops only `imp:<id>`: the checkpoint leaves the list, and its files stay until the disk goes. A
@@ -84,8 +85,9 @@ expected refusal as a value, and throws only what a caller cannot plan for.
   tag. An image name and an imp's `sleep` tag move to the new artifact in the same transaction. A
   checkpoint label never moves. The `sleep` tag is reserved: only a `sleep` artifact can take it,
   and any other kind is refused with `ARTIFACT_TAG_RESERVED`, whether the tag is free or taken.
-- A holder is a known kind and a name, such as `pin:owner`. A holder with no name is refused with
-  `ARTIFACT_HOLDER_INVALID`, by `createArtifact` and `holdArtifact` alike.
+- A holder is a known kind and a name, such as `pin:owner`. A holder with no name, or with a control
+  character such as a NUL in its name, is refused with `ARTIFACT_HOLDER_INVALID`, by
+  `createArtifact` and `holdArtifact` alike. The `artifact_holders` table checks the same rule.
 - A hold that the create's own commit refuses, such as a tag that another artifact took during the
   capture, comes back from `createArtifact` as `refused`, even when the other artifact has let the
   tag go since.
@@ -281,18 +283,27 @@ configures, so a caller can reach no other repository. The code is in
 `publishSet` is the `artifact-publish` operation. Its steps are `hold`, `seal`, `upload`, `index`
 and `release`:
 
-1. `hold` adds each artifact's parents to the set and writes an `operation:<id>` holder on every
-   artifact.
+1. `hold` adds each artifact's parents to the set. In the transaction that ends the step, it writes
+   an `operation:<id>` holder and the request's `holder`, such as `set:move/<ticketId>`, on every
+   artifact, so the database refuses a bad holder before any byte leaves the host. Its undo drops
+   only the `operation:` holder.
 2. `seal` waits for every artifact's digest with `waitForSeals`.
 3. `upload` hashes each part, builds the config and the manifest with the same builder as the seal,
    and refuses when the manifest's digest differs from the row's. It then puts the config, each part
    and the manifest in the repository, skipping a blob that the repository already has.
 4. `index` writes the index last, so its presence in the repository means every blob is there. Each
    manifest entry carries the artifact's ID, kind and tags in the `dev.impz.artifact.*` annotations,
-   and the index carries the caller's annotations.
-5. `release` drops the holders. A failed publish drops them in the undo of `hold`.
+   and the index carries the caller's annotations. When the repository rejects the write, the step
+   reads the index back, and goes on when the repository holds this index: a registry can store an
+   index and lose its answer. Otherwise the step fails.
+5. `release` drops the `operation:` holders.
 
-Every step reruns after a restart.
+Every step reruns after a restart. The publish never drops the request's holder, whether it
+succeeds, fails or is cancelled. The caller owns that holder, and drops it with `ArtifactService`
+when the set is done with, so the set stays while a receiver fetches it. Because `hold` writes the
+holder before anything leaves the host, an index never exists without it until the caller drops it.
+A publish that fails can leave the holder on artifacts that no index names, until the caller drops
+it. Two publishes under one holder share its rows, and neither drops them.
 
 ### Fetching
 
@@ -304,12 +315,12 @@ Every step reruns after a restart.
   from the set's. When the digests match, it leaves the stored artifact as it is. A fetched
   artifact's files sit at its ID, so it refuses an ID that has the form of a migrated key, such as
   an image's digest, an ID that starts with `new-` or `fetch-`, which a staged folder carries, and
-  the ID `retired`, the folder of the retired checkpoints. It also refuses an artifact whose config
-  names no disk or names a part twice. It asks the disk budget for room for every part that it will
-  stage, so a fetch that would eat into the host's reserve fails before it writes a byte. It then
-  streams each part of an artifact not stored here into a staged folder,
-  `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they arrive, and refuses the fetch on a
-  mismatch.
+  the ID `retired`, the folder of the retired checkpoints. It also refuses an artifact whose parts
+  differ from the parts of its kind, which the next paragraph lists. It asks the disk budget for
+  room for every part that it will stage, so a fetch that would eat into the host's reserve fails
+  before it writes a byte. It then streams each part of an artifact not stored here into a staged
+  folder, `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they arrive, and refuses the
+  fetch on a mismatch.
 - `commit` writes the rows, the tags and the holders in one transaction, and, inside that
   transaction, moves each staged folder to the artifact's ID right after it inserts the row. The
   database lets one writer in at a time, so a row that is absent stays absent while the transaction
@@ -326,7 +337,20 @@ Every step reruns after a restart.
   operation is not queued or running, so a crash before the undo record leaves nothing behind
   either.
 
-A host stores only a `disk` part today, so a fetch refuses a set whose artifact has another part.
+A fetch takes the parts that the artifact's kind has: `disk` for an `image`, `template`,
+`checkpoint` or `move-disk`, and `vmstate` and `mem` for a `sleep` or `boot-template`. It refuses a
+set whose artifact has other parts with `SET_INVALID`, naming the kind and the parts. Each part goes
+to the file that the backends read: `disk.ext4`, `vmstate` and `mem`. A fetched artifact carries
+only its parts and its `meta`.
+
+A fetch writes `mem` and `disk` sparse: it seeks over each all-zero page, so a memory file that is
+mostly zeros takes the space of its data, and it hashes every byte as it arrives. The size that the
+row records is the allocated bytes, as a committed sleep records it. A publish still sends every
+byte, because an OCI layer has no holes.
+
+A `move-disk` artifact is the disk of a stopped imp. A caller makes sure the imp is stopped, because
+the capture reads no imp state. It has its own kind so that the list of an imp's checkpoints, which
+reads the `checkpoint` kind, never shows it.
 
 Every call that `ArtifactSets` makes to a repository takes the operation's abort signal, so an abort
 or a cancel ends the `oci-fetch` process even when the registry has stalled.

@@ -1,19 +1,27 @@
-import { expect, test } from 'bun:test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
+import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import { buildArtifactsDir, buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 
 async function setupTest() {
+  // /var/tmp sits on disk, where a fetched file keeps its holes; a tmpfs has none
+  const parentDir = mkdtempSync(join('/var/tmp', 'fetch-operation-test-'));
+
+  onTestFinished(() => {
+    rmSync(parentDir, { recursive: true, force: true });
+  });
+
   const memory = createMemoryArtifactRepository();
-  const options = { repositories: { registry: memory.repository } };
+  const options = { repositories: { registry: memory.repository }, parentDir };
 
   const source = await createTestArtifactSets(options);
   const target = await createTestArtifactSets(options);
@@ -32,6 +40,7 @@ async function setupTest() {
       name: 'set-1',
       repository: 'registry',
       artifactIds,
+      holder: 'pin:test',
       annotations: {},
     });
   };
@@ -98,12 +107,12 @@ async function setupTest() {
 }
 
 test.each([
-  ['an image with no part', 'img-0197a2b4c6d87e9f8a1b2c3d4e5f6071', [], 'names no disk part'],
+  ['an image with no part', 'img-0197a2b4c6d87e9f8a1b2c3d4e5f6071', [], 'names parts []'],
   [
     'an image with two disk layers',
     'img-0197a2b4c6d87e9f8a1b2c3d4e5f6072',
     ['disk', 'disk'],
-    'names a part twice',
+    'names parts [disk, disk]',
   ],
 ] as const)(
   'it refuses a set with %s before it commits a row',
@@ -194,25 +203,19 @@ test('it refuses a fetch whose image tag names another artifact here, and leaves
 test('it refuses a fetch whose sleep tag names another artifact here, and leaves that tag and its files', async () => {
   const ctx = await setupTest();
 
-  await ctx.source.seed.impDisk('imp-a', 'the published disk');
-  await ctx.target.seed.impDisk('imp-a', 'a local disk');
+  const sleepTag = { scope: { imp: 'imp-a' }, name: 'sleep' } as const;
 
-  const publishedResult = await ctx.source.artifacts.createArtifact({
-    kind: 'sleep',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag: { scope: { imp: 'imp-a' }, name: 'sleep' },
-  });
+  const published = await ctx.source.createSleep(
+    'imp-a',
+    { vmstate: 'published state', mem: 'published memory' },
+    sleepTag,
+  );
 
-  const localResult = await ctx.target.artifacts.createArtifact({
-    kind: 'sleep',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag: { scope: { imp: 'imp-a' }, name: 'sleep' },
-  });
-
-  const published = ctx.source.requireCreated(publishedResult);
-  const local = ctx.target.requireCreated(localResult);
+  const local = await ctx.target.createSleep(
+    'imp-a',
+    { vmstate: 'local state', mem: 'local memory' },
+    sleepTag,
+  );
 
   await ctx.publish([published.id]);
 
@@ -251,6 +254,7 @@ test('it refuses a fetch that would eat into the disk reserve before it stages a
     name: 'set-1',
     repository: 'registry',
     artifactIds: [image.id],
+    holder: 'pin:test',
     annotations: {},
   });
 
@@ -379,4 +383,101 @@ test('it releases the staging of an ID that another fetch committed first', asyn
     keys: ctx.target.readStoredKeys(),
     holders: await readArtifactHolders(ctx.target.db, image.id),
   }).toStrictEqual({ keys: [image.id], holders: ['pin:other', 'pin:waiting'] });
+});
+
+test('it fetches a sleep through a registry with its ID, digest and bytes, and stores its memory with holes where the source has them', async () => {
+  const registry = createStubRegistry();
+  const repositories = { registry: registry.createRepository() };
+  const parentDir = mkdtempSync(join('/var/tmp', 'fetch-operation-test-'));
+
+  onTestFinished(() => {
+    rmSync(parentDir, { recursive: true, force: true });
+  });
+
+  const source = await createTestArtifactSets({ repositories, parentDir });
+  const target = await createTestArtifactSets({ repositories, parentDir });
+
+  const pageBytes = 4096;
+
+  // data in the first and the third page, a hole between them and a hole at the end
+  const memory = {
+    sizeBytes: pageBytes * 1024,
+    extents: [
+      { offset: 0, bytes: new Uint8Array(pageBytes).fill(7) },
+      { offset: pageBytes * 2, bytes: new Uint8Array(pageBytes).fill(9) },
+    ],
+  };
+
+  const sleep = await source.createSleep(
+    'imp-a',
+    { vmstate: 'the vm state', mem: memory },
+    { scope: { imp: 'imp-a' }, name: 'sleep' },
+  );
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [sleep.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const [fetched] = await target.sets.fetchSet({
+    name: 'set-1',
+    repository: 'registry',
+    holder: 'pin:fetched',
+    tags: 'keep',
+  });
+
+  invariant(fetched, 'the fetch returned the sleep');
+
+  const sourceMemory = statSync(join(buildArtifactsDir(source.dataDir), sleep.id, 'mem'));
+  const targetMemory = statSync(join(buildArtifactsDir(target.dataDir), sleep.id, 'mem'));
+  const targetVmstate = statSync(join(buildArtifactsDir(target.dataDir), sleep.id, 'vmstate'));
+
+  const sourceDigest = await source.db
+    .selectFrom('artifacts')
+    .select('digest')
+    .where('id', '=', sleep.id)
+    .executeTakeFirstOrThrow();
+
+  const sourceBytes = readFileSync(join(buildArtifactsDir(source.dataDir), sleep.id, 'mem'));
+  const targetBytes = readFileSync(join(buildArtifactsDir(target.dataDir), sleep.id, 'mem'));
+
+  expect({
+    id: fetched.id,
+    digest: fetched.digest,
+    parts: fetched.parts,
+    vmstate: target.readStoredFile(sleep.id, 'vmstate'),
+    memoryBytes: Buffer.compare(targetBytes, sourceBytes),
+    sourceHasHoles: sourceMemory.blocks * 512 < sourceMemory.size,
+    memorySize: targetMemory.size,
+    hasHoles: targetMemory.blocks * 512 < targetMemory.size,
+    recordedBytes: fetched.sizeBytes,
+  }).toStrictEqual({
+    id: sleep.id,
+    digest: sourceDigest.digest,
+    parts: ['vmstate', 'mem'],
+    vmstate: 'the vm state',
+    memoryBytes: 0,
+    sourceHasHoles: true,
+    memorySize: memory.sizeBytes,
+    hasHoles: true,
+    recordedBytes: (targetMemory.blocks + targetVmstate.blocks) * 512,
+  });
+});
+
+test('it fetches the disk of an image into a file with holes where the source has zeros', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', `data${'\0'.repeat(1024 * 1024)}`);
+
+  await ctx.publish([image.id]);
+  await ctx.target.sets.fetchSet(ctx.request);
+
+  const stored = statSync(join(buildArtifactsDir(ctx.target.dataDir), image.id, 'disk.ext4'));
+
+  expect({ size: stored.size, hasHoles: stored.blocks * 512 < stored.size }).toStrictEqual({
+    size: 4 + 1024 * 1024,
+    hasHoles: true,
+  });
 });

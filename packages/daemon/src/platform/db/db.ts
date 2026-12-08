@@ -48,7 +48,7 @@ export interface Artifacts {
   created_at: number;
   digest: string | null;
   id: string;
-  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template";
+  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk";
   last_used_at: number;
   meta: string | null;
   origin_imp_id: string | null;

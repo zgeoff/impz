@@ -130,11 +130,16 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     definitions: [publish, fetch],
 
     publishSet: async (request) => {
+      if (!isArtifactHolder(request.holder)) {
+        throw new ArtifactSetError('HOLD_REFUSED', `${String(request.holder)} is not a holder`);
+      }
+
       const result = await runToEnd(publish, {
         requestId: Bun.randomUUIDv7(),
         name: request.name,
         repositoryKind: request.repository,
         artifactIds: [...request.artifactIds],
+        holder: request.holder,
         annotations: { ...request.annotations },
       });
 

@@ -49,7 +49,7 @@ await artifacts.releaseArtifact(checkpoint.id, {
 // runs a durable operation that commits on its own, so it takes none: the request's tag or holder
 // keeps the new artifact until the caller commits its own row and holds.
 interface ArtifactService {
-  readonly createArtifact: (request: CreateArtifactRequest) => Promise<Artifact>; // returns once the row is committed
+  readonly createArtifact: (request: CreateArtifactRequest) => Promise<CreateArtifactResult>; // `created` with the artifact, or `refused`; returns once the row is committed
   readonly holdArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // refused with ARTIFACT_REMOVING
   readonly releaseArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // idempotent; never removes files
   readonly readTagged: (tag: Tag) => Promise<Artifact | undefined>;
@@ -71,7 +71,9 @@ interface CreateArtifactRequest {
   readonly holder?: ArtifactHolder;
 }
 
-type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template';
+// `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list of
+// an imp's checkpoints shows it.
+type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template' | 'move-disk';
 type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
 
 interface Artifact {
@@ -99,7 +101,8 @@ type ArtifactHolder =
   | `imp:${string}` // an imp made it, boots from it, wakes from it, or has a disk cloned from it
   | `artifact:${string}` // a backend dependency, such as a ZFS clone on its parent's snapshot
   | `pin:${string}` // a user's pin, by the pinning principal's subject; migrated pins use `pin:migrated`
-  | `operation:${string}`; // a running durable operation reads or writes it
+  | `operation:${string}` // a running durable operation reads or writes it
+  | `set:${string}`; // a set in flight, such as `set:move/<ticketId>`; its caller drops it
 ```
 
 ```ts
@@ -108,7 +111,7 @@ interface StorageBackend {
   readonly kind: 'xfs' | 'zfs' | 'apfs';
   readonly captureDisk: (key: StorageKey, impId: string) => Promise<CapturedDisk>;
   readonly importDisk: (key: StorageKey, path: string) => Promise<CapturedDisk>; // a finished ext4 image
-  readonly openPart: (key: StorageKey, part: PartName) => Promise<ReadableStream<Uint8Array>>;
+  readonly openPart: (key: StorageKey, part: PartName) => Promise<string>; // the path of the part's file
   readonly writePart: (
     key: StorageKey,
     part: PartName,
@@ -163,6 +166,10 @@ interface PublishRequest {
   readonly name: string; // the index's tag, such as `move/<ticketId>`
   readonly repository: ArtifactRepository;
   readonly artifactIds: readonly string[]; // parents are added
+  // Held on every artifact of the set, parents included, from before the first upload until the
+  // caller drops it with `ArtifactService`, so a set stays while its receiver fetches it. Publish
+  // never drops it, whether it succeeds or fails.
+  readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
 }
 
@@ -189,9 +196,10 @@ interface ArtifactRepository {
 - Create stages the files under a name that carries its operation's ID, then commits the row, its
   tag or holder, and nothing else unsealed in one transaction. `createArtifact` returns after that
   commit.
-- After a restart, create's last step checks for the row. When the row exists, the step is done.
-  When it doesn't, the capture step fails, and its undo drops the staged files: a rerun would
-  capture a later disk with no freeze held.
+- A restart that finds create's commit step running finds no row, because the commit's transaction
+  also ends the step. The step runs again, and its rename finds the files already moved. A restart
+  in the capture step of an `imp-disk` create fails the step, and its undo drops the staged files: a
+  rerun would capture a later disk with no freeze held.
 - The files of an artifact never change after its row is committed. A diff sleep clones the previous
   memory file into a new artifact with `cloneMemory`, then writes the dirty pages.
 - The seal is a reconciler over unsealed rows. It hashes each part and writes the manifest digest,
@@ -207,8 +215,16 @@ interface ArtifactRepository {
 - The retention reconciler marks a row `removing` in the same transaction that finds no tag and no
   holder, then removes its files.
 - A child drops its `artifact:` hold on its parent only after its own files are gone.
-- A durable operation drops its `operation:` holders when it ends, by success, undo or failure. At
-  startup, impd drops every `operation:` holder whose operation isn't running.
+- A durable operation drops its `operation:` holders when it ends, by success, undo or failure,
+  except that a create that a caller waits on keeps its holder until the service has read the
+  committed row. At startup, impd drops every `operation:` holder whose operation isn't running.
+- A `set:` holder outlives the publish that wrote it, and startup leaves it. Its caller drops it
+  when the set is done with: the receiver has fetched it, the move was aborted, or the ticket has
+  expired.
+- Until the caller drops it, an index never exists without its `set:` holder. A publish writes the
+  holder on every artifact of the set before it uploads a blob, and never drops it, by success, undo
+  or failure. A publish that fails may leave the holder with no index, until the caller drops it at
+  the end of the set's life.
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
@@ -225,13 +241,20 @@ interface ArtifactRepository {
 
 ### Fetch
 
+- A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
+  `checkpoint` or `move-disk`, and `vmstate` and `mem` for a `sleep` or `boot-template`. It refuses
+  a set whose artifact has other parts with `SET_INVALID`.
+- It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
+  size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
+  no holes.
 - A fetch writes each blob to staging and checks its digest as it writes. It refuses a set whose
   artifacts name a parent digest that is neither in the set nor stored here.
 - It commits the artifacts, their tags and their holders in one transaction, after every blob has
   passed.
 - A fetch keeps each artifact's ID. It refuses an ID that exists here with another digest, and seals
   a local artifact first to compare.
-- A failed or cut fetch leaves no row. The sweep removes its staging.
+- A failed or cut fetch leaves no row. The undo of its `stage` step and the sweep remove its
+  staging.
 
 ### Storage
 
@@ -270,7 +293,7 @@ interface ArtifactRepository {
 - Sleep snapshots and boot templates are artifacts of kind `sleep` and `boot-template`.
 - Each old `StorageBackend` method stays until its last caller moves. The move and backup methods go
   when moves use sets.
-- The `tar` source feeds today's tree writer until the `mke2fs -d` writer lands, in its own part.
+- The `tar` source used the tree writer until the `mke2fs -d` writer replaced it, in its own part.
 
 ### The `mke2fs -d` writer
 

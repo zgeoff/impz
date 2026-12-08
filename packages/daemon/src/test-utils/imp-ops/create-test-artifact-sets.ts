@@ -1,9 +1,12 @@
 import { onTestFinished } from 'bun:test';
+import { closeSync, ftruncateSync, openSync, writeFileSync, writeSync } from 'node:fs';
+import { join } from 'node:path';
 import { createArtifactSets } from '../../imp-ops/artifact-sets/create-artifact-sets';
 import type { ArtifactRepository, ArtifactRepositoryKind } from '../../imp-ops/artifact-sets/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { ArtifactService, Tag } from '../../vm/storage/artifacts/types';
+import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createTestArtifacts } from '../vm/create-test-artifacts';
@@ -24,7 +27,21 @@ interface HostOptions {
   readonly storage?: StorageBackend;
 }
 
+// a file of this length with these bytes at these offsets, and holes everywhere else
+interface SparseBytes {
+  readonly sizeBytes: number;
+  readonly extents: readonly { readonly offset: number; readonly bytes: Uint8Array }[];
+}
+
+interface SleepFiles {
+  readonly vmstate: string | Uint8Array;
+  readonly mem: string | Uint8Array | SparseBytes;
+}
+
 interface SetsOptions extends HostOptions {
+  // the backend that the host stores its files on, in place of the XFS one
+  readonly buildStorage?: (dataDir: string) => StorageBackend;
+
   // the folder that holds the data directory, such as a small real filesystem
   readonly parentDir?: string;
 }
@@ -32,7 +49,10 @@ interface SetsOptions extends HostOptions {
 // One host's artifact stack with the sets on it. Each call makes a host of its own, so two calls
 // that share a repository stand for two hosts that share a registry.
 export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}) {
-  const baseOptions = options.parentDir === undefined ? {} : { parentDir: options.parentDir };
+  const baseOptions = {
+    ...(options.parentDir !== undefined && { parentDir: options.parentDir }),
+    ...(options.buildStorage !== undefined && { buildStorage: options.buildStorage }),
+  };
 
   const base = await createTestArtifacts(baseOptions);
 
@@ -92,6 +112,27 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
     ...host,
     createHost,
 
+    // a sleep artifact with the two parts that a real sleep has
+    createSleep: async (impId: string, files: Readonly<SleepFiles>, tag?: Tag) => {
+      const operationId = Bun.randomUUIDv7();
+      const stageKey = buildSleepStageKey(impId, operationId);
+
+      const directory = await base.storage.openStage(stageKey);
+
+      writeFileSync(join(directory, 'vmstate'), files.vmstate);
+      writeMemory(join(directory, 'mem'), files.mem);
+
+      return host.artifacts.commitStaged({
+        kind: 'sleep',
+        origin: { impId },
+        operationId,
+        stageKey,
+        parts: ['vmstate', 'mem'],
+        meta: {},
+        ...(tag !== undefined && { tag }),
+      });
+    },
+
     createImage: async (impId: string, content: string, tagName?: string, parentId?: string) => {
       await base.seed.impDisk(impId, content);
 
@@ -107,4 +148,21 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
       return base.requireCreated(result);
     },
   };
+}
+
+function writeMemory(path: string, mem: SleepFiles['mem']): void {
+  if (typeof mem === 'string' || mem instanceof Uint8Array) {
+    writeFileSync(path, mem);
+
+    return;
+  }
+
+  const fd = openSync(path, 'w');
+
+  for (const extent of mem.extents) {
+    writeSync(fd, extent.bytes, 0, extent.bytes.length, extent.offset);
+  }
+
+  ftruncateSync(fd, mem.sizeBytes);
+  closeSync(fd);
 }

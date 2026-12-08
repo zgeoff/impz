@@ -10,6 +10,7 @@ export function buildArtifactID(kind: ArtifactKind, nowMs: number): string {
     .with('checkpoint', () => 'cp')
     .with('sleep', () => 'sl')
     .with('boot-template', () => 'bt')
+    .with('move-disk', () => 'md')
     .exhaustive();
 
   return `${prefix}-${Bun.randomUUIDv7('hex', nowMs)}`;

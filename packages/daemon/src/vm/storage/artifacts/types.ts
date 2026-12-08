@@ -4,7 +4,15 @@ import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 
-export type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template';
+// `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list
+// of an imp's checkpoints shows it.
+export type ArtifactKind =
+  | 'image'
+  | 'template'
+  | 'checkpoint'
+  | 'sleep'
+  | 'boot-template'
+  | 'move-disk';
 
 export type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
 
@@ -12,7 +20,10 @@ export type ArtifactHolder =
   | `imp:${string}`
   | `artifact:${string}`
   | `pin:${string}`
-  | `operation:${string}`;
+  | `operation:${string}`
+
+  // a set in flight, such as `set:move/<ticketId>`, that its caller drops when the set is done with
+  | `set:${string}`;
 
 export interface Tag {
   readonly scope: 'images' | 'boot' | { readonly imp: string };

@@ -4,7 +4,6 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
@@ -36,6 +35,7 @@ const PublishParamsSchema = z.object({
   name: z.string(),
   repositoryKind: z.enum(['peer', 'registry']),
   artifactIds: z.array(z.string()),
+  holder: z.string(),
   annotations: z.record(z.string(), z.string()),
 });
 
@@ -204,34 +204,25 @@ export function createPublishOperation(
     kind: ARTIFACT_PUBLISH_KIND,
     parseParams: (value) => PublishParamsSchema.parse(value),
     steps: {
-      // every artifact that the set names, parents included, is held until the operation ends
+      // Every artifact that the set names, parents included, gets the operation's holder and the
+      // caller's, before any byte leaves the host, so until the caller drops its holder, an index
+      // never exists without it. The publish never drops the caller's holder: the caller owns its release.
       hold: {
         onRestart: 'rerun',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            await ctx.writeUndo({});
-
             const closure = await readClosure(ctx.params.artifactIds);
 
-            await withImpTransaction(deps.db, async (trx) => {
-              for (const artifact of closure) {
-                const held = await writeHolder(
-                  trx,
-                  artifact.id,
-                  buildOperationHolder(ctx.operationId),
-                );
+            const artifactIds = closure.map((artifact) => artifact.id);
 
-                if (held.kind === 'refused') {
-                  throw new ArtifactSetError(
-                    'HOLD_REFUSED',
-                    `artifact ${artifact.id} cannot be published: ${held.refusal.code}`,
-                  );
-                }
-              }
-            });
-
-            return {};
+            return {
+              write: (trx) =>
+                guard(ctx.params.requestId, () =>
+                  writeHolds(trx, ctx.operationId, ctx.params.holder, artifactIds),
+                ),
+            };
           }),
+
         undo: async (ctx) => {
           await removeOperationHolder(deps.db, ctx.operationId);
         },
@@ -289,12 +280,28 @@ export function createPublishOperation(
             const uploaded = UploadResultSchema.parse(operation?.result);
             const entries = uploaded.entries;
             const index = buildArtifactIndex(entries, ctx.params.annotations);
+            const indexDigest = toSha256Digest(buildIndexText(index));
 
-            await repository.putIndex(ctx.params.name, index, ctx.signal);
+            try {
+              await repository.putIndex(ctx.params.name, index, ctx.signal);
+            } catch (error) {
+              // a registry can store the index and then lose its answer, so look before failing
+              const stored = await repository
+                .readIndex(ctx.params.name, ctx.signal)
+                .catch(() => null);
+
+              if (
+                stored === null ||
+                stored === undefined ||
+                toSha256Digest(buildIndexText(stored)) !== indexDigest
+              ) {
+                throw error;
+              }
+            }
 
             const descriptor = {
               name: ctx.params.name,
-              digest: toSha256Digest(buildIndexText(index)),
+              digest: indexDigest,
               artifacts: entries.map((entry) => ({ id: entry.id, digest: entry.digest })),
             };
 
@@ -317,4 +324,25 @@ export function createPublishOperation(
       },
     },
   });
+}
+
+// both holders on every artifact of the closure, in the hold step's commit
+async function writeHolds(
+  trx: ImpTransaction,
+  operationId: string,
+  callerHolder: string,
+  artifactIds: readonly string[],
+): Promise<void> {
+  for (const artifactId of artifactIds) {
+    for (const holder of [buildOperationHolder(operationId), callerHolder]) {
+      const held = await writeHolder(trx, artifactId, holder);
+
+      if (held.kind === 'refused') {
+        throw new ArtifactSetError(
+          'HOLD_REFUSED',
+          `artifact ${artifactId} cannot be published: ${held.refusal.code}`,
+        );
+      }
+    }
+  }
 }

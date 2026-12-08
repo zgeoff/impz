@@ -1183,6 +1183,7 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
         name: 'set-1',
         repositoryKind: 'registry',
         artifactIds: [image.id],
+        holder: 'pin:test',
         annotations: {},
       },
       principal: 'impd',

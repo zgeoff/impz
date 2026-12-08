@@ -1,12 +1,7 @@
 import type { PartName } from '../../vm/storage/artifacts/types';
-import { ArtifactSetError } from './artifact-set-error';
 
-// The file that a part has in an artifact's folder. A disk part is the raw ext4 image, and the
-// storage backends hold no other part yet.
+// The file that a part has in an artifact's folder, as the storage backends read it: a disk part
+// is the raw ext4 image, and a memory part is the file of its own name.
 export function toPartFileName(part: PartName): string {
-  if (part !== 'disk') {
-    throw new ArtifactSetError('PART_UNSUPPORTED', `this host stores no ${part} part yet`);
-  }
-
-  return 'disk.ext4';
+  return part === 'disk' ? 'disk.ext4' : part;
 }
