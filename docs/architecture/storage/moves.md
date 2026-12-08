@@ -73,13 +73,14 @@ stores the ticket's hash with the receiver's issuer in `move_send_tickets`, with
 project for the audit of the receiver's calls. The row has no foreign key to the imp, because the
 sender removes the imp and still answers from the row.
 
-The ticket's phase moves only on what the sender does:
+The sender moves a ticket's phase only through these writes:
 
 - **open to fetched:** the last blob of the set's closure that the receiver reads to its end, in the
   same transaction as that read's row.
 - **fetched to accepted:** an `accept`, in the transaction that writes the outcome `moved` and marks
-  the imp `moved`. An `accept` also takes an `open` ticket straight to `accepted` when the
-  receiver's reads make a whole fetch.
+  the imp `moved`. Before the phase table decides an `accept`, the sender counts the receiver's
+  reads. When they make a whole fetch, an `open` ticket counts as `fetched`, and the `accept` takes
+  it straight to `accepted`. When they don't, the table refuses the `accept` on an `open` ticket.
 - **accepted to committed:** a second write, as the `accept` builds its answer. A restart or the
   ticket's expiry between the two writes leaves `accepted`, and the next `ask` answers `moved` and
   writes the second.
