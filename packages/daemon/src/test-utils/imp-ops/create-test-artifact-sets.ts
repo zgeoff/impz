@@ -1,5 +1,5 @@
 import { onTestFinished } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { closeSync, ftruncateSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { createArtifactSets } from '../../imp-ops/artifact-sets/create-artifact-sets';
 import type { ArtifactRepository, ArtifactRepositoryKind } from '../../imp-ops/artifact-sets/types';
@@ -27,9 +27,15 @@ interface HostOptions {
   readonly storage?: StorageBackend;
 }
 
+// a file of this length with these bytes at these offsets, and holes everywhere else
+interface SparseBytes {
+  readonly sizeBytes: number;
+  readonly extents: readonly { readonly offset: number; readonly bytes: Uint8Array }[];
+}
+
 interface SleepFiles {
   readonly vmstate: string | Uint8Array;
-  readonly mem: string | Uint8Array;
+  readonly mem: string | Uint8Array | SparseBytes;
 }
 
 interface SetsOptions extends HostOptions {
@@ -114,7 +120,7 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
       const directory = await base.storage.openStage(stageKey);
 
       writeFileSync(join(directory, 'vmstate'), files.vmstate);
-      writeFileSync(join(directory, 'mem'), files.mem);
+      writeMemory(join(directory, 'mem'), files.mem);
 
       return host.artifacts.commitStaged({
         kind: 'sleep',
@@ -142,4 +148,21 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
       return base.requireCreated(result);
     },
   };
+}
+
+function writeMemory(path: string, mem: SleepFiles['mem']): void {
+  if (typeof mem === 'string' || mem instanceof Uint8Array) {
+    writeFileSync(path, mem);
+
+    return;
+  }
+
+  const fd = openSync(path, 'w');
+
+  for (const extent of mem.extents) {
+    writeSync(fd, extent.bytes, 0, extent.bytes.length, extent.offset);
+  }
+
+  ftruncateSync(fd, mem.sizeBytes);
+  closeSync(fd);
 }

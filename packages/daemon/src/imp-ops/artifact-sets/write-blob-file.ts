@@ -1,13 +1,26 @@
 import { open } from 'node:fs/promises';
-import type { FileHandle } from 'node:fs/promises';
 import { ArtifactSetError } from './artifact-set-error';
 import type { BlobDescriptor } from './types';
+
+interface BlobFile {
+  readonly write: (
+    data: Uint8Array,
+    offset: number,
+    length: number,
+    position: number | null,
+  ) => Promise<{ readonly bytesWritten: number }>;
+  readonly truncate: (length: number) => Promise<void>;
+  readonly close: () => Promise<void>;
+}
 
 interface WriteBlobOptions {
   readonly signal: AbortSignal;
 
   // seek over each all-zero 4 KiB block, so the file keeps a hole where the body has zeros
   readonly isSparse: boolean;
+
+  // opens the file for writing; a test passes one whose writes stop short
+  readonly openFile?: (path: string) => Promise<BlobFile>;
 }
 
 // Streams a blob into a file while hashing it, and refuses a body whose size or digest differs
@@ -20,7 +33,7 @@ export async function writeBlobFile(
 ): Promise<void> {
   const hasher = new Bun.CryptoHasher('sha256');
 
-  const file = await open(path, 'w');
+  const file = await (options.openFile ?? ((target) => open(target, 'w')))(path);
 
   let written = 0;
 
@@ -63,7 +76,7 @@ interface BlobSink {
 
 // Writes each run of blocks that holds a non-zero byte at its offset, and ends by setting the
 // file's length, so a trailing hole is part of the file.
-function createSparseSink(file: FileHandle): BlobSink {
+function createSparseSink(file: BlobFile): BlobSink {
   let position = 0;
   let carry = Buffer.alloc(0);
 
@@ -75,7 +88,7 @@ function createSparseSink(file: FileHandle): BlobSink {
       const isHole = block.equals(ZERO_BLOCK.subarray(0, block.length));
 
       if (isHole && runStart !== -1) {
-        await file.write(data, runStart, offset - runStart, position + runStart);
+        await writeFully(file, data.subarray(runStart, offset), position + runStart);
 
         runStart = -1;
       }
@@ -86,7 +99,7 @@ function createSparseSink(file: FileHandle): BlobSink {
     }
 
     if (runStart !== -1) {
-      await file.write(data, runStart, data.length - runStart, position + runStart);
+      await writeFully(file, data.subarray(runStart), position + runStart);
     }
 
     position += data.length;
@@ -111,10 +124,27 @@ function createSparseSink(file: FileHandle): BlobSink {
   };
 }
 
-function createDenseSink(file: FileHandle): BlobSink {
+// A write may take fewer bytes than it was given, so it goes on from where the last one stopped.
+async function writeFully(
+  file: BlobFile,
+  data: Uint8Array,
+  position: number | null,
+): Promise<void> {
+  let done = 0;
+
+  while (done < data.length) {
+    const at = position === null ? null : position + done;
+
+    const written = await file.write(data, done, data.length - done, at);
+
+    done += written.bytesWritten;
+  }
+}
+
+function createDenseSink(file: BlobFile): BlobSink {
   return {
     write: async (chunk) => {
-      await file.write(chunk);
+      await writeFully(file, chunk, null);
     },
     finish: () => Promise.resolve(),
   };

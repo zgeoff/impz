@@ -40,9 +40,6 @@ const PublishParamsSchema = z.object({
   annotations: z.record(z.string(), z.string()),
 });
 
-// the artifacts that the caller's holder was new on when the hold step wrote it
-const HoldUndoSchema = z.object({ wrote: z.array(z.string()) });
-
 export type PublishParams = z.infer<typeof PublishParamsSchema>;
 
 interface PublishOperationDeps {
@@ -215,32 +212,6 @@ export function createPublishOperation(
           guard(ctx.params.requestId, async () => {
             const closure = await readClosure(ctx.params.artifactIds);
 
-            const holder = ctx.params.holder;
-
-            // The artifacts that the caller's holder is new on are this operation's to drop again.
-            // The record comes before the rows, and a rerun keeps what the first run recorded.
-            const had = await deps.db
-              .selectFrom('artifact_holders')
-              .select('artifact_id')
-              .where('holder', '=', holder)
-              .where(
-                'artifact_id',
-                'in',
-                closure.map((artifact) => artifact.id),
-              )
-              .execute();
-
-            const hadIds = new Set(had.map((row) => row.artifact_id));
-            const wrote = new Set(HoldUndoSchema.parse(ctx.undoRecord ?? { wrote: [] }).wrote);
-
-            for (const artifact of closure) {
-              if (!hadIds.has(artifact.id)) {
-                wrote.add(artifact.id);
-              }
-            }
-
-            await ctx.writeUndo({ wrote: [...wrote] });
-
             await withImpTransaction(deps.db, async (trx) => {
               for (const artifact of closure) {
                 const held = await writeHolder(
@@ -255,15 +226,6 @@ export function createPublishOperation(
                     `artifact ${artifact.id} cannot be published: ${held.refusal.code}`,
                   );
                 }
-
-                const kept = await writeHolder(trx, artifact.id, holder);
-
-                if (kept.kind === 'refused') {
-                  throw new ArtifactSetError(
-                    'HOLD_REFUSED',
-                    `artifact ${artifact.id} cannot be published: ${kept.refusal.code}`,
-                  );
-                }
               }
             });
 
@@ -271,14 +233,6 @@ export function createPublishOperation(
           }),
         undo: async (ctx) => {
           await removeOperationHolder(deps.db, ctx.operationId);
-
-          const wrote = HoldUndoSchema.parse(ctx.undoRecord ?? { wrote: [] }).wrote;
-
-          await deps.db
-            .deleteFrom('artifact_holders')
-            .where('holder', '=', ctx.params.holder)
-            .where('artifact_id', 'in', wrote)
-            .execute();
         },
       },
 
@@ -334,12 +288,28 @@ export function createPublishOperation(
             const uploaded = UploadResultSchema.parse(operation?.result);
             const entries = uploaded.entries;
             const index = buildArtifactIndex(entries, ctx.params.annotations);
+            const indexDigest = toSha256Digest(buildIndexText(index));
 
-            await repository.putIndex(ctx.params.name, index, ctx.signal);
+            try {
+              await repository.putIndex(ctx.params.name, index, ctx.signal);
+            } catch (error) {
+              // a registry can store the index and then lose its answer, so look before failing
+              const stored = await repository
+                .readIndex(ctx.params.name, ctx.signal)
+                .catch(() => null);
+
+              if (
+                stored === undefined ||
+                stored === null ||
+                toSha256Digest(buildIndexText(stored)) !== indexDigest
+              ) {
+                throw error;
+              }
+            }
 
             const descriptor = {
               name: ctx.params.name,
-              digest: toSha256Digest(buildIndexText(index)),
+              digest: indexDigest,
               artifacts: entries.map((entry) => ({ id: entry.id, digest: entry.digest })),
             };
 
@@ -349,6 +319,31 @@ export function createPublishOperation(
             });
 
             return { result: descriptor };
+          }),
+      },
+
+      // The caller's holder lands only after the index, so it exists exactly when the index was
+      // written, and no failed publish has a row of it to drop.
+      keep: {
+        onRestart: 'rerun',
+        run: (ctx) =>
+          guard(ctx.params.requestId, async () => {
+            const closure = await readClosure(ctx.params.artifactIds);
+
+            await withImpTransaction(deps.db, async (trx) => {
+              for (const artifact of closure) {
+                const kept = await writeHolder(trx, artifact.id, ctx.params.holder);
+
+                if (kept.kind === 'refused') {
+                  throw new ArtifactSetError(
+                    'HOLD_REFUSED',
+                    `artifact ${artifact.id} cannot be published: ${kept.refusal.code}`,
+                  );
+                }
+              }
+            });
+
+            return {};
           }),
       },
 

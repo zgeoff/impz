@@ -279,25 +279,26 @@ configures, so a caller can reach no other repository. The code is in
 
 ### Publishing
 
-`publishSet` is the `artifact-publish` operation. Its steps are `hold`, `seal`, `upload`, `index`
-and `release`:
+`publishSet` is the `artifact-publish` operation. Its steps are `hold`, `seal`, `upload`, `index`,
+`keep` and `release`:
 
 1. `hold` adds each artifact's parents to the set and writes an `operation:<id>` holder on every
-   artifact. It also writes the request's `holder`, such as `set:move/<ticketId>`, on every artifact
-   of the set, in the same transaction. The undo record names the artifacts that the caller's holder
-   was new on, so a failed publish drops only the rows that it wrote, and a second publish under the
-   same holder never loses the first one's.
+   artifact. Its undo drops those holders.
 2. `seal` waits for every artifact's digest with `waitForSeals`.
 3. `upload` hashes each part, builds the config and the manifest with the same builder as the seal,
    and refuses when the manifest's digest differs from the row's. It then puts the config, each part
    and the manifest in the repository, skipping a blob that the repository already has.
 4. `index` writes the index last, so its presence in the repository means every blob is there. Each
    manifest entry carries the artifact's ID, kind and tags in the `dev.impz.artifact.*` annotations,
-   and the index carries the caller's annotations.
-5. `release` drops the `operation:` holders. A failed publish drops them, and the rows of the
-   caller's holder that it wrote, in the undo of `hold`. A publish that succeeds keeps the caller's
-   holder: the set stays while a receiver fetches it, and the caller drops the holder with
-   `ArtifactService` when the set is done with.
+   and the index carries the caller's annotations. When the repository rejects the write, the step
+   reads the index back, and goes on when the repository holds this index: a registry can store an
+   index and lose its answer.
+5. `keep` writes the request's `holder`, such as `set:move/<ticketId>`, on every artifact of the
+   set. It runs after the index, so the holder exists exactly when the index was written, and a
+   failed publish has no row of it to drop, whatever else publishes under the same holder.
+6. `release` drops the `operation:` holders. A publish that succeeds keeps the caller's holder: the
+   set stays while a receiver fetches it, and the caller drops the holder with `ArtifactService`
+   when the set is done with.
 
 Every step reruns after a restart.
 

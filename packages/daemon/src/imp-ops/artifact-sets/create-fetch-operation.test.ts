@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
+import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
@@ -377,53 +378,69 @@ test('it releases the staging of an ID that another fetch committed first', asyn
   }).toStrictEqual({ keys: [image.id], holders: ['pin:other', 'pin:waiting'] });
 });
 
-test('it fetches a sleep with its ID, digest and bytes, and stores its memory with holes where the source has zeros', async () => {
-  const ctx = await setupTest();
+test('it fetches a sleep through a registry with its ID, digest and bytes, and stores its memory with holes where the source has them', async () => {
+  const registry = createStubRegistry();
+  const repositories = { registry: registry.createRepository() };
+
+  const source = await createTestArtifactSets({ repositories });
+  const target = await createTestArtifactSets({ repositories });
 
   const pageBytes = 4096;
 
-  const memory = new Uint8Array(pageBytes * 1024);
-
   // data in the first and the third page, a hole between them and a hole at the end
-  memory.fill(7, 0, pageBytes);
-  memory.fill(9, pageBytes * 2, pageBytes * 3);
+  const memory = {
+    sizeBytes: pageBytes * 1024,
+    extents: [
+      { offset: 0, bytes: new Uint8Array(pageBytes).fill(7) },
+      { offset: pageBytes * 2, bytes: new Uint8Array(pageBytes).fill(9) },
+    ],
+  };
 
-  const sleep = await ctx.source.createSleep(
+  const sleep = await source.createSleep(
     'imp-a',
     { vmstate: 'the vm state', mem: memory },
     { scope: { imp: 'imp-a' }, name: 'sleep' },
   );
 
-  await ctx.publish([sleep.id]);
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [sleep.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
 
-  const [fetched] = await ctx.target.sets.fetchSet(ctx.request);
+  const [fetched] = await target.sets.fetchSet({
+    name: 'set-1',
+    repository: 'registry',
+    holder: 'pin:fetched',
+    tags: 'keep',
+  });
 
   invariant(fetched, 'the fetch returned the sleep');
 
-  const read = (key: string, name: string) => {
-    const path = join(buildArtifactsDir(ctx.target.dataDir), key, name);
+  const sourceMemory = statSync(join(buildArtifactsDir(source.dataDir), sleep.id, 'mem'));
+  const targetMemory = statSync(join(buildArtifactsDir(target.dataDir), sleep.id, 'mem'));
+  const targetVmstate = statSync(join(buildArtifactsDir(target.dataDir), sleep.id, 'vmstate'));
 
-    return { size: statSync(path).size, allocated: statSync(path).blocks * 512 };
-  };
-
-  const stored = read(sleep.id, 'mem');
-
-  const sourceDigest = await ctx.source.db
+  const sourceDigest = await source.db
     .selectFrom('artifacts')
     .select('digest')
     .where('id', '=', sleep.id)
     .executeTakeFirstOrThrow();
 
-  const storedMemory = readFileSync(join(buildArtifactsDir(ctx.target.dataDir), sleep.id, 'mem'));
+  const sourceBytes = readFileSync(join(buildArtifactsDir(source.dataDir), sleep.id, 'mem'));
+  const targetBytes = readFileSync(join(buildArtifactsDir(target.dataDir), sleep.id, 'mem'));
 
   expect({
     id: fetched.id,
     digest: fetched.digest,
     parts: fetched.parts,
-    vmstate: ctx.target.readStoredFile(sleep.id, 'vmstate'),
-    memoryBytes: Buffer.compare(storedMemory, memory),
-    memorySize: stored.size,
-    hasHoles: stored.allocated < stored.size,
+    vmstate: target.readStoredFile(sleep.id, 'vmstate'),
+    memoryBytes: Buffer.compare(targetBytes, sourceBytes),
+    sourceHasHoles: sourceMemory.blocks * 512 < sourceMemory.size,
+    memorySize: targetMemory.size,
+    hasHoles: targetMemory.blocks * 512 < targetMemory.size,
     recordedBytes: fetched.sizeBytes,
   }).toStrictEqual({
     id: sleep.id,
@@ -431,9 +448,10 @@ test('it fetches a sleep with its ID, digest and bytes, and stores its memory wi
     parts: ['vmstate', 'mem'],
     vmstate: 'the vm state',
     memoryBytes: 0,
-    memorySize: memory.length,
+    sourceHasHoles: true,
+    memorySize: memory.sizeBytes,
     hasHoles: true,
-    recordedBytes: read(sleep.id, 'mem').allocated + read(sleep.id, 'vmstate').allocated,
+    recordedBytes: (targetMemory.blocks + targetVmstate.blocks) * 512,
   });
 });
 

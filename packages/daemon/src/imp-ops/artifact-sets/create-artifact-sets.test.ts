@@ -43,6 +43,28 @@ async function setupTest() {
       return hasReached ? host.stop() : host.db.transaction().execute(run);
     };
 
+  // Rolls back the first transaction in which the files reach the key, and stops, as a kill between
+  // the move and the commit would.
+  const makeCutAfterMove =
+    (host: typeof source, key: string) =>
+    async <T>(run: (trx: ImpTransaction) => Promise<T>): Promise<T> => {
+      const rollback = new Error('the process died before the commit');
+
+      try {
+        return await host.db.transaction().execute(async (trx) => {
+          const result = await run(trx);
+
+          if (host.readStoredKeys().includes(key)) {
+            throw rollback;
+          }
+
+          return result;
+        });
+      } catch (error) {
+        return error === rollback ? host.stop() : Promise.reject(error);
+      }
+    };
+
   const waitForStep = (
     host: typeof source,
     kind: string,
@@ -65,7 +87,17 @@ async function setupTest() {
     return index;
   };
 
-  return { memory, repositories, source, target, readIndex, signal, makeCut, waitForStep };
+  return {
+    memory,
+    repositories,
+    source,
+    target,
+    readIndex,
+    signal,
+    makeCut,
+    makeCutAfterMove,
+    waitForStep,
+  };
 }
 
 test('it publishes a set that a second host fetches with the same IDs, digests, tags, holders and bytes', async () => {
@@ -1005,7 +1037,7 @@ test.each([
   },
 );
 
-test('it commits a fetch that a restart cut after the move of its files, with one row and one set of files', async () => {
+test('it commits a fetch that a restart cut after the move of its files and before its transaction ended, with one row and one set of files', async () => {
   const ctx = await setupTest();
   const image = await ctx.source.createImage('imp-a', 'a disk', 'base');
 
@@ -1019,7 +1051,7 @@ test('it commits a fetch that a restart cut after the move of its files, with on
 
   const cut = ctx.target.createHost({
     repositories: ctx.repositories,
-    withTransaction: ctx.makeCut(ctx.target, ARTIFACT_FETCH_KIND, 'stage', 'succeeded'),
+    withTransaction: ctx.makeCutAfterMove(ctx.target, image.id),
   });
 
   void cut.sets.fetchSet({
@@ -1029,18 +1061,19 @@ test('it commits a fetch that a restart cut after the move of its files, with on
     tags: 'keep',
   });
 
-  await ctx.waitForStep(ctx.target, ARTIFACT_FETCH_KIND, 'stage', 'succeeded');
+  await waitFor(() => {
+    expect(ctx.target.readStoredKeys()).toContain(image.id);
+  });
 
-  const [operation] = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
+  const rowsAtCut = await readArtifacts(ctx.target.db);
 
-  // the files had moved to their key when the process died, before its transaction ended
-  await ctx.target.storage.renameArtifact(`fetch-${operation?.id ?? ''}-${image.id}`, image.id);
   await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();
 
   const operations = await readOperationsOfKind(ctx.target.db, ARTIFACT_FETCH_KIND);
   const rows = await readArtifacts(ctx.target.db);
 
   expect({
+    rowsAtCut: rowsAtCut.map((row) => row.id),
     states: operations.map((candidate) => candidate.state),
     ids: rows.map((row) => row.id),
     keys: ctx.target.readStoredKeys(),
@@ -1048,6 +1081,7 @@ test('it commits a fetch that a restart cut after the move of its files, with on
     bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
     breaks: await readArtifactInvariantBreaks(ctx.target),
   }).toStrictEqual({
+    rowsAtCut: [],
     states: ['succeeded'],
     ids: [image.id],
     keys: [image.id],
@@ -1172,6 +1206,92 @@ test('it leaves no set holder when a publish fails before the index is written, 
   });
 });
 
+test('it keeps the set holder of a publish that succeeded while another publish under the same holder fails', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  const atIndex = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+
+  const pausing = ctx.source.createHost({
+    repositories: {
+      registry: {
+        ...ctx.memory.repository,
+        putIndex: async () => {
+          atIndex.resolve();
+
+          await resume.promise;
+
+          throw new Error('the registry refused the index');
+        },
+      },
+    },
+  });
+
+  const first = pausing.sets.publishSet({
+    name: 'move/t1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'set:move/t1',
+    annotations: {},
+  });
+
+  await atIndex.promise;
+
+  await ctx.source.sets.publishSet({
+    name: 'move/t2',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'set:move/t1',
+    annotations: {},
+  });
+
+  resume.resolve();
+
+  const [outcome] = await Promise.allSettled([first]);
+
+  expect({
+    outcome: outcome.status,
+    holders: await readArtifactHolders(ctx.source.db, image.id),
+    hasIndex: (await ctx.memory.repository.readIndex('move/t2', ctx.signal)) !== undefined,
+  }).toStrictEqual({
+    outcome: 'rejected',
+    holders: ['pin:test', 'set:move/t1'],
+    hasIndex: true,
+  });
+});
+
+test('it keeps the set holder of a publish whose registry stored the index and then rejected the write', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  const losing = ctx.source.createHost({
+    repositories: {
+      registry: {
+        ...ctx.memory.repository,
+        putIndex: async (name, index, signal) => {
+          await ctx.memory.repository.putIndex(name, index, signal);
+
+          throw new Error('response lost after commit');
+        },
+      },
+    },
+  });
+
+  await losing.sets.publishSet({
+    name: 'move/t1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'set:move/t1',
+    annotations: {},
+  });
+
+  expect({
+    holders: await readArtifactHolders(ctx.source.db, image.id),
+    hasIndex: (await ctx.memory.repository.readIndex('move/t1', ctx.signal)) !== undefined,
+  }).toStrictEqual({ holders: ['pin:test', 'set:move/t1'], hasIndex: true });
+});
+
 test.each([
   ['hold', 'running'],
   ['hold', 'succeeded'],
@@ -1181,6 +1301,8 @@ test.each([
   ['upload', 'succeeded'],
   ['index', 'running'],
   ['index', 'succeeded'],
+  ['keep', 'running'],
+  ['keep', 'succeeded'],
   ['release', 'running'],
 ] as const)(
   'it ends a publish that a restart cut when its %s step was %s with the set holder, because the index was written',
