@@ -25,7 +25,7 @@ interface TestOptions {
   readonly readHugePagePool?: () => { totalMib: number; freeMib: number };
 }
 
-// An impd that forks memory: a jail, a namespace and the setting on, with an agent that knows the
+// An impd that forks memory: a jail and a namespace on, with the setting at its default and an agent that knows the
 // new identity
 async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOptions> = {}) {
   const cgroups = buildStubCpuCgroups();
@@ -38,7 +38,6 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     env: {
       IMP_JAILER: 'true',
       IMP_GUEST_NETNS: 'true',
-      IMP_MEMORY_FORKS: 'true',
       ...options.env,
     },
   });
@@ -840,4 +839,26 @@ test('it patches the drive of a fork before the guest resumes when a restart cut
     patched: [paths.disk],
     broken: [],
   });
+});
+
+test('it writes restoredFrom fork on the first wake of a fork, and nothing on a plain wake', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
+  await ctx.client.imps.wake({ name: 'copy' });
+  await ctx.client.imps.sleep({ name: 'copy' });
+  await ctx.client.imps.wake({ name: 'copy' });
+
+  const page = await ctx.client.events.list({ after: 0, limit: 1000 });
+
+  const woke = page.events.flatMap((event) =>
+    event.ev === 'ImpChanged' && event.reason === 'woke' && event.imp.name === 'copy'
+      ? [event.detail?.restoredFrom]
+      : [],
+  );
+
+  expect(woke).toStrictEqual(['fork', undefined]);
 });

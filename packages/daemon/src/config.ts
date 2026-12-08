@@ -110,7 +110,7 @@ const EnvSchema = z.object({
   IMP_WAKE_RESERVE_MIB: CountSchema.default(256),
   IMP_SLEEP_MIN_GUEST_UPTIME_MS: z.coerce.number().pipe(z.int().nonnegative()).default(1500),
   IMP_BOOT_TEMPLATES: z.enum(['true', 'false']).default('true'),
-  IMP_MEMORY_FORKS: z.enum(['true', 'false']).default('false'),
+  IMP_MEMORY_FORKS: z.enum(['true', 'false']).default('true'),
   IMP_WATCHDOG_TIMEOUT_S: CountSchema.default(60),
   IMP_WATCHDOG_ACTION: z.enum(['report', 'restart', 'snapshot']).default('report'),
   IMP_DEFAULT_VCPUS: CountSchema.default(2),
