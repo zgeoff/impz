@@ -53,6 +53,10 @@ test('it destroys the connections it holds when its stack disposes', async () =>
 
   const client = createConnection(ctx.path);
 
+  onTestFinished(() => {
+    client.destroy();
+  });
+
   const closed = new Promise<void>((resolve) => {
     client.once('close', () => {
       resolve();

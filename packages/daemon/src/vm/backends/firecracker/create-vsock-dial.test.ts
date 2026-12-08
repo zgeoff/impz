@@ -104,6 +104,10 @@ test('it rejects a refused connection with the stage connecting and the socket e
   const vsockSocket = join(directory, 'vsock.sock');
   const server = createServer();
 
+  onTestFinished(() => {
+    server.close();
+  });
+
   await new Promise<void>((resolve) => {
     server.listen(listenPath, resolve);
   });
