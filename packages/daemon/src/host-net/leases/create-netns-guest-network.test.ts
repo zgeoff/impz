@@ -587,11 +587,13 @@ test('#openLease called again after a restart opens a lease that a stop between 
 
   const [rowAtStop] = await listSlotLeases(ctx.db);
 
+  ctx.events.length = 0;
+
   const restarted = ctx.startNetwork();
 
   await restarted.ensureSlots();
 
-  ctx.events.length = 0;
+  const startupEvents = [...ctx.events];
 
   await restarted.openLease(lease);
 
@@ -599,13 +601,15 @@ test('#openLease called again after a restart opens a lease that a stop between 
 
   expect({
     rowAtStop: rowAtStop?.state,
+    startupEvents,
     row: row?.state,
     events: ctx.events,
     found: restarted.findLease({ slot: 7 })?.state,
   }).toStrictEqual({
     rowAtStop: 'claiming',
+    startupEvents: ['ruleset imp-dev1-7 claiming'],
     row: 'open',
-    events: ['ruleset imp-dev1-7 open'],
+    events: ['ruleset imp-dev1-7 claiming', 'ruleset imp-dev1-7 open'],
     found: 'open',
   });
 });
