@@ -171,6 +171,7 @@
     "ci:pack-client": "mkdir -p release-npm && cp \"$(scripts/release/pack-client.sh)\" release-npm/",
     "ci:list-npm-tarballs": "bun scripts/release/list-npm-tarballs.ts",
     "ci:write-release-digests": "cd release-assets && sha256sum -- * > SHA256SUMS",
+    "ci:write-sums-hash": "bun scripts/release/write-sums-hash.ts",
     "ci:check-client": "scripts/release/check-client-package.sh release-npm/impz-client-*.tgz",
     "ci:smoke-client": "scripts/release/check-client-runtimes.sh release-npm/impz-client-*.tgz",
     "ci:check-testing": "scripts/release/check-testing-package.sh \"$(scripts/release/pack-testing.sh)\" release-npm/impz-client-*.tgz"

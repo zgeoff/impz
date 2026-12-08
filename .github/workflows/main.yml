@@ -25,6 +25,13 @@ on:
         type: string
         required: false
         default: ''
+      tag:
+        description:
+          The release to attach this run's files to, for recovery. Leave tests empty, since the
+          files come from host-image, arm64-guest and release-build
+        type: string
+        required: false
+        default: ''
 
 # Pushes queue in one group and are never cancelled. The schedule and each dispatch get a group of
 # their own, so neither replaces a waiting push run.
@@ -287,7 +294,8 @@ jobs:
 
   # The guest kernel, the system drive and the dev host image, built once for every VM test, which
   # downloads them as one artifact. The artifact carries the commit's SHA in its name. Only a push
-  # run writes the build caches, so a dispatch on a branch never crowds the repo's cache quota.
+  # run writes the build caches, so a dispatch on a branch never crowds the repo's cache quota. A
+  # push, and a dispatch that names a release `tag`, also store the kernel and drive for the release.
   host-image:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['host-image'] }}
@@ -319,11 +327,11 @@ jobs:
 
       # the x86_64 kernel and system drive that every VM test boots are the ones the release attaches
       - name: Gather the guest files
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || inputs.tag != '' }}
         run: install -D --target-directory=x86-guest .cache/ci/vmlinux .cache/ci/imp-system.squashfs
 
       - name: Store the guest files
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || inputs.tag != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: asset-guest-x86_64-${{ github.sha }}
@@ -750,9 +758,9 @@ jobs:
   # user disk built from it, and two boots of the Image under QEMU's virt machine with no
   # acceleration, the second from the disk that the first used. Each boot probes
   # /dev/vhost-vsock and writes the result to the job summary. The build step
-  # keeps the 45 minutes that a cache miss needs on 4 cores. On a push, the kernel and the drive
-  # that booted are stored for the release to attach. The reproducibility check runs by hand, in
-  # reproducible.yml.
+  # keeps the 45 minutes that a cache miss needs on 4 cores. On a push, and on a dispatch that
+  # names a release `tag`, the kernel and the drive that booted are stored for the release to
+  # attach. The reproducibility check runs by hand, in reproducible.yml.
   arm64-guest:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['arm64-guest'] }}
@@ -825,13 +833,13 @@ jobs:
 
       # the arm64 kernel and system drive that just booted are the ones the release attaches
       - name: Gather the guest files
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || inputs.tag != '' }}
         run:
           install -D --target-directory=arm64-guest .cache/arm64/Image-arm64
           .cache/arm64/imp-system-arm64.squashfs
 
       - name: Store the guest files
-        if: ${{ github.event_name == 'push' }}
+        if: ${{ github.event_name == 'push' || inputs.tag != '' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: asset-guest-arm64-${{ github.sha }}
@@ -967,20 +975,26 @@ jobs:
 
   # Gathers every file a release attaches: the CLI and the Pulumi plugin from release-build, and
   # the x86_64 and arm64 kernels and system drives that the VM tests and the arm64 boots used. One
-  # SHA256SUMS lists them all. A push run only, since only a push run stores the guest files.
+  # SHA256SUMS lists them all, and the job outputs the SHA-256 of SHA256SUMS, which the attach job
+  # checks before it trusts the list. A push run, or a dispatch that names a release `tag`, since
+  # only those store the guest files.
   release-assets:
     needs: [pick-tests, checks, host-image, arm64-guest, release-build]
-    if:
-      ${{ github.event_name == 'push' && fromJSON(needs.pick-tests.outputs.runs)['release-assets']
-      }}
+    if: >-
+      ${{ (github.event_name == 'push' || inputs.tag != '') &&
+      fromJSON(needs.pick-tests.outputs.runs)['release-assets'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      sums-sha256: ${{ steps.digests.outputs.sums-sha256 }}
     steps:
       # the root files hold the digest script; check out first, since a checkout cleans the folder
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/release
+          sparse-checkout: |
+            scripts/lib
+            scripts/release
           persist-credentials: false
 
       - name: Setup Bun
@@ -998,6 +1012,12 @@ jobs:
 
       - name: Write the digests
         run: bun run --silent ci:write-release-digests
+
+      - name: Output the SHA-256 of SHA256SUMS
+        id: digests
+        env:
+          SUMS_PATH: release-assets/SHA256SUMS
+        run: bun run --silent ci:write-sums-hash
 
       - name: Store the release assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1346,73 +1366,29 @@ jobs:
       # the key lives in the release environment, and the called job reads it only through this line
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-  # Attaches what this run built to its own release, v<package.json version>, when that tags this
-  # run's commit: each file of release-assets that the release lacks, then SHA256SUMS, with an
-  # attestation of the files. It replaces nothing, so a rerun finishes what an earlier attempt
-  # left. The release job tags the release PR's merge commit, a later commit than the one its run
-  # tested, so the run of that merge commit attaches its own build. The job installs nothing: its
-  # scripts import nothing but Node's own modules, and the actions it runs are pinned.
+  # Attaches what this run built to the release whose v* tag points at this run's commit: the
+  # shared release-assets workflow of zgeoff/tools checks SHA256SUMS against the SHA-256 that
+  # release-assets output, uploads each file the release lacks, then SHA256SUMS, and attests the
+  # files. It replaces nothing, so a rerun finishes what an earlier attempt left. The release job
+  # tags the release PR's merge commit, a later commit than the one its run tested, so the run of
+  # that merge commit attaches its own build; a run whose commit no tag names attaches nothing.
+  # A person recovers a release by dispatching this workflow on main with `tag` set and `tests`
+  # empty. Its `tag` output is empty when no release matched.
   attach:
-    needs: [release]
+    needs: [release, release-assets]
     if: >-
-      ${{ !cancelled() && github.event_name == 'push' && needs.release.result == 'success' &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: attach
-      cancel-in-progress: false
-      queue: max
+      ${{ !cancelled() && needs.release-assets.result == 'success' && (inputs.tag != '' ||
+      (github.event_name == 'push' && needs.release.result == 'success')) }}
     permissions:
       contents: write
       id-token: write
       attestations: write
-    outputs:
-      tagged: ${{ steps.attach.outputs.tagged }}
-      tag: ${{ steps.attach.outputs.tag }}
-      version: ${{ steps.attach.outputs.version }}
-    steps:
-      # the step scripts only, at the commit the run tested
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: |
-            scripts/lib
-            scripts/release
-          persist-credentials: false
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-          no-cache: true
-
-      - name: Download the release assets
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: release-assets-${{ github.sha }}
-          path: ${{ runner.temp }}/release-assets
-
-      - name: Plan the version
-        id: version
-        run: bun run --silent release:plan-version
-
-      - name: Attach the release assets
-        id: attach
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          SHA: ${{ github.sha }}
-          TAG: v${{ steps.version.outputs.version }}
-          ASSETS_DIR: ${{ runner.temp }}/release-assets
-        run: bun scripts/release/attach-release-assets.ts
-
-      # install.sh checks the provenance of the binary it installs
-      - name: Attest the release assets
-        if: steps.attach.outputs.tagged == 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-checksums: ${{ runner.temp }}/release-assets/SHA256SUMS
+    uses: zgeoff/tools/.github/workflows/release-assets.yml@224a6e0fc70d68bc0c9e1a95704fb4eb5ef101c8 # main
+    with:
+      artifact: release-assets-${{ github.sha }}
+      sums-sha256: ${{ needs.release-assets.outputs.sums-sha256 }}
+      tag-match: 'v*'
+      tag: ${{ inputs.tag }}
 
   # Publishes each package version that npm lacks, from the tarballs that release-build packed
   # with no credential, when the release tag for that version points at this run's commit: the
@@ -1450,7 +1426,7 @@ jobs:
     needs: [attach, release-image, base-index]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.attach.result == 'success' &&
-      needs.attach.outputs.tagged == 'true' && !contains(needs.*.result, 'failure') &&
+      needs.attach.outputs.tag != '' && !contains(needs.*.result, 'failure') &&
       !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15

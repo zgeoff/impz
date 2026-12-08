@@ -24,9 +24,12 @@ In the run of the tagged commit, the jobs after `release` ship what the run buil
 tagged commit ships, so the run that merged the release PR into a commit that other merges followed
 ships nothing.
 
-- `attach` uploads each file of `release-assets` that the release lacks, then `SHA256SUMS`, and
-  attests the files. It replaces no file, so a rerun finishes what an earlier attempt left, and it
-  runs no install.
+- `attach` calls the shared `release-assets.yml` of `zgeoff/tools`. It finds the release whose `v*`
+  tag points at the run's commit, checks `SHA256SUMS` against the SHA-256 that `release-assets`
+  output, uploads each file the release lacks, then `SHA256SUMS`, and attests the files. It replaces
+  no file, so a rerun finishes what an earlier attempt left, and it runs no install.
+  [Release assets](https://github.com/zgeoff/tools/blob/main/docs/architecture/release-assets.md)
+  describes the job.
 - `images` gives `imp-host` and `imp-base` the version tag, by the digest this run pushed, and moves
   `latest` of `imp-host` when the release is the newest. A version tag that exists is left as it is.
   `attest-images` attests both digests, and `tap` points the Homebrew formula at the new binaries
@@ -219,6 +222,19 @@ When the cause is in the workflow or a step script, push the fix to `main`. `att
 to publish stays missing until the next release, which ships with the fix. A fix to the sources
 needs a new release. A published file is never replaced: when a person must replace one, delete it
 from the release first.
+
+To attach files to a release whose own run cannot, such as one whose upload failed half way,
+dispatch `main.yml` on `main` with the release's tag:
+
+```sh
+gh workflow run main.yml --ref main -f tag=vX.Y.Z
+```
+
+Leave `tests` empty, because the files come from `host-image`, `arm64-guest` and `release-build`.
+The run builds the files from `main`'s head and attaches each one the release lacks, without
+checking which commit the tag names. Before you dispatch, check that no commit since the tag changed
+those files. A failed upload can leave an empty file of the same name on the release: delete it
+first, or the run fails on it.
 
 ## A version tag that names another image
 
