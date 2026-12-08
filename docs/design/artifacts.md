@@ -166,9 +166,10 @@ interface PublishRequest {
   readonly name: string; // the index's tag, such as `move/<ticketId>`
   readonly repository: ArtifactRepository;
   readonly artifactIds: readonly string[]; // parents are added
-  // Held on every artifact of the set, parents included, until the caller drops it with
-  // `ArtifactService`, so a set stays while its receiver fetches it. Publish never drops it when it
-  // succeeds; a publish that fails drops the rows it wrote.
+  // Held on every artifact of the set, parents included, from before the first upload until the
+  // caller drops it with `ArtifactService`, so a set stays while its receiver fetches it. Publish
+  // never drops it when it succeeds; a publish that fails without its index drops the rows it wrote.
+  // A second publish under a holder that an unfinished publish holds is refused.
   readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
 }
@@ -218,6 +219,9 @@ interface ArtifactRepository {
   startup, impd drops every `operation:` holder whose operation isn't running.
 - A `set:` holder outlives the publish that wrote it, and startup leaves it. Its caller drops it
   when the set is done with: the receiver has fetched it, or the ticket has expired.
+- Once a publish ends, its `set:` holder exists exactly when its index was written. The publish
+  writes the holder before it uploads a blob, and a publish that ends without its index drops the
+  rows it wrote. A publish never ends while impd can't tell whether the index was written.
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact

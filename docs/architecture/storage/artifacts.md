@@ -85,8 +85,9 @@ expected refusal as a value, and throws only what a caller cannot plan for.
   tag. An image name and an imp's `sleep` tag move to the new artifact in the same transaction. A
   checkpoint label never moves. The `sleep` tag is reserved: only a `sleep` artifact can take it,
   and any other kind is refused with `ARTIFACT_TAG_RESERVED`, whether the tag is free or taken.
-- A holder is a known kind and a name, such as `pin:owner`. A holder with no name is refused with
-  `ARTIFACT_HOLDER_INVALID`, by `createArtifact` and `holdArtifact` alike.
+- A holder is a known kind and a name, such as `pin:owner`. A holder with no name, or with a control
+  character such as a NUL in its name, is refused with `ARTIFACT_HOLDER_INVALID`, by
+  `createArtifact` and `holdArtifact` alike. The `artifact_holders` table checks the same rule.
 - A hold that the create's own commit refuses, such as a tag that another artifact took during the
   capture, comes back from `createArtifact` as `refused`, even when the other artifact has let the
   tag go since.
@@ -279,28 +280,33 @@ configures, so a caller can reach no other repository. The code is in
 
 ### Publishing
 
-`publishSet` is the `artifact-publish` operation. Its steps are `hold`, `seal`, `upload`, `index`,
-`keep` and `release`:
+`publishSet` is the `artifact-publish` operation. Its steps are `hold`, `seal`, `upload`, `index`
+and `release`:
 
-1. `hold` adds each artifact's parents to the set and writes an `operation:<id>` holder on every
-   artifact. Its undo drops those holders.
+1. `hold` adds each artifact's parents to the set. In the transaction that ends the step, it writes
+   an `operation:<id>` holder and the request's `holder`, such as `set:move/<ticketId>`, on every
+   artifact, so the database refuses a bad holder before any byte leaves the host. The step records
+   which artifacts lacked the request's holder, and its undo drops only those rows. The step refuses
+   with `HOLD_REFUSED` while another publish under the same holder holds it and has not ended,
+   because that publish's undo may drop the rows.
 2. `seal` waits for every artifact's digest with `waitForSeals`.
 3. `upload` hashes each part, builds the config and the manifest with the same builder as the seal,
    and refuses when the manifest's digest differs from the row's. It then puts the config, each part
    and the manifest in the repository, skipping a blob that the repository already has.
 4. `index` writes the index last, so its presence in the repository means every blob is there. Each
    manifest entry carries the artifact's ID, kind and tags in the `dev.impz.artifact.*` annotations,
-   and the index carries the caller's annotations. When the repository rejects the write, the step
-   reads the index back, and goes on when the repository holds this index: a registry can store an
-   index and lose its answer.
-5. `keep` writes the request's `holder`, such as `set:move/<ticketId>`, on every artifact of the
-   set. It runs after the index, so the holder exists exactly when the index was written, and a
-   failed publish has no row of it to drop, whatever else publishes under the same holder.
-6. `release` drops the `operation:` holders. A publish that succeeds keeps the caller's holder: the
+   and the index carries the caller's annotations. Just before the write, the step records the
+   index's digest. When the repository rejects the write, the step reads the index back, and goes on
+   when the repository holds this index: a registry can store an index and lose its answer.
+5. `release` drops the `operation:` holders. A publish that succeeds keeps the caller's holder: the
    set stays while a receiver fetches it, and the caller drops the holder with `ArtifactService`
    when the set is done with.
 
-Every step reruns after a restart.
+Every step reruns after a restart. When a publish fails or is cancelled, the undo of `hold` keeps
+the request's holder exactly when the index was written. The undo reads nothing when `index`
+succeeded or never recorded a digest. Otherwise it reads the index from the repository and compares
+digests. When that read fails too, the undo throws and drops nothing. The publish then stays open
+until the next run or the recovery at startup reads the index again.
 
 ### Fetching
 
@@ -312,12 +318,12 @@ Every step reruns after a restart.
   from the set's. When the digests match, it leaves the stored artifact as it is. A fetched
   artifact's files sit at its ID, so it refuses an ID that has the form of a migrated key, such as
   an image's digest, an ID that starts with `new-` or `fetch-`, which a staged folder carries, and
-  the ID `retired`, the folder of the retired checkpoints. It also refuses an artifact whose config
-  names no disk or names a part twice. It asks the disk budget for room for every part that it will
-  stage, so a fetch that would eat into the host's reserve fails before it writes a byte. It then
-  streams each part of an artifact not stored here into a staged folder,
-  `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they arrive, and refuses the fetch on a
-  mismatch.
+  the ID `retired`, the folder of the retired checkpoints. It also refuses an artifact whose parts
+  differ from the parts of its kind, which the next paragraph lists. It asks the disk budget for
+  room for every part that it will stage, so a fetch that would eat into the host's reserve fails
+  before it writes a byte. It then streams each part of an artifact not stored here into a staged
+  folder, `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they arrive, and refuses the
+  fetch on a mismatch.
 - `commit` writes the rows, the tags and the holders in one transaction, and, inside that
   transaction, moves each staged folder to the artifact's ID right after it inserts the row. The
   database lets one writer in at a time, so a row that is absent stays absent while the transaction
