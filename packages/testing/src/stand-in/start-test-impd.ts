@@ -438,8 +438,9 @@ export async function startTestImpd(
       reconcilerTimer: reconcilerTimers.schedule,
       proxyPorts: extra.proxyPorts ?? { proxy: 0, slot: () => 0 },
 
-      // loopback only, because the fixed test token is root to anyone who reaches the API
-      apiHostname: '127.0.0.1',
+      // loopback unless a test names another address, because the fixed test token is root to
+      // anyone who reaches the API
+      apiHostname: extra.apiHostname ?? '127.0.0.1',
       images: { seedRef: null, ...extra.images },
       taps: extra.taps ?? {
         setupTap: (address) => {

@@ -1,5 +1,4 @@
-// A setting that the parent script hands to a child it starts. The child runs under `bun test`,
-// which drops flags it does not know.
+// A setting that the parent script hands to a child it starts.
 export function readBenchEnv(name: string): string {
   const value = process.env[name];
 

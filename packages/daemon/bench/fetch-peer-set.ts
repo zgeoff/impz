@@ -1,36 +1,49 @@
-// The receiver of the peer fetch bench: it fetches the set that serve-peer-set.ts serves, over
-// HTTP, and prints the time of the fetch and the peak memory of this process. The parent,
-// measure-peer-fetch.ts, starts it under `bun test`, because the hosts come from test utils.
-import { test } from 'bun:test';
+// The receiver of the peer fetch bench, which measure-peer-fetch.ts starts: a test impd that fetches
+// the set of serve-peer-set.ts through its own artifact sets, from the sender's API server, and
+// prints the time of the fetch and the peak memory of this process.
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { createSetPeer } from '../src/test-utils/imp-ops/create-set-peer';
-import { PEER_BENCH_HOSTS } from './peer-bench-hosts';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
+import { PEER_BENCH_MESSAGES } from './peer-bench-messages';
 import { readBenchEnv } from './read-bench-env';
-import { readPeakRssMiB } from './read-peak-rss-mib';
+import { readJsonLines } from './read-json-lines';
+import { readPeakRssMiB, resetPeakRss } from './read-peak-rss-mib';
 
-test('it fetches a set of random bytes from the sender over HTTP', async () => {
-  const parentDir = join(readBenchEnv('PEER_BENCH_DATA_DIR'), 'receiver');
+await using stack = new AsyncDisposableStack();
 
-  mkdirSync(parentDir, { recursive: true });
+const dataDir = join(readBenchEnv('PEER_BENCH_DATA_DIR'), 'receiver');
 
-  const peer = await createSetPeer({ parentDir, processes: PEER_BENCH_HOSTS });
+mkdirSync(dataDir, { recursive: true });
 
-  const startedAtMs = performance.now();
+const host = await startTestImpd(stack, { dataDir, rootToken: randomUUID() });
+const own = await host.client.hosts.readKey();
 
-  await peer.target.sets.fetchSet({
-    name: 'move/t1',
-    repository: {
-      kind: 'peer',
-      url: readBenchEnv('PEER_BENCH_URL'),
-      issuer: peer.senderHost.issuer,
-      ticket: readBenchEnv('PEER_BENCH_TICKET'),
-    },
-    holder: 'set:move/t1',
-    tags: 'drop',
-  });
+process.stdout.write(`${JSON.stringify({ issuer: own.issuer, key: own.key })}\n`);
 
-  const seconds = (performance.now() - startedAtMs) / 1000;
+const stdin = readJsonLines(Bun.stdin.stream());
 
-  process.stdout.write(`${JSON.stringify({ seconds, peakRssMiB: readPeakRssMiB() })}\n`);
+const senderLine = await stdin.readNext();
+
+const sender = PEER_BENCH_MESSAGES.senderReady.parse(senderLine);
+
+await host.client.hosts.trust({ name: 'sender', key: sender.key });
+
+// the figure is for the fetch alone, without impd's startup
+resetPeakRss();
+
+const startedAtMs = performance.now();
+
+const fetched = await host.impd.governed.artifactSets.fetchSet({
+  name: 'move/t1',
+  repository: { kind: 'peer', url: sender.url, issuer: sender.issuer, ticket: sender.ticket },
+  holder: 'set:move/t1',
+  tags: 'drop',
 });
+
+const seconds = (performance.now() - startedAtMs) / 1000;
+
+invariant(fetched.length === 1, 'the set held one move-disk');
+
+process.stdout.write(`${JSON.stringify({ seconds, peakRssMiB: readPeakRssMiB() })}\n`);

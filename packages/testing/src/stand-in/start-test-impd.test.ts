@@ -287,6 +287,16 @@ test('it serves the API on loopback only', async () => {
   expect(ctx.impd.app.server?.hostname).toBe('127.0.0.1');
 });
 
+test('it serves the API on the address that its boundaries name', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { boundaries: { apiHostname: '127.0.0.2' } });
+
+  expect(harness.impd.app.server?.hostname).toBe('127.0.0.2');
+});
+
 test('it parks a boot the replaced impd had hung, so the boot never finishes', async () => {
   const ctx = await setupTest();
 

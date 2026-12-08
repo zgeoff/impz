@@ -1,76 +1,126 @@
-// The sender of the peer fetch bench: it publishes a set of random bytes and serves its signed
-// routes over HTTP on a loopback port, until the parent writes a line to its stdin. The parent,
-// measure-peer-fetch.ts, starts it under `bun test`, because the hosts come from test utils.
-import { onTestFinished, test } from 'bun:test';
+// The sender of the peer fetch bench: a test impd that publishes a set of random bytes to `peer`,
+// opens the send that lets the receiver read it, and serves the signed routes from its own API
+// server until the parent writes a line to its stdin. The parent, measure-peer-fetch.ts, starts it.
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
-import { createSetPeer } from '../src/test-utils/imp-ops/create-set-peer';
-import { PEER_BENCH_HOSTS } from './peer-bench-hosts';
+import invariant from 'tiny-invariant';
+import { writeMoveSend } from '../src/platform/db/read-move-send';
+import { buildMockMoveSendRow } from '../src/test-utils/imp-ops/build-mock-move-send-row';
+import { PEER_BENCH_MESSAGES } from './peer-bench-messages';
 import { readBenchEnv } from './read-bench-env';
+import { readJsonLines } from './read-json-lines';
 import { readPeakRssMiB, resetPeakRss } from './read-peak-rss-mib';
 import { writeRandomFile } from './write-random-file';
 
-test('it serves a set of random bytes over HTTP until the parent is done', async () => {
-  const parentDir = join(readBenchEnv('PEER_BENCH_DATA_DIR'), 'sender');
+const TICKET = 't1.secret';
+const SET_NAME = 'move/t1';
+const HOLDER = 'set:move/t1';
 
-  mkdirSync(parentDir, { recursive: true });
+await using stack = new AsyncDisposableStack();
 
-  const port = claimFreePorts(1).take();
+const dataDir = join(readBenchEnv('PEER_BENCH_DATA_DIR'), 'sender');
 
-  const peer = await createSetPeer({
-    parentDir,
-    processes: PEER_BENCH_HOSTS,
-    url: `http://127.0.0.1:${String(port)}`,
-  });
+mkdirSync(dataDir, { recursive: true });
 
-  await peer.source.seed.impDisk('imp-a', '');
+const stdin = readJsonLines(Bun.stdin.stream());
 
-  writeRandomFile(
-    peer.source.storage.resolveImpPaths('imp-a').disk,
-    Number(readBenchEnv('PEER_BENCH_BYTES')),
-  );
+const receiverLine = await stdin.readNext();
 
-  const created = await peer.source.artifacts.createArtifact({
-    kind: 'move-disk',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    holder: 'set:move/t1',
-  });
+const receiver = PEER_BENCH_MESSAGES.receiverKey.parse(receiverLine);
 
-  const disk = peer.source.requireCreated(created);
+// impd takes a peer's read only from a tailnet address or one in IMP_MOVE_TEST_CIDR, and a
+// loopback address is neither, so the API listens on a private address of this host
+const address = pickPrivateAddress(networkInterfaces());
+const ports = claimFreePorts(1, { cleanup: 'manual' });
 
-  await peer.openSend(peer.ticket);
+stack.defer(ports.release);
 
-  await peer.source.sets.publishSet({
-    name: 'move/t1',
-    repository: 'peer',
-    artifactIds: [disk.id],
-    holder: 'set:move/t1',
-    annotations: {},
-  });
+const port = ports.take();
+const url = `http://${address}:${String(port)}`;
 
-  // the setup copies and hashes the whole file, and the figure is for the serving that follows
-  resetPeakRss();
-
-  const server = Bun.serve({
-    port,
-    hostname: '127.0.0.1',
-    idleTimeout: 0,
-    fetch: (request) => peer.respond(request),
-  });
-
-  onTestFinished(() => server.stop(true));
-
-  process.stdout.write(
-    `${JSON.stringify({
-      url: server.url.origin,
-      ticket: peer.ticket,
-      issuer: peer.senderHost.issuer,
-    })}\n`,
-  );
-
-  await Bun.stdin.stream().getReader().read();
-
-  process.stdout.write(`${JSON.stringify({ peakRssMiB: readPeakRssMiB() })}\n`);
+// a token of this run's own, because the API listens off loopback
+const host = await startTestImpd(stack, {
+  dataDir,
+  rootToken: randomUUID(),
+  env: {
+    IMP_API_PORT: String(port),
+    IMP_PEER_URL: url,
+    IMP_E2E: '1',
+    IMP_MOVE_TEST_CIDR: `${address}/32`,
+  },
+  boundaries: { apiHostname: address },
 });
+
+await host.client.hosts.trust({ name: 'receiver', key: receiver.key });
+await host.storage.createImpDisk('imp-a', { kind: 'empty' });
+
+writeRandomFile(
+  host.storage.resolveImpPaths('imp-a').disk,
+  Number(readBenchEnv('PEER_BENCH_BYTES')),
+);
+
+const created = await host.artifacts.createArtifact({
+  kind: 'move-disk',
+  origin: { impId: 'imp-a' },
+  source: { kind: 'imp-disk', impId: 'imp-a' },
+  holder: HOLDER,
+});
+
+invariant(created.kind === 'created', 'the move-disk was refused');
+
+await host.impd.governed.artifactSets.publishSet({
+  name: SET_NAME,
+  repository: 'peer',
+  artifactIds: [created.artifact.id],
+  holder: HOLDER,
+  annotations: {},
+});
+
+await writeMoveSend(
+  host.db,
+  buildMockMoveSendRow({ ticket: TICKET, peer_issuer: receiver.issuer, created_at: host.now() }),
+);
+
+const own = await host.client.hosts.readKey();
+
+// the setup copies and hashes the whole file, and the figure is for the serving that follows
+resetPeakRss();
+
+process.stdout.write(
+  `${JSON.stringify({ url, issuer: own.issuer, key: own.key, ticket: TICKET })}\n`,
+);
+
+await stdin.readNext();
+
+process.stdout.write(`${JSON.stringify({ peakRssMiB: readPeakRssMiB() })}\n`);
+
+// a private IPv4 address of this host, one on the loopback device first, so that a request from
+// this host to it comes from the same address
+function pickPrivateAddress(interfaces: ReturnType<typeof networkInterfaces>): string {
+  const addresses = Object.values(interfaces)
+    .flatMap((entries) => entries ?? [])
+    .filter((entry) => entry.family === 'IPv4' && isPrivate(entry.address))
+    .toSorted((first, second) => Number(second.internal) - Number(first.internal));
+
+  const picked = addresses[0]?.address;
+
+  if (picked === undefined) {
+    throw new Error('this host has no private IPv4 address for the sender to listen on');
+  }
+
+  return picked;
+}
+
+function isPrivate(candidate: string): boolean {
+  const [first = 0, second = 0] = candidate.split('.').map(Number);
+
+  return (
+    first === 10 ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 192 && second === 168)
+  );
+}

@@ -19,26 +19,15 @@ import { buildMockMoveSendRow } from './build-mock-move-send-row';
 import { buildTrustedRecord, createStubPeerHost } from './create-stub-peer-host';
 import { createTestArtifactSets } from './create-test-artifact-sets';
 
-export const SET_PEER_URL = 'http://100.64.0.2:7070';
-export const SET_PEER_ADDRESS = '100.64.0.1';
+const SET_PEER_URL = 'http://100.64.0.2:7070';
+const SET_PEER_ADDRESS = '100.64.0.1';
 
 interface SetPeerOptions {
-  // the folder that holds both hosts' data directories, such as a real disk for a large set
-  readonly parentDir?: string;
-
   // what the routes serve, in place of this host's own sets
   readonly reads?: SetReads;
 
   // changes the answer on its way from the source to the target, as a path that cannot be trusted
   readonly rewriteAnswer?: (answer: Response, request: Request) => Response;
-
-  // Gives the two hosts keys that follow from these names, so two processes that each call this
-  // trust each other. The target then reads over HTTP, as a host does, and its handler stays the
-  // source's to serve.
-  readonly processes?: Readonly<{ sender: string; receiver: string }>;
-
-  // the sender's URL, which a signed read names, in place of a tailnet address
-  readonly url?: string;
 
   // the timer for the idle limit of a read
   readonly startPeerDeadline?: StartTimer;
@@ -60,23 +49,15 @@ interface RequestOptions {
 // and the target reads them through `createPeerRepository`, with each request going straight to the
 // source's handler. Both keep the clock of the source's artifact stack.
 export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
-  const peerUrl = options.url ?? SET_PEER_URL;
   const trustedBySender: Parameters<typeof createStubPeerHost>[0] = [];
   const trustedByReceiver: Parameters<typeof createStubPeerHost>[0] = [];
-  const hostOptions = options.parentDir === undefined ? {} : { parentDir: options.parentDir };
 
-  const source = await createTestArtifactSets(hostOptions);
+  const source = await createTestArtifactSets();
 
   const now = source.clock.now;
 
-  const senderHost = await createStubPeerHost(trustedBySender, now, options.processes?.sender);
-
-  const receiverHost = await createStubPeerHost(
-    trustedByReceiver,
-    now,
-    options.processes?.receiver,
-  );
-
+  const senderHost = await createStubPeerHost(trustedBySender, now);
+  const receiverHost = await createStubPeerHost(trustedByReceiver, now);
   const stranger = await createStubPeerHost([], now);
   const outsider = await createStubPeerHost([], now);
 
@@ -91,7 +72,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     calls: {
       ranges: buildPeerRanges(null),
       requireTicket: () => Promise.reject(new Error('a read of a set checks no receive ticket')),
-      readPeerUrl: () => Promise.resolve(peerUrl),
+      readPeerUrl: () => Promise.resolve(SET_PEER_URL),
       claimNonce: (issuer, nonce, createdAtMs) =>
         writePeerNonce(source.db, { issuer, nonce, createdAtMs }, now),
       readDeadline: () => Promise.reject(new Error('a read of a set has no receive deadline')),
@@ -119,13 +100,11 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     createPeerRepository(
       {
         signer: receiverHost.signer,
-        ...(options.processes === undefined && {
-          fetch: async (request: Request) => {
-            const answer = await respond(request);
+        fetch: async (request: Request) => {
+          const answer = await respond(request);
 
-            return options.rewriteAnswer?.(answer, request) ?? answer;
-          },
-        }),
+          return options.rewriteAnswer?.(answer, request) ?? answer;
+        },
         ...(options.startPeerDeadline !== undefined && {
           startPeerDeadline: options.startPeerDeadline,
         }),
@@ -133,10 +112,10 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       peer,
     );
 
-  const target = await createTestArtifactSets({ ...hostOptions, connectPeer });
+  const target = await createTestArtifactSets({ connectPeer });
 
   const readTarget = (ticket: string): PeerTarget => ({
-    url: peerUrl,
+    url: SET_PEER_URL,
     issuer: senderHost.issuer,
     ticket,
   });
@@ -221,7 +200,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     // a GET of a route, signed by a host as the receiver would
     buildRequest: (path: string, init: Readonly<RequestOptions> = {}): Request => {
-      const url = `${peerUrl}${path}`;
+      const url = `${SET_PEER_URL}${path}`;
       const by = init.by ?? receiverHost;
 
       const headers = signPeerRequest(

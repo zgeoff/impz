@@ -1,15 +1,12 @@
-// Times one fetch of a set of random bytes between two processes over HTTP, and prints the time and
-// the peak memory of each as JSON. Run it as `bun packages/daemon/bench/measure-peer-fetch.ts
-// --data-dir <folder on a real disk> --bytes <n>`; each process runs under `bun test` for the utils.
+// Times one fetch of a set of random bytes between two test impds, each in a process of its own,
+// over the sender's API server, and prints the time and the peak memory of each as JSON. Run it as
+// `bun packages/daemon/bench/measure-peer-fetch.ts --data-dir <folder on a real disk> --bytes <n>`.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { z } from 'zod';
+import { PEER_BENCH_MESSAGES } from './peer-bench-messages';
+import { readJsonLines } from './read-json-lines';
 
 const GIB = 1024 ** 3;
-const TEST_TIMEOUT_MS = 3_600_000;
-const SenderStartSchema = z.object({ url: z.string(), ticket: z.string() });
-const SenderEndSchema = z.object({ peakRssMiB: z.number() });
-const ReceiverEndSchema = z.object({ seconds: z.number(), peakRssMiB: z.number() });
 
 function readFlag(name: string): string | undefined {
   const at = process.argv.indexOf(`--${name}`);
@@ -27,45 +24,14 @@ async function readFilesystemType(path: string): Promise<string> {
   return text.trim();
 }
 
+// NO_PROXY keeps the receiver's fetch of the sender off a proxy that the shell names
 function startChild(file: string, env: Readonly<Record<string, string>>) {
-  return Bun.spawn(
-    ['bun', 'test', join(import.meta.dir, file), '--timeout', String(TEST_TIMEOUT_MS)],
-    { env: { ...process.env, ...env }, stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' },
-  );
-}
-
-// the first line of the child's output that is JSON, and the lines after it
-async function readJsonLine(lines: AsyncIterator<string>): Promise<unknown> {
-  for (;;) {
-    const next = await lines.next();
-
-    if (next.done) {
-      throw new Error('the process ended before it printed its result');
-    }
-
-    if (next.value.startsWith('{')) {
-      return JSON.parse(next.value);
-    }
-  }
-}
-
-async function* readLines(stream: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const decoder = new TextDecoder();
-
-  let rest = '';
-
-  for await (const chunk of stream) {
-    rest += decoder.decode(chunk, { stream: true });
-
-    const parts = rest.split('\n');
-
-    rest = parts.pop() ?? '';
-    yield* parts;
-  }
-
-  if (rest !== '') {
-    yield rest;
-  }
+  return Bun.spawn(['bun', join(import.meta.dir, file)], {
+    env: { ...process.env, NO_PROXY: '*', ...env },
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'inherit',
+  });
 }
 
 async function main(): Promise<void> {
@@ -91,47 +57,61 @@ async function main(): Promise<void> {
   // a folder of this run's own, so the cleanup removes nothing that --data-dir held before
   const runDir = mkdtempSync(join(dataDir, 'peer-bench-'));
   const env = { PEER_BENCH_DATA_DIR: runDir, PEER_BENCH_BYTES: String(sizeBytes) };
+  const receiver = startChild('fetch-peer-set.ts', env);
   const sender = startChild('serve-peer-set.ts', env);
-  const senderLines = readLines(sender.stdout);
 
   try {
-    const started = await readJsonLine(senderLines);
+    const receiverLines = readJsonLines(receiver.stdout);
+    const senderLines = readJsonLines(sender.stdout);
 
-    const start = SenderStartSchema.parse(started);
+    const receiverLine = await receiverLines.readNext();
 
-    const receiver = startChild('fetch-peer-set.ts', {
-      ...env,
-      PEER_BENCH_URL: start.url,
-      PEER_BENCH_TICKET: start.ticket,
-    });
+    const receiverKey = PEER_BENCH_MESSAGES.receiverKey.parse(receiverLine);
 
-    const receiverEnd = await readJsonLine(readLines(receiver.stdout));
+    sender.stdin.write(`${JSON.stringify(receiverKey)}\n`);
 
-    const received = ReceiverEndSchema.parse(receiverEnd);
+    await sender.stdin.flush();
+
+    const readyLine = await senderLines.readNext();
+
+    const ready = PEER_BENCH_MESSAGES.senderReady.parse(readyLine);
+
+    receiver.stdin.write(`${JSON.stringify(ready)}\n`);
+
+    await receiver.stdin.end();
+
+    const fetchedLine = await receiverLines.readNext();
+
+    const fetched = PEER_BENCH_MESSAGES.fetched.parse(fetchedLine);
 
     if ((await receiver.exited) !== 0) {
       throw new Error('the receiver failed');
     }
 
-    sender.stdin.write('done\n');
+    sender.stdin.write('{}\n');
 
     await sender.stdin.end();
 
-    const senderEnd = await readJsonLine(senderLines);
+    const servedLine = await senderLines.readNext();
 
-    const served = SenderEndSchema.parse(senderEnd);
+    const served = PEER_BENCH_MESSAGES.served.parse(servedLine);
 
     process.stdout.write(
       `${JSON.stringify({
         sizeBytes,
-        seconds: received.seconds,
-        bytesPerSecond: Math.round(sizeBytes / received.seconds),
+        seconds: fetched.seconds,
+        bytesPerSecond: Math.round(sizeBytes / fetched.seconds),
         senderPeakRssMiB: served.peakRssMiB,
-        receiverPeakRssMiB: received.peakRssMiB,
+        receiverPeakRssMiB: fetched.peakRssMiB,
       })}\n`,
     );
+
+    await sender.exited;
   } finally {
+    receiver.kill();
     sender.kill();
+
+    await Promise.all([receiver.exited, sender.exited]);
 
     rmSync(runDir, { recursive: true, force: true });
   }

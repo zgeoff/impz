@@ -389,12 +389,14 @@ the index it removes, and no other hold of that holder, so a holder such as `pin
 hold on an artifact that no set names. Another set that has the same holder and names the same
 artifact keeps that hold, in a release and in a republish alike.
 
-`packages/daemon/bench/measure-peer-fetch.ts` starts a sender and a receiver, each in a process of
-its own, fetches a move-disk of random bytes between them over HTTP, and prints the time, the bytes
-per second and the peak resident memory of each process. Run it with `--data-dir` set to a folder on
-a real disk, which the script refuses on a tmpfs, and `--bytes` set to the size. The script works in
-a new folder under `--data-dir` and removes only that folder. Each process runs the artifact stack
-and the signed routes, with no impd around them, because impd publishes to no peer yet.
+`packages/daemon/bench/measure-peer-fetch.ts` starts two test impds, each in a process of its own,
+and the receiver fetches a move-disk of random bytes through its own artifact sets from the sender's
+API server. The script prints the time, the bytes per second and the peak resident memory of each
+process. Run it with `--data-dir` set to a folder on a real disk, which the script refuses on a
+tmpfs, and `--bytes` set to the size. The script works in a new folder under `--data-dir` and
+removes only that folder. impd answers a peer's read only from a tailnet address, so the sender
+listens on a private address of the bench host and allows that address with `IMP_E2E=1` and
+`IMP_MOVE_TEST_CIDR`.
 
 ### The registry repository
 
