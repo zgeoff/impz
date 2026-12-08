@@ -81,7 +81,7 @@ test('it keeps every artifact, tag and holder of a database that has the older t
   });
 });
 
-test('it keeps the artifact of a holder that has a control character in its name', async () => {
+test('it keeps two holders that differ only in a printable character as two rows', async () => {
   const old = createUnmigratedDatabase();
 
   await runMigrationsTo(old, '063_add_imp_memory_fork_pending');
@@ -92,15 +92,57 @@ test('it keeps the artifact of a holder that has a control character in its name
   `.execute(old);
 
   await sql`
-    INSERT INTO artifact_holders (artifact_id, holder) VALUES ('img-1', 'pin:old' || char(10) || 'name')
+    INSERT INTO artifact_holders (artifact_id, holder)
+    VALUES ('img-1', 'pin:keep_this'), ('img-1', 'pin:keep-this')
   `.execute(old);
 
   await runMigrations(old);
 
-  const holders = await sql`SELECT artifact_id, holder FROM artifact_holders`.execute(old);
+  const holders = await sql`
+    SELECT artifact_id, holder FROM artifact_holders ORDER BY holder
+  `.execute(old);
 
-  expect(holders.rows).toStrictEqual([{ artifact_id: 'img-1', holder: 'pin:old_name' }]);
+  expect(holders.rows).toStrictEqual([
+    { artifact_id: 'img-1', holder: 'pin:keep-this' },
+    { artifact_id: 'img-1', holder: 'pin:keep_this' },
+  ]);
 });
+
+test.each([
+  { name: 'a newline', holder: 'pin:keep\nthis', shown: String.raw`"pin:keep\u000athis"` },
+  { name: 'a NUL', holder: 'pin:keep\0this', shown: String.raw`"pin:keep\u0000this"` },
+  { name: 'a C1 control', holder: 'pin:keep\u0085this', shown: String.raw`"pin:keep\u0085this"` },
+])(
+  'it fails on a holder with $name, naming the artifact and the escaped holder, and leaves the row',
+  async (row) => {
+    const old = createUnmigratedDatabase();
+
+    await runMigrationsTo(old, '063_add_imp_memory_fork_pending');
+
+    await sql`
+      INSERT INTO artifacts (id, kind, storage_key, state, parts, size_bytes, created_at, last_used_at)
+      VALUES ('img-1', 'image', 'img-1', 'ready', '["disk"]', 1, 1, 1)
+    `.execute(old);
+
+    await sql`
+      INSERT INTO artifact_holders (artifact_id, holder) VALUES ('img-1', ${row.holder})
+    `.execute(old);
+
+    const migrating = runMigrations(old);
+
+    expect(migrating).rejects.toThrow(`artifact img-1 has the holder ${row.shown}`);
+
+    await Promise.allSettled([migrating]);
+
+    const holders = await sql`
+      SELECT artifact_id, hex(holder) AS holder_hex FROM artifact_holders
+    `.execute(old);
+
+    expect(holders.rows).toStrictEqual([
+      { artifact_id: 'img-1', holder_hex: Buffer.from(row.holder).toString('hex').toUpperCase() },
+    ]);
+  },
+);
 
 test('it accepts a set holder and a move-disk artifact', async () => {
   const ctx = await setupTest();

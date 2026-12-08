@@ -71,40 +71,63 @@ async function rebuildArtifacts(trx: Kysely<NoTables>): Promise<void> {
   await sql`CREATE INDEX "artifacts_parent_id" on "artifacts" ("parent_id")`.execute(trx);
 }
 
-const HolderRowsSchema = z.array(z.object({ artifact_id: z.string(), holder: z.string() }));
-
 // GLOB reads text only up to its first NUL, so the NUL check reads the bytes
+const HOLDER_CHECK = sql`
+  (holder GLOB 'imp:?*' OR holder GLOB 'artifact:?*' OR holder GLOB 'pin:?*'
+    OR holder GLOB 'operation:?*' OR holder GLOB 'set:?*')
+  AND instr(CAST(holder AS BLOB), x'00') = 0
+  AND holder NOT GLOB
+    '*[' || char(1) || '-' || char(31) || char(127) || '-' || char(159) || ']*'
+`;
+
+const RefusedHolderRowsSchema = z.array(
+  z.object({ artifact_id: z.string(), holder_hex: z.string() }),
+);
+
+// impd never wrote a holder that the new check refuses, so such a row comes from a hand-edited
+// database, and the migration names it instead of changing or dropping it
 async function rebuildArtifactHolders(trx: Kysely<NoTables>): Promise<void> {
   await sql`
     CREATE TABLE artifact_holders_rebuilt (
       "artifact_id" text not null references "artifacts" ("id"),
-      "holder" text not null check (
-        (holder GLOB 'imp:?*' OR holder GLOB 'artifact:?*' OR holder GLOB 'pin:?*'
-          OR holder GLOB 'operation:?*' OR holder GLOB 'set:?*')
-        AND instr(CAST(holder AS BLOB), x'00') = 0
-        AND holder NOT GLOB
-          '*[' || char(1) || '-' || char(31) || char(127) || '-' || char(159) || ']*'
-      ),
+      "holder" text not null check (${HOLDER_CHECK}),
       constraint "artifact_holders_pk" primary key ("artifact_id", "holder")
     )
   `.execute(trx);
 
-  // an earlier check let a control character into a holder name, so each one becomes an underscore
-  // and the row, with the artifact it keeps, survives the new check
-  const result = await sql`
-    SELECT artifact_id, holder FROM artifact_holders
+  const refused = await sql`
+    SELECT artifact_id, hex(holder) AS holder_hex FROM artifact_holders
+    WHERE NOT (${HOLDER_CHECK})
+    ORDER BY artifact_id
+    LIMIT 1
   `.execute(trx);
 
-  const existing = HolderRowsSchema.parse(result.rows);
+  const [row] = RefusedHolderRowsSchema.parse(refused.rows);
 
-  for (const row of existing) {
-    await sql`
-      INSERT OR IGNORE INTO artifact_holders_rebuilt (artifact_id, holder)
-      VALUES (${row.artifact_id}, ${row.holder.replaceAll(/\p{Cc}/gu, '_')})
-    `.execute(trx);
+  if (row !== undefined) {
+    const holder = Buffer.from(row.holder_hex, 'hex').toString('utf8');
+
+    throw new Error(
+      `artifact ${row.artifact_id} has the holder ${formatHolder(holder)}, which holds a control character or an unknown kind; remove or rename that row of artifact_holders, then start impd again`,
+    );
   }
+
+  await sql`
+    INSERT INTO artifact_holders_rebuilt (artifact_id, holder)
+    SELECT artifact_id, holder FROM artifact_holders
+  `.execute(trx);
 
   await sql`DROP TABLE artifact_holders`.execute(trx);
   await sql`ALTER TABLE artifact_holders_rebuilt RENAME TO artifact_holders`.execute(trx);
   await sql`CREATE INDEX "artifact_holders_holder" on "artifact_holders" ("holder")`.execute(trx);
+}
+
+// the holder in quotes, with each control character written as a \u escape
+function formatHolder(holder: string): string {
+  const escaped = holder.replaceAll(
+    /\p{Cc}/gu,
+    (character) => `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, '0')}`,
+  );
+
+  return `"${escaped}"`;
 }
