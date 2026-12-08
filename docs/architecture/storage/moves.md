@@ -88,8 +88,8 @@ short.
 While an imp has a ticket that is neither `aborted` nor done, only that ticket's calls change its
 move state. Startup recovery leaves the imp alone, and `prepare`, `send` and `resume` refuse it. An
 `abort` through the API writes `aborted` with the same write as the receiver's, and refuses when the
-outcome on record is `moved`. A reconciler records `aborted` for each ticket 24 hours past its issue
-that has no outcome, at startup and each minute.
+outcome on record is `moved`. A reconciler records `aborted` for each ticket past its expiry that
+has no outcome, at startup and each minute.
 
 ## The stream
 
