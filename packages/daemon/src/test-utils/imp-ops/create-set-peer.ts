@@ -23,6 +23,9 @@ export const SET_PEER_URL = 'http://100.64.0.2:7070';
 export const SET_PEER_ADDRESS = '100.64.0.1';
 
 interface SetPeerOptions {
+  // the folder that holds both hosts' data directories, such as a real disk for a large set
+  readonly parentDir?: string;
+
   // what the routes serve, in place of this host's own sets
   readonly reads?: SetReads;
 
@@ -51,8 +54,9 @@ interface RequestOptions {
 export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const trustedBySender: Parameters<typeof createStubPeerHost>[0] = [];
   const trustedByReceiver: Parameters<typeof createStubPeerHost>[0] = [];
+  const hostOptions = options.parentDir === undefined ? {} : { parentDir: options.parentDir };
 
-  const source = await createTestArtifactSets();
+  const source = await createTestArtifactSets(hostOptions);
 
   const now = source.clock.now;
 
@@ -112,7 +116,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       peer,
     );
 
-  const target = await createTestArtifactSets({ connectPeer });
+  const target = await createTestArtifactSets({ ...hostOptions, connectPeer });
 
   const readTarget = (ticket: string): PeerTarget => ({
     url: SET_PEER_URL,

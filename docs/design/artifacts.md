@@ -178,13 +178,15 @@ interface ArtifactRepository {
   readonly hasBlob: (digest: string) => Promise<boolean>;
   readonly putBlob: (digest: string, body: ReadableStream<Uint8Array>) => Promise<void>;
   readonly openBlob: (digest: string) => Promise<ReadableStream<Uint8Array>>;
-  readonly putIndex: (name: string, index: OciIndex) => Promise<void>; // written last: its presence is the commit
+  readonly putIndex: (name: string, index: OciIndex, holder: ArtifactHolder) => Promise<void>; // written last: its presence is the commit
   readonly readIndex: (name: string) => Promise<OciIndex | undefined>;
 }
 ```
 
-- `peer` reads another host's store as an OCI layout over the move routes, with each request signed
-  as [identity](./identity.md#host-trust) says. Two hosts need no registry.
+- `peer` reads another host's store as an OCI layout over two signed GET routes of the move, as
+  [identity](./identity.md#host-trust) says. A publish to `peer` uploads nothing: the host records
+  the set's index in its own `set_indexes` table, and the receiver reads the index and each blob
+  from the sender. Two hosts need no registry. A host never writes to a peer.
 - `registry` is any OCI registry, such as zot on S3. The fleet shares images and templates through
   it.
 - The Go helper `oci-fetch` does the OCI work through oras-go, and impd drives it.
@@ -212,6 +214,13 @@ interface ArtifactRepository {
 ### References and retention
 
 - An artifact with a tag or any holder is never removed.
+- A seal stores the digest and size of each part of an artifact in `part_digests`, beside the
+  manifest digest, and a publish or a fetch fills them in for a row that has none. A read of a part
+  never hashes it.
+- A publish to `peer` writes the set's index to `set_indexes` under the request's `holder`.
+  `releaseSet(name)` drops that row and the `set:` holder rows of its artifacts in one transaction,
+  and is the only call that does. Dropping the holder of one artifact with `ArtifactService` leaves
+  the index, and a later read of that artifact's blobs gets a signed `404`.
 - The retention reconciler marks a row `removing` in the same transaction that finds no tag and no
   holder, then removes its files.
 - A child drops its `artifact:` hold on its parent only after its own files are gone.
@@ -346,8 +355,11 @@ host/oci-fetch/                              OCI layout and registry reads and w
 ## Open questions
 
 - **How do multi-GiB parts upload through oras-go?** A test on one real memory file and one disk
-  settles it. Until then, `peer` and `registry` ship behind a setting, and [moves](./moves.md) keep
-  the move stream.
+  settles it. Until then, `registry` ships behind a setting. `peer` has no upload: the bench
+  `packages/daemon/bench/measure-peer-fetch.ts` moved 2 GiB of random bytes between two test hosts
+  in 2.7 s, 5.2 s and 4.6 s, at a peak resident memory under 330 MiB for both hosts together. With
+  the garbage collector forced the peak stayed within 25 MiB of the start, so the fetch holds no
+  part in memory. [Moves](./moves.md) keep the move stream until a move publishes to `peer`.
 - **How do backups leave restic?** A registry could hold backups as chunked, encrypted OCI layers.
   That needs its own design. Until then, backups stay on restic.
 - **Does e2fsprogs build with libarchive on macOS?** A build on the Mac CI runner settles it. Until
