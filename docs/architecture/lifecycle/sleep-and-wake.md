@@ -147,11 +147,11 @@ and takes a full snapshot.
    from disk before the guest can answer.
 6. In the transaction that ends that step, impd sets the imp's row to `running` with the new VM ID.
 
-A wake that carries a new identity for the guest, as a fork's restore does, runs as the operation
-`vm.claim-wake` on a `claiming` lease. Its fifth step is `claimGuest` in place of the end of
-`waitForGuest`: it sends the agent `Reidentify`, checks that the boot ID changed, opens the lease,
-and only then sets the row to `running`. A guest that keeps its old boot ID fails the wake as
-`wrong-guest`, and the lease stays `claiming`.
+A wake that carries a claim, a new identity for the guest, runs as the operation `vm.claim-wake` on
+a `claiming` lease. Its fifth step is `claimGuest` in place of the end of `waitForGuest`: it sends
+the agent `Reidentify`, checks that the boot ID changed, opens the lease, and only then sets the row
+to `running`. A guest that keeps its old boot ID fails the wake as `wrong-guest`, and the lease
+stays `claiming`.
 
 If the load, the jail's seal or the agent fails, impd kills the new VM and boots the disk cold. When
 the failure came after the resume started, impd drops the snapshot: the guest may have run and
