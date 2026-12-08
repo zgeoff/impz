@@ -71,7 +71,9 @@ interface CreateArtifactRequest {
   readonly holder?: ArtifactHolder;
 }
 
-type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template';
+// `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list of
+// an imp's checkpoints shows it.
+type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template' | 'move-disk';
 type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
 
 interface Artifact {
@@ -99,7 +101,8 @@ type ArtifactHolder =
   | `imp:${string}` // an imp made it, boots from it, wakes from it, or has a disk cloned from it
   | `artifact:${string}` // a backend dependency, such as a ZFS clone on its parent's snapshot
   | `pin:${string}` // a user's pin, by the pinning principal's subject; migrated pins use `pin:migrated`
-  | `operation:${string}`; // a running durable operation reads or writes it
+  | `operation:${string}` // a running durable operation reads or writes it
+  | `set:${string}`; // a set in flight, such as `set:move/<ticketId>`; its caller drops it
 ```
 
 ```ts
@@ -163,6 +166,10 @@ interface PublishRequest {
   readonly name: string; // the index's tag, such as `move/<ticketId>`
   readonly repository: ArtifactRepository;
   readonly artifactIds: readonly string[]; // parents are added
+  // Held on every artifact of the set, parents included, until the caller drops it with
+  // `ArtifactService`, so a set stays while its receiver fetches it. Publish never drops it when it
+  // succeeds; a publish that fails drops the rows it wrote.
+  readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
 }
 
@@ -209,6 +216,8 @@ interface ArtifactRepository {
 - A child drops its `artifact:` hold on its parent only after its own files are gone.
 - A durable operation drops its `operation:` holders when it ends, by success, undo or failure. At
   startup, impd drops every `operation:` holder whose operation isn't running.
+- A `set:` holder outlives the publish that wrote it, and startup leaves it. Its caller drops it
+  when the set is done with: the receiver has fetched it, or the ticket has expired.
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
@@ -225,6 +234,12 @@ interface ArtifactRepository {
 
 ### Fetch
 
+- A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
+  `checkpoint` or `move-disk`, and `vmstate` and `mem` for a `sleep` or `boot-template`. It refuses
+  a set whose artifact has other parts with `SET_INVALID`.
+- It writes `mem` and `disk` sparse: it seeks over each all-zero 4 KiB block, and hashes every byte.
+  The size it records is the bytes allocated. A publish still sends every byte, because an OCI layer
+  has no holes.
 - A fetch writes each blob to staging and checks its digest as it writes. It refuses a set whose
   artifacts name a parent digest that is neither in the set nor stored here.
 - It commits the artifacts, their tags and their holders in one transaction, after every blob has
