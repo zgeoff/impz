@@ -271,9 +271,9 @@ export function createHostTapGuestNetwork(
       );
     },
 
-    // Loads the open table first and writes the row second: a stop between the two leaves a
-    // claiming row, and the call again opens it. A row write that fails loads the closed table
-    // again; if that fails too, the error carries both, and closeLease can load it once more.
+    // Loads the open table first and writes the row second. A failed row write throws, and like a
+    // stop between the two leaves a claiming row behind the open table: the caller stops the guest,
+    // and a second call or any setup or restore of the lease loads the table its row asks for.
     openLease: (lease) =>
       slotLocks.runExclusive(String(lease.slot), async () => {
         const current = await readSlotLease(deps.db, { leaseId: lease.leaseId });
@@ -291,19 +291,7 @@ export function createHostTapGuestNetwork(
         if (current.state === 'claiming') {
           await driver.open(opened);
 
-          const isHeld = await deps.db
-            .transaction()
-            .execute((trx) => writeLeaseState(trx, lease.leaseId, 'open'))
-            .catch(async (error: unknown) => {
-              await driver.open(current).catch((rollbackError: unknown) => {
-                throw new AggregateError(
-                  [error, rollbackError],
-                  `the lease of slot ${String(lease.slot)} stays open: its row write failed, and so did loading the closed table`,
-                );
-              });
-
-              throw error;
-            });
+          const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'open');
 
           if (!isHeld) {
             throw new Error(`the lease of slot ${String(lease.slot)} is gone`);

@@ -29,8 +29,8 @@ async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) =
   const builtStates: string[] = [];
   const failBuilds = { count: 0 };
 
-  // the ruleset writes that succeed before the next one fails
-  const rulesetBudget = { remaining: Number.POSITIVE_INFINITY };
+  // a process that dies once the next ruleset loads: the write that loaded it never returns
+  const rulesetStop = { isArmed: false, reached: Promise.withResolvers<void>() };
   let leaseCount = 0;
 
   const taps: TapDevices = {
@@ -74,15 +74,17 @@ async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) =
     },
     probeNamespace: (request) => Promise.resolve(present.has(request.netns)),
     writeRuleset: (request) => {
-      if (rulesetBudget.remaining === 0) {
-        return Promise.reject(new Error('the ruleset write failed'));
-      }
-
-      rulesetBudget.remaining -= 1;
-
       const rules = request.isOpen ? 'open' : 'claiming';
 
       events.push(`ruleset ${request.netns} ${rules}`);
+
+      if (rulesetStop.isArmed) {
+        rulesetStop.isArmed = false;
+
+        rulesetStop.reached.resolve();
+
+        return new Promise<void>(() => {});
+      }
 
       return Promise.resolve();
     },
@@ -112,7 +114,13 @@ async function setupTest(wrapDatabase: (db: ImpDatabase) => ImpDatabase = (db) =
     ruleSetups,
     builtStates,
     failBuilds,
-    rulesetBudget,
+
+    // resolves when the process has died, right after the next ruleset loaded
+    stopAfterNextRuleset: () => {
+      rulesetStop.isArmed = true;
+
+      return rulesetStop.reached.promise;
+    },
     network: createNetnsGuestNetwork({
       ...shared,
       devices,
@@ -516,7 +524,7 @@ test('#closeLease writes the row before it loads the closed ruleset, so a stop b
   ]);
 });
 
-test('#openLease loads the closed ruleset again when the write of the row fails, and leaves the row claiming', async () => {
+test('#openLease throws, and leaves the row claiming and the lease unfound, when the write of its row fails', async () => {
   const ctx = await setupTest();
 
   const lease = await ctx.network.setupSlot({
@@ -530,60 +538,76 @@ test('#openLease loads the closed ruleset again when the write of the row fails,
     `CREATE TRIGGER refuse_open BEFORE UPDATE ON slot_leases
      WHEN NEW.state = 'open' BEGIN SELECT RAISE(ABORT, 'the row write failed'); END`,
   );
-
-  ctx.events.length = 0;
-
-  const [opened] = await Promise.allSettled([ctx.network.openLease(lease)]);
-  const [row] = await listSlotLeases(ctx.db);
-
-  expect({
-    opened,
-    row: row?.state,
-    events: ctx.events,
-    found: ctx.network.findLease({ slot: 7 }),
-  }).toMatchObject({
-    opened: {
-      status: 'rejected',
-      reason: { message: expect.stringContaining('row write') },
-    },
-    row: 'claiming',
-    events: ['ruleset imp-dev1-7 open', 'ruleset imp-dev1-7 claiming'],
-    found: null,
-  });
-});
-
-test('#openLease fails with both errors, and leaves the row claiming, when the write of the row fails and so does loading the closed ruleset again', async () => {
-  const ctx = await setupTest();
-
-  const lease = await ctx.network.setupSlot({
-    slot: 7,
-    impId: 'imp-a',
-    link: ctx.slotLink(7),
-    state: 'claiming',
-  });
-
-  ctx.db.sqlite.run(
-    `CREATE TRIGGER refuse_open BEFORE UPDATE ON slot_leases
-     WHEN NEW.state = 'open' BEGIN SELECT RAISE(ABORT, 'the row write failed'); END`,
-  );
-
-  ctx.rulesetBudget.remaining = 1;
 
   const [opened] = await Promise.allSettled([ctx.network.openLease(lease)]);
   const [row] = await listSlotLeases(ctx.db);
 
   expect({ opened, row: row?.state, found: ctx.network.findLease({ slot: 7 }) }).toMatchObject({
-    opened: {
-      status: 'rejected',
-      reason: {
-        errors: [
-          { message: expect.stringContaining('row write') },
-          { message: expect.stringContaining('ruleset write') },
-        ],
-      },
-    },
+    opened: { status: 'rejected', reason: { message: expect.stringContaining('row write') } },
     row: 'claiming',
     found: null,
+  });
+});
+
+test('#setupSlot loads the closed ruleset into a claiming lease that a failed row write of #openLease left behind the open one', async () => {
+  const ctx = await setupTest();
+
+  const claim = { slot: 7, impId: 'imp-a', link: ctx.slotLink(7), state: 'claiming' as const };
+
+  const lease = await ctx.network.setupSlot(claim);
+
+  ctx.db.sqlite.run(
+    `CREATE TRIGGER refuse_open BEFORE UPDATE ON slot_leases
+     WHEN NEW.state = 'open' BEGIN SELECT RAISE(ABORT, 'the row write failed'); END`,
+  );
+
+  await Promise.allSettled([ctx.network.openLease(lease)]);
+
+  ctx.events.length = 0;
+
+  const reused = await ctx.network.setupSlot(claim);
+
+  expect([reused.state, ctx.events]).toStrictEqual(['claiming', ['ruleset imp-dev1-7 claiming']]);
+});
+
+test('#openLease called again after a restart opens a lease that a stop between its open ruleset and its row left claiming', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  const stopped = ctx.stopAfterNextRuleset();
+
+  Promise.allSettled([ctx.network.openLease(lease)]);
+
+  await stopped;
+
+  const [rowAtStop] = await listSlotLeases(ctx.db);
+
+  const restarted = ctx.startNetwork();
+
+  await restarted.ensureSlots();
+
+  ctx.events.length = 0;
+
+  await restarted.openLease(lease);
+
+  const [row] = await listSlotLeases(ctx.db);
+
+  expect({
+    rowAtStop: rowAtStop?.state,
+    row: row?.state,
+    events: ctx.events,
+    found: restarted.findLease({ slot: 7 })?.state,
+  }).toStrictEqual({
+    rowAtStop: 'claiming',
+    row: 'open',
+    events: ['ruleset imp-dev1-7 open'],
+    found: 'open',
   });
 });
 

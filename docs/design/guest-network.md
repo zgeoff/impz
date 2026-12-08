@@ -171,8 +171,9 @@ carries it in the imp's row.
   refuses a `claiming` claim for it, and for a netns claim that carries no namespaces.
 - `openLease` holds the slot's lock. It loads the open ruleset before it writes the `open` row, so a
   stop between the two leaves a `claiming` row that a second call opens. It returns on an `open`
-  lease, and it throws when the lease is gone or `retiring`. A failed row write loads the closed
-  ruleset again.
+  lease, and it throws when the lease is gone or `retiring`. A failed row write throws and leaves
+  the open ruleset behind a `claiming` row, as a stop does: the claim wake fails and its undo stops
+  the VM, and the next setup or restore of the lease loads the closed ruleset.
 - `closeLease` holds the slot's lock and undoes an opening: it writes the `claiming` row first and
   loads the closed ruleset second, so a stop between the two leaves a `claiming` row that the start
   loads the closed table for. A claim wake whose commit fails after it opened the lease calls it in
