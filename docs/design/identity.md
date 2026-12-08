@@ -441,7 +441,7 @@ interface GuestAttribution {
 ### Host trust
 
 ```ts
-await impz.hosts.trust({ name: 'cobalt', key: peerJwk }); // run on each host
+await impz.hosts.trust({ name: 'cobalt', key: peerJwk, url: 'http://100.64.0.7:7070' }); // run on each host
 await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 ```
 
@@ -499,12 +499,18 @@ The host key and the trust list:
 - **A database restore on the same host brings back the trust list as of the copy**, as it brings
   back the tokens. A backup restore onto a new host brings no trust: it reads no trust row, and the
   new host has a key of its own, so each peer trusts it again.
+- **A trusted host has a URL.** `hosts.trust` takes the host's `url`, a bare http or https origin
+  that is a literal tailnet address with no credentials, path, query or fragment. The sender checks
+  it again before each dial and follows no redirect. Trusting a host also lets it open a move on
+  this host, with `POST /move/open`, so trust only a host whose operator you trust to send imps
+  here.
 - **A peer call is signed by one trusted key.** The four peer routes, `offer`, `receive` (the
-  stream's parts and finish), `commit` and `abort`, take only a request that a key of a
-  `trusted_issuers` row signed, with the issuer as the `keyid`. The signature must cover the method,
-  the target URI and the `Imp-Move-Ticket` header, and `Content-Digest`, `X-Imp-Move-Part` and
-  `X-Imp-Move-Finish` when the request carries them. A request that fails here gets an unsigned
-  answer and writes no nonce, so a host that is not trusted cannot fill the nonce table.
+  stream's parts and finish), `commit` and `abort`, and the `open` call of a move over a set, take
+  only a request that a key of a `trusted_issuers` row signed, with the issuer as the `keyid`. The
+  signature must cover the method, the target URI, and `Content-Digest`, the `Imp-Move-Ticket`
+  header, `X-Imp-Move-Part` and `X-Imp-Move-Finish` when the request carries them. A request that
+  fails here gets an unsigned answer and writes no nonce, so a host that is not trusted cannot fill
+  the nonce table.
 - **A sender serves its set over two more signed routes.** `GET /move/set/index` and
   `GET /move/set/blob/<sha256 hex>` answer the host that the sender's ticket names, for the set
   `move/<ticketId>`, under the same signature, ticket and nonce checks as the four routes, and

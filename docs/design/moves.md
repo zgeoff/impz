@@ -67,10 +67,31 @@ before it decides an `accept`: when they make a whole fetch, an `open` ticket co
 The sender keeps its record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`,
 which [the storage doc](../architecture/storage/moves.md#the-senders-tickets) describes.
 
+### Opening a move over a set
+
+With `IMP_MOVE_SETS` on, the sender opens the move, where a stream move starts at the receiver. The
+sender's start stops the imp, marks it `sending`, and calls `POST /move/open` on the receiver, a
+signed call with no ticket that carries the imp's name, its project and the size of its disk. The
+receiver answers a set ticket and the time by which its first read must begin, 30 minutes after the
+call. The sender captures the disk as a `move-disk` artifact, publishes it as the set
+`move/<ticketId>` to its `peer` repository, and records its own ticket last. The ticket is the
+sender's record from then on: no undo of the start touches the imp or the set once it exists.
+
+The receiver holds the ticket's secret, so it can present it when it fetches the set. A set ticket
+reserves no slot, because only a warm move needs one. The receiver learns that the set is ready by
+reading the sender's set index until it finds it.
+
+The sender starts the move only when it can record its ticket at least 10 minutes before the
+receiver's first-read deadline. A start that fails, or is cut short by a restart, before the ticket
+exists undoes every step: the imp stops and is no longer `sending`, and no set or artifact stays
+held. The receiver's ticket for it expires unread.
+
 ## Constraints
 
 - The sender stops the imp and sets it to `sending` before it publishes. An imp in `sending` doesn't
   run.
+- The receiver holds at most 8 open set tickets for one sender and 32 in all, and refuses more with
+  an answer that names no imp and no byte count.
 - The receiver writes the imp's row as `arriving` and doesn't run it until `committed`.
 - The sender writes exactly one `SenderOutcome` per ticket. An `accept` writes `moved` unless the
   ticket already has `aborted`, and an `abort` writes `aborted` unless the ticket already has

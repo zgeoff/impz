@@ -65,6 +65,17 @@ that: when the receiver has read every manifest and config, and the parts of eac
 or not at all, the sender takes the accept. The sender cannot tell a part that the receiver skips
 from one it has not reached yet, so the receiver's accept is what says its fetch ended.
 
+## The receiver's set tickets
+
+A receiver's `move_tickets` row has a `kind`: `stream` for a ticket that `moves.receive` mints, and
+`set` for one that a signed `POST /move/open` mints. A set ticket keeps its secret in `set_secret`,
+because the receiver presents it on its later fetch, and has no imp and no slot. Its `stream_by` is
+30 minutes after the open call, and the `move-ticket-expiry` reconciler removes a set ticket that no
+read began by then. The stream routes refuse a set ticket as unknown, and the stream's claim takes
+only a `stream` ticket. The open call writes the nonce, checks that the signing key is still
+trusted, counts the live set tickets and inserts the row in one transaction. Migration 067 adds
+`kind` and `set_secret`, and the `url` of `trusted_issuers`.
+
 ## The sender's tickets
 
 A ticket that the receiver minted opens the sender's record of a move. `recordSendTicket` takes the
