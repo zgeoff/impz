@@ -277,6 +277,20 @@ export function createApp(deps: AppDeps) {
       return deps.moves.respond(context.request, peer);
     })
 
+    // a peer's signed read of the set that this host sent it, answered by the same handler
+    .get('/move/set/index', { parse: 'none' }, (context) => {
+      context.server?.timeout(context.request, 0);
+      const peer = context.server?.requestIP(context.request)?.address ?? null;
+
+      return deps.moves.respond(context.request, peer);
+    })
+    .get('/move/set/blob/:hex', { parse: 'none' }, (context) => {
+      context.server?.timeout(context.request, 0);
+      const peer = context.server?.requestIP(context.request)?.address ?? null;
+
+      return deps.moves.respond(context.request, peer);
+    })
+
     .use(execSockets.route)
     .use(tunnelSockets.route);
 

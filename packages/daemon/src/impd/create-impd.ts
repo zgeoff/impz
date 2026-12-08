@@ -407,6 +407,7 @@ async function startImpdParts(
       audit: services.audit,
       readIdentity: () => identity,
       trust: access.trust,
+      peerRepositories: governed.peerRepositories,
     },
     {
       readTailnetIp: async () => {

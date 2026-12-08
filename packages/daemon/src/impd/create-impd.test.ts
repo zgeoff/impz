@@ -1172,6 +1172,9 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
     },
     findArtifacts: () => ctx.artifacts,
     repositories: {},
+    connectPeer: () => {
+      throw new Error('this definition only queues the operation');
+    },
   }).definitions;
 
   invariant(publish !== undefined);

@@ -6,6 +6,8 @@ import { buildRequestComponents } from './build-request-components';
 import type { PeerSigner } from './peer-signer';
 
 interface PeerRequestToSign {
+  // POST unless the request says otherwise
+  readonly method?: 'GET' | 'POST';
   readonly url: string;
 
   // the headers to send, without a signature; the ticket is among them
@@ -27,7 +29,11 @@ export function signPeerRequest(
   const present = new Set(Object.keys(headers).map((name) => name.toLowerCase()));
 
   const signed = signMessage({
-    message: { method: 'POST', targetUri: request.url, headers: new Headers(headers) },
+    message: {
+      method: request.method ?? 'POST',
+      targetUri: request.url,
+      headers: new Headers(headers),
+    },
     request: null,
     components: buildRequestComponents(present),
     params: [

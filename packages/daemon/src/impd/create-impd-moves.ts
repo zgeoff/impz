@@ -1,5 +1,8 @@
 import type { Config } from '../config';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
+import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
+import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
+import { createSetReader } from '../imp-ops/moves/create-set-reader';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
 import type { PeerSigner } from '../imp-ops/moves/peer-signer';
@@ -14,6 +17,7 @@ import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import type { ImpdStorage } from './create-impd-storage';
+import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
 
 // a caller's commit hook hears each commit after impd's own hook, never in its place
@@ -39,6 +43,7 @@ export function createImpdMoves(
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'watchRemoved'>;
+    peerRepositories: PeerRepositoryLink;
   }>,
   hooks: Readonly<Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName' | 'onCommitted'>>,
 ): ImpdMoves {
@@ -89,6 +94,10 @@ export function createImpdMoves(
 
   const handler = createMovePeerHandler({
     calls: service.peerCalls,
+    sets: {
+      readSetReader: createSetReader(deps.db),
+      reads: createSetReads({ db: deps.db, storage: deps.storage }),
+    },
     audit: parts.audit,
     signer,
     now,
@@ -96,6 +105,7 @@ export function createImpdMoves(
 
   // a host that is no longer trusted loses the streams it has open
   parts.trust.watchRemoved(service.failIssuerSessions);
+  parts.peerRepositories.attach((target) => createPeerRepository(peerDeps, target));
 
   return { ...service, respond: handler.respond };
 }

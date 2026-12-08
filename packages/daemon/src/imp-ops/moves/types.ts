@@ -10,7 +10,17 @@ export interface PeerCaller {
   readonly keyX: string;
 }
 
-export type PeerStep = 'offer' | 'first-part' | 'part' | 'finish' | 'commit' | 'abort';
+export type PeerStep = 'offer' | 'first-part' | 'part' | 'finish' | 'commit' | 'abort' | 'fetch';
+
+// What a peer's read of a set needs to know of the open send that holds the set
+export interface SetReader {
+  // the set the ticket names: `move/<ticketId>`
+  readonly setName: string;
+
+  // the one host that may read it
+  readonly issuer: string;
+  readonly expiresAtMs: number;
+}
 
 // What a stream request carries: the part's number, its body when its digest matched, and whether
 // the digest failed
