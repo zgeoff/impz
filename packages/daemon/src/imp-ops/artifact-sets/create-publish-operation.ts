@@ -205,8 +205,8 @@ export function createPublishOperation(
     parseParams: (value) => PublishParamsSchema.parse(value),
     steps: {
       // Every artifact that the set names, parents included, gets the operation's holder and the
-      // caller's, before any byte leaves the host, so an index never exists without the caller's
-      // holder. The publish never drops the caller's holder: the caller owns its release.
+      // caller's, before any byte leaves the host, so until the caller drops its holder, an index
+      // never exists without it. The publish never drops the caller's holder: the caller owns its release.
       hold: {
         onRestart: 'rerun',
         run: (ctx) =>

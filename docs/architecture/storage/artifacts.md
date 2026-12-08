@@ -301,9 +301,9 @@ and `release`:
 Every step reruns after a restart. The publish never drops the request's holder, whether it
 succeeds, fails or is cancelled. The caller owns that holder, and drops it with `ArtifactService`
 when the set is done with, so the set stays while a receiver fetches it. Because `hold` writes the
-holder before anything leaves the host, an index never exists without it. A publish that fails can
-leave the holder on artifacts that no index names, until the caller drops it. Two publishes under
-one holder share its rows, and neither drops them.
+holder before anything leaves the host, an index never exists without it until the caller drops it.
+A publish that fails can leave the holder on artifacts that no index names, until the caller drops
+it. Two publishes under one holder share its rows, and neither drops them.
 
 ### Fetching
 

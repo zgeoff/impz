@@ -221,9 +221,10 @@ interface ArtifactRepository {
 - A `set:` holder outlives the publish that wrote it, and startup leaves it. Its caller drops it
   when the set is done with: the receiver has fetched it, the move was aborted, or the ticket has
   expired.
-- An index never exists without its `set:` holder. A publish writes the holder on every artifact of
-  the set before it uploads a blob, and never drops it, by success, undo or failure. A publish that
-  fails may leave the holder with no index, until the caller drops it at the end of the set's life.
+- Until the caller drops it, an index never exists without its `set:` holder. A publish writes the
+  holder on every artifact of the set before it uploads a blob, and never drops it, by success, undo
+  or failure. A publish that fails may leave the holder with no index, until the caller drops it at
+  the end of the set's life.
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
