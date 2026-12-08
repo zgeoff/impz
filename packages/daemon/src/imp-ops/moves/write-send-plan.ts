@@ -1,13 +1,16 @@
 import type { MovePlan, WarmHost } from '@impz/api';
 import type { LockedImp } from '../../imps/imps/imp-lock';
+import type { EgressService } from '../../network/egress/egress-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { updateImpMove } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { removeMoveSend, writeMoveSend } from '../../platform/db/read-move-send';
-import type { MoveMode } from '../../vm/storage/storage-backend';
+import type { SleepMemory } from '../../vm/sleep/types';
+import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
+import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildPublicError } from './build-public-error';
 import { checkWarmMove } from './check-warm-move';
 import { countMoveBytes } from './count-move-bytes';
-import type { MoveSenderDeps } from './move-sender';
 import { requireSleepMemory } from './require-sleep-memory';
 
 export interface PrepareOptions {
@@ -17,9 +20,25 @@ export interface PrepareOptions {
   readonly target: WarmHost | null;
 }
 
+interface SendPlanDeps {
+  readonly config: Pick<ImpOpsConfig, 'subnet'>;
+  readonly db: ImpDatabase;
+  readonly dataDir: string;
+  readonly storage: Pick<
+    StorageBackend,
+    'kind' | 'openMoveSource' | 'resolveImpPaths' | 'openPart'
+  >;
+  readonly sleepMemory: Pick<SleepMemory, 'read'>;
+  readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
+  readonly readWarmHost: () => WarmHost;
+  readonly readTapMac?: (tap: string) => string | null;
+  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
+  readonly now: () => number;
+}
+
 // Marks the imp as sending with its send row, and returns what the move will carry
 export async function writeSendPlan(
-  deps: MoveSenderDeps,
+  deps: SendPlanDeps,
   imp: LockedImp,
   options: PrepareOptions,
   marks: Readonly<{ isWarm: boolean; isHalted: boolean }>,
