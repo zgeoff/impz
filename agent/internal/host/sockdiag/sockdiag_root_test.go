@@ -115,7 +115,7 @@ func readFails(t *testing.T, c net.Conn) {
 	_, err := c.Read(make([]byte, 1))
 	var ne net.Error
 	assert.Assert(t, err != nil)
-	assert.Assert(t, !(errors.As(err, &ne) && ne.Timeout()), "the read timed out: %v", err)
+	assert.Assert(t, !errors.As(err, &ne) || !ne.Timeout(), "the read timed out: %v", err)
 }
 
 func TestDestroyInEndsAnEstablishedConnectionAtOnceOnBothEnds(t *testing.T) {
