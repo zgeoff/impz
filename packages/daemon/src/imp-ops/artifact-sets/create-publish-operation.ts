@@ -23,6 +23,7 @@ import {
   ANNOTATION_ARTIFACT_KIND,
   ANNOTATION_ARTIFACT_TAGS,
   ARTIFACT_PUBLISH_KIND,
+  INDEX_PROBE_TIMEOUT_MS,
 } from './constants';
 import { pickHolderConflict } from './pick-holder-conflict';
 import { pickIndexProbe } from './pick-index-probe';
@@ -266,7 +267,10 @@ export function createPublishOperation(
 
     const repository = deps.resolveRepository(params.repositoryKind);
 
-    const stored = await repository.readIndex(params.name, new AbortController().signal);
+    const stored = await repository.readIndex(
+      params.name,
+      AbortSignal.timeout(INDEX_PROBE_TIMEOUT_MS),
+    );
 
     return stored !== undefined && toSha256Digest(buildIndexText(stored)) === probe.digest;
   };

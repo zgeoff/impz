@@ -6,17 +6,17 @@ import { pickHolderConflict } from './pick-holder-conflict';
 
 test.each([
   { name: 'a running publish that holds the holder', other: {}, expected: 'op-2' },
-  { name: 'a publish under another holder', other: { holder: 'set:move/t2' }, expected: null },
-  { name: 'a publish that succeeded', other: { state: 'succeeded' as const }, expected: null },
-  { name: 'a publish that failed', other: { state: 'failed' as const }, expected: null },
+  { name: 'a publish under another holder', other: { holder: 'set:move/t2' }, expected: 'none' },
+  { name: 'a publish that succeeded', other: { state: 'succeeded' as const }, expected: 'none' },
+  { name: 'a publish that failed', other: { state: 'failed' as const }, expected: 'none' },
   {
     name: 'a publish whose hold has not ended',
     other: { holdState: 'running' as const },
-    expected: null,
+    expected: 'none',
   },
-  { name: 'a publish whose hold was undone', other: { holdUndoneAt: 5 }, expected: null },
-  { name: 'a fetch under the holder', other: { kind: ARTIFACT_FETCH_KIND }, expected: null },
-  { name: 'the publish itself', other: { id: 'op-1' }, expected: null },
+  { name: 'a publish whose hold was undone', other: { holdUndoneAt: 5 }, expected: 'none' },
+  { name: 'a fetch under the holder', other: { kind: ARTIFACT_FETCH_KIND }, expected: 'none' },
+  { name: 'the publish itself', other: { id: 'op-1' }, expected: 'none' },
 ])('it answers $expected for $name', (row) => {
   const other = buildMockOperation({
     id: row.other.id ?? 'op-2',
@@ -35,5 +35,5 @@ test.each([
 
   const conflict = pickHolderConflict([other], { operationId: 'op-1', holder: 'set:move/t1' });
 
-  expect(conflict?.id ?? null).toBe(row.expected);
+  expect(conflict?.id ?? 'none').toBe(row.expected);
 });
