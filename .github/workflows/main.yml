@@ -1362,8 +1362,8 @@ jobs:
   # release-assets output, uploads each file the release lacks, then SHA256SUMS, and attests the
   # files. It replaces nothing, so a rerun finishes what an earlier attempt left. The release job
   # tags the release PR's merge commit, a later commit than the one its run tested, so the run of
-  # that merge commit attaches its own build; a run whose commit no tag names warns and attaches
-  # nothing, and its `tag` output is empty.
+  # that merge commit attaches its own build. A run whose commit no tag names fails when the newest
+  # release has no SHA256SUMS; ship the next release to clear it.
   attach:
     needs: [release, release-assets]
     if: >-
@@ -1374,7 +1374,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: zgeoff/tools/.github/workflows/release-assets.yml@224a6e0fc70d68bc0c9e1a95704fb4eb5ef101c8 # main
+    uses: zgeoff/tools/.github/workflows/release-assets.yml@ff97f3d4ea6d8a473085949a8851aef27ee0e9a8 # main
     with:
       artifact: release-assets-${{ github.sha }}
       sums-sha256: ${{ needs.release-assets.outputs.sums-sha256 }}

@@ -28,7 +28,8 @@ ships nothing.
   `vX.Y.Z` tag points at the run's commit, checks `SHA256SUMS` against the SHA-256 that
   `release-assets` output, uploads each file the release lacks, then `SHA256SUMS`, and attests the
   files. It replaces no file, so a rerun finishes what an earlier attempt left, and it runs no
-  install.
+  install. A release gets all its files or the main run goes red, and the fix is to ship the next
+  release.
   [Release assets](https://github.com/zgeoff/tools/blob/main/docs/architecture/release-assets.md)
   describes the job.
 - `images` gives `imp-host` and `imp-base` the version tag, by the digest this run pushed, and moves
