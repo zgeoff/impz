@@ -1,0 +1,273 @@
+import { expect, test } from 'bun:test';
+import { readImpById } from '../../platform/db/list-imps';
+import { readSendTicket } from '../../platform/db/read-send-ticket';
+import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
+import { runSql } from '../../test-utils/platform/run-sql';
+import { buildTicketHeader } from './build-ticket-header';
+
+async function setupTest() {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const requireChecked = () =>
+    peer.tickets.calls.requireTicket(
+      new Request('http://sender.test/move/send/ask', { headers: buildTicketHeader(peer.ticket) }),
+    );
+
+  return {
+    peer,
+    requireChecked,
+    readTicket: () => readSendTicket(peer.source.db, 't1'),
+    readImp: () => readImpById(peer.source.db, peer.impId),
+    readSets: () => runSql(peer.source.db, 'SELECT name FROM set_indexes'),
+    readOutcomes: () => runSql(peer.source.db, 'SELECT outcome FROM move_send_outcomes'),
+
+    // makes the write that the name gives fail, as a kill at that write would
+    kill: (at: 'committed' | 'imp-removal' | 'done-mark') =>
+      runSql(
+        peer.source.db,
+        {
+          committed: `CREATE TRIGGER kill_at_committed BEFORE UPDATE OF phase ON move_send_tickets
+            WHEN NEW.phase = 'committed' BEGIN SELECT RAISE(ABORT, 'killed'); END`,
+          'imp-removal': `CREATE TRIGGER kill_at_imp_removal BEFORE DELETE ON imps
+            BEGIN SELECT RAISE(ABORT, 'killed'); END`,
+          'done-mark': `CREATE TRIGGER kill_at_done_mark BEFORE UPDATE OF done_at ON move_send_tickets
+            BEGIN SELECT RAISE(ABORT, 'killed'); END`,
+        }[at],
+      ),
+    revive: (name: string) => runSql(peer.source.db, `DROP TRIGGER ${name}`),
+  };
+}
+
+test('it writes one outcome when two accepts arrive at once', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  const answers = await Promise.all([
+    ctx.peer.tickets.calls.accept(checked),
+    ctx.peer.tickets.calls.accept(checked),
+  ]);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect({ answers, outcomes }).toStrictEqual({
+    answers: [
+      { outcome: 'moved', phase: 'committed' },
+      { outcome: 'moved', phase: 'committed' },
+    ],
+    outcomes: [{ outcome: 'moved' }],
+  });
+});
+
+test('it answers an accept after an abort with aborted and leaves the imp free', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.abort(checked);
+
+  const answer = await ctx.peer.tickets.calls.accept(checked);
+  const imp = await ctx.readImp();
+
+  expect({ answer, moveState: imp?.moveState }).toStrictEqual({
+    answer: { outcome: 'aborted', phase: 'fetched' },
+    moveState: null,
+  });
+});
+
+test('it answers an abort after an accept with moved and keeps the set and the moved imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+
+  const answer = await ctx.peer.tickets.calls.abort(checked);
+  const imp = await ctx.readImp();
+  const sets = await ctx.readSets();
+
+  expect({ answer, moveState: imp?.moveState, sets }).toStrictEqual({
+    answer: { outcome: 'moved', phase: 'committed' },
+    moveState: 'moved',
+    sets: [{ name: 'move/t1' }],
+  });
+});
+
+test('it refuses an accept before the receiver has fetched the set', async () => {
+  const ctx = await setupTest();
+  const checked = await ctx.requireChecked();
+
+  const accepting = ctx.peer.tickets.calls.accept(checked);
+
+  expect(accepting).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([accepting]);
+});
+
+test('it leaves the ticket accepted when a kill lands between the two writes of an accept', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.kill('committed');
+
+  const accepting = ctx.peer.tickets.calls.accept(checked);
+
+  expect(accepting).rejects.toThrow();
+
+  await Promise.allSettled([accepting]);
+
+  const ticket = await ctx.readTicket();
+
+  expect({ phase: ticket?.phase, outcome: ticket?.outcome }).toStrictEqual({
+    phase: 'accepted',
+    outcome: 'moved',
+  });
+});
+
+test('it answers moved to an ask after that kill, and moves the ticket to committed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.kill('committed');
+
+  const accepting = ctx.peer.tickets.calls.accept(checked);
+
+  expect(accepting).rejects.toThrow();
+
+  await Promise.allSettled([accepting]);
+  await ctx.revive('kill_at_committed');
+
+  const answer = await ctx.peer.tickets.calls.ask(checked);
+  const ticket = await ctx.readTicket();
+
+  expect({ answer, phase: ticket?.phase }).toStrictEqual({
+    answer: { outcome: 'moved', phase: 'committed' },
+    phase: 'committed',
+  });
+});
+
+test('it finishes a done that a kill cut after its mark, and still answers ask with moved', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+  await ctx.kill('imp-removal');
+
+  const finishing = ctx.peer.tickets.calls.done(checked);
+
+  expect(finishing).rejects.toThrow();
+
+  await Promise.allSettled([finishing]);
+  await ctx.revive('kill_at_imp_removal');
+  await ctx.peer.tickets.recover();
+
+  const asked = await ctx.peer.tickets.calls.ask(checked);
+  const ticket = await ctx.readTicket();
+  const imp = await ctx.readImp();
+  const sets = await ctx.readSets();
+
+  expect({
+    asked,
+    isMarked: ticket?.done_requested_at !== null,
+    isDone: ticket?.done_at !== null,
+    imp,
+    sets,
+  }).toStrictEqual({
+    asked: { outcome: 'moved', phase: 'committed' },
+    isMarked: true,
+    isDone: true,
+    imp: undefined,
+    sets: [],
+  });
+});
+
+test('it finishes a done that a kill cut after the removal, before it was marked done', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+  await ctx.kill('done-mark');
+
+  const finishing = ctx.peer.tickets.calls.done(checked);
+
+  expect(finishing).rejects.toThrow();
+
+  await Promise.allSettled([finishing]);
+
+  const cut = await ctx.readTicket();
+
+  await ctx.revive('kill_at_done_mark');
+  await ctx.peer.tickets.recover();
+
+  const ticket = await ctx.readTicket();
+  const asked = await ctx.peer.tickets.calls.ask(checked);
+
+  expect({ wasDone: cut?.done_at !== null, isDone: ticket?.done_at !== null, asked }).toStrictEqual(
+    { wasDone: false, isDone: true, asked: { outcome: 'moved', phase: 'committed' } },
+  );
+});
+
+test('it records aborted for a ticket past 24 h, frees its imp and releases its set', async () => {
+  const ctx = await setupTest();
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  const expired = await ctx.peer.tickets.expire();
+  const ticket = await ctx.readTicket();
+  const imp = await ctx.readImp();
+  const sets = await ctx.readSets();
+
+  expect({ expired, outcome: ticket?.outcome, moveState: imp?.moveState, sets }).toStrictEqual({
+    expired: 1,
+    outcome: 'aborted',
+    moveState: null,
+    sets: [],
+  });
+});
+
+test('it leaves a ticket with an outcome alone when it expires', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await ctx.peer.tickets.calls.accept(checked);
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  const expired = await ctx.peer.tickets.expire();
+  const ticket = await ctx.readTicket();
+
+  expect({ expired, outcome: ticket?.outcome }).toStrictEqual({ expired: 0, outcome: 'moved' });
+});
+
+test('it leaves a ticket before its expiry alone', async () => {
+  const ctx = await setupTest();
+
+  ctx.peer.source.clock.advance(24 * 60 * 60 * 1000 - 1);
+
+  const expired = await ctx.peer.tickets.expire();
+
+  expect(expired).toBe(0);
+});

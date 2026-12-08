@@ -60,7 +60,11 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 | `committed` | a runnable imp                            | `ask`, `done`            |
 
 On the sender, `decide()` passes only the calls in the table's row for the sender's phase of the
-ticket. For a ticket whose outcome is `aborted`, it passes only `ask`.
+ticket. For a ticket whose outcome is `aborted`, it passes only `ask`. The receiver makes the
+sender's calls as `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask` and
+`/move/send/done`, and each answers `{ outcome, phase }`. The sender keeps its record in
+`move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
+[the storage doc](../architecture/storage/moves.md#the-senders-tickets) describes.
 
 ## Constraints
 
@@ -92,7 +96,7 @@ ticket. For a ticket whose outcome is `aborted`, it passes only `ask`.
 
 ## Builder decides
 
-- The route paths and the retry backoff for `ask`.
+- The retry backoff for `ask`.
 - How `imp-ops/moves` is rewritten over `ArtifactSets`. The ticket table, `require-move-ticket` and
   the warm-host checks stay.
 

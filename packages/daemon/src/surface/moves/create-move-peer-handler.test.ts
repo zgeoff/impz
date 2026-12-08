@@ -9,7 +9,9 @@ import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import type { AuditedCall } from '../../platform/audit/api-audit';
+import { readImpById } from '../../platform/db/list-imps';
 import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
+import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
@@ -1154,4 +1156,249 @@ test('it answers a PUT to a set route with the not found of a route that does no
   const answer = await peer.respond(new Request(request.url, { method: 'PUT' }));
 
   expect(answer.status).toBe(404);
+});
+
+test('it moves a ticket to fetched once the receiver has read every blob of the set', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  const ticket = await readSendTicket(peer.source.db, 't1');
+
+  expect(ticket?.phase).toBe('fetched');
+});
+
+test('it keeps a ticket open when a blob read is cancelled before its end', async () => {
+  const peer = await createSetPeer();
+  const published = await peer.publishSleep();
+
+  const request = peer.buildRequest(`/move/set/blob/${published.memHex}`, { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  await answer.body?.cancel();
+
+  const ticket = await readSendTicket(peer.source.db, 't1');
+
+  expect(ticket?.phase).toBe('open');
+});
+
+test('it answers an accept with moved and the committed phase, and marks the imp moved', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  const accepted = await peer.post('accept');
+  const imp = await readImpById(peer.source.db, peer.impId);
+
+  expect(accepted).toStrictEqual({ status: 200, body: { outcome: 'moved', phase: 'committed' } });
+  expect(imp?.moveState).toBe('moved');
+});
+
+test('it removes the imp and the set of the sender on done, and answers a second done the same', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.readSet();
+  await peer.post('accept');
+
+  const done = await peer.post('done');
+  const again = await peer.post('done');
+  const imp = await readImpById(peer.source.db, peer.impId);
+  const sets = await runSql(peer.source.db, 'SELECT name FROM set_indexes');
+
+  expect({ done, again, imp, sets }).toStrictEqual({
+    done: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
+    again: { status: 200, body: { outcome: 'moved', phase: 'committed' } },
+    imp: undefined,
+    sets: [],
+  });
+});
+
+test('it answers an abort at open with aborted, releases the set and frees the imp', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const aborted = await peer.post('abort');
+  const imp = await readImpById(peer.source.db, peer.impId);
+  const sets = await runSql(peer.source.db, 'SELECT name FROM set_indexes');
+
+  expect({ aborted, moveState: imp?.moveState, sets }).toStrictEqual({
+    aborted: { status: 200, body: { outcome: 'aborted', phase: 'open' } },
+    moveState: null,
+    sets: [],
+  });
+});
+
+test.each([
+  {
+    name: 'an accept at open',
+    prepare: () => Promise.resolve(),
+    call: 'accept',
+  },
+  {
+    name: 'an ask at open',
+    prepare: () => Promise.resolve(),
+    call: 'ask',
+  },
+  {
+    name: 'a done at open',
+    prepare: () => Promise.resolve(),
+    call: 'done',
+  },
+  {
+    name: 'a done at fetched',
+    prepare: (peer: Awaited<ReturnType<typeof createSetPeer>>) => peer.readSet(),
+    call: 'done',
+  },
+  {
+    name: 'an abort at committed',
+    prepare: async (peer: Awaited<ReturnType<typeof createSetPeer>>) => {
+      await peer.readSet();
+      await peer.post('accept');
+    },
+    call: 'abort',
+  },
+  {
+    name: 'an accept at committed',
+    prepare: async (peer: Awaited<ReturnType<typeof createSetPeer>>) => {
+      await peer.readSet();
+      await peer.post('accept');
+    },
+    call: 'accept',
+  },
+  {
+    name: 'an accept after an abort',
+    prepare: async (peer: Awaited<ReturnType<typeof createSetPeer>>) => {
+      await peer.post('abort');
+    },
+    call: 'accept',
+  },
+  {
+    name: 'an abort after an abort',
+    prepare: async (peer: Awaited<ReturnType<typeof createSetPeer>>) => {
+      await peer.post('abort');
+    },
+    call: 'abort',
+  },
+])('it refuses $name with a signed FORBIDDEN', async (row) => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await row.prepare(peer);
+
+  const answer = await peer.post(row.call);
+
+  expect(answer).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });
+});
+
+test('it refuses a read of the set once the ticket is fetched', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  const request = peer.buildRequest('/move/set/index', { ticket: peer.ticket });
+
+  const answer = await peer.respond(request);
+
+  expect(answer.status).toBe(403);
+});
+
+test('it answers an ask after an abort with aborted', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.post('abort');
+
+  const asked = await peer.post('ask');
+
+  expect(asked).toStrictEqual({ status: 200, body: { outcome: 'aborted', phase: 'open' } });
+});
+
+test('it refuses a call from a host that the ticket was not made for', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const answer = await peer.post('abort', { by: peer.stranger });
+
+  expect(answer).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });
+});
+
+test('it refuses a call whose ticket secret is wrong', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const answer = await peer.post('abort', { ticket: 't1.wrong' });
+
+  expect(answer).toMatchObject({ status: 401, body: { code: 'UNAUTHORIZED' } });
+});
+
+test('it refuses a replayed call with a conflict', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const request = peer.buildRequest('/move/send/abort', { method: 'POST', ticket: peer.ticket });
+
+  await peer.respond(request);
+
+  const replayed = await peer.respond(request);
+
+  expect(replayed.status).toBe(409);
+});
+
+test.each([
+  { call: 'accept', status: 410 },
+  { call: 'abort', status: 410 },
+])('it refuses an $call after the ticket expired with GONE', async (row) => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.readSet();
+
+  peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  const answer = await peer.post(row.call, { atMs: peer.source.clock.now() });
+
+  expect(answer.status).toBe(row.status);
+});
+
+test('it still answers an ask and a done after the ticket expired', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+  await peer.readSet();
+  await peer.post('accept');
+
+  peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  const atMs = peer.source.clock.now();
+
+  const asked = await peer.post('ask', { atMs });
+  const done = await peer.post('done', { atMs });
+
+  expect({ asked: asked.status, done: done.status }).toStrictEqual({ asked: 200, done: 200 });
+});
+
+test('it refuses a read of the set after the ticket expired with GONE', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  peer.source.clock.advance(24 * 60 * 60 * 1000 + 1);
+
+  const request = peer.buildRequest('/move/set/index', {
+    ticket: peer.ticket,
+    atMs: peer.source.clock.now(),
+  });
+
+  const answer = await peer.respond(request);
+
+  expect(answer.status).toBe(410);
 });

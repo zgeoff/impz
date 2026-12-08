@@ -499,13 +499,14 @@ async function startImpdParts(
 
   plan.tickers = tickers;
 
-  const reconcilers = await runStep('reconcilers', async () => {
+  await runStep('reconcilers', async () => {
     const runner = registerReconcilers({
       db,
       now,
       operations,
       retention,
       artifactSealer: governed.artifactSealer,
+      sendExpirer: moves.sendExpirer,
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });
@@ -513,11 +514,8 @@ async function startImpdParts(
     await runner.start();
 
     reconcilerHolder.runner = runner;
-
-    return runner;
+    plan.reconcilers = runner;
   });
-
-  plan.reconcilers = reconcilers;
 
   const ready = runStep('default-image', async () => {
     await setupDefaultImage(config, stored.images);

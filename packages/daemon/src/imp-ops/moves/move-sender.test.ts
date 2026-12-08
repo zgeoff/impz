@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
-import { readImpByName } from '../../platform/db/list-imps';
+import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
+import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
 import {
   TARGET_URL,
   createUbuntuImage,
@@ -9,10 +10,53 @@ import {
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { createStubPeerHost } from '../../test-utils/imp-ops/create-stub-peer-host';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { buildTicketHeader } from './build-ticket-header';
 import { signPeerAnswer } from './sign-peer-answer';
 
 function setupTest(config: Readonly<MoveHostsOptions> = {}) {
-  return setupMoveHosts(config);
+  const hosts = setupMoveHosts(config);
+
+  return hosts.then((ctx) => ({
+    ...ctx,
+
+    // a stopped imp `dev` on the source that a send marked, with a ticket of the target recorded
+    openTicket: async () => {
+      await createUbuntuImage(ctx.source);
+
+      const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+      await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+      await updateImpMove(ctx.source.db, created.id, 'sending');
+
+      await ctx.source.impd.governed.artifactSets.publishSet({
+        name: 'move/t1',
+        repository: 'peer',
+        artifactIds: [],
+        holder: 'set:move/t1',
+        annotations: {},
+      });
+
+      await ctx.source.moves.recordSendTicket({
+        impId: created.id,
+        peerIssuer: ctx.targetIssuer,
+        ticket: 't1.secret',
+      });
+    },
+
+    // a call that the target signs, answered by the source's peer routes
+    callAsTarget: async (call: string) => {
+      const request = buildSignedPeerRequest(
+        ctx.target,
+        `http://100.100.0.1:7070/move/send/${call}`,
+        { headers: buildTicketHeader('t1.secret') },
+      );
+
+      const answer = await ctx.source.moves.respond(request, '100.100.0.2');
+
+      return { status: answer.status, body: await answer.json() };
+    },
+  }));
 }
 
 test('it refuses a send to a target that the source does not trust', async () => {
@@ -354,4 +398,81 @@ test('it commits nothing and keeps the copy when the saved receipt of a send is 
 
   expect(kept?.moveState).toBe('moved');
   expect(ctx.commits).toStrictEqual([]);
+});
+
+test('it refuses a send of an imp that has a send ticket', async () => {
+  const ctx = await setupTest();
+
+  await ctx.openTicket();
+
+  expect(
+    ctx.sourceApp.client.moves.send({
+      name: 'dev',
+      to: TARGET_URL,
+      ticket: 'ticket-id.secret',
+      peer: ctx.targetIssuer,
+    }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+});
+
+test('it refuses a resume of an imp that has a send ticket', async () => {
+  const ctx = await setupTest();
+
+  await ctx.openTicket();
+
+  expect(ctx.sourceApp.client.moves.resume({ name: 'dev' })).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
+});
+
+test('it refuses a prepare of an imp that has a send ticket', async () => {
+  const ctx = await setupTest();
+
+  await ctx.openTicket();
+
+  expect(ctx.sourceApp.client.moves.prepare({ name: 'dev' })).rejects.toMatchObject({
+    code: 'CONFLICT',
+  });
+});
+
+test('it leaves a ticketed sending imp marked after a restart', async () => {
+  const ctx = await setupTest();
+
+  await ctx.openTicket();
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  const imp = await readImpByName(ctx.source.db, 'dev');
+
+  expect(imp?.moveState).toBe('sending');
+});
+
+test('it writes aborted for a ticketed imp on abort, which frees the imp, and then answers ask with aborted', async () => {
+  const ctx = await setupTest();
+
+  await ctx.openTicket();
+  await ctx.sourceApp.client.moves.abort({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.source.db, 'dev');
+  const asked = await ctx.callAsTarget('ask');
+
+  expect({ moveState: imp?.moveState, asked }).toStrictEqual({
+    moveState: null,
+    asked: { status: 200, body: { outcome: 'aborted', phase: 'open' } },
+  });
+});
+
+test('it refuses an accept after the sender aborted, and keeps the imp on the sender only', async () => {
+  const ctx = await setupTest();
+
+  await ctx.openTicket();
+  await ctx.sourceApp.client.moves.abort({ name: 'dev' });
+
+  const accepted = await ctx.callAsTarget('accept');
+  const imp = await readImpByName(ctx.source.db, 'dev');
+
+  expect({ status: accepted.status, moveState: imp?.moveState }).toStrictEqual({
+    status: 403,
+    moveState: null,
+  });
 });

@@ -53,9 +53,43 @@ stopped. A warm move of an imp on a private network is refused, since its peers 
 
 A receiver that fetches a set from the sender reads it through two signed GET routes beside the four
 peer routes: `/move/set/index` and `/move/set/blob/<sha256 hex>`. The sender answers only the host
-that its open send names, for the set `move/<ticketId>`, in the order that
+that the sender's ticket names, for the set `move/<ticketId>`, in the order that
 [Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. Nothing publishes to
 `peer` yet, so no move reads a set.
+
+A blob counts as read only when its stream ends. The sender writes a row in `move_send_reads` as the
+last chunk leaves, and fails the stream when the write fails, so a receiver never takes a read for
+complete that the sender did not record. A receiver that holds an artifact of the set already never
+reads that artifact's parts, so its ticket stays `open` until it expires.
+
+## The sender's tickets
+
+A ticket that the receiver minted opens the sender's record of a move. `recordSendTicket` takes the
+ticket for an imp that is `sending` already, whose set `move/<ticketId>` is published to `peer`, and
+stores the ticket's hash with the receiver's issuer in `move_send_tickets`. The row has no foreign
+key to the imp, because the sender removes the imp and still answers from the row.
+
+The ticket's phase moves only on what the sender does:
+
+- **open to fetched:** the last blob of the set's closure that the receiver reads to its end, in the
+  same transaction as that read's row.
+- **fetched to accepted:** an `accept`, in the transaction that writes the outcome `moved` and marks
+  the imp `moved`.
+- **accepted to committed:** a second write, as the `accept` builds its answer. A restart between
+  the two writes leaves `accepted`, and the next `ask` answers `moved` and writes the second.
+
+`move_send_outcomes` holds one outcome per ticket, written with an insert that does nothing on
+conflict and then read back in the same transaction. The first writer wins, and each call answers
+with the outcome on record. An `abort` that writes `aborted` also takes the imp's `sending` mark off
+and releases the set in that transaction. A `done` on a `moved` ticket sets `done_requested_at`,
+removes the imp, then the set, and sets `done_at`; startup finishes a `done` that a restart cut
+short.
+
+While an imp has a ticket that is neither `aborted` nor done, only that ticket's calls change its
+move state. Startup recovery leaves the imp alone, and `prepare`, `send` and `resume` refuse it. An
+`abort` through the API writes `aborted` with the same write as the receiver's, and refuses when the
+outcome on record is `moved`. A reconciler records `aborted` for each ticket 24 hours past its issue
+that has no outcome, at startup and each minute.
 
 ## The stream
 

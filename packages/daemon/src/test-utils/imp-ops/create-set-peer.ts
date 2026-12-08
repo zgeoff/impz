@@ -177,6 +177,35 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
   const ticket = 't1.secret';
 
+  // a request of a route, signed by a host as the receiver would
+  const buildRequest = (path: string, init: Readonly<RequestOptions> = {}): Request => {
+    const url = `${SET_PEER_URL}${path}`;
+    const by = init.by ?? receiverHost;
+
+    const headers = signPeerRequest(
+      { issuer: by.issuer, sign: by.signer.sign, now: () => init.atMs ?? now() },
+      {
+        method: init.method ?? 'GET',
+        url,
+        headers: init.ticket === undefined ? {} : buildTicketHeader(init.ticket),
+      },
+    );
+
+    return new Request(url, { method: init.method ?? 'GET', headers });
+  };
+
+  // reads an answer as the receiver does, which also proves that the sender signed it
+  const readAnswer = (request: Request, answer: Response) =>
+    readPeerResponse(
+      { readIssuer: receiverHost.signer.readIssuer },
+      {
+        path: new URL(request.url).pathname,
+        issuer: senderHost.issuer,
+        request: { method: request.method, targetUri: request.url, headers: request.headers },
+        response: answer,
+      },
+    );
+
   return {
     source,
     target,
@@ -225,17 +254,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     countNonces: () => runSql(source.db, 'SELECT count(*) AS count FROM peer_nonces'),
 
-    // reads an answer as the receiver does, which also proves that the sender signed it
-    readAnswer: (request: Request, answer: Response) =>
-      readPeerResponse(
-        { readIssuer: receiverHost.signer.readIssuer },
-        {
-          path: new URL(request.url).pathname,
-          issuer: senderHost.issuer,
-          request: { method: request.method, targetUri: request.url, headers: request.headers },
-          response: answer,
-        },
-      ),
+    readAnswer,
 
     senderHost,
     receiverHost,
@@ -252,21 +271,27 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     // the sender's open send that holds the ticket, for the receiver's issuer
     openSend,
 
-    // a GET of a route, signed by a host as the receiver would
-    buildRequest: (path: string, init: Readonly<RequestOptions> = {}): Request => {
-      const url = `${SET_PEER_URL}${path}`;
-      const by = init.by ?? receiverHost;
+    buildRequest,
 
-      const headers = signPeerRequest(
-        { issuer: by.issuer, sign: by.signer.sign, now: () => init.atMs ?? now() },
-        {
-          method: init.method ?? 'GET',
-          url,
-          headers: init.ticket === undefined ? {} : buildTicketHeader(init.ticket),
-        },
-      );
+    // the receiver reads the whole set from the sender, as a fetch of a move does
+    readSet: () =>
+      target.sets.fetchSet({
+        name: 'move/t1',
+        repository: { kind: 'peer', ...readTarget(ticket) },
+        holder: 'set:move/t1',
+        tags: 'drop',
+      }),
 
-      return new Request(url, { method: init.method ?? 'GET', headers });
+    // a signed POST of one of the receiver's calls on the ticket, with the status of the answer and
+    // its body once the signature has been checked
+    post: async (call: string, init: Readonly<RequestOptions> = {}) => {
+      const request = buildRequest(`/move/send/${call}`, { method: 'POST', ticket, ...init });
+
+      const answer = await respond(request);
+      const read = await readAnswer(request, answer);
+      const body: unknown = await read.json();
+
+      return { status: read.status, body };
     },
   };
 }
