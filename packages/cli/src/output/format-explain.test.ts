@@ -324,6 +324,11 @@ test.each([
     line: 'last boot   restored from a boot template',
   },
   {
+    title: 'a template restore after a wake that could not load its memory',
+    lastBoot: { cause: 'cold', reason: 'wake failed: load failed', restoredFrom: 'template' },
+    line: 'last boot   restored from a boot template: wake failed: load failed',
+  },
+  {
     title: 'a cold boot with a fallback reason',
     lastBoot: { cause: 'cold', reason: 'memory unusable' },
     line: 'last boot   cold boot: memory unusable',

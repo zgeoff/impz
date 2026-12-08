@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
@@ -41,7 +42,30 @@ async function setupTest() {
 
   const readImp = (name: string) => box.client.imps.get({ name });
 
-  return { box, env, useToken, readImp };
+  const startMemoryForkHost = async () => {
+    const forkBox = await startImpdHost(stack, {
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+      cgroups: buildStubCpuCgroups().cgroups,
+    });
+
+    forkBox.fake.agent.version = '0.22.0';
+
+    await forkBox.createTestImage('ubuntu');
+
+    return forkBox;
+  };
+
+  const startTemplateHost = async () => {
+    const templateBox = await startImpdHost(stack, {
+      env: { IMP_BOOT_TEMPLATES: 'true', IMP_GUEST_NETNS: 'true' },
+    });
+
+    await templateBox.createTestImage('ubuntu');
+
+    return templateBox;
+  };
+
+  return { box, env, useToken, readImp, startMemoryForkHost, startTemplateHost };
 }
 
 test('it shows a new imp’s first boot as cold, not restored', async () => {
@@ -287,5 +311,99 @@ test('it explains the imp in the project, not the imp of that name with no proje
     project: 'shop',
     lastBoot: { cause: 'cold' },
     checkpoints: [{ id: kept.id, label: 'in-shop' }],
+  });
+});
+
+test('it says a woken memory fork restored from a memory fork', async () => {
+  const ctx = await setupTest();
+  const forkBox = await ctx.startMemoryForkHost();
+
+  await forkBox.client.imps.create({ name: 'dev' });
+  await forkBox.client.imps.fork({ source: 'dev', name: 'dev-b', memory: true });
+  await forkBox.client.imps.wake({ name: 'dev-b' });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'dev-b'],
+    env: { ...ctx.env, IMP_URL: forkBox.url, IMP_TOKEN: forkBox.rootToken },
+  });
+
+  expect(shown).toStrictEqual({
+    stdout: expect.stringContaining(
+      'last boot   restored from a memory fork, with a new identity\n',
+    ),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it prints --json with restoredFrom fork for a woken memory fork', async () => {
+  const ctx = await setupTest();
+  const forkBox = await ctx.startMemoryForkHost();
+
+  await forkBox.client.imps.create({ name: 'dev' });
+  await forkBox.client.imps.fork({ source: 'dev', name: 'dev-b', memory: true });
+  await forkBox.client.imps.wake({ name: 'dev-b' });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'dev-b', '--json'],
+    env: { ...ctx.env, IMP_URL: forkBox.url, IMP_TOKEN: forkBox.rootToken },
+  });
+
+  const stdout: unknown = JSON.parse(shown.stdout);
+
+  expect({ ...shown, stdout }).toStrictEqual({
+    stdout: expect.objectContaining({
+      name: 'dev-b',
+      lastBoot: { cause: 'restored', restoredFrom: 'fork' },
+    }),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it says an imp booted from a template restored from a boot template', async () => {
+  const ctx = await setupTest();
+  const templateBox = await ctx.startTemplateHost();
+
+  await templateBox.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+  await templateBox.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await templateBox.stopBootTemplates();
+  await templateBox.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'second'],
+    env: { ...ctx.env, IMP_URL: templateBox.url, IMP_TOKEN: templateBox.rootToken },
+  });
+
+  expect(shown).toStrictEqual({
+    stdout: expect.stringContaining('last boot   restored from a boot template\n'),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it prints --json with restoredFrom template for an imp booted from a template', async () => {
+  const ctx = await setupTest();
+  const templateBox = await ctx.startTemplateHost();
+
+  await templateBox.client.imps.create({ name: 'once', vcpus: 1, memoryMib: 256 });
+  await templateBox.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await templateBox.stopBootTemplates();
+  await templateBox.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'second', '--json'],
+    env: { ...ctx.env, IMP_URL: templateBox.url, IMP_TOKEN: templateBox.rootToken },
+  });
+
+  const stdout: unknown = JSON.parse(shown.stdout);
+
+  expect({ ...shown, stdout }).toStrictEqual({
+    stdout: expect.objectContaining({
+      name: 'second',
+      lastBoot: { cause: 'cold', restoredFrom: 'template' },
+    }),
+    stderr: '',
+    code: 0,
   });
 });

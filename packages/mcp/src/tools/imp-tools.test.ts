@@ -1613,7 +1613,7 @@ test('it refuses a memory fork on an impd from before memory forks, and makes no
           content: [
             {
               type: 'text',
-              text: 'this impd has no memory forks and would make a disk fork instead; nothing was changed',
+              text: 'this impd does not advertise memory forks and would not be asked to make a memory fork; nothing was changed',
             },
           ],
           isError: true,

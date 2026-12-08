@@ -828,7 +828,7 @@ test('#fork refuses --memory on an impd from before memory forks, and makes no f
   expect({ ...result, fork: await readImpByName(box.db, 'dev-b') }).toStrictEqual({
     stdout: '',
     stderr:
-      'impz: this impd has no memory forks and would make a disk fork instead; nothing was changed. Upgrade impd, or use an older imp CLI\n',
+      'impz: this impd does not advertise memory forks and would not be asked to make a memory fork; nothing was changed. Upgrade impd, or use an older imp CLI\n',
     code: 1,
     fork: undefined,
   });

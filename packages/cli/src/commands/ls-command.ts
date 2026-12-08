@@ -304,7 +304,7 @@ export const forkCommand = defineCommand({
       await requirePlacementFeature(client, placement, 'make the fork without them');
 
       if (ctx.values.memory === true) {
-        await requireFeatures(client, { memoryForks: 'make a disk fork instead' });
+        await requireFeatures(client, { memoryForks: 'not be asked to make a memory fork' });
       }
 
       const imp = await client.imps.fork({

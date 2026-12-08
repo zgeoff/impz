@@ -44,7 +44,7 @@ const FEATURE_GAPS = {
   hostTrust: 'has no host trust',
   signedMoves: 'signs no move request',
   projects: 'has no projects or labels on an imp',
-  memoryForks: 'has no memory forks',
+  memoryForks: 'does not advertise memory forks',
 } as const satisfies Record<ImpdFeature, string>;
 
 export interface FeatureSource {

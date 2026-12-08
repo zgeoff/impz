@@ -47,7 +47,7 @@ the server. The boundary is the token's scope, which impd enforces. Run `impz mc
 | `imp_destroy`           | delete an imp, its disk and its checkpoints                                                                        | destructive |
 | `imp_sleep`             | put an imp to sleep; the next use wakes it                                                                         | idempotent  |
 | `imp_url`               | the imp's local and tailnet URLs                                                                                   | read-only   |
-| `imp_fork`              | a new imp from another's disk or checkpoint, or with `memory`, a running imp's memory; names grants it did not get |             |
+| `imp_fork`              | a new imp from another's disk or checkpoint, or with `memory`, a running imp's memory; names grants it did not get | destructive |
 | `imp_image_list`        | every image on the host, which `imp_create` can boot                                                               | read-only   |
 | `imp_exec`              | run a command to its exit, with capped output and a timeout                                                        | destructive |
 | `imp_read_file`         | read a file, as UTF-8 or base64, up to `maxBytes`                                                                  | read-only   |

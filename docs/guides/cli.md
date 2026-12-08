@@ -80,16 +80,17 @@ processes running and a new identity, and the source's open exec streams end. It
 checkpoint, so `--memory` with `--from` fails before any request. impd refuses it when the source is
 not running, when its agent is too old to take a new identity, and when the host has memory forks
 off (see `IMP_MEMORY_FORKS` in the [configuration guide](./configuration.md)). Against an impd that
-predates memory forks, the command fails and makes no fork, because that impd would ignore
-`--memory` and copy the disk.
+does not advertise memory forks, the command fails and makes no fork, because an impd from before
+the feature would ignore `--memory` and copy the disk.
 
 To find out why an imp's last boot was cold or restored, run `impz explain <name>`. It prints one
 fact per line: the imp's name, its project, owner and labels when it has them, its state, and
 whether the last boot restored the imp's memory or was cold, with the reason. A sleeping imp still
 shows its last boot, and a `next boot` line when its next wake will be cold. A fork's first wake
 reads `restored from a memory fork, with a new identity`, and an imp made from a boot template reads
-`restored from a boot template`. `--json` prints the same facts as one object, with `restoredFrom`
-(`fork` or `template`) in `lastBoot` for those two boots.
+`restored from a boot template`, followed by the reason when a wake fell back to the template.
+`--json` prints the same facts as one object, with `restoredFrom` (`fork` or `template`) in
+`lastBoot` for those two boots.
 
 When a wake could not use the saved memory, `impz explain` also prints the fallback: the reason's
 code (`none`, `incompatible`, `no-room`, `load-failed` or `wrong-guest`), its detail, when it

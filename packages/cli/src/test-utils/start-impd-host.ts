@@ -48,6 +48,9 @@ export async function startImpdHost(
     fake: harness.fake,
     createTestImage: harness.createTestImage,
 
+    // a test that wants a template restore stops the builder once a template exists
+    stopBootTemplates: () => harness.imps.bootTemplates?.stop(),
+
     // impd runs it on a ticker; a test runs one pass when it needs one
     runIdleCheck: () => harness.impd.idle.runCheck(),
     client: createImpClient({ url: 'http://impd.test', token: rootToken, fetch: sendRequest }),

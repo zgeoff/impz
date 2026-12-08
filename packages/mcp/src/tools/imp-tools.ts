@@ -173,7 +173,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      "Create a new imp from another imp, and return it. A plain fork copies the disk, now or as it was at one of the source's checkpoints, and boots fresh: it has the files, not the running processes. A memory fork (memory: true) copies a running imp: the fork wakes with its processes running and a new identity, and the source's open exec streams end, so rerun any command you were streaming from it. A memory fork takes no checkpoint, so it cannot be combined with checkpoint. Use a plain fork to try two approaches from the same files, and a memory fork to try two approaches from the same live state. To start from an image instead, use imp_create. A memory fork is refused with INVALID_STATE when the source is not running (start or wake it first, or fork its disk instead), with AGENT_OUTDATED when the source's agent is too old (fork its disk, or ask the operator to update the agent), and with PRECONDITION_FAILED when the host has memory forks off (fork its disk). The fork sits in the source's project with the source's labels, unless you name others. A token limited to some imps gives the fork only the source's secret grants it could make itself; grantsNotCopied names each grant the fork did not get, and grantsError says why it got none. A cancel does not stop the fork, and its result still comes back.",
+      "Create a new imp from another imp, and return it. A plain fork copies the disk, now or as it was at one of the source's checkpoints, and boots fresh: it has the files, not the running processes. A memory fork (memory: true) copies a running imp: the fork wakes with its processes running and a new identity, and the source's open exec streams end. A command that ignores the hangup may keep running on the source, so before you rerun a command whose stream ended, check on the source whether the original is still running or has already done its work, because a rerun can repeat side effects that cannot be undone. A memory fork takes no checkpoint, so it cannot be combined with checkpoint. Use a plain fork to try two approaches from the same files, and a memory fork to try two approaches from the same live state. To start from an image instead, use imp_create. A memory fork is refused with INVALID_STATE when the source is not running (start or wake it first, or fork its disk instead), with AGENT_OUTDATED when the source's agent is too old (fork its disk, or ask the operator to update the agent), and with PRECONDITION_FAILED when the host has memory forks off (fork its disk). The fork sits in the source's project with the source's labels, unless you name others. A token limited to some imps gives the fork only the source's secret grants it could make itself; grantsNotCopied names each grant the fork did not get, and grantsError says why it got none. A cancel does not stop the fork, and its result still comes back.",
     input: z.strictObject({
       source: ImpRefSchema.describe('The imp to fork: its name, project/name or ID, from imp_list'),
       name: NameSchema.optional().describe("The fork's name; omit to have one picked"),
@@ -196,7 +196,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     annotations: {
       title: 'Fork an imp',
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     },
     run: async (input, context) => {
@@ -209,7 +209,9 @@ export const IMP_TOOLS: readonly Tool[] = [
       await requirePlacementFeature(context, input, 'make the fork without them');
 
       if (input.memory) {
-        await requireFeatures(context.client, { memoryForks: 'make a disk fork instead' });
+        await requireFeatures(context.client, {
+          memoryForks: 'not be asked to make a memory fork',
+        });
       }
 
       context.guard.require(input.source);

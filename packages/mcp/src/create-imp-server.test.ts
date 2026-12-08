@@ -342,6 +342,7 @@ test('it marks the destructive tools with a destructive hint', async () => {
     tools.filter((tool) => tool.annotations.destructiveHint === true).map((tool) => tool.name),
   ).toStrictEqual([
     'imp_destroy',
+    'imp_fork',
     'imp_exec',
     'imp_write_file',
     'imp_restore',
