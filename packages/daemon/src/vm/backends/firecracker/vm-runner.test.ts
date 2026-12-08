@@ -448,10 +448,17 @@ test('#stopVm keeps the record and the jail of a running VM when the process it 
   const stub = buildStubJails();
 
   const stray = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
-  const running = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  // A second stub would fail to bind the socket the stray holds, so the running VM is a process that
+  // only names the socket in its arguments, which is all the liveness probe reads.
+  const running = Bun.spawn(['sh', '-c', 'sleep 60; true', '--api-sock', paths.apiSocket], {
+    stdin: 'ignore',
+    stdout: 'ignore',
+    stderr: 'ignore',
+  });
 
   onTestFinished(() => {
-    stopPid(running.pid);
+    running.kill('SIGKILL');
   });
 
   const record = {
