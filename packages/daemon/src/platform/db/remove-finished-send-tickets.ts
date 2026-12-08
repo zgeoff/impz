@@ -1,12 +1,30 @@
 import type { ImpQueries } from './open-database';
 
+// Each delete names its tickets in an `in (...)` list, and SQLite refuses a statement with too many
+// variables, so a backlog goes in batches of this size.
+const REMOVE_BATCH_SIZE = 500;
+
 // Removes, with their reads and outcome, the sender's tickets that expired before `expiredBeforeMs`
 // and that nothing will ask about again: `aborted`, or `moved` with its `done` finished. A `moved`
 // ticket whose `done` has not finished stays, since the sender keeps its files until it does.
-export function removeFinishedSendTickets(
+export async function removeFinishedSendTickets(
   db: ImpQueries,
   expiredBeforeMs: number,
 ): Promise<number> {
+  let removed = 0;
+
+  for (;;) {
+    const count = await removeBatch(db, expiredBeforeMs);
+
+    removed += count;
+
+    if (count < REMOVE_BATCH_SIZE) {
+      return removed;
+    }
+  }
+}
+
+function removeBatch(db: ImpQueries, expiredBeforeMs: number): Promise<number> {
   return db.transaction().execute(async (trx) => {
     const finished = await trx
       .selectFrom('move_send_tickets')
@@ -22,6 +40,7 @@ export function removeFinishedSendTickets(
           ]),
         ]),
       )
+      .limit(REMOVE_BATCH_SIZE)
       .execute();
 
     const ids = finished.map((row) => row.id);
