@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
+import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { requireMoveTicket } from '../../imp-ops/moves/require-move-ticket';
@@ -49,10 +50,20 @@ async function setupTest() {
     abort: mock<MovePeerCalls['abort']>(),
   };
 
+  const sendTickets = createSendTickets({
+    db: database.db,
+    signer: target.signer,
+    imps: { destroyImp: () => Promise.reject(new Error('a peer step destroys no imp')) },
+    releaseName: () => Promise.resolve(),
+    now: Date.now,
+  });
+
   const handler = createMovePeerHandler({
     calls,
+    sends: sendTickets.calls,
     sets: {
       readSetReader: () => Promise.resolve(null),
+      recordRead: sendTickets.calls.recordRead,
       reads: {
         readIndex: () => Promise.resolve(undefined),
         readBlob: () => Promise.resolve(null),

@@ -3,7 +3,6 @@ import { createTrustBundle } from '../identity/trust/create-trust-bundle';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
 import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
-import { createSetReader } from '../imp-ops/moves/create-set-reader';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
 import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
@@ -104,8 +103,10 @@ export function createImpdMoves(
 
   const handler = createMovePeerHandler({
     calls: service.peerCalls,
+    sends: service.sendCalls,
     sets: {
-      readSetReader: createSetReader(deps.db),
+      readSetReader: service.sendCalls.readSetReader,
+      recordRead: service.sendCalls.recordRead,
       reads: createSetReads({ db: deps.db, storage: deps.storage }),
     },
     audit: parts.audit,

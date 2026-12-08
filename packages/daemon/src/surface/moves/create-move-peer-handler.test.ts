@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { buildContentDigest } from '../../identity/trust/build-content-digest';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
 import { buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
+import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import { MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
@@ -97,10 +98,20 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     ...overrides,
   };
 
+  const sendTickets = createSendTickets({
+    db: database.db,
+    signer: target.signer,
+    imps: { destroyImp: () => Promise.reject(new Error('a peer step destroys no imp')) },
+    releaseName: () => Promise.resolve(),
+    now: () => NOW_MS,
+  });
+
   const handler = createMovePeerHandler({
     calls,
+    sends: sendTickets.calls,
     sets: {
       readSetReader: () => Promise.resolve(null),
+      recordRead: sendTickets.calls.recordRead,
       reads: {
         readIndex: () => Promise.resolve(undefined),
         readBlob: () => Promise.resolve(null),
@@ -975,9 +986,12 @@ test('it refuses a read of a set when the send names a set that is not move/<tic
   const peer = await createSetPeer({
     readSetReader: (_ticket, receiverIssuer) =>
       Promise.resolve({
+        ticketId: 't1',
         setName: 'move/other',
         issuer: receiverIssuer,
         expiresAtMs: Number.POSITIVE_INFINITY,
+        phase: 'open',
+        outcome: null,
       }),
   });
 

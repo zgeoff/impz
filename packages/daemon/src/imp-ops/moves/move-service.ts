@@ -1,8 +1,13 @@
 import type { WarmHost } from '@impz/api';
+import type { ReconcilerDefinition } from '@impz/durable';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildPeerRanges } from './build-peer-ranges';
+import { createSendTicketExpirer } from './create-send-ticket-expirer';
+import { createSendTickets } from './create-send-tickets';
+import type { SendCalls, SendTickets } from './create-send-tickets';
 import { createMoveReceiver } from './move-receiver';
 import type { MoveReceiver, MoveReceiverDeps } from './move-receiver';
 import { createMoveSender } from './move-sender';
@@ -13,13 +18,20 @@ export type MoveService = MoveSender &
   Pick<MoveReceiver, 'issueTicket' | 'reissueTicket' | 'peerCalls' | 'failIssuerSessions'> & {
     readonly recover: () => Promise<void>;
     readonly readFacts: () => WarmHost;
+
+    // opens the sender's record of a move that the receiver's ticket names
+    readonly recordSendTicket: SendTickets['record'];
+
+    // the receiver's signed calls on that record
+    readonly sendCalls: SendCalls;
+    readonly sendExpirer: ReconcilerDefinition<ImpTransaction>;
   };
 
 type SharedKeys = 'storage' | 'imps' | 'grants' | 'egress' | 'readWarmHost';
 
 export interface MoveServiceDeps
   extends
-    Omit<MoveSenderDeps, 'ranges' | SharedKeys>,
+    Omit<MoveSenderDeps, 'ranges' | 'tickets' | SharedKeys>,
     Omit<MoveReceiverDeps, 'ranges' | 'readPeerUrl' | SharedKeys> {
   readonly config: Pick<
     ImpOpsConfig,
@@ -65,7 +77,15 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
   const readWarm =
     deps.readWarmHost ?? (() => readWarmHost(deps.config, deps.readIdentity(), deps.storage.kind));
 
-  const sender = createMoveSender({ ...deps, ranges, readWarmHost: readWarm });
+  const tickets = createSendTickets({
+    db: deps.db,
+    signer: deps.signer,
+    imps: deps.imps,
+    releaseName: deps.releaseName,
+    now: deps.now,
+  });
+
+  const sender = createMoveSender({ ...deps, tickets, ranges, readWarmHost: readWarm });
   const receiver = createMoveReceiver({ ...deps, ranges, readPeerUrl, readWarmHost: readWarm });
 
   return {
@@ -75,8 +95,12 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     peerCalls: receiver.peerCalls,
     failIssuerSessions: receiver.failIssuerSessions,
     readFacts: readWarm,
+    recordSendTicket: tickets.record,
+    sendCalls: tickets.calls,
+    sendExpirer: createSendTicketExpirer(tickets),
     recover: async () => {
       await receiver.recover();
+      await tickets.recover();
       await sender.recover();
     },
   };
