@@ -1,19 +1,23 @@
-import type { PartName } from '../../vm/storage/artifacts/types';
+import type { ArtifactKind, PartName } from '../../vm/storage/artifacts/types';
 import { ArtifactSetError } from './artifact-set-error';
+import { toKindParts } from './to-kind-parts';
 import { toPartFileName } from './to-part-file-name';
 
-// The file of each part of a fetched artifact. A part that two layers name, or an artifact with no
-// disk, would commit a digest for files that were never stored, so both are refused.
-export function collectPartFiles(artifactId: string, parts: readonly PartName[]): string[] {
-  const files = parts.map((part) => toPartFileName(part));
+// The file of each part of a fetched artifact. An artifact whose parts differ from its kind's would
+// commit a digest for files that this host never reads, so it is refused.
+export function collectPartFiles(
+  artifactId: string,
+  kind: ArtifactKind,
+  parts: readonly PartName[],
+): string[] {
+  const wanted = toKindParts(kind);
 
-  if (!parts.includes('disk')) {
-    throw new ArtifactSetError('SET_INVALID', `artifact ${artifactId} names no disk part`);
+  if (parts.length !== wanted.length || !wanted.every((part) => parts.includes(part))) {
+    throw new ArtifactSetError(
+      'SET_INVALID',
+      `artifact ${artifactId} of kind ${kind} names parts [${parts.join(', ')}], not [${wanted.join(', ')}]`,
+    );
   }
 
-  if (new Set(files).size !== files.length) {
-    throw new ArtifactSetError('SET_INVALID', `artifact ${artifactId} names a part twice`);
-  }
-
-  return files;
+  return parts.map((part) => toPartFileName(part));
 }

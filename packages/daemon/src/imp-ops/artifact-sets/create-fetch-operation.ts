@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
@@ -9,7 +10,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
-import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { ArtifactKind, ArtifactService } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -50,7 +51,10 @@ type StagedStep = FetchPlan['artifacts'][number];
 
 interface StagedItem {
   readonly id: string;
-  readonly config: { readonly parts: readonly ('disk' | 'config' | 'vmstate' | 'mem')[] };
+  readonly config: {
+    readonly kind: ArtifactKind;
+    readonly parts: readonly ('disk' | 'config' | 'vmstate' | 'mem')[];
+  };
   readonly layers: readonly {
     readonly mediaType: string;
     readonly digest: string;
@@ -150,7 +154,7 @@ export function createFetchOperation(
 
       const config = ArtifactConfigSchema.parse(JSON.parse(configText));
 
-      collectPartFiles(id, config.parts);
+      collectPartFiles(id, config.kind, config.parts);
 
       const matchesLayers =
         manifest.layers.length === config.parts.length &&
@@ -266,10 +270,14 @@ export function createFetchOperation(
       0,
     );
 
+    const allocated = new Map<string, number>();
+
     // refuses before the first byte lands when the files would eat into the host's reserve
     await deps.diskBudget.withRoom(freshBytes, async () => {
       for (const item of fresh) {
-        await stageArtifact(operationId, item, signal, repository);
+        const stagedBytes = await stageArtifact(operationId, item, signal, repository);
+
+        allocated.set(item.id, stagedBytes);
       }
     });
 
@@ -280,7 +288,9 @@ export function createFetchOperation(
       parts: item.config.parts,
       meta: item.config.meta,
       parentId: parentIds.get(item.id) ?? null,
-      sizeBytes: item.layers.reduce((sum, layer) => sum + layer.size, 0),
+
+      // what the staged files take on disk: a hole in a sparse file costs nothing
+      sizeBytes: allocated.get(item.id) ?? item.layers.reduce((sum, layer) => sum + layer.size, 0),
       tags: item.tags,
       isNew: !existing.has(item.id),
     }));
@@ -293,8 +303,9 @@ export function createFetchOperation(
     item: Readonly<StagedItem>,
     signal: AbortSignal,
     repository: ArtifactRepository,
-  ): Promise<void> => {
-    const files = collectPartFiles(item.id, item.config.parts);
+  ): Promise<number> => {
+    const files = collectPartFiles(item.id, item.config.kind, item.config.parts);
+    let allocatedBytes = 0;
 
     await deps.storage.writeArtifactTree(
       toFetchStageKey(operationId, item.id),
@@ -310,10 +321,18 @@ export function createFetchOperation(
 
           const body = await repository.openBlob(blob, signal);
 
-          await writeBlobFile(join(directory, file), blob, body, signal);
+          // a vmstate file is small and dense; the memory and the disk are mostly zeros
+          await writeBlobFile(join(directory, file), blob, body, {
+            signal,
+            isSparse: item.config.parts[at] !== 'vmstate',
+          });
+
+          allocatedBytes += statSync(join(directory, file)).blocks * 512;
         }
       },
     );
+
+    return allocatedBytes;
   };
 
   // The caller holds the database's one writer, so a row that is absent here stays absent until

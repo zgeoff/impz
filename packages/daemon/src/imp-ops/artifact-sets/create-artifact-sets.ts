@@ -135,6 +135,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         name: request.name,
         repositoryKind: request.repository,
         artifactIds: [...request.artifactIds],
+        holder: request.holder,
         annotations: { ...request.annotations },
       });
 

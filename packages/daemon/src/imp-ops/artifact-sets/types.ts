@@ -55,6 +55,11 @@ interface PublishRequest {
 
   // parents are added
   readonly artifactIds: readonly string[];
+
+  // Held on every artifact that the set names, parents included, until the caller drops it with
+  // `ArtifactService`: a set stays while its receiver fetches it. A publish that fails drops the
+  // rows that it wrote.
+  readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
 }
 
@@ -92,5 +97,4 @@ export type ArtifactSetErrorCode =
   | 'ID_DIGEST_MISMATCH'
   | 'ARTIFACT_CHANGED'
   | 'HOLD_REFUSED'
-  | 'PART_UNSUPPORTED'
   | 'REPOSITORY_MISSING';

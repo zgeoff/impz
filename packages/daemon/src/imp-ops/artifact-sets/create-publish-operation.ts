@@ -36,8 +36,12 @@ const PublishParamsSchema = z.object({
   name: z.string(),
   repositoryKind: z.enum(['peer', 'registry']),
   artifactIds: z.array(z.string()),
+  holder: z.string(),
   annotations: z.record(z.string(), z.string()),
 });
+
+// the artifacts that the caller's holder was new on when the hold step wrote it
+const HoldUndoSchema = z.object({ wrote: z.array(z.string()) });
 
 export type PublishParams = z.infer<typeof PublishParamsSchema>;
 
@@ -209,9 +213,33 @@ export function createPublishOperation(
         onRestart: 'rerun',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            await ctx.writeUndo({});
-
             const closure = await readClosure(ctx.params.artifactIds);
+
+            const holder = ctx.params.holder;
+
+            // The artifacts that the caller's holder is new on are this operation's to drop again.
+            // The record comes before the rows, and a rerun keeps what the first run recorded.
+            const had = await deps.db
+              .selectFrom('artifact_holders')
+              .select('artifact_id')
+              .where('holder', '=', holder)
+              .where(
+                'artifact_id',
+                'in',
+                closure.map((artifact) => artifact.id),
+              )
+              .execute();
+
+            const hadIds = new Set(had.map((row) => row.artifact_id));
+            const wrote = new Set(HoldUndoSchema.parse(ctx.undoRecord ?? { wrote: [] }).wrote);
+
+            for (const artifact of closure) {
+              if (!hadIds.has(artifact.id)) {
+                wrote.add(artifact.id);
+              }
+            }
+
+            await ctx.writeUndo({ wrote: [...wrote] });
 
             await withImpTransaction(deps.db, async (trx) => {
               for (const artifact of closure) {
@@ -227,6 +255,15 @@ export function createPublishOperation(
                     `artifact ${artifact.id} cannot be published: ${held.refusal.code}`,
                   );
                 }
+
+                const kept = await writeHolder(trx, artifact.id, holder);
+
+                if (kept.kind === 'refused') {
+                  throw new ArtifactSetError(
+                    'HOLD_REFUSED',
+                    `artifact ${artifact.id} cannot be published: ${kept.refusal.code}`,
+                  );
+                }
               }
             });
 
@@ -234,6 +271,14 @@ export function createPublishOperation(
           }),
         undo: async (ctx) => {
           await removeOperationHolder(deps.db, ctx.operationId);
+
+          const wrote = HoldUndoSchema.parse(ctx.undoRecord ?? { wrote: [] }).wrote;
+
+          await deps.db
+            .deleteFrom('artifact_holders')
+            .where('holder', '=', ctx.params.holder)
+            .where('artifact_id', 'in', wrote)
+            .execute();
         },
       },
 

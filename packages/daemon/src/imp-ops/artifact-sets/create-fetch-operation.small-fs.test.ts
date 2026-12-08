@@ -30,6 +30,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       name: 'set-1',
       repository: 'registry',
       artifactIds: [image.id],
+      holder: 'pin:test',
       annotations: {},
     });
 
