@@ -1,8 +1,9 @@
-import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { expect, jest, onTestFinished, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   FRAME_TYPES,
   OKSchema,
@@ -759,6 +760,156 @@ test('it gives up a builder exec when its agent sends no start within 30 s', asy
   ctx.execClock.advance(30_000);
 
   expect(opening).rejects.toThrow(/sent no exec start within 30000 ms$/u);
+});
+
+test('it lets a builder exec wait past 2 s for its agent to answer the connection and a plain exec not', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const path = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+  const connected = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+
+  // answers the CONNECT only once released, with the agent's start frame behind its OK
+  const server = createServer((socket) => {
+    socket.on('error', () => {});
+
+    socket.once('data', async () => {
+      connected.resolve();
+
+      await release.promise;
+
+      socket.write('OK 1\n');
+      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+    });
+  });
+
+  mkdirSync(dirname(path), { recursive: true });
+
+  await new Promise<void>((resolve) => {
+    server.listen(path, resolve);
+  });
+
+  ctx.stack.defer(() => {
+    server.close();
+  });
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const builder = ctx.imps.openBuilderExec('dev', { argv: ['docker', 'info'], tty: false });
+  const plain = ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined);
+
+  ctx.stack.defer(async () => {
+    const stream = await builder;
+
+    stream.close();
+  });
+
+  const settled = Promise.allSettled([builder, plain]);
+
+  await connected.promise;
+
+  jest.advanceTimersByTime(2500);
+  release.resolve();
+
+  const [builderResult, plainResult] = await settled;
+
+  expect([builderResult.status, plainResult]).toStrictEqual([
+    'fulfilled',
+    {
+      status: 'rejected',
+      reason: expect.objectContaining({
+        message: expect.stringContaining('timed out after 2000 ms'),
+      }),
+    },
+  ]);
+});
+
+test('it names the imp, the op and the stage when a builder exec cannot connect to its agent', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const path = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const server = createServer((socket) => {
+    socket.end('FAILURE\n');
+  });
+
+  mkdirSync(dirname(path), { recursive: true });
+
+  await new Promise<void>((resolve) => {
+    server.listen(path, resolve);
+  });
+
+  ctx.stack.defer(() => {
+    server.close();
+  });
+
+  const [opened] = await Promise.allSettled([
+    ctx.imps.openBuilderExec('dev', { argv: ['docker', 'build', '.'], tty: false }),
+  ]);
+
+  expect(opened).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'BAD_GATEWAY',
+      message: expect.stringMatching(
+        /^dev: the agent connection for docker failed: vsock handshake refused: "FAILURE" \(at the awaiting-ok stage after \d+ ms\)$/u,
+      ),
+    }),
+  });
+
+  expect(
+    logs.filter((line) => line.includes('the agent connection for docker failed')),
+  ).toHaveLength(1);
+});
+
+test('it names the imp and the op when an exec cannot connect to its agent', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const path = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  const server = createServer((socket) => {
+    socket.end('FAILURE\n');
+  });
+
+  mkdirSync(dirname(path), { recursive: true });
+
+  await new Promise<void>((resolve) => {
+    server.listen(path, resolve);
+  });
+
+  ctx.stack.defer(() => {
+    server.close();
+  });
+
+  const [opened] = await Promise.allSettled([
+    ctx.imps.openExec('dev', { argv: ['true'], tty: false }, undefined),
+  ]);
+
+  expect(opened).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      code: 'BAD_GATEWAY',
+      message: expect.stringContaining('dev: the agent connection for exec failed'),
+    }),
+  });
 });
 
 test('it sends an outer exec to an agent from 0.16.0', async () => {

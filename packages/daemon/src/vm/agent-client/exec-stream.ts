@@ -77,11 +77,17 @@ export interface ExecStream {
 
 const EXEC_START_TIMEOUT_MS = 10_000;
 
+// How long an exec waits for each step of its start. A step left out keeps its usual limit.
+export interface ExecTiming {
+  readonly connectTimeoutMs?: number;
+  readonly startTimeoutMs?: number;
+  readonly startTimer?: StartTimer;
+}
+
 export async function openExecStream(
   dial: AgentDial,
   request: Readonly<AgentExecRequest>,
-  startTimeoutMs = EXEC_START_TIMEOUT_MS,
-  startTimer: StartTimer = startRealTimer,
+  timing: Readonly<ExecTiming> = {},
 ): Promise<ExecStream> {
   const { argv, env, resumeFrom, outer, require: _checked, ...rest } = request;
   const op = outer === true ? 'exec.outer' : 'exec';
@@ -95,8 +101,7 @@ export async function openExecStream(
       ...(env !== undefined && { env: [...env] }),
       ...(resumeFrom !== undefined && { resumeFrom }),
     },
-    startTimeoutMs,
-    startTimer,
+    timing,
   );
 
   const stream = await (outer === true ? opening.catch(handleUnknownOp('outer-exec')) : opening);
@@ -124,7 +129,7 @@ export function openTapStream(
       session,
       ...(resumeFrom !== undefined && { resumeFrom }),
     },
-    startTimeoutMs,
+    { startTimeoutMs },
   ).catch(handleUnknownOp('session-log'));
 }
 
@@ -142,17 +147,19 @@ export function openAttachStream(
       ...rest,
       ...(resumeFrom !== undefined && { resumeFrom }),
     },
-    startTimeoutMs,
+    { startTimeoutMs },
   ).catch(handleUnknownOp('sessions'));
 }
 
 async function openStream(
   dial: AgentDial,
   request: AgentRequest,
-  startTimeoutMs: number,
-  startTimer: StartTimer = startRealTimer,
+  timing: Readonly<ExecTiming>,
 ): Promise<ExecStream> {
-  const connection = await openAgentConnection(dial);
+  const startTimeoutMs = timing.startTimeoutMs ?? EXEC_START_TIMEOUT_MS;
+  const startTimer = timing.startTimer ?? startRealTimer;
+
+  const connection = await openAgentConnection(dial, timing.connectTimeoutMs);
 
   let started: Started;
   let output: SessionOutput | null;

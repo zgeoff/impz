@@ -6,6 +6,9 @@ import { join } from 'node:path';
 import { FRAME_TYPES, OKSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
+import type { AgentDial } from '../imps-contract/agent-dial';
+import { AgentDialError } from '../imps-contract/agent-dial-error';
+import { AgentConnectTimeoutError } from './agent-connect-timeout-error';
 import { openAgentConnection } from './agent-connection';
 
 function setupTest() {
@@ -56,9 +59,8 @@ test('it rejects a handshake that Firecracker refuses', async () => {
     server.close();
   });
 
-  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toThrowWithMessage(
-    Error,
-    'vsock handshake refused: "FAILURE"',
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toThrow(
+    /^vsock handshake refused: "FAILURE" \(at the awaiting-ok stage after \d+ ms\)$/u,
   );
 });
 
@@ -77,9 +79,8 @@ test('it rejects when the socket closes during the handshake', async () => {
     server.close();
   });
 
-  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toThrowWithMessage(
-    Error,
-    'vsock closed during the handshake',
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toThrow(
+    /^vsock closed during the handshake \(at the (?:connecting|awaiting-ok) stage after \d+ ms\)$/u,
   );
 });
 
@@ -95,9 +96,8 @@ test('it rejects when the handshake gets no answer within the timeout', async ()
     server.close();
   });
 
-  expect(openAgentConnection(dialStubAgent(ctx.vsockPath), 1)).rejects.toThrowWithMessage(
-    Error,
-    'agent connection timed out after 1 ms',
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath), 1)).rejects.toThrow(
+    /^agent connection timed out after 1 ms \(the dial was at the \w+-?\w* stage after \d+ ms\)$/u,
   );
 });
 
@@ -127,7 +127,7 @@ test('it closes the socket of a handshake that gets no answer within the timeout
 
   expect(opened).toMatchObject({
     status: 'rejected',
-    reason: new Error('agent connection timed out after 50 ms'),
+    reason: expect.objectContaining({ name: 'AgentConnectTimeoutError', timeoutMs: 50 }),
   });
 });
 
@@ -169,4 +169,41 @@ test('it rejects a vsock path that is not a socket', () => {
     Error,
     `${ctx.vsockPath} is not a socket`,
   );
+});
+
+test('it carries the stage of a dial that reports one in its timeout error', async () => {
+  const dial: AgentDial = {
+    connect: (_port, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => {
+          reject(new AgentDialError('vsock handshake abandoned', 'awaiting-ok', 7));
+        });
+      }),
+  };
+
+  const [opened] = await Promise.allSettled([openAgentConnection(dial, 5)]);
+
+  expect(opened).toStrictEqual({
+    status: 'rejected',
+    reason: expect.objectContaining({
+      name: 'AgentConnectTimeoutError',
+      timeoutMs: 5,
+      stage: 'awaiting-ok',
+      elapsedMs: 7,
+    }),
+  });
+
+  expect(
+    opened.status === 'rejected' && opened.reason instanceof AgentConnectTimeoutError,
+  ).toBeTrue();
+});
+
+test('it leaves the stage of its timeout error empty for a dial that reports none', () => {
+  const dial: AgentDial = { connect: () => new Promise(() => {}) };
+
+  expect(openAgentConnection(dial, 5)).rejects.toMatchObject({
+    message: 'agent connection timed out after 5 ms',
+    stage: null,
+    elapsedMs: null,
+  });
 });

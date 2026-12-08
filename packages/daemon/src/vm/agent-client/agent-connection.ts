@@ -3,6 +3,8 @@ import type { JsonValue } from '@bufbuild/protobuf';
 import { buildFrameDecoder, encodeFrame, encodeJsonFrame } from '@impz/agent-protocol';
 import type { AgentFrame, FrameType } from '@impz/agent-protocol';
 import type { AgentDial } from '../imps-contract/agent-dial';
+import { AgentDialError } from '../imps-contract/agent-dial-error';
+import { AgentConnectTimeoutError } from './agent-connect-timeout-error';
 
 const AGENT_PORT = 1024;
 
@@ -31,13 +33,18 @@ export class AgentError extends Error {
   }
 }
 
+interface DialFailure {
+  error: unknown;
+}
+
 export async function openAgentConnection(
   dial: AgentDial,
   timeoutMs = 2000,
 ): Promise<AgentConnection> {
   const abort = new AbortController();
 
-  const connecting = dial.connect(AGENT_PORT, abort.signal);
+  const dialFailure: DialFailure = { error: undefined };
+  const connecting = noteDialFailure(dial.connect(AGENT_PORT, abort.signal), dialFailure);
   const timeout = Symbol('timeout');
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -55,12 +62,28 @@ export async function openAgentConnection(
 
       // a stream that connected as the caller gave up has no owner
       void destroyLateStream(connecting);
-      throw new Error(`agent connection timed out after ${String(timeoutMs)} ms`);
+
+      // a dial that honours the abort rejects at once, and its failure names the stage it reached
+      await Promise.resolve();
+
+      const failure = dialFailure.error;
+      const dialed = failure instanceof AgentDialError ? failure : null;
+
+      throw new AgentConnectTimeoutError(timeoutMs, dialed);
     }
 
     return wrapConnection(winner);
   } finally {
     clearTimeout(timer);
+  }
+}
+
+async function noteDialFailure(connecting: Promise<Duplex>, failure: DialFailure): Promise<Duplex> {
+  try {
+    return await connecting;
+  } catch (error) {
+    failure.error = error;
+    throw error;
   }
 }
 

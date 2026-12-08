@@ -22,7 +22,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
 import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
-import { openAttachStream, openExecStream } from '../../vm/agent-client/exec-stream';
+import { openAttachStream } from '../../vm/agent-client/exec-stream';
 import type {
   AgentAttachRequest,
   AgentExecRequest,
@@ -55,6 +55,7 @@ import { makeLockFreeSleep } from './lock-free-sleep';
 import type { LockFreeSleep, SleepOutcome, SleepPolicy } from './lock-free-sleep';
 import { makeReconcileImps } from './make-reconcile-imps';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
+import { openBuilderExecStream } from './open-builder-exec-stream';
 import { openImpExec } from './open-imp-exec';
 import { requireFeature } from './require-feature';
 import { restoreNetworkEarly } from './resume-slot-leases';
@@ -169,10 +170,6 @@ interface ImpRuntimeParts {
 }
 
 const INNER_PING_TIMEOUT_MS = 1000;
-
-// a builder is ready about 2.5 s after its boot on a CI host, so 30 s leaves room for a slow first
-// start; an exec with no start is never resent, since it could run twice
-const BUILDER_EXEC_START_TIMEOUT_MS = 30_000;
 
 interface OpenStreamOptions<T extends { readonly close: () => void }> {
   // the imp to open on, read again by its ID
@@ -377,8 +374,8 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         target: { kind: 'name', name },
         kind: 'exec',
-        open: (_paths, _imp, dial) =>
-          openExecStream(dial, request, BUILDER_EXEC_START_TIMEOUT_MS, context.execStartTimer),
+        open: (_paths, imp, dial) =>
+          openBuilderExecStream(dial, imp.name, request, context.execStartTimer),
         wake: true,
         isBuilderAllowed: true,
       }),
