@@ -270,11 +270,17 @@ export function listForkWarnings(
 
 export const forkCommand = defineCommand({
   name: 'fork',
-  description: "Create an imp from another imp's disk or checkpoint",
+  description:
+    "Create an imp from another imp's disk or checkpoint, or its running memory (--memory)",
   args: {
     source: { type: 'positional', description: 'imp to fork', required: true },
     name: { type: 'positional', description: 'name of the new imp', required: true },
     from: { type: 'string', description: 'checkpoint id or label (default: the live disk)' },
+    memory: {
+      type: 'boolean',
+      description:
+        "copy the running imp with its memory: the fork wakes with its processes running and a new identity, and ends the source's open exec streams",
+    },
     project: {
       ...projectArg,
       description: "the fork's project (default: the source's project)",
@@ -287,15 +293,26 @@ export const forkCommand = defineCommand({
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
+      if (ctx.values.memory === true && ctx.values.from !== undefined) {
+        throw new UsageError(
+          '--memory copies a running imp and takes no checkpoint; drop --memory or --from',
+        );
+      }
+
       const placement = readPlacementArgs(ctx.values);
 
       await requirePlacementFeature(client, placement, 'make the fork without them');
+
+      if (ctx.values.memory === true) {
+        await requireFeatures(client, { memoryForks: 'not be asked to make a memory fork' });
+      }
 
       const imp = await client.imps.fork({
         source: ctx.values.source,
         name: ctx.values.name,
         ...placement,
         ...(ctx.values.from !== undefined && { checkpoint: ctx.values.from }),
+        ...(ctx.values.memory === true && { memory: true }),
       });
 
       // the fork exists either way, so these warn and the exit stays 0

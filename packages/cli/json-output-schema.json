@@ -617,6 +617,9 @@
               },
               "githubAppSecrets": {
                 "type": "boolean"
+              },
+              "memoryForks": {
+                "type": "boolean"
               }
             },
             "required": [

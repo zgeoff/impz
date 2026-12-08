@@ -49,6 +49,10 @@ export const ImpEventDetailSchema = z
     released: z.int().positive().optional(),
 
     memFileMib: z.int().nonnegative().optional(),
+
+    // on the first boot of an imp that took a new identity from a running fork's memory or from a
+    // boot template
+    restoredFrom: z.enum(['fork', 'template']).optional(),
   })
   .readonly();
 

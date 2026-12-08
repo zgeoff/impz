@@ -467,10 +467,10 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   references and removal.
 - **No run record.** impd reads which step ran from the durable operation's step table, and where
   the VM is from `inspect`.
-- **A memory fork needs a jail, namespaces and the `IMP_MEMORY_FORKS` setting.** With any of them
-  off, `VmRuntime.forks` is `null` and `imps.fork` with `memory: true` fails with
-  `PRECONDITION_FAILED`. The end-to-end journey `memory-forks` settled the claim: a TCP listener in
-  the fork accepts a new connection, and a connection open across the fork fails at once.
+- **A memory fork needs a jail, namespaces and the `IMP_MEMORY_FORKS` setting, which is on by
+  default.** With any of them off, `VmRuntime.forks` is `null` and `imps.fork` with `memory: true`
+  fails with `PRECONDITION_FAILED`. The end-to-end journey `memory-forks` showed that a TCP listener
+  in the fork accepts a new connection, and a connection open across the fork fails at once.
 
 ## Builder decides
 
@@ -524,7 +524,9 @@ packages/daemon/src/vm/
   holds a `sleep` tag.
 - Run a chaos case that kills impd after `launch` spawns and before the imp row commits. After the
   restart, `adoptVms` finds the group, and the reconcile stops it.
-- `explain` shows the last boot's cause and, for a fallback, its `UnusableMemory` code.
+- `explain` shows the last boot's cause and, for a fallback, its `UnusableMemory` code. It also
+  names a restore that took a new identity: a fork's first wake and a boot template's restore carry
+  `restoredFrom` (`fork` or `template`) in the detail of their event.
 
 ## Open questions
 

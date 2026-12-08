@@ -1,10 +1,11 @@
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 
 interface ImpdHostOptions {
   readonly env: Readonly<Record<string, string>>;
+  readonly cgroups?: TestImpdOptions['cgroups'];
 }
 
 export async function startImpdHost(
@@ -18,6 +19,7 @@ export async function startImpdHost(
 
   const harness = await startTestImpd(stack, {
     env: options.env,
+    ...(options.cgroups !== undefined && { cgroups: options.cgroups }),
     rootToken,
 
     // held a minute past every span a test opens, so an imp's awake time
@@ -45,6 +47,9 @@ export async function startImpdHost(
     sendRequest,
     fake: harness.fake,
     createTestImage: harness.createTestImage,
+
+    // a test that wants a template restore stops the builder once a template exists
+    stopBootTemplates: () => harness.imps.bootTemplates?.stop(),
 
     // impd runs it on a ticker; a test runs one pass when it needs one
     runIdleCheck: () => harness.impd.idle.runCheck(),

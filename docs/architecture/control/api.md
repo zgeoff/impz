@@ -24,10 +24,11 @@ add or a build, has a streamed twin that yields progress events. Procedures take
 a GET is what a link or an image on any page can make a browser send. impd answers a GET on a
 procedure's path with 404, even one that carries a valid token.
 
-`imps.fork` takes `memory: true` to fork a running imp with its memory. impd refuses it with
-`PRECONDITION_FAILED` while `IMP_MEMORY_FORKS` is off, or when the jail or namespaces are off, and
-with `BAD_REQUEST` when the call also names a checkpoint
-([memory forks](../../design/vm-runtime.md#memory-forks)).
+`imps.fork` takes `memory: true` to fork a running imp with its memory. An impd that reads the field
+reports `memoryForks` in its system features, and an older one drops `memory` unread and copies the
+disk, so a client checks the feature first. impd refuses it with `PRECONDITION_FAILED` while
+`IMP_MEMORY_FORKS` is set to `false`, or when the jail or namespaces are off, and with `BAD_REQUEST`
+when the call also names a checkpoint ([memory forks](../../design/vm-runtime.md#memory-forks)).
 
 A checkpoint create that would pass the imp's checkpoint count or byte budget fails with
 `CHECKPOINT_BUDGET_EXCEEDED` before anything is captured. Its data names the budget, the limit, what

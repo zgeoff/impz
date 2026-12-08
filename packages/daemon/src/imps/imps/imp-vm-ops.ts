@@ -267,6 +267,7 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
         steps: vm.timings,
         ...(reason !== null && { coldBootReason: reason }),
         ...(fallback !== null && { fallback }),
+        ...(vm.restoredFrom !== undefined && { restoredFrom: vm.restoredFrom }),
       },
       ...(fallback !== null && { countsWake: true }),
       state: 'running',

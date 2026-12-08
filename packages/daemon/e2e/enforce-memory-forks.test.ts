@@ -152,6 +152,20 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
     isBootIDNew: true,
   });
 
+  // a fork through the CLI, which explain names once it has woken
+  const cliFork = `${ctx.prefix}cli-fork`;
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, cliFork));
+
+  await runImp('fork', source, cliFork, '--memory');
+  await assertState(cliFork, 'sleeping');
+  await runImp('wake', cliFork);
+  await waitForExec(cliFork);
+
+  const explained = await runImp('explain', cliFork);
+
+  expect(explained).toContain('last boot   restored from a memory fork, with a new identity');
+
   // the source sleeps and wakes with the value that it had when the fork was made
   await runImp('sleep', source);
 

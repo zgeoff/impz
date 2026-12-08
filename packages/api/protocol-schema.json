@@ -15204,6 +15204,13 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 9007199254740991
+                  },
+                  "restoredFrom": {
+                    "type": "string",
+                    "enum": [
+                      "fork",
+                      "template"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -17570,6 +17577,13 @@
                           "type": "integer",
                           "minimum": 0,
                           "maximum": 9007199254740991
+                        },
+                        "restoredFrom": {
+                          "type": "string",
+                          "enum": [
+                            "fork",
+                            "template"
+                          ]
                         }
                       },
                       "additionalProperties": false
@@ -19178,6 +19192,9 @@
               },
               "githubAppSecrets": {
                 "type": "boolean"
+              },
+              "memoryForks": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -19478,6 +19495,9 @@
                 "type": "boolean"
               },
               "githubAppSecrets": {
+                "type": "boolean"
+              },
+              "memoryForks": {
                 "type": "boolean"
               }
             },

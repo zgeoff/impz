@@ -85,7 +85,7 @@ export async function startColdVm(
           hostStall: formatHostStall(start.loadBefore, context.host.hostLoad?.read() ?? null),
         });
 
-      return vm;
+      return { ...vm, restoredFrom: 'template' };
     } catch (error) {
       // Only a restore that the runtime gave up on boots the kernel. Any other error, such as a VM
       // that will not die, a lease that is lost or a database that fails, may leave the restored

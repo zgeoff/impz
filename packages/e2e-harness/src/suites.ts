@@ -248,7 +248,6 @@ export const SUITES: readonly Suite[] = [
     prefix: 'e2e-mf-',
     images: ['e2e-bare'],
     journeys: ['memory-forks'],
-    settings: () => ({ IMP_MEMORY_FORKS: 'true' }),
   },
   {
     name: 'memory',

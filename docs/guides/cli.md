@@ -16,7 +16,7 @@ token; pick one with `--host` or `impz host use`. To run impz from the repo, use
 | `service add`, `ls`, `restart`, `rm`       | manage the processes an imp keeps running                                                                            |
 | `logs <name> [service]`                    | print a service's log (`-f` to follow)                                                                               |
 | `checkpoint`, `checkpoints`, `restore`     | save, list, pin and roll back disk states                                                                            |
-| `fork <source> <name>`                     | copy an imp's disk, or a checkpoint (`--from`)                                                                       |
+| `fork <source> <name>`                     | copy an imp's disk, or a checkpoint (`--from`), or a running imp with its memory (`--memory`)                        |
 | `move <name> <host>`                       | move an imp to another saved host (`--stop` for a cold move)                                                         |
 | `disk resize <name> <size>`                | grow an imp's disk; the guest grows into it                                                                          |
 | `gc [--dry-run]`                           | remove what a crash left; `--orphans` also deletes storage that no database row refers to                            |
@@ -75,11 +75,22 @@ The `artifacts` line of `impz info` lists the images, templates and checkpoints 
 missing or unreadable. Read the
 [artifacts doc](../architecture/storage/artifacts.md#checking-the-files) for what it checks.
 
+`impz fork --memory <source> <name>` copies a running imp with its memory. The fork wakes with its
+processes running and a new identity, and the source's open exec streams end. It takes no
+checkpoint, so `--memory` with `--from` fails before any request. impd refuses it when the source is
+not running, when its agent is too old to take a new identity, and when the host has memory forks
+off (see `IMP_MEMORY_FORKS` in the [configuration guide](./configuration.md)). Against an impd that
+does not advertise memory forks, the command fails and makes no fork, because an impd from before
+the feature would ignore `--memory` and copy the disk.
+
 To find out why an imp's last boot was cold or restored, run `impz explain <name>`. It prints one
 fact per line: the imp's name, its project, owner and labels when it has them, its state, and
 whether the last boot restored the imp's memory or was cold, with the reason. A sleeping imp still
-shows its last boot, and a `next boot` line when its next wake will be cold. `--json` prints the
-same facts as one object.
+shows its last boot, and a `next boot` line when its next wake will be cold. A fork's first wake
+reads `restored from a memory fork, with a new identity`, and an imp made from a boot template reads
+`restored from a boot template`, followed by the reason when a wake fell back to the template.
+`--json` prints the same facts as one object, with `restoredFrom` (`fork` or `template`) in
+`lastBoot` for those two boots.
 
 When a wake could not use the saved memory, `impz explain` also prints the fallback: the reason's
 code (`none`, `incompatible`, `no-room`, `load-failed` or `wrong-guest`), its detail, when it
