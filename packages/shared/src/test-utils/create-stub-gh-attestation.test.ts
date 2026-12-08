@@ -14,12 +14,12 @@ function setupTest() {
   return { bin };
 }
 
-test('it succeeds auth status when logged in', () => {
+test('it succeeds auth token when logged in', () => {
   const ctx = setupTest();
 
   createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: false });
 
-  expect(Bun.spawnSync([join(ctx.bin, 'gh'), 'auth', 'status']).exitCode).toBe(0);
+  expect(Bun.spawnSync([join(ctx.bin, 'gh'), 'auth', 'token']).exitCode).toBe(0);
 });
 
 test('it succeeds attestation verify when it verifies', () => {
@@ -33,12 +33,12 @@ test('it succeeds attestation verify when it verifies', () => {
   ).toBe(0);
 });
 
-test('it fails auth status when logged out', () => {
+test('it fails auth token when logged out', () => {
   const ctx = setupTest();
 
   createStubGhAttestation({ bin: ctx.bin, loggedIn: false, verifies: true });
 
-  expect(Bun.spawnSync([join(ctx.bin, 'gh'), 'auth', 'status']).exitCode).toBe(1);
+  expect(Bun.spawnSync([join(ctx.bin, 'gh'), 'auth', 'token']).exitCode).toBe(1);
 });
 
 test('it fails attestation verify when it does not verify', () => {
@@ -61,10 +61,10 @@ test('it records the arguments of each call in order', () => {
   const ctx = setupTest();
   const gh = createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
 
-  Bun.spawnSync([join(ctx.bin, 'gh'), 'auth', 'status']);
+  Bun.spawnSync([join(ctx.bin, 'gh'), 'auth', 'token']);
   Bun.spawnSync([join(ctx.bin, 'gh'), 'attestation', 'verify', 'imp', '-R', 'zgeoff/impz']);
 
-  expect(gh.readCalls()).toStrictEqual(['auth status', 'attestation verify imp -R zgeoff/impz']);
+  expect(gh.readCalls()).toStrictEqual(['auth token', 'attestation verify imp -R zgeoff/impz']);
 });
 
 test('it records no calls before the first', () => {

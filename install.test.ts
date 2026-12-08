@@ -81,8 +81,70 @@ test('it installs the latest release after checking its checksum and provenance'
   ]);
 
   expect(gh.readCalls()).toStrictEqual([
-    'auth status',
-    expect.stringMatching(/^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz$/u),
+    'auth token --hostname github.com',
+    expect.stringMatching(
+      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-workflow zgeoff\/tools\/\.github\/workflows\/release-assets\.yml$/u,
+    ),
+  ]);
+
+  expect(readFileSync(join(ctx.directoryPath, 'install', 'impz'), 'utf8')).toBe(binary);
+});
+
+test('it installs the latest release when a mirror redirects to its /tag/ page', async () => {
+  const ctx = setupTest();
+  const binary = '#!/bin/sh\necho 1.2.3\n';
+
+  const releases = startStubGithubReleases({
+    latest: 'v1.2.3',
+    mirrorRedirect: true,
+    assets: {
+      'v1.2.3/impz-linux-x64': binary,
+      'v1.2.3/SHA256SUMS': `${new Bun.CryptoHasher('sha256').update(binary).digest('hex')}  impz-linux-x64\n`,
+    },
+  });
+
+  createStubUname({ bin: ctx.bin, system: 'Linux', machine: 'x86_64' });
+
+  const gh = createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
+
+  const result = await $`sh ${join(import.meta.dir, 'install.sh')}`
+    .env({
+      PATH: `${ctx.bin}:${process.env['PATH'] ?? ''}`,
+      HOME: ctx.directoryPath,
+      IMP_RELEASES_URL: releases.url,
+      IMP_INSTALL_DIR: join(ctx.directoryPath, 'install'),
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+    exitCode: result.exitCode,
+  }).toStrictEqual({
+    stdout: [
+      'impz: downloading impz-linux-x64 v1.2.3',
+      'impz: provenance verified',
+      `impz: installed 1.2.3 to ${ctx.directoryPath}/install/impz`,
+      `impz: add ${ctx.directoryPath}/install to your PATH`,
+      '',
+    ].join('\n'),
+    stderr: '',
+    exitCode: 0,
+  });
+
+  expect(releases.requests).toStrictEqual([
+    '/latest',
+    '/tag/v1.2.3',
+    '/download/v1.2.3/SHA256SUMS',
+    '/download/v1.2.3/impz-linux-x64',
+  ]);
+
+  expect(gh.readCalls()).toStrictEqual([
+    'auth token --hostname github.com',
+    expect.stringMatching(
+      /^attestation verify \S+\/impz-linux-x64 -R zgeoff\/impz --signer-workflow zgeoff\/tools\/\.github\/workflows\/release-assets\.yml$/u,
+    ),
   ]);
 
   expect(readFileSync(join(ctx.directoryPath, 'install', 'impz'), 'utf8')).toBe(binary);
@@ -190,6 +252,7 @@ test('it installs without a provenance check when gh is not on PATH', async () =
     'sh',
     'curl',
     'awk',
+    'sed',
     'sha256sum',
     'cut',
     'mktemp',
@@ -240,7 +303,21 @@ test('it checks the binary with shasum when sha256sum is not on PATH', async () 
     },
   });
 
-  linkCommands(ctx.bin, ['sh', 'curl', 'awk', 'cut', 'mktemp', 'rm', 'mkdir', 'cp', 'chmod', 'mv']);
+  linkCommands(ctx.bin, [
+    'sh',
+    'curl',
+    'awk',
+    'sed',
+    'printf',
+    'cut',
+    'mktemp',
+    'rm',
+    'mkdir',
+    'cp',
+    'chmod',
+    'mv',
+  ]);
+
   createStubUname({ bin: ctx.bin, system: 'Linux', machine: 'x86_64' });
   createStubGhAttestation({ bin: ctx.bin, loggedIn: true, verifies: true });
 
@@ -392,8 +469,10 @@ test('it installs a release from before the rename as imp, with provenance from 
   ]);
 
   expect(gh.readCalls()).toStrictEqual([
-    'auth status',
-    expect.stringMatching(/^attestation verify \S+\/imp-linux-x64 -R zgeoff\/imp$/u),
+    'auth token --hostname github.com',
+    expect.stringMatching(
+      /^attestation verify \S+\/imp-linux-x64 -R zgeoff\/imp --signer-workflow zgeoff\/tools\/\.github\/workflows\/release-assets\.yml$/u,
+    ),
   ]);
 
   expect(readdirSync(join(ctx.directoryPath, 'install'))).toStrictEqual(['imp']);
@@ -621,7 +700,7 @@ test('it skips the provenance check when gh is not logged in', async () => {
     exitCode: 0,
   });
 
-  expect(gh.readCalls()).toStrictEqual(['auth status']);
+  expect(gh.readCalls()).toStrictEqual(['auth token --hostname github.com']);
 });
 
 test('it fails the install when the binary does not run', async () => {
@@ -683,7 +762,7 @@ test('it fails when the repo has no release', async () => {
     exitCode: result.exitCode,
   }).toStrictEqual({
     stdout: '',
-    stderr: `impz: no release found at ${releases.url} (got '')\n`,
+    stderr: `impz: no release found at ${releases.url} (got '${releases.url}')\n`,
     exitCode: 1,
   });
 });
@@ -776,7 +855,9 @@ test('it fails when the release has no SHA256SUMS to download', async () => {
     exitCode: result.exitCode,
   }).toStrictEqual({
     stdout: '',
-    stderr: expect.toEndWith('impz: cannot download SHA256SUMS for v1.2.3\n'),
+    stderr: expect.toEndWith(
+      'impz: release v1.2.3 has no SHA256SUMS yet; install a named version with IMP_INSTALL_VERSION, or try again after the next release\n',
+    ),
     exitCode: 1,
   });
 });

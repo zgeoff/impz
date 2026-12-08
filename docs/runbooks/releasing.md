@@ -24,9 +24,13 @@ In the run of the tagged commit, the jobs after `release` ship what the run buil
 tagged commit ships, so the run that merged the release PR into a commit that other merges followed
 ships nothing.
 
-- `attach` uploads each file of `release-assets` that the release lacks, then `SHA256SUMS`, and
-  attests the files. It replaces no file, so a rerun finishes what an earlier attempt left, and it
-  runs no install.
+- `attach` calls the shared `release-assets.yml` of `zgeoff/tools`. It finds the release whose
+  `vX.Y.Z` tag points at the run's commit, checks `SHA256SUMS` against the SHA-256 that
+  `release-assets` output, uploads each file the release lacks, then `SHA256SUMS`, and attests the
+  files. It replaces no file and runs no install. A release gets all its files or the main run goes
+  red, and the fix is to ship the next release.
+  [Release assets](https://github.com/zgeoff/tools/blob/main/docs/architecture/release-assets.md)
+  describes the job.
 - `images` gives `imp-host` and `imp-base` the version tag, by the digest this run pushed, and moves
   `latest` of `imp-host` when the release is the newest. A version tag that exists is left as it is.
   `attest-images` attests both digests, and `tap` points the Homebrew formula at the new binaries
@@ -209,16 +213,16 @@ brew install --formula /tmp/impz.rb && brew test impz    # on a machine with bre
 
 ## A release whose jobs failed
 
-The jobs after `release` are safe to run again: `attach` uploads only the names the release lacks,
-`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. When you
-rerun more than one run, rerun the newest last, because `npm-publish` puts what it publishes under
-`latest`. A rerun runs the workflow and the step scripts of its own commit. When a job failed for a
-cause outside the repo, such as an outage, rerun the failed jobs of the run of the tagged commit.
-When the cause is in the workflow or a step script, push the fix to `main`. `attach`, `images`,
+The jobs after `release` are safe to run again: `images` leaves a version tag that exists, and
+`npm-publish` skips a version npm holds. Release files are the exception: a release gets all its
+files or the main run goes red, and the fix is to ship the next release. When you rerun more than
+one run, rerun the newest last, because `npm-publish` puts what it publishes under `latest`. A rerun
+runs the workflow and the step scripts of its own commit. When a job failed for a cause outside the
+repo, such as an outage, rerun the failed `images`, `tap` or `npm-publish` job of the run of the
+tagged commit. When the cause is in the workflow or a step script, push the fix to `main`. `images`,
 `tap` and `npm-publish` act only in the run of the commit that the release tags, so what they failed
 to publish stays missing until the next release, which ships with the fix. A fix to the sources
-needs a new release. A published file is never replaced: when a person must replace one, delete it
-from the release first.
+needs a new release.
 
 ## A version tag that names another image
 

@@ -383,9 +383,10 @@ brew install zgeoff/tap/impz                                                 # w
 ```
 
 `install.sh` checks the binary against the release's `SHA256SUMS` before it installs it, and checks
-its provenance attestation too when the `gh` CLI is on `PATH` and logged in. `IMP_INSTALL_VERSION`
-pins a release and `IMP_INSTALL_DIR` picks the directory. A release from before the CLI's rename to
-`impz` installs as `imp`, the name it had then.
+its provenance attestation too when the `gh` CLI is on `PATH` and logged in. It fails when the
+newest release has no `SHA256SUMS` yet. `IMP_INSTALL_VERSION` pins a release, `IMP_INSTALL_DIR`
+picks the directory and `IMP_RELEASES_URL` picks the releases page. A release from before the CLI's
+rename to `impz` installs as `imp`, the name it had then.
 
 The tap's `impz` formula (`Formula/impz.rb`) replaces the `imp` formula (`Formula/imp.rb`), which is
 deprecated. The tap no longer offers `imp`, so an `imp` installed from the tap gets no new release.
@@ -428,7 +429,8 @@ them. Check an asset or the image against them:
 
 ```sh
 sha256sum -c SHA256SUMS
-gh attestation verify impz-linux-x64 -R zgeoff/impz
+gh attestation verify impz-linux-x64 -R zgeoff/impz \
+  --signer-workflow zgeoff/tools/.github/workflows/release-assets.yml
 gh attestation verify oci://ghcr.io/zgeoff/imp-host:<version> -R zgeoff/impz
 ```
 

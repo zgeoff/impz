@@ -40,7 +40,8 @@ if [ -n "${IMP_INSTALL_VERSION:-}" ]; then
 else
   latest=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$releases/latest") ||
     fail "cannot reach $releases/latest"
-  tag=${latest##*/}
+  tag=${latest##*/tag/}
+  tag=$(printf '%s' "$tag" | sed -e 's/%40/@/g' -e 's/%2[Ff]/\//g')
 fi
 
 case "$tag" in
@@ -52,7 +53,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 curl -fsSL "$releases/download/$tag/SHA256SUMS" -o "$tmp/SHA256SUMS" ||
-  fail "cannot download SHA256SUMS for $tag"
+  fail "release $tag has no SHA256SUMS yet; install a named version with IMP_INSTALL_VERSION, or try again after the next release"
 
 # The CLI was named imp before impz, and a release from before the rename
 # ships imp-<platform>, attested by the repository under its old name; such a
@@ -83,8 +84,8 @@ fi
 [ "$got" = "$want" ] || fail "$asset does not match SHA256SUMS for $tag; nothing installed"
 
 # gh asks the GitHub API for the attestation, which needs a login
-if command -v gh > /dev/null 2>&1 && gh auth status > /dev/null 2>&1; then
-  gh attestation verify "$tmp/$asset" -R "$repo" > /dev/null ||
+if command -v gh > /dev/null 2>&1 && gh auth token --hostname github.com > /dev/null 2>&1; then
+  gh attestation verify "$tmp/$asset" -R "$repo" --signer-workflow zgeoff/tools/.github/workflows/release-assets.yml > /dev/null ||
     fail "could not verify provenance of $asset from $repo; nothing installed"
   echo "impz: provenance verified"
 elif command -v gh > /dev/null 2>&1; then
