@@ -14,6 +14,9 @@ const PlannedArtifactSchema = z.object({
   sizeBytes: z.int().nonnegative(),
   tags: TagsAnnotationSchema,
 
+  // the `part_digests` text to store; a plan that an older impd stored lacks it
+  partDigests: z.string().nullable().default(null),
+
   // false for an ID that is stored here with the same digest
   isNew: z.boolean(),
 });

@@ -2,12 +2,14 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
+import { isRecord } from '@zgeoff/std';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
+import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
 import type { ArtifactKind, ArtifactService } from '../../vm/storage/artifacts/types';
@@ -34,18 +36,42 @@ import { readDocumentBlob } from './read-document-blob';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
 import { toPartMediaType } from './to-part-media-type';
-import type { ArtifactRepository, ArtifactRepositoryKind } from './types';
+import type { ArtifactRepository, FetchRepository } from './types';
 import { writeBlobFile } from './write-blob-file';
 
-const FetchParamsSchema = z.object({
+const FetchRepositorySchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('registry') }),
+  z.object({
+    kind: z.literal('peer'),
+    url: z.string(),
+    issuer: z.string(),
+
+    // the plaintext ticket, which every read of the peer presents, so a restart reads on
+    ticket: z.string(),
+  }),
+]);
+
+const FetchParamsFieldsSchema = z.object({
   requestId: z.string(),
   name: z.string(),
-  repositoryKind: z.enum(['peer', 'registry']),
+  repository: FetchRepositorySchema,
   holder: z.string(),
   tags: z.enum(['keep', 'drop']),
 });
 
-export type FetchParams = z.infer<typeof FetchParamsSchema>;
+// Params that an older impd stored name the registry as `repositoryKind`, and no peer was ever
+// stored that way.
+const FetchParamsSchema = z.preprocess((value) => {
+  if (isRecord(value) && 'repositoryKind' in value && !('repository' in value)) {
+    const { repositoryKind, ...rest } = value;
+
+    return { ...rest, repository: { kind: repositoryKind } };
+  }
+
+  return value;
+}, FetchParamsFieldsSchema);
+
+export type FetchParams = z.infer<typeof FetchParamsFieldsSchema>;
 
 type StagedStep = FetchPlan['artifacts'][number];
 
@@ -73,7 +99,7 @@ interface FetchOperationDeps {
 
   // the staged files are held to this room before the first is written
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
-  readonly resolveRepository: (kind: ArtifactRepositoryKind) => ArtifactRepository;
+  readonly resolveRepository: (target: FetchRepository) => ArtifactRepository;
   readonly rememberFailure: (requestId: string, error: unknown) => void;
 }
 
@@ -106,7 +132,7 @@ export function createFetchOperation(
     params: FetchParams,
     signal: AbortSignal,
   ): Promise<FetchPlan> => {
-    const repository = deps.resolveRepository(params.repositoryKind);
+    const repository = deps.resolveRepository(params.repository);
 
     const index = await repository.readIndex(params.name, signal);
 
@@ -291,6 +317,13 @@ export function createFetchOperation(
 
       // what the staged files take on disk: a hole in a sparse file costs nothing
       sizeBytes: allocated.get(item.id) ?? item.layers.reduce((sum, layer) => sum + layer.size, 0),
+      partDigests: buildPartDigests(
+        item.config.parts,
+        item.layers.map((layer) => ({
+          sizeBytes: layer.size,
+          sha256: layer.digest.slice('sha256:'.length),
+        })),
+      ),
       tags: item.tags,
       isNew: !existing.has(item.id),
     }));
@@ -388,6 +421,7 @@ export function createFetchOperation(
           seal_deferred: 0,
           state: 'ready',
           parts: JSON.stringify(artifact.parts),
+          part_digests: artifact.partDigests,
           meta: artifact.meta === null ? null : JSON.stringify(artifact.meta),
           size_bytes: artifact.sizeBytes,
           created_at: at,

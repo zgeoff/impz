@@ -7,6 +7,8 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
+import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
+import { isArtifactHolder } from '../../vm/storage/artifacts/is-artifact-holder';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
@@ -35,7 +37,7 @@ const PublishParamsSchema = z.object({
   name: z.string(),
   repositoryKind: z.enum(['peer', 'registry']),
   artifactIds: z.array(z.string()),
-  holder: z.string(),
+  holder: z.string().refine(isArtifactHolder),
   annotations: z.record(z.string(), z.string()),
 });
 
@@ -142,6 +144,14 @@ export function createPublishOperation(
         `artifact ${artifact.id} no longer matches its digest ${artifact.digest}`,
       );
     }
+
+    // a read of this artifact by a peer finds its parts by these, and never hashes a file
+    await deps.db
+      .updateTable('artifacts')
+      .set({ part_digests: buildPartDigests(artifact.parts, hashes) })
+      .where('id', '=', artifact.id)
+      .where('state', '=', 'ready')
+      .execute();
 
     await putBlobIfMissing(
       repository,
@@ -283,7 +293,7 @@ export function createPublishOperation(
             const indexDigest = toSha256Digest(buildIndexText(index));
 
             try {
-              await repository.putIndex(ctx.params.name, index, ctx.signal);
+              await repository.putIndex(ctx.params.name, index, ctx.signal, ctx.params.holder);
             } catch (error) {
               // a registry can store the index and then lose its answer, so look before failing
               const stored = await repository

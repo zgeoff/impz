@@ -22,9 +22,9 @@ test('it passes the calls before its limit through and stops the next one', asyn
     annotations: {},
   } as const;
 
-  await repository.putIndex('first', index, signal);
+  await repository.putIndex('first', index, signal, 'set:test');
 
-  const second = repository.putIndex('second', index, signal);
+  const second = repository.putIndex('second', index, signal, 'set:test');
 
   expect(second).rejects.toBe(stopped);
 

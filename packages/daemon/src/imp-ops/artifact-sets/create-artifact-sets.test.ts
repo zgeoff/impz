@@ -124,7 +124,7 @@ test('it publishes a set that a second host fetches with the same IDs, digests, 
 
   const fetched = await ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -313,7 +313,7 @@ test('it drops the operation holders of a publish and of a fetch when each ends'
 
   await ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'drop',
   });
@@ -338,7 +338,7 @@ test('it adds the holder to an artifact that exists here with the same digest an
 
   const fetched = await ctx.source.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'imp:imp-z',
     tags: 'drop',
   });
@@ -390,7 +390,7 @@ test('it refuses a fetch of a blob whose bytes do not match its digest and leave
 
   const fetching = ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -427,11 +427,12 @@ test('it refuses a fetch of a set whose artifact names a parent that is neither 
       ),
     },
     ctx.signal,
+    'set:test',
   );
 
   const fetching = ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -476,18 +477,19 @@ test('it accepts a parent that is stored here and not in the set', async () => {
       ),
     },
     ctx.signal,
+    'set:test',
   );
 
   await ctx.target.sets.fetchSet({
     name: 'set-parent',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'drop',
   });
 
   const fetched = await ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'drop',
   });
@@ -526,11 +528,12 @@ test('it refuses a fetch of an ID that exists here with another digest and leave
       ],
     },
     ctx.signal,
+    'set:test',
   );
 
   const fetching = ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -579,7 +582,7 @@ test('it refuses a fetch whose tag names another artifact here, and leaves no ro
 
   const fetching = ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -608,7 +611,7 @@ test('it fetches the artifacts without their tags when the request drops them', 
 
   await ctx.target.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'drop',
   });
@@ -623,7 +626,7 @@ test('it refuses a fetch of a set that no one published', async () => {
 
   const fetching = ctx.target.sets.fetchSet({
     name: 'nothing',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -723,7 +726,7 @@ test('it finishes a fetch that a restart cut while it streamed a blob, with no s
 
   void cut.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -782,7 +785,7 @@ test.each([
     const fetching = Promise.allSettled([
       target.sets.fetchSet({
         name: 'set-1',
-        repository: 'registry',
+        repository: { kind: 'registry' },
         holder: 'pin:fetched',
         tags: 'keep',
       }),
@@ -849,7 +852,7 @@ test('it undoes a fetch that a restart cut while it streamed when the set is gon
 
   void cut.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -895,7 +898,7 @@ test('it undoes a fetch that a restart cut when the restarted host has no regist
 
   void cut.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -1015,7 +1018,7 @@ test.each([
 
     void cut.sets.fetchSet({
       name: 'set-1',
-      repository: 'registry',
+      repository: { kind: 'registry' },
       holder: 'pin:fetched',
       tags: 'keep',
     });
@@ -1060,7 +1063,7 @@ test('it commits a fetch that a restart cut after the move of its files and befo
 
   void cut.sets.fetchSet({
     name: 'set-1',
-    repository: 'registry',
+    repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
@@ -1301,8 +1304,8 @@ test('it keeps the set holder of a publish whose registry stored the index and t
     repositories: {
       registry: {
         ...ctx.memory.repository,
-        putIndex: async (name, index, signal) => {
-          await ctx.memory.repository.putIndex(name, index, signal);
+        putIndex: async (name, index, signal, holder) => {
+          await ctx.memory.repository.putIndex(name, index, signal, holder);
 
           throw new Error('response lost after commit');
         },
@@ -1332,8 +1335,8 @@ test('it ends a publish whose registry stored the index and then failed the read
     repositories: {
       registry: {
         ...ctx.memory.repository,
-        putIndex: async (name, index, signal) => {
-          await ctx.memory.repository.putIndex(name, index, signal);
+        putIndex: async (name, index, signal, holder) => {
+          await ctx.memory.repository.putIndex(name, index, signal, holder);
 
           throw new Error('response lost after commit');
         },
@@ -1693,7 +1696,7 @@ test.each([
 
     void cut.sets.fetchSet({
       name: 'set-1',
-      repository: 'registry',
+      repository: { kind: 'registry' },
       holder: 'pin:fetched',
       tags: 'keep',
     });
@@ -1753,7 +1756,7 @@ test.each(['xfs', 'zfs'] as const)(
 
     const [fetched] = await ctx.target.sets.fetchSet({
       name: 'move/t1',
-      repository: 'registry',
+      repository: { kind: 'registry' },
       holder: 'set:move/t1',
       tags: 'drop',
     });

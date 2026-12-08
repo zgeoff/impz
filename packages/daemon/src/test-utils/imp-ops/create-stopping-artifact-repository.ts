@@ -24,8 +24,8 @@ export function createStoppingArtifactRepository(
     ...repository,
     putBlob: (blob, body, signal) =>
       isStopped('putBlob') ? stop() : repository.putBlob(blob, body, signal),
-    putIndex: (name, index, signal) =>
-      isStopped('putIndex') ? stop() : repository.putIndex(name, index, signal),
+    putIndex: (name, index, signal, holder) =>
+      isStopped('putIndex') ? stop() : repository.putIndex(name, index, signal, holder),
     openBlob: (blob, signal) =>
       isStopped('openBlob') ? stop() : repository.openBlob(blob, signal),
   };
