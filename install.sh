@@ -52,7 +52,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 curl -fsSL "$releases/download/$tag/SHA256SUMS" -o "$tmp/SHA256SUMS" ||
-  fail "cannot download SHA256SUMS for $tag"
+  fail "release $tag has no SHA256SUMS yet; install a named version with IMP_INSTALL_VERSION, or try again after the next release"
 
 # The CLI was named imp before impz, and a release from before the rename
 # ships imp-<platform>, attested by the repository under its old name; such a
