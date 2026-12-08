@@ -25,6 +25,7 @@ import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
+import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
 import { SLEEP_KIND } from '../../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
@@ -1745,6 +1746,54 @@ test('it sends a running imp to error, with the VM of a sleep from an earlier im
   expect({ state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
     state: 'error',
     vmId: running.vmId,
+  });
+});
+
+test('it keeps a running imp running, with its VM, when a fork of it that recovery could not undo left the VM running', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.vmId === 'string');
+
+  await seedOperation(ctx.db, {
+    kind: FORK_KIND,
+    params: {
+      vmId: running.vmId,
+      impId: created.id,
+      slot: running.slot,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 256,
+      jailUid: null,
+      forkId: '01a2547e-3c1d-7b42-8f0e-5d6c7b8a9f10',
+      forkJailUid: null,
+      base: null,
+      pluggedMib: null,
+      machineId: '4f1c2a9e7b3d4e5f8a6b0c1d2e3f4a5b',
+      sourceDiskPath: buildTestVmPaths(ctx.dataDir, created.id).disk,
+      trigger: 'api',
+      meta: {},
+    },
+    targetId: created.id,
+    state: 'undoing',
+    nowMs: ctx.now(),
+  });
+
+  await ctx.imps.reconcileImps();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    state: imp?.state,
+    vmId: imp?.vmId,
+    vm: ctx.fake.readState(getStubPid(ctx.fake, running)),
+  }).toStrictEqual({
+    state: 'running',
+    vmId: running.vmId,
+    vm: 'Running',
   });
 });
 

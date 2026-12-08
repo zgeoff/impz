@@ -211,12 +211,14 @@ export function createVmReconciler(
         return holdSurvivor(imp, vm, 'could not stop a VM a sleep left');
       }
 
-      // A fork that is open after recovery could neither resume nor stop its source's VM, which
-      // stays paused and may hold the disk: the row names it, as it does for a sleep.
+      // A fork that is open after recovery may have left its source's VM paused, and one that
+      // neither resumes nor stops may hold the disk: the row names it, as it does for a sleep. A
+      // source that runs again is fine, and what the fork left is its open operation's to undo.
       if (
         vm !== undefined &&
         imp.state === 'running' &&
         vm.handle.vmId === owned &&
+        vm.phase !== 'running' &&
         operationVms.forks.has(vm.handle.vmId)
       ) {
         return holdSurvivor(imp, vm, 'could not stop a VM a fork left');

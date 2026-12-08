@@ -348,6 +348,9 @@ the source's broker state fails in the fork because its lease differs.
 - A fork that fails after the snapshot resumes the source and closes its agent connections. A source
   that Firecracker refuses to resume twice is stopped, and its imp stops, or goes to `error` with
   the VM's ID when the VM will not die.
+- A fork whose undo fails after a restart, such as one that cannot remove the new disk, stays open
+  with its `creating` row and files, and the next restart's recovery retries the undo. Its source
+  goes to `error` only when its VM is not running; a source that runs keeps running.
 - The claim step of the fork's first wake commits the running row and clears the imp's pending
   identity reset in one transaction, so a restart after it never resets the identity a second time.
 - The fork's `creating` row carries a memory fork flag until the `commit` step makes it `sleeping`.

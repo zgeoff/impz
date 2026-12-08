@@ -1,4 +1,6 @@
 import { expect, test } from 'bun:test';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -275,5 +277,69 @@ test('it names the VM of a source in the error row of its imp when a restart cut
   expect({ state: recovered.state, vmId: recovered.vmId }).toStrictEqual({
     state: 'error',
     vmId: source.vmId,
+  });
+});
+
+test('it keeps a source running when a restart cuts its fork after the resume and the undo cannot remove the fork disk', async () => {
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baselineCtx = await setupTest(baselineStack, { wrapDatabase: baseline.wrap });
+
+  await baselineCtx.createWokenDev();
+
+  const setupWrites = baseline.countWrites();
+
+  await using stack = new AsyncDisposableStack();
+
+  // the cut falls in the write that starts the commit, after the source resumed
+  const killer = buildOperationKiller({ stopAt: setupWrites + 13, moment: 'after-commit' });
+
+  const ctx = await setupTest(stack, { wrapDatabase: killer.wrap });
+
+  await ctx.createWokenDev();
+
+  const source = await ctx.readSource();
+
+  void Promise.allSettled([ctx.forkDev()]);
+
+  await killer.stopped;
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  invariant(copy);
+
+  const copyPaths = buildImpPaths(ctx.dataDir, copy.id);
+
+  // a directory where a file belongs fails the rerun commit's identity write and the undo's disk
+  // removal, so the fork stays open after recovery
+  for (const path of [copyPaths.vmIdentity, copyPaths.disk]) {
+    rmSync(path, { force: true });
+    mkdirSync(join(path, 'held'), { recursive: true });
+  }
+
+  await ctx.restartImpd();
+
+  const [operation] = await readOperationsOfKind(ctx.db, FORK_KIND);
+  const recovered = await ctx.readSource();
+  const copyAfter = await readImpByName(ctx.db, 'copy');
+
+  // the open operation keeps the fork's row and disk for the undo that the next recovery retries
+  expect({
+    operation: operation?.state,
+    copy: copyAfter?.state,
+    isDiskLeft: existsSync(copyPaths.disk),
+    source: { state: recovered.state, vmId: recovered.vmId },
+    vm: await ctx.readSourceVmState(),
+  }).toStrictEqual({
+    operation: 'running',
+    copy: 'creating',
+    isDiskLeft: true,
+    source: { state: 'running', vmId: source.vmId },
+    vm: 'Running',
   });
 });
