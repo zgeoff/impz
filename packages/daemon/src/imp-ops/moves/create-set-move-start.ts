@@ -1,6 +1,11 @@
 import { formatImpRef } from '@impz/api';
 import type { MoveOpenReply } from '@impz/api';
-import { defineOperation, readOperation, readOperationsOfKind } from '@impz/durable';
+import {
+  defineOperation,
+  readOpenOperations,
+  readOperation,
+  readOperationsOfKind,
+} from '@impz/durable';
 import type { OperationDefinition, OperationRunner, OperationState } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -216,7 +221,15 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               const send = await readMoveSend(deps.db, imp.id);
               const isTicketed = await readHasSendTicket(imp.id);
 
-              if (send !== undefined || isTicketed) {
+              // An operator's abort clears the mark of a start that has not recorded its ticket,
+              // and that start's record would then land on this start's mark.
+              const starts = await readOpenOperations(deps.db, { kind: MOVE_START_KIND });
+
+              const isStarting = starts.some(
+                (start) => start.targetId === imp.id && start.id !== ctx.operationId,
+              );
+
+              if (send !== undefined || isTicketed || isStarting) {
                 throw new ImpdError('CONFLICT', { message: `${name} has a move already` });
               }
 

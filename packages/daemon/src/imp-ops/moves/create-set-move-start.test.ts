@@ -488,6 +488,48 @@ test('it finishes the start when impd restarts after the ticket was recorded', a
   });
 });
 
+test('it records no ticket from a paused start when an abort and a second start came in between', async () => {
+  const gate = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    hook: async (_request, forward) => {
+      await gate.promise;
+
+      return forward();
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  const first = ctx.startMove('dev');
+
+  await waitFor(async () => {
+    const imp = await ctx.readImp('dev');
+
+    expect(imp?.moveState).toBe('sending');
+  });
+
+  await ctx.sourceApp.client.moves.abort({ name: 'dev' });
+
+  const second = ctx.startMove('dev');
+
+  gate.resolve();
+
+  const settled = await Promise.allSettled([first, second]);
+  const imp = await ctx.readImp('dev');
+  const sent = await ctx.readSendTicket(created.id);
+
+  expect({
+    outcomes: settled.map((each) => each.status),
+    moveState: imp?.moveState,
+    sent,
+  }).toStrictEqual({
+    outcomes: ['rejected', 'rejected'],
+    moveState: null,
+    sent: undefined,
+  });
+});
+
 test('it refuses a start of the imp while a move start has marked it', async () => {
   const gate = Promise.withResolvers<void>();
 
