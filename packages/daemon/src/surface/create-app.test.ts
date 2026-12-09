@@ -458,30 +458,33 @@ test('it refuses an open call this host has no room for with a signed answer tha
   });
 });
 
-test('it answers a send call that a trusted host signs from an allowed address with its handler’s signed answer', async () => {
-  const listener = claimPeerListener();
+test.each(['accept', 'abort', 'ask', 'done'])(
+  'it answers the send call %s that a trusted host signs from an allowed address with its handler’s signed answer',
+  async (call) => {
+    const listener = claimPeerListener();
 
-  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups, listener });
-  const receiver = await createStubPeerHost();
+    const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups, listener });
+    const receiver = await createStubPeerHost();
 
-  await ctx.client.hosts.trust({ name: 'receiver', key: receiver.key });
+    await ctx.client.hosts.trust({ name: 'receiver', key: receiver.key });
 
-  const sent = await ctx.sendSigned(listener, receiver, '/move/send/ask', {
-    headers: buildTicketHeader(mintOpaqueToken(MOVE_TICKET_PREFIX).text),
-  });
+    const sent = await ctx.sendSigned(listener, receiver, `/move/send/${call}`, {
+      headers: buildTicketHeader(mintOpaqueToken(MOVE_TICKET_PREFIX).text),
+    });
 
-  const answer = await ctx.readSignedAnswer(sent);
+    const answer = await ctx.readSignedAnswer(sent);
 
-  expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
-    status: 401,
-    body: {
-      defined: false,
-      code: 'UNAUTHORIZED',
-      message: 'unknown move ticket',
-      error: 'unknown move ticket',
-    },
-  });
-});
+    expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
+      status: 401,
+      body: {
+        defined: false,
+        code: 'UNAUTHORIZED',
+        message: 'unknown move ticket',
+        error: 'unknown move ticket',
+      },
+    });
+  },
+);
 
 test('it reports the RAM kept for priority imps less what an awake priority imp uses', async () => {
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
