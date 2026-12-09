@@ -34,7 +34,7 @@ sequenceDiagram
 ## Contracts
 
 ```ts
-await impz.moves.send({ name: 'shop/pr-142', to: 'host:3f9a…' });
+await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 // → { ticketId: 'mt-0193…', phase: 'committed' }
 ```
 
