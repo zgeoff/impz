@@ -1,12 +1,13 @@
 import { expect, mock, test } from 'bun:test';
 import { buildContentDigest } from '../../identity/trust/build-content-digest';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
-import { buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
+import { MOVE_TICKET_HEADER, buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import { MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
+import { requireMoveTicket } from '../../imp-ops/moves/require-move-ticket';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import type { AuditedCall } from '../../platform/audit/api-audit';
 import { readImpById } from '../../platform/db/list-imps';
@@ -515,6 +516,75 @@ test('it refuses a signature that leaves out a header the request carries', asyn
     message: `the signature does not cover ${MOVE_PART_HEADER}`,
   });
 });
+
+test.each(['commit', 'open', 'send/done'])(
+  'it refuses a call to %s whose ticket header the signature does not cover, and writes no nonce',
+  async (step) => {
+    const ctx = await setupTest();
+
+    const url = `${ctx.targetUrl}/move/${step}`;
+
+    const signed = signPeerRequest(
+      { issuer: ctx.source.issuer, sign: ctx.source.signer.sign, now: () => ctx.nowMs },
+      { url, headers: {} },
+    );
+
+    const headers = new Headers({ ...signed, ...buildTicketHeader('ticket-id.ticket-secret') });
+
+    const response = await ctx.respond(new Request(url, { method: 'POST', headers }));
+    const body: unknown = await response.json();
+    const rows = await ctx.countNonces();
+
+    expect(response.status).toBe(401);
+    expect(body).toMatchObject({ message: `the signature does not cover ${MOVE_TICKET_HEADER}` });
+    expect(rows).toStrictEqual([{ count: 0 }]);
+    expect(ctx.calls.requireTicket).not.toHaveBeenCalled();
+  },
+);
+
+test('it refuses a signed call to a step of a stream that carries no ticket, and writes no nonce', async () => {
+  const database = await createTestDatabase();
+
+  const ctx = await setupTest({
+    requireTicket: (request) => requireMoveTicket(database.db, request),
+  });
+
+  const url = `${ctx.targetUrl}/move/commit`;
+
+  const headers = signPeerRequest(
+    { issuer: ctx.source.issuer, sign: ctx.source.signer.sign, now: () => ctx.nowMs },
+    { url, headers: {} },
+  );
+
+  const response = await ctx.respond(new Request(url, { method: 'POST', headers }));
+  const body: unknown = await response.json();
+  const rows = await ctx.countNonces();
+
+  expect(response.status).toBe(401);
+  expect(body).toMatchObject({ message: 'no move ticket in the Imp-Move-Ticket header' });
+  expect(rows).toStrictEqual([{ count: 0 }]);
+  expect(ctx.calls.commit).not.toHaveBeenCalled();
+});
+
+test.each([
+  { path: '/move/set/index', method: 'GET' },
+  { path: '/move/send/done', method: 'POST' },
+] as const)(
+  'it refuses a signed $method of $path that carries no ticket, and writes no nonce',
+  async (row) => {
+    const peer = await createSetPeer();
+
+    await peer.publishSleep();
+
+    const answer = await peer.respond(peer.buildRequest(row.path, { method: row.method }));
+    const body: unknown = await answer.json();
+    const nonces = await peer.countNonces();
+
+    expect(answer.status).toBe(401);
+    expect(body).toMatchObject({ message: 'no move ticket in the Imp-Move-Ticket header' });
+    expect(nonces).toStrictEqual([{ count: 0 }]);
+  },
+);
 
 test.each([
   { row: '60 s old', offsetMs: -60_000, status: 200 },
