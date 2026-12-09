@@ -370,31 +370,46 @@ test.each([
   expect(MoveSendInputSchema.safeParse(row.input).success).toBe(false);
 });
 
-const warmMove = {
-  slot: 0,
-  egressMode: 'open',
-  snapshot: {
-    firecrackerVersion: '1',
-    snapshotVersion: '1',
-    hostKernel: '6',
-    cpuModel: null,
-    cpuFlags: null,
-    ipv6Prefix: null,
-  },
-  host: { dataDir: '/d', storage: 'xfs', subnet: 's', brokerPort: 1, dns: [] },
-};
+function setupTest() {
+  const move = {
+    slot: 0,
+    egressMode: 'open',
+    snapshot: {
+      firecrackerVersion: '1',
+      snapshotVersion: '1',
+      hostKernel: '6',
+      cpuModel: null,
+      cpuFlags: null,
+      ipv6Prefix: null,
+    },
+    host: { dataDir: '/d', storage: 'xfs', subnet: 's', brokerPort: 1, dns: [] },
+  };
+
+  return {
+    move,
+    withExtra: {
+      move: { ...move, extra: 1 },
+      snapshot: { ...move, snapshot: { ...move.snapshot, extra: 1 } },
+      host: { ...move, host: { ...move.host, extra: 1 } },
+    },
+  };
+}
 
 test('#WarmMoveInputSchema accepts a move that defines every key', () => {
-  expect(WarmMoveInputSchema.safeParse(warmMove).success).toBe(true);
+  const ctx = setupTest();
+
+  expect(WarmMoveInputSchema.safeParse(ctx.move).success).toBe(true);
 });
 
 test.each([
-  { label: 'the move', input: { ...warmMove, extra: 1 } },
-  { label: 'its snapshot', input: { ...warmMove, snapshot: { ...warmMove.snapshot, extra: 1 } } },
-  { label: 'its host', input: { ...warmMove, host: { ...warmMove.host, extra: 1 } } },
+  { label: 'the move', key: 'move' as const },
+  { label: 'its snapshot', key: 'snapshot' as const },
+  { label: 'its host', key: 'host' as const },
 ])('#WarmMoveInputSchema refuses a key of $label that it does not define', (row) => {
-  expect(WarmMoveInputSchema.safeParse(row.input).success).toBe(false);
-  expect(WarmMoveSchema.safeParse(row.input).success).toBe(true);
+  const ctx = setupTest();
+
+  expect(WarmMoveInputSchema.safeParse(ctx.withExtra[row.key]).success).toBe(false);
+  expect(WarmMoveSchema.safeParse(ctx.withExtra[row.key]).success).toBe(true);
 });
 
 test('#WarmHostInputSchema refuses a key that it does not define', () => {

@@ -7819,7 +7819,12 @@
       "stream": false
     },
     "moves.facts": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -9428,7 +9433,12 @@
       "stream": false
     },
     "checkpoints.listKept": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -9502,7 +9512,12 @@
       "stream": false
     },
     "backups.run": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -9579,7 +9594,12 @@
       "stream": false
     },
     "backups.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -10376,7 +10396,12 @@
       "stream": false
     },
     "images.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -11018,7 +11043,12 @@
       "stream": true
     },
     "images.builds": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -12977,7 +13007,12 @@
       "stream": false
     },
     "secrets.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -13497,7 +13532,12 @@
       "stream": false
     },
     "networks.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -18894,7 +18934,12 @@
       "stream": false
     },
     "system.info": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -19704,7 +19749,12 @@
       "stream": false
     },
     "system.features": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -20021,7 +20071,12 @@
       "stream": false
     },
     "identity.jwks": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -20221,7 +20276,12 @@
       "stream": false
     },
     "oauth.clients.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -20390,7 +20450,12 @@
       "stream": false
     },
     "oauth.grants.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -20465,7 +20530,12 @@
       "stream": false
     },
     "oauth.passkeys.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -20501,7 +20571,12 @@
       "stream": false
     },
     "oauth.passkeys.enroll": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -20546,7 +20621,12 @@
       "stream": false
     },
     "oauth.passkeys.reset": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {},
@@ -20555,7 +20635,12 @@
       "stream": false
     },
     "tokens.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -21450,7 +21535,12 @@
       "stream": false
     },
     "tokens.whoami": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -21626,7 +21716,12 @@
       "stream": false
     },
     "hosts.readKey": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -21725,7 +21820,12 @@
       "stream": false
     },
     "hosts.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -22008,7 +22108,12 @@
       "stream": false
     },
     "auth.logout": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {},

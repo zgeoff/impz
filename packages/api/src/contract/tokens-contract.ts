@@ -4,6 +4,7 @@ import { IdentitySchema } from '../schemas/identity-schema';
 import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { NewTokenSchema } from '../schemas/new-token-schema';
+import { NoInputSchema } from '../schemas/no-input-schema';
 import { SecretNameSchema } from '../schemas/secret-schema';
 import {
   GrantableUpdateSchema,
@@ -18,7 +19,7 @@ import { contractBase as base } from './contract-base';
 const GenerationsSchema = z.record(SecretNameSchema, z.string());
 
 export const tokensContract = {
-  list: base.meta(ACCESS.manageHost).output(z.array(TokenSchema)),
+  list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(TokenSchema)),
 
   // This answer holds the token's secret, and no later call returns it.
   create: base
@@ -58,5 +59,5 @@ export const tokensContract = {
     .input(z.strictObject({ name: NameSchema, fingerprint: z.string() }))
     .output(EmptySchema),
 
-  whoami: base.meta(ACCESS.readAny).output(IdentitySchema),
+  whoami: base.meta(ACCESS.readAny).input(NoInputSchema).output(IdentitySchema),
 };

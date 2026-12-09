@@ -86,3 +86,9 @@ test.each([
 test('#AccessGrantSchema keeps a key of the grant that it does not define', () => {
   expect(AccessGrantSchema.safeParse({ scope: 'read', on: 'all', extra: 1 }).success).toBe(true);
 });
+
+test('#AccessGrantSchema reads a grant whose owner has a key that it does not define', () => {
+  const grant = { scope: 'read', on: { owners: [{ iss: 'a', sub: 'b', extra: 1 }] } };
+
+  expect(AccessGrantSchema.safeParse(grant).success).toBe(true);
+});

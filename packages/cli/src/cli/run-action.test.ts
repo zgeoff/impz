@@ -25,11 +25,23 @@ test('#formatError names the field that a real call sent and impd does not defin
 
   const input = { name: 'dev', scopes: { kind: 'github-app' } };
 
-  const [outcome] = await Promise.allSettled([ctx.client.imps.get(input)]);
+  const error = await ctx.client.imps.get(input).catch((error_: unknown) => error_);
 
-  const text = outcome.status === 'rejected' ? formatError(outcome.reason) : '';
+  expect(formatError(error)).toBe(
+    'BAD_REQUEST: Input validation failed (Unrecognized key: "scopes")',
+  );
+});
 
-  expect(text).toBe('BAD_REQUEST: Input validation failed (Unrecognized key: "scopes")');
+test('#formatError names the field that a real call sent to a union input and impd does not define', async () => {
+  const ctx = await setupTest();
+
+  const input = { ref: 'alpine', extra: true };
+
+  const error = await ctx.client.images.add(input).catch((error_: unknown) => error_);
+
+  expect(formatError(error)).toBe(
+    'BAD_REQUEST: Input validation failed (Unrecognized key: "extra")',
+  );
 });
 
 test('#formatError lists the validation issues of a BAD_REQUEST', () => {

@@ -44,6 +44,7 @@ import {
 import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { NetworkJoinSchema, NetworkSchema } from '../schemas/network-schema';
+import { NoInputSchema } from '../schemas/no-input-schema';
 import {
   OAuthClientReferenceSchema,
   OAuthClientSchema,
@@ -150,7 +151,7 @@ export const callerContract = {
       )
       .output(MovePlanSchema),
 
-    facts: base.meta(ACCESS.manageHost).output(WarmHostSchema),
+    facts: base.meta(ACCESS.manageHost).input(NoInputSchema).output(WarmHostSchema),
 
     receive: base
       .meta(ACCESS.manageHost)
@@ -230,7 +231,7 @@ export const callerContract = {
       .output(z.array(CheckpointDetailSchema)),
 
     // the checkpoints that pins keep after their imps were destroyed
-    listKept: base.meta(ACCESS.readHost).output(z.array(KeptCheckpointSchema)),
+    listKept: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(KeptCheckpointSchema)),
 
     unpinKept: base
       .meta(ACCESS.manageHost)
@@ -240,9 +241,9 @@ export const callerContract = {
 
   // a backup holds every imp; a restore can replace any of them
   backups: {
-    run: base.meta(ACCESS.manageHost).output(BackupRunSchema),
+    run: base.meta(ACCESS.manageHost).input(NoInputSchema).output(BackupRunSchema),
 
-    list: base.meta(ACCESS.readHost).output(BackupStatusSchema),
+    list: base.meta(ACCESS.readHost).input(NoInputSchema).output(BackupStatusSchema),
 
     restore: base
       .meta(ACCESS.manageHost)
@@ -266,7 +267,7 @@ export const callerContract = {
   },
 
   images: {
-    list: base.meta(ACCESS.readAny).output(z.array(ImageSchema)),
+    list: base.meta(ACCESS.readAny).input(NoInputSchema).output(z.array(ImageSchema)),
 
     // an image is the host's, but a token for some imps may add, pin and
     // unpin one under its own names from the registry path it was given; a
@@ -285,7 +286,7 @@ export const callerContract = {
       .output(asyncIteratorObject(ImageOpEventSchema)),
 
     // a running build's steps show its Dockerfile's commands: host-wide
-    builds: base.meta(ACCESS.readHost).output(z.array(ImageBuildRunSchema)),
+    builds: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(ImageBuildRunSchema)),
 
     delete: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
 
@@ -401,7 +402,7 @@ export const callerContract = {
   secrets: {
     add: base.meta(ACCESS.manageHost).input(SecretAddSchema).output(SecretAddedSchema),
 
-    list: base.meta(ACCESS.readAny).output(z.array(SecretSchema)),
+    list: base.meta(ACCESS.readAny).input(NoInputSchema).output(z.array(SecretSchema)),
 
     refresh: base
       .meta(ACCESS.manageHost)
@@ -416,7 +417,7 @@ export const callerContract = {
 
   // list shows the caller's imps only
   networks: {
-    list: base.meta(ACCESS.readAny).output(z.array(NetworkSchema)),
+    list: base.meta(ACCESS.readAny).input(NoInputSchema).output(z.array(NetworkSchema)),
 
     create: base.meta(ACCESS.manageHost).input(NameInputSchema).output(NetworkSchema),
 
@@ -507,9 +508,9 @@ export const callerContract = {
   },
 
   system: {
-    info: base.meta(ACCESS.readAny).output(SystemInfoSchema),
+    info: base.meta(ACCESS.readAny).input(NoInputSchema).output(SystemInfoSchema),
 
-    features: base.meta(ACCESS.readAny).output(SystemFeaturesInfoSchema),
+    features: base.meta(ACCESS.readAny).input(NoInputSchema).output(SystemFeaturesInfoSchema),
 
     gc: base
       .meta(ACCESS.manageHost)
@@ -533,7 +534,7 @@ export const callerContract = {
 
   identity: {
     // public keys only
-    jwks: base.meta(ACCESS.readAny).output(IdentityTrustDocumentSchema),
+    jwks: base.meta(ACCESS.readAny).input(NoInputSchema).output(IdentityTrustDocumentSchema),
 
     stageKey: base
       .meta(ACCESS.manageHost)
@@ -543,7 +544,7 @@ export const callerContract = {
 
   oauth: {
     clients: {
-      list: base.meta(ACCESS.manageHost).output(z.array(OAuthClientSchema)),
+      list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthClientSchema)),
 
       add: base
         .meta(ACCESS.manageHost)
@@ -565,7 +566,7 @@ export const callerContract = {
     },
 
     grants: {
-      list: base.meta(ACCESS.manageHost).output(z.array(OAuthGrantSchema)),
+      list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthGrantSchema)),
 
       delete: base
         .meta(ACCESS.manageHost)
@@ -575,9 +576,9 @@ export const callerContract = {
 
     // The owner's passkeys, which approve each sign-in on the consent page.
     passkeys: {
-      list: base.meta(ACCESS.manageHost).output(z.array(OAuthPasskeySchema)),
+      list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(OAuthPasskeySchema)),
 
-      enroll: base.meta(ACCESS.manageHost).output(OAuthEnrollmentSchema),
+      enroll: base.meta(ACCESS.manageHost).input(NoInputSchema).output(OAuthEnrollmentSchema),
 
       delete: base
         .meta(ACCESS.manageHost)
@@ -585,7 +586,7 @@ export const callerContract = {
         .output(EmptySchema),
 
       // every passkey, and each sign-in in progress
-      reset: base.meta(ACCESS.manageHost).output(EmptySchema),
+      reset: base.meta(ACCESS.manageHost).input(NoInputSchema).output(EmptySchema),
     },
   },
 

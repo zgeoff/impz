@@ -67,8 +67,13 @@ test('it leaves the optional mark off an input that a call must send', () => {
   expect(input).not.toContainKey('x-optional');
 });
 
-test('it renders a procedure with no input schema as any value, with no optional mark', () => {
-  expect(buildProtocolSchema().procedures['system.info']?.input).toStrictEqual({});
+test('it renders a procedure that takes no input as an empty object that a call may leave out', () => {
+  expect(buildProtocolSchema().procedures['system.info']?.input).toStrictEqual({
+    additionalProperties: false,
+    properties: {},
+    type: 'object',
+    'x-optional': true,
+  });
 });
 
 test('it renders a property that must stay absent as a schema nothing matches', () => {
