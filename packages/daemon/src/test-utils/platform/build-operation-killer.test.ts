@@ -40,7 +40,7 @@ async function setupTest(moment: 'before-commit' | 'after-commit', table?: strin
         await sql`create table widgets (id text not null)`.execute(trx);
 
         await trx
-          .withTables<{ widgets: { id: string } }>()
+          .$extendTables<{ widgets: { id: string } }>()
           .updateTable('widgets as set_indexes')
           .set({ id: 'a' })
           .execute();
@@ -52,7 +52,7 @@ async function setupTest(moment: 'before-commit' | 'after-commit', table?: strin
         await sql`create table set_indexes.widgets (digest text not null)`.execute(trx);
 
         await trx
-          .withTables<{ 'set_indexes.widgets': { digest: string } }>()
+          .$extendTables<{ 'set_indexes.widgets': { digest: string } }>()
           .updateTable('set_indexes.widgets')
           .set({ digest: 'a' })
           .execute();
@@ -62,7 +62,7 @@ async function setupTest(moment: 'before-commit' | 'after-commit', table?: strin
         await sql`create table widgets (digest text not null)`.execute(trx);
 
         await trx
-          .withTables<{ 'main.widgets': { digest: string } }>()
+          .$extendTables<{ 'main.widgets': { digest: string } }>()
           .updateTable('main.widgets')
           .set({ digest: 'a' })
           .execute();
