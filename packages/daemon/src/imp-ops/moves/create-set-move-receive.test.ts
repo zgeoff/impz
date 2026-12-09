@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -22,6 +22,7 @@ import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups'
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
+import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
@@ -1342,6 +1343,84 @@ test('it commits a received sleeping imp once, with its memory, when impd restar
     state: 'sleeping',
     isTrustPending: true,
     hasMemory: true,
+  });
+});
+
+test('it fetches the system drive that the target lacks with a warm move, and keeps it where the target keeps its drives', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createSleeping('dev');
+
+  const source = ctx.source.readIdentity();
+  const targetDrive = ctx.target.readIdentity().systemDrivePath;
+  const sourceBytes = readFileSync(buildSystemDrivePath(ctx.source.dataDir, source.systemDrive));
+
+  rmSync(targetDrive);
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  const targetBytes = readFileSync(targetDrive);
+
+  expect({ sent, state: moved?.state, isSameDrive: targetBytes.equals(sourceBytes) }).toStrictEqual(
+    {
+      sent: { ticketId: expect.any(String), phase: 'committed' },
+      state: 'sleeping',
+      isSameDrive: true,
+    },
+  );
+});
+
+test('it refuses a warm move whose system drive does not hash to its sha256, and keeps no drive', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createSleeping('dev');
+
+  const source = ctx.source.readIdentity();
+  const sourceDrive = buildSystemDrivePath(ctx.source.dataDir, source.systemDrive);
+  const length = readFileSync(sourceDrive).length;
+
+  // the same length, so only the bytes differ from what the sender approved
+  writeFileSync(sourceDrive, 'x'.repeat(length));
+  rmSync(ctx.target.readIdentity().systemDrivePath);
+
+  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
+    () => 'sent',
+    () => 'refused',
+  );
+
+  await waitFor(async () => {
+    const tickets = await listMoveTickets(ctx.target.db);
+    const holds = await ctx.countFetchHolds();
+
+    expect({ tickets, holds }).toStrictEqual({ tickets: [], holds: 0 });
+  });
+
+  const kept = await readImpById(ctx.source.db, created.id);
+  const received = await readImpById(ctx.target.db, created.id);
+
+  const drives = readdirSync(buildSystemDrivesDir(ctx.target.dataDir));
+
+  expect({
+    answer,
+    kept: { state: kept?.state, moveState: kept?.moveState },
+    received,
+    drives,
+  }).toStrictEqual({
+    answer: 'refused',
+    kept: { state: 'sleeping', moveState: null },
+    received: undefined,
+    drives: [],
   });
 });
 
