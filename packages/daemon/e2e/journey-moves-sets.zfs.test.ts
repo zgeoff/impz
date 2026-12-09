@@ -4,6 +4,7 @@ import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { HOST_B, readMoveHosts } from '@impz/e2e-harness/move-hosts';
 import { registerMoveRemoval } from '@impz/e2e-harness/register-move-removal';
 import {
+  assertState,
   createInstanceClient,
   readImp,
   requireImp,
@@ -150,4 +151,52 @@ test('it moves a stopped imp over a set, with the file written before it stopped
   );
 
   expect(content).toBe('stopped-ok\n');
+});
+
+test('it moves a sleeping imp over a set with its memory, and a process that was counting keeps counting on the target', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}warm`;
+
+  await runImp('new', name, '--image', resolveImageName('e2e-busybox'), '--memory', '256');
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+
+  await runImp(
+    'exec',
+    name,
+    '--',
+    'sh',
+    '-c',
+    '(i=0; while true; do i=$((i+1)); echo $i > /dev/shm/count; sleep 1; done >/dev/null 2>&1 &) ; sync',
+  );
+
+  await runImp('sleep', name);
+  await waitFor(`${name} to sleep`, () => assertState(name, 'sleeping'));
+
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
+  const left = await readImp(name);
+  const moved = await requireImp(name, ctx.hosts.hostB);
+
+  const onB = { target: ctx.hosts.hostB };
+
+  const first = await runImpWith(onB, 'exec', name, '--', 'cat', '/dev/shm/count');
+
+  const second = await waitFor(`${name} to count on B`, async () => {
+    const next = await runImpWith(onB, 'exec', name, '--', 'cat', '/dev/shm/count');
+
+    expect(Number(next)).toBeGreaterThan(Number(first));
+
+    return next;
+  });
+
+  const explained = await runImpWith(onB, 'explain', name);
+
+  expect(out).toContain(`${name}: moved to ${HOST_B}`);
+  expect(left).toBeUndefined();
+  expect(moved.state).toBe('sleeping');
+  expect(Number(second)).toBeGreaterThan(Number(first));
+  expect(explained).toContain('restored from memory');
 });
