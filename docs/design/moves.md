@@ -15,9 +15,11 @@ host at any time, and at least one host keeps its files until the other has comm
 sequenceDiagram
   participant S as sender
   participant R as receiver
+  S->>R: open (signed), for a move over a set
+  R-->>S: answer: a ticket
   S->>S: stop imp, state sending, publish set
   R->>S: fetch set, or the move stream (signed)
-  R->>R: write imp as arriving
+  R->>R: write imp as receiving
   R->>S: accept (signed)
   S->>S: record moved
   S-->>R: answer: moved (signed)
@@ -47,17 +49,20 @@ type SenderOutcome = {
 };
 
 // The peer calls. Each is an RFC 9421 signed request that decide() checks as a `move` target.
-type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
+type MoveCall = 'open' | 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 ```
 
 ### Phases
 
-| Phase       | The receiver has                          | Calls it may make        |
-| ----------- | ----------------------------------------- | ------------------------ |
-| `open`      | a ticket and a reserved slot              | `fetch`, `abort`         |
-| `fetched`   | every artifact, and the imp as `arriving` | `accept`, `abort`, `ask` |
-| `accepted`  | sent its accept                           | `ask`                    |
-| `committed` | a runnable imp                            | `ask`, `done`            |
+| Phase       | The receiver has                                   | Calls it may make        |
+| ----------- | -------------------------------------------------- | ------------------------ |
+| `open`      | a ticket, and a reserved slot for a warm move only | `fetch`, `abort`         |
+| `fetched`   | every artifact, and the imp as `receiving`         | `accept`, `abort`, `ask` |
+| `accepted`  | sent its accept                                    | `ask`                    |
+| `committed` | a runnable imp                                     | `ask`, `done`            |
+
+The `open` call comes before any ticket exists, so the table has no row for it: the receiver checks
+that a trusted host signed it, and mints the ticket in answer.
 
 On the sender, `decide()` passes only the calls in the table's row for the sender's phase of the
 ticket. For a ticket whose outcome is `aborted`, it passes only `ask`. The receiver makes the
@@ -92,7 +97,7 @@ held. The receiver's ticket for it expires unread.
   run.
 - The receiver holds at most 8 open set tickets for one sender and 32 in all, and refuses more with
   an answer that names no imp and no byte count.
-- The receiver writes the imp's row as `arriving` and doesn't run it until `committed`.
+- The receiver writes the imp's row as `receiving` and doesn't run it until `committed`.
 - The sender writes exactly one `SenderOutcome` per ticket. An `accept` writes `moved` unless the
   ticket already has `aborted`, and an `abort` writes `aborted` unless the ticket already has
   `moved`. Each call that the phase table passes answers with the outcome on record. A call that the

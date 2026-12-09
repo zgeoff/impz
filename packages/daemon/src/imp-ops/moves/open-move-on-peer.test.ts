@@ -52,3 +52,23 @@ test('it refuses a host with no URL on record, and dials nothing', async () => {
 
   expect(ctx.fetch).not.toHaveBeenCalled();
 });
+
+test.each([
+  [404, 'does not take moves over sets: upgrade it'],
+  [401, 'does not take moves over sets (upgrade it), or it does not trust this host'],
+])(
+  'it tells the operator what to change when a peer without the route answers %i unsigned',
+  async (status, message) => {
+    const ctx = setupTest();
+
+    ctx.fetch.mockImplementation(() =>
+      Promise.resolve(new Response('the signature does not cover imp-move-ticket', { status })),
+    );
+
+    const opening = ctx.open('http://100.64.0.9:7070');
+
+    expect(opening).rejects.toThrow(message);
+
+    await Promise.allSettled([opening]);
+  },
+);

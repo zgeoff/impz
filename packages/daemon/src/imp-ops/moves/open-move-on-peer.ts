@@ -44,6 +44,10 @@ export async function openMoveOnPeer(
     message: `${target.issuer} does not take moves over sets: upgrade it`,
   });
 
+  const unauthorized = new ImpdError('PRECONDITION_FAILED', {
+    message: `${target.issuer} refused the call without a signed answer: it does not take moves over sets (upgrade it), or it does not trust this host (check that it does)`,
+  });
+
   const response = await sendToPeer(deps, {
     peer,
     path: '/move/open',
@@ -53,7 +57,17 @@ export async function openMoveOnPeer(
       extraHeaders: { 'content-type': 'application/json' },
     },
   }).catch((error: unknown) => {
-    throw error instanceof PeerAnswerError && error.status === 404 ? unsupported : error;
+    if (error instanceof PeerAnswerError && error.status === 404) {
+      throw unsupported;
+    }
+
+    // A peer without the route refuses the call unsigned, because it requires a ticket header that
+    // this call has none of, and a peer that does not trust this host refuses it unsigned too.
+    if (error instanceof PeerAnswerError && error.status === 401) {
+      throw unauthorized;
+    }
+
+    throw error;
   });
 
   if (response.status === 404) {

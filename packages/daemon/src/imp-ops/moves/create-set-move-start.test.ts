@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { copyFileSync } from 'node:fs';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -8,6 +9,7 @@ import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/crea
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createSetMoveStart } from './create-set-move-start';
 
 async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
@@ -248,4 +250,259 @@ test('it leaves the imp sending and the set published when every undo runs after
     moveState: 'sending',
     sets: [{ name: `move/${started.ticketId}`, holder: `set:move/${started.ticketId}` }],
   });
+});
+
+test('it leaves the imp stopped with no set and no disk when the capture of the disk fails', async () => {
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+          captureArtifactDisk: async (key, impId) => {
+            await backend.captureArtifactDisk(key, impId);
+
+            throw new Error('the disk could not be read');
+          },
+        };
+      },
+    },
+  });
+
+  await ctx.createImp('dev');
+
+  const starting = ctx.startMove('dev');
+
+  expect(starting).rejects.toThrow();
+
+  await Promise.allSettled([starting]);
+
+  await runArtifactRetention(ctx.source);
+
+  const imp = await ctx.readImp('dev');
+  const sets = await ctx.readSets();
+  const disks = await ctx.readSourceDisks();
+
+  expect({ state: imp?.state, moveState: imp?.moveState, sets, disks }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
+    sets: [],
+    disks: [],
+  });
+});
+
+test('it finishes the start when impd restarts after the ticket was recorded', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+  const started = await ctx.startMove('dev');
+
+  // the state that a crash after the record and before its success leaves
+  await runSql(
+    ctx.source.db,
+    "UPDATE operation_steps SET state = 'running', ended_at = NULL WHERE name = 'record'",
+  );
+
+  await runSql(
+    ctx.source.db,
+    "UPDATE operations SET state = 'running', ended_at = NULL, current_step = 'record' WHERE kind = 'move-start'",
+  );
+
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+  const imp = await ctx.readImp('dev');
+  const sets = await ctx.readSets();
+  const sent = await ctx.readSendTicket(created.id);
+
+  expect({
+    state: operation?.state,
+    moveState: imp?.moveState,
+    sets,
+    sent: sent?.id,
+  }).toStrictEqual({
+    state: 'succeeded',
+    moveState: 'sending',
+    sets: [{ name: `move/${started.ticketId}`, holder: `set:move/${started.ticketId}` }],
+    sent: started.ticketId,
+  });
+});
+
+test('it refuses a start of the imp while a move start has marked it', async () => {
+  const gate = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    hook: async (_request, forward) => {
+      await gate.promise;
+
+      return forward();
+    },
+  });
+
+  await ctx.createImp('dev');
+
+  const starting = ctx.startMove('dev');
+
+  await waitFor(async () => {
+    const imp = await ctx.readImp('dev');
+
+    expect(imp?.moveState).toBe('sending');
+  });
+
+  const waking = ctx.sourceApp.client.imps.start({ name: 'dev' });
+
+  expect(waking).rejects.toThrow();
+
+  await Promise.allSettled([waking]);
+
+  gate.resolve();
+
+  await starting;
+});
+
+test.each([
+  [401, 'does not take moves over sets (upgrade it), or it does not trust this host'],
+  [404, 'does not take moves over sets: upgrade it'],
+])(
+  'it refuses a start to a peer that answers %i to the open call, and leaves the imp as it was',
+  async (status, message) => {
+    const ctx = await setupTest({
+      hook: (request, forward) =>
+        request.url.endsWith('/move/open')
+          ? Promise.resolve(new Response('not found', { status }))
+          : forward(),
+    });
+
+    await ctx.createImp('dev');
+
+    const starting = ctx.startMove('dev');
+
+    expect(starting).rejects.toThrow(message);
+
+    await Promise.allSettled([starting]);
+
+    const imp = await ctx.readImp('dev');
+    const sets = await ctx.readSets();
+
+    expect({ moveState: imp?.moveState, sets }).toStrictEqual({ moveState: null, sets: [] });
+  },
+);
+
+test('it refuses a start to a host that no longer trusts this one, and leaves it no ticket', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+  await ctx.targetApp.client.hosts.untrust({ name: 'source' });
+
+  const starting = ctx.startMove('dev');
+
+  expect(starting).rejects.toThrow('does not trust this host');
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('dev');
+  const tickets = await ctx.readReceived();
+
+  expect({ moveState: imp?.moveState, tickets }).toStrictEqual({ moveState: null, tickets: [] });
+});
+
+test('it refuses an open call whose nonce the receiver saw before, and mints one ticket', async () => {
+  const statuses: number[] = [];
+
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      if (!request.url.endsWith('/move/open')) {
+        return forward();
+      }
+
+      const replayed = new Request(request.url, {
+        method: request.method,
+        headers: request.headers,
+        body: await request.clone().arrayBuffer(),
+      });
+
+      const first = await forward();
+      const replay = await hosts.respond(replayed);
+
+      statuses.push(first.status, replay.status);
+
+      return first;
+    },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.startMove('dev');
+
+  const received = await ctx.readReceived();
+
+  expect({ statuses, tickets: received.length }).toStrictEqual({
+    statuses: [200, 401],
+    tickets: 1,
+  });
+});
+
+test.each([
+  ['capture', 'createArtifact'],
+  ['publish', 'publishSet'],
+] as const)('it records the undo of the %s step before it calls %s', async (step, call) => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+  await ctx.startMove('dev');
+
+  const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+  const calls: string[] = [];
+
+  const moveStart = createSetMoveStart({
+    db: ctx.source.db,
+    artifacts: {
+      createArtifact: () => {
+        calls.push('createArtifact');
+
+        return Promise.reject(new Error('stop'));
+      },
+      releaseArtifact: () => Promise.resolve(),
+    },
+    sets: {
+      publishSet: () => {
+        calls.push('publishSet');
+
+        return Promise.reject(new Error('stop'));
+      },
+      releaseSet: () => Promise.resolve(),
+    },
+    readParts: () => {
+      throw new Error('the step needs no part of the composition root');
+    },
+  });
+
+  const running = moveStart.definition.steps
+    .find((candidate) => candidate.name === step)
+    ?.run({
+      operationId: operation?.id ?? '',
+      targetId: operation?.targetId ?? null,
+      params: operation?.params,
+      signal: new AbortController().signal,
+      undoRecord: null,
+      writeUndo: () => {
+        calls.push('writeUndo');
+
+        return Promise.resolve();
+      },
+    });
+
+  expect(running).rejects.toThrow('stop');
+
+  await Promise.allSettled([running]);
+
+  expect(calls).toStrictEqual(['writeUndo', call]);
 });

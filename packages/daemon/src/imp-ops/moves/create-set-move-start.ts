@@ -183,6 +183,9 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
                 const stopped = await haltRunning(parts.imps, imp);
 
+                // the undo is on record before the mark, so a restart between them is undone
+                await ctx.writeUndo({});
+
                 await withImpTransaction(deps.db, (trx, at) =>
                   writeImpMove(trx, at, stopped.id, 'sending'),
                 );
@@ -278,6 +281,9 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               throw new Error('the capture ran before the receiver opened a ticket');
             }
 
+            // the undo is on record before the artifact exists, so a restart in between releases it
+            await ctx.writeUndo({});
+
             const created = await deps.artifacts.createArtifact({
               kind: 'move-disk',
               origin: { impId: ctx.params.impId },
@@ -321,6 +327,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             if (progress.ticketId === undefined || progress.artifactId === undefined) {
               throw new Error('the publish ran before the disk was captured');
             }
+
+            await ctx.writeUndo({});
 
             await deps.sets.publishSet({
               name: `move/${progress.ticketId}`,
