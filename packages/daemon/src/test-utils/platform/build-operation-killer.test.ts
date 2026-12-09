@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { defineOperation, queueOperation, readOpenOperations } from '@impz/durable';
+import { sql } from 'kysely';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from './build-operation-killer';
 import { createTestDatabase } from './create-test-database';
@@ -34,6 +35,16 @@ async function setupTest(moment: 'before-commit' | 'after-commit', table?: strin
           retryKey: null,
         }),
       ),
+    updateAliased: () =>
+      wrapped.transaction().execute(async (trx) => {
+        await sql`create table widgets (id text not null)`.execute(trx);
+
+        await trx
+          .withTables<{ widgets: { id: string } }>()
+          .updateTable('widgets as set_indexes')
+          .set({ id: 'a' })
+          .execute();
+      }),
     readOpen: () => readOpenOperations(database.db),
     wrapAgain: () => killer.wrap(database.db) === database.db,
   };
@@ -115,4 +126,12 @@ test('it counts a write to the table it names', async () => {
   await ctx.killer.stopped;
 
   expect(ctx.killer.countWrites()).toBe(1);
+});
+
+test('it counts no write to another table when an alias gives that table the name it names', async () => {
+  const ctx = await setupTest('before-commit', 'set_indexes');
+
+  await ctx.updateAliased();
+
+  expect(ctx.killer.countWrites()).toBe(0);
 });

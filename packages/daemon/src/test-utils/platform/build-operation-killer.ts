@@ -129,13 +129,36 @@ function buildSpy(touched: TouchedWrites, written: readonly string[]): KyselyPlu
 }
 
 // The names of the tables that a write statement targets: the table it inserts into, updates or
-// deletes from, and none of the names that sit in its values or conditions.
+// deletes from. A name that sits in its values or conditions, or that an alias gives a table, is not
+// a target.
 function collectWrittenTables(node: RootOperationNode): readonly string[] {
-  const target = pickTarget(node);
+  return collectTargetNames(pickTarget(node));
+}
 
-  return [
-    ...JSON.stringify(target).matchAll(/"kind":"IdentifierNode","name":"(?<name>[^"]*)"/gu),
-  ].map((match) => match.groups?.name ?? '');
+function collectTargetNames(node: unknown): readonly string[] {
+  if (Array.isArray(node)) {
+    return node.flatMap((item: unknown) => collectTargetNames(item));
+  }
+
+  if (!isRecord(node)) {
+    return [];
+  }
+
+  const record = node;
+
+  if (record['kind'] === 'AliasNode') {
+    return collectTargetNames(record['node']);
+  }
+
+  if (record['kind'] === 'IdentifierNode' && typeof record['name'] === 'string') {
+    return [record['name']];
+  }
+
+  return Object.values(record).flatMap((value) => collectTargetNames(value));
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null;
 }
 
 function pickTarget(node: RootOperationNode): unknown {
