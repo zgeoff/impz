@@ -1272,7 +1272,7 @@ test('it wakes the received imp from its memory on the target', async () => {
   });
 });
 
-test('it drops the received memory and its tag when the sender aborts a warm move', async () => {
+test('it drops the received memory, its tag, the identity and the slot when the sender aborts a warm move', async () => {
   const ctx = await setupTest({
     isShared: true,
     target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
@@ -1306,7 +1306,19 @@ test('it drops the received memory and its tag when the sender aborts a warm mov
 
   const kept = await readImpById(ctx.source.db, created.id);
 
-  expect(kept).toMatchObject({ state: 'sleeping', moveState: null });
+  const identity = readVmIdentity(ctx.target.storage.resolveImpPaths(created.id));
+
+  const slots = await listTakenSlots(ctx.target.db, ctx.target.now());
+
+  expect({
+    kept: { state: kept?.state, moveState: kept?.moveState },
+    identity,
+    slots,
+  }).toStrictEqual({
+    kept: { state: 'sleeping', moveState: null },
+    identity: null,
+    slots: new Set(),
+  });
 });
 
 test('it commits a received sleeping imp once, with its memory, when impd restarts as it is settled', async () => {
