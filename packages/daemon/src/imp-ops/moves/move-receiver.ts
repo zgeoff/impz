@@ -442,7 +442,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       return { isCommitted: true, impId };
     }
 
-    await removeStagedImp(deps, { id: impId, name: checked.row.name });
+    await removeStagedImp(deps, { id: impId, name: checked.row.name, ticketId: checked.row.id });
 
     getImpdLogger('move').with({ imp: checked.row.name }).info('aborted by the source');
 
@@ -540,7 +540,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
           row.committed_at !== null && row.commit_until !== null && deps.now() > row.commit_until;
 
         if (isCutShort && row.imp_id !== null) {
-          await removeStagedImp(deps, { id: row.imp_id, name: row.name });
+          await removeStagedImp(deps, { id: row.imp_id, name: row.name, ticketId: row.id });
         }
 
         if (isCutShort || isUnused || isSpent) {
@@ -550,11 +550,17 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
       const left = await listMoveTickets(deps.db);
 
-      const ticketed = new Set(left.map((row) => row.imp_id));
+      // a staged imp is ticketed while the ticket that created it is left; one with no ticket
+      // recorded is ticketed while any ticket names it
+      const ticketIds = new Set(left.map((row) => row.id));
+      const namedImpIds = new Set(left.map((row) => row.imp_id));
 
       for (const imp of await listImps(deps.db)) {
-        if (imp.moveState === 'receiving' && !ticketed.has(imp.id)) {
-          await removeStagedImp(deps, { id: imp.id, name: imp.name });
+        const isTicketed =
+          imp.moveTicketId === null ? namedImpIds.has(imp.id) : ticketIds.has(imp.moveTicketId);
+
+        if (imp.moveState === 'receiving' && !isTicketed) {
+          await removeStagedImp(deps, { id: imp.id, name: imp.name, ticketId: imp.moveTicketId });
         }
       }
 

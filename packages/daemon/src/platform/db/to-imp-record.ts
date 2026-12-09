@@ -42,6 +42,7 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     isBackedUp: row.backup !== 0,
     publicAuth: findPublicAuth(row),
     moveState: row.move_state,
+    moveTicketId: row.move_ticket_id,
     jailUid: row.jail_uid,
     owner: toOwner(row),
     project: row.project,

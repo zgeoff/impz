@@ -15,7 +15,9 @@ import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-rec
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
+import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
+import { parseSetHeader } from './parse-set-header';
 
 type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Response>;
 
@@ -508,7 +510,43 @@ test('it takes a ninth move from one host after eight finished ones', async () =
   expect(tickets).toStrictEqual([]);
 });
 
-test('it moves no grant and no lease, and logs what it skipped', async () => {
+test('it publishes a set header that carries no grant, of either kind', async () => {
+  const ctx = await setupTest();
+
+  const published: { index: unknown } = { index: undefined };
+
+  await ctx.stockImages();
+  await ctx.createStopped('dev');
+  await ctx.sourceApp.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_GRANTED01' });
+  await ctx.sourceApp.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_GRANTED02' });
+  await ctx.sourceApp.client.grants.add({ name: 'dev', secret: 'npm' });
+
+  await ctx.sourceApp.client.grants.add({
+    name: 'dev',
+    secret: 'gh',
+    filter: { methods: ['GET'], paths: ['/repos/**'] },
+  });
+
+  ctx.setOnCall(async (call, forward) => {
+    const response = await forward();
+
+    if (call === 'index' && response.status === 200) {
+      published.index ??= await response.clone().json();
+    }
+
+    return response;
+  });
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  const index = OciIndexSchema.parse(published.index);
+  const parsed = parseSetHeader(index.annotations);
+  const header = 'header' in parsed ? parsed.header : undefined;
+
+  expect(header?.imp).toMatchObject({ grants: [], filteredGrants: [] });
+});
+
+test('it moves no grant and no lease, and logs what it skipped without naming a grant', async () => {
   const logs = captureImpdLogs();
 
   const ctx = await setupTest();
@@ -518,12 +556,12 @@ test('it moves no grant and no lease, and logs what it skipped', async () => {
   const created = await ctx.createStopped('dev');
 
   await ctx.sourceApp.client.secrets.add({
-    name: 'gh',
+    name: 'deploykey',
     kind: 'github',
     value: 'ghp_SECRETVALUE0123456789',
   });
 
-  await ctx.sourceApp.client.grants.add({ name: 'dev', secret: 'gh' });
+  await ctx.sourceApp.client.grants.add({ name: 'dev', secret: 'deploykey' });
 
   const sourceNow = ctx.source.now();
 
@@ -548,11 +586,12 @@ test('it moves no grant and no lease, and logs what it skipped', async () => {
   expect(grants).toStrictEqual([]);
   expect(leases).toStrictEqual([]);
 
-  expect(logs.some((line) => line.includes('grants do not travel') && line.includes('gh'))).toBe(
+  expect(logs.some((line) => line.includes('grant(s)') && line.includes('do not travel'))).toBe(
     true,
   );
 
-  expect(logs.some((line) => line.includes('lease(s) do not travel'))).toBe(true);
+  expect(logs.some((line) => line.includes('deploykey'))).toBe(false);
+  expect(logs.some((line) => line.includes('lease(s)'))).toBe(true);
 });
 
 test('it removes its ticket and keeps the imp when the sender no longer has the ticket at done', async () => {
@@ -729,47 +768,91 @@ test('it keeps the fetched copy until the sender answers an abort that a restart
   expect(kept?.moveState).toBeNull();
 });
 
-test('it undoes the move when impd restarts as the imp is created, and the sender keeps its imp', async () => {
-  const killer = buildOperationKiller({ stopAt: 1, moment: 'before-commit', table: 'imps' });
+test.each(['before-commit', 'after-commit'] as const)(
+  'it finishes the move when impd restarts as the imp row is written %s',
+  async (moment) => {
+    const killer = buildOperationKiller({ stopAt: 1, moment, table: 'imps' });
 
-  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+    const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+    await ctx.stockImages();
+
+    const created = await ctx.createStopped('dev');
+
+    const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+    await killer.stopped;
+
+    await ctx.target.restartImpd();
+
+    const sent = await sending;
+    const moved = await readImpById(ctx.target.db, created.id);
+    const left = await readImpById(ctx.source.db, created.id);
+
+    await waitFor(async () => {
+      const holds = await ctx.countFetchHolds();
+      const tickets = await listMoveTickets(ctx.target.db);
+
+      expect({ holds, tickets }).toStrictEqual({ holds: 0, tickets: [] });
+    });
+
+    expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+    expect(moved).toMatchObject({ name: 'dev', state: 'stopped', moveState: null });
+    expect(left).toBeUndefined();
+  },
+);
+
+test('it leaves the staged imp of another ticket with the same imp ID when its own create fails', async () => {
+  const ctx = await setupTest();
 
   await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
+  const image = await ctx.target.images.resolveImage('ubuntu');
+
+  const release = Promise.withResolvers<undefined>();
+
+  // the other ticket's create takes the imp ID first, once this move is past its header check
+  const holding = ctx.target.imps.lockImpId(created.id, () => release.promise);
+
+  const winning = ctx.target.imps.createImp({
+    id: created.id,
+    name: 'dev',
+    image,
+    diskMib: 1,
+    start: false,
+    moveTicketId: 'the-other-ticket',
+  });
 
   const sending = Promise.allSettled([
     ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
   ]);
 
-  await killer.stopped;
+  await waitFor(async () => {
+    const step = await ctx.target.db
+      .selectFrom('operation_steps')
+      .select('undo_record')
+      .where('name', '=', 'create')
+      .executeTakeFirst();
 
-  await ctx.target.restartImpd();
+    expect(step?.undo_record).toBeString();
+  });
 
-  const settled = await sending;
+  release.resolve(undefined);
 
-  const answer = settled[0]?.status === 'fulfilled' ? 'sent' : 'refused';
+  await holding;
+  await winning;
+  await sending;
 
   await waitFor(async () => {
-    const holds = await ctx.countFetchHolds();
     const tickets = await listMoveTickets(ctx.target.db);
-    const targetImp = await readImpByName(ctx.target.db, 'dev');
 
-    expect({ holds, tickets, targetImp }).toStrictEqual({
-      holds: 0,
-      tickets: [],
-      targetImp: undefined,
-    });
+    expect(tickets).toStrictEqual([]);
   });
 
-  const kept = await readImpById(ctx.source.db, created.id);
+  const staged = await readImpById(ctx.target.db, created.id);
 
-  expect({ answer, moveState: kept?.moveState }).toStrictEqual({
-    answer: 'refused',
-    moveState: null,
-  });
-
-  expect(ctx.readSenderCalls()).not.toContain('accept');
+  expect(staged).toMatchObject({ moveState: 'receiving', moveTicketId: 'the-other-ticket' });
 });
 
 test('it commits the imp once when impd restarts as the received imp is settled', async () => {

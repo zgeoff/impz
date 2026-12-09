@@ -413,7 +413,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             const parts = deps.readParts();
 
-            await logSkipped(deps.db, imp, parts.now());
+            await logSkipped({ db: deps.db, grants: parts.grants }, imp, parts.now());
 
             const header = await readMoveHeader(
               { db: deps.db, grants: parts.grants, egress: parts.egress },
@@ -424,6 +424,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 warm: null,
                 version: 1,
                 isCheckpointsKept: false,
+                isGrantsKept: false,
                 leases: undefined,
               },
             );
@@ -589,17 +590,23 @@ async function haltRunning(
 
 // A set carries the imp's disk and its header, and nothing of its checkpoints or leases, so the
 // move says what stays behind.
-async function logSkipped(db: ImpDatabase, imp: ImpRecord, nowMs: number): Promise<void> {
-  const checkpoints = await listCheckpoints(db, imp.id);
-  const leases = await listLeases(db, nowMs, [imp.id]);
+async function logSkipped(
+  deps: Pick<MoveHeaderDeps, 'db' | 'grants'>,
+  imp: ImpRecord,
+  nowMs: number,
+): Promise<void> {
+  const checkpoints = await listCheckpoints(deps.db, imp.id);
+  const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
+  const leases = await listLeases(deps.db, nowMs, [imp.id]);
 
-  if (checkpoints.length > 0 || leases.length > 0) {
+  if (checkpoints.length > 0 || grants.length > 0 || leases.length > 0) {
     getImpdLogger('move')
       .with({ imp: imp.name })
       .warning(
-        '{checkpoints} checkpoint(s) and {leases} lease(s) do not travel in a move over a set',
+        '{checkpoints} checkpoint(s), {grants} grant(s) and {leases} lease(s) do not travel in a move over a set',
         {
           checkpoints: checkpoints.length,
+          grants: grants.length,
           leases: leases.length,
         },
       );

@@ -224,7 +224,9 @@ each step in the background:
 
 The target settles its side before it serves the API: it removes a staged imp whose stream has no
 receipt, deletes unused tickets past their window, and clears its stream files. A staged imp with a
-receipt stays until the source commits or aborts it.
+receipt stays until the source commits or aborts it. Each staged imp's row records the ticket that
+created it, and a failed or aborted receive removes only its own ticket's copy, so two tickets that
+name one imp ID never remove each other's.
 
 ## Warm moves
 

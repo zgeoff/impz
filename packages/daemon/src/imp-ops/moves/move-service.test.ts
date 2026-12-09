@@ -2748,7 +2748,7 @@ test('it removes on a target restart a stream cut short and tickets never used',
   const staged = await ctx.target.imps.createImp({
     name: 'half',
     image: 'ubuntu',
-    moveState: 'receiving',
+    moveTicketId: 'cut-ticket',
   });
 
   const now = ctx.target.now();
@@ -2756,6 +2756,7 @@ test('it removes on a target restart a stream cut short and tickets never used',
   await writeMoveTicket(
     ctx.target.db,
     buildMockMoveTicketRow({
+      id: 'cut-ticket',
       name: 'half',
       imp_id: staged.id,
       issued_at: now,
@@ -2785,7 +2786,7 @@ test('it leaves a set ticket and the receiving imp it names alone on a target re
   const staged = await ctx.target.imps.createImp({
     name: 'half',
     image: 'ubuntu',
-    moveState: 'receiving',
+    moveTicketId: 'set-ticket',
   });
 
   const now = ctx.target.now();
@@ -2793,6 +2794,7 @@ test('it leaves a set ticket and the receiving imp it names alone on a target re
   await writeMoveTicket(
     ctx.target.db,
     buildMockMoveTicketRow({
+      id: 'set-ticket',
       name: 'half',
       kind: 'set',
       set_secret: 'secret',
@@ -2823,7 +2825,7 @@ test('it removes on a target restart the staged imp of a project, and keeps its 
     name: 'half',
     image: 'ubuntu',
     project: 'forge',
-    moveState: 'receiving',
+    moveTicketId: 'cut-ticket',
   });
 
   const now = ctx.target.now();
@@ -2831,6 +2833,7 @@ test('it removes on a target restart the staged imp of a project, and keeps its 
   await writeMoveTicket(
     ctx.target.db,
     buildMockMoveTicketRow({
+      id: 'cut-ticket',
       name: 'half',
       imp_id: staged.id,
       issued_at: now,

@@ -24,6 +24,9 @@ export interface MoveHeaderParts {
   // false for a set, which carries the imp's disk and nothing of its checkpoints
   readonly isCheckpointsKept: boolean;
 
+  // false for a set, which carries no grant: neither the secrets' names nor their filters
+  readonly isGrantsKept: boolean;
+
   // undefined leaves the leases out of the header
   readonly leases: MoveHeader['imp']['leases'];
 }
@@ -48,7 +51,10 @@ export async function readMoveHeader(
   const checkpoints = listed.toReversed();
 
   const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
-  const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
+
+  const grants = parts.isGrantsKept
+    ? await deps.grants.listGrantDetails({ kind: 'resolved', imp })
+    : [];
 
   return {
     version: parts.version,

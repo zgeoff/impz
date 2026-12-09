@@ -1,7 +1,9 @@
 import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
+import { readStagedImp } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   claimMoveTicketSet,
@@ -17,14 +19,15 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { createPeerRepository } from '../artifact-sets/create-peer-repository';
 import type { ArtifactSets } from '../artifact-sets/types';
-import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
 import { askUntilAnswered } from './ask-until-answered';
 import { callSender, resolveSenderTarget } from './call-sender';
 import { commitReceivedImp } from './commit-received-imp';
 import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
 import { createRoomHolds } from './create-room-holds';
 import type { RoomHolds } from './create-room-holds';
+import { createStagedImp } from './create-staged-imp';
 import { dropReceivedImp } from './drop-received-imp';
+import type { MoveHeader } from './move-header';
 import {
   MOVE_RECEIVE_KIND,
   MoveReceiveParamsSchema,
@@ -32,6 +35,7 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
+import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireSetHeader } from './require-set-header';
@@ -40,7 +44,6 @@ import type { SetMoveReceiveParts } from './types';
 const SET_POLL_FIRST_MS = 250;
 const SET_POLL_LONGEST_MS = 2000;
 const RETRY_MS = 60_000;
-const MIB = 1024 * 1024;
 
 // a sender's ticket lives 24 hours from its record, which comes before the first read
 const SENDER_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
@@ -359,96 +362,32 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           }),
       },
 
+      // The imp row records the ticket in the insert that creates it, so a rerun after a restart
+      // finds its own row: a finished one is kept, and a partial one is removed and made again.
       create: {
-        onRestart: 'fail',
+        onRestart: 'rerun',
         run: (ctx) =>
           logFailure('create', ctx.params.ticketId, async () => {
             const parts = deps.readParts();
 
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
             const row = await requireRow(ctx.params.ticketId);
-            const checked = await requireSetHeader({ db: deps.db, parts }, row, progress);
+            const own = await readStagedImp(deps.db, row.id);
 
-            const header = checked.header;
-            const diskMib = Math.ceil(header.imp.diskBytes / MIB);
+            if (own?.state !== 'stopped') {
+              if (own !== undefined) {
+                await parts.imps.destroyStagedImp(own.id, row.id);
+              }
 
-            await ctx.writeUndo({});
+              await createStagedImp({ db: deps.db, parts, holds: readRoomHolds() }, row, {
+                progress,
+                writeUndo: () => ctx.writeUndo({}),
+              });
+            }
+
+            const header = requireParsedHeader(progress);
 
             await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
-
-            const skipped = [
-              ...header.imp.grants,
-              ...header.imp.filteredGrants.map((grant) => grant.secret),
-            ];
-
-            if (skipped.length > 0) {
-              logger
-                .with({ imp: header.imp.name })
-                .warning('grants do not travel in a move over a set; skipped {grants}', {
-                  grants: skipped.join(', '),
-                });
-            }
-
-            const holds = readRoomHolds();
-
-            // A restart lets go of the hold, and the create then checks the room itself: the
-            // ledger holds nothing of this move any more.
-            const createStaged = async (isRoomHeld: boolean): Promise<void> => {
-              await parts.imps.createImp({
-                isRoomHeld,
-                id: header.imp.id,
-                name: header.imp.name,
-                image: await parts.images.resolveImage(checked.imageName),
-                ...(header.imp.clonedDigest !== undefined && {
-                  imageDigest: header.imp.clonedDigest,
-                }),
-                vcpus: header.imp.vcpus,
-                memoryMib: header.imp.memoryMib,
-                maxMemoryMib: header.imp.maxMemoryMib,
-                httpPort: header.imp.httpPort,
-                diskMib,
-                policy: resolveImportedPolicy({
-                  mode: header.imp.egress.mode,
-                  allow: header.imp.egress.allow,
-                  onUnknown: (mode) => {
-                    logger
-                      .with({ imp: header.imp.name })
-                      .warning('unknown egress policy {egressPolicy}; imported as none', {
-                        egressPolicy: JSON.stringify(mode),
-                      });
-                  },
-                }),
-                cpuLimit: header.imp.cpu.limit,
-                cpuWeight: header.imp.cpu.weight,
-                start: false,
-                moveState: 'receiving',
-                holdArtifactIds: [checked.diskId],
-                ...(header.imp.owner !== undefined && {
-                  owner: header.imp.owner,
-                }),
-                ...(header.imp.project !== undefined && {
-                  project: header.imp.project,
-                }),
-                ...(header.imp.labels !== undefined && {
-                  labels: header.imp.labels,
-                }),
-                isIdentityResetPending: header.imp.isIdentityResetPending,
-                isDiskGrowPending: header.imp.isDiskGrowPending,
-                isBackedUp: header.imp.isBackedUp,
-                prepareDisk: (impId) =>
-                  parts.storage.createImpDisk(impId, {
-                    kind: 'artifact',
-                    key: checked.diskKey,
-                  }),
-              });
-            };
-
-            try {
-              await createStaged(holds.isHeld(row.id));
-            } finally {
-              holds.release(row.id);
-            }
-
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
             // the imp holds the disk's artifact now, so the fetch's holds can go
@@ -460,11 +399,13 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
         undo: async (ctx) => {
           const mayHaveAccepted = await readMayHaveAccepted(deps.db, ctx.operationId);
           const row = await readMoveTicket(deps.db, ctx.params.ticketId);
+          const own = await readStagedImp(deps.db, ctx.params.ticketId);
 
-          if (!mayHaveAccepted && row?.imp_id !== null && row?.imp_id !== undefined) {
+          if (!mayHaveAccepted && row !== undefined && own !== undefined) {
             await removeStagedImp(deps.readParts(), {
-              id: row.imp_id,
+              id: own.id,
               name: row.name,
+              ticketId: row.id,
             });
           }
         },
@@ -484,6 +425,11 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             const marked = { isMarked: isResumed };
 
             const row = await requireRow(ctx.params.ticketId);
+
+            // the sender gives up its imp on the accept, so the ticket's own copy is there first
+            if (!isResumed && (await readStagedImp(deps.db, row.id)) === undefined) {
+              throw new Error(`the ticket ${row.id} has no staged imp to accept`);
+            }
 
             const first = isResumed ? 'ask' : 'accept';
 
@@ -578,4 +524,13 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
     begin,
     reconciler: createMoveReceiveReconciler({ db: deps.db, begin }),
   };
+}
+
+// the header of the fetched set, which the check step has passed already
+function requireParsedHeader(progress: Readonly<MoveReceiveProgress>): MoveHeader {
+  const parsed = parseSetHeader(progress.annotations);
+
+  invariant('header' in parsed, 'a checked set has a header');
+
+  return parsed.header;
 }

@@ -80,6 +80,9 @@ export interface ImpRecord {
 
   readonly moveState: MoveState | null;
 
+  // the move ticket whose receive created this staged imp; null once it is committed
+  readonly moveTicketId: string | null;
+
   // null for an imp made before owners, or by impd itself
   readonly owner: PrincipalId | null;
   readonly project: string | null;
@@ -114,6 +117,9 @@ export interface NewImp {
   readonly networkIds?: readonly string[];
 
   readonly moveState?: MoveState;
+
+  // the move ticket that stages the imp, written in the insert so no other ticket can claim it
+  readonly moveTicketId?: string;
 
   readonly kind?: ImpKind;
 
@@ -203,6 +209,7 @@ async function writeImpRow(
       }),
       ...(imp.cpu !== undefined && { cpu_limit: imp.cpu.limit, cpu_weight: imp.cpu.weight }),
       ...(imp.moveState !== undefined && { move_state: imp.moveState }),
+      ...(imp.moveTicketId !== undefined && { move_ticket_id: imp.moveTicketId }),
       ...(imp.kind !== undefined && { kind: imp.kind }),
       owner_iss: imp.owner?.iss ?? null,
       owner_sub: imp.owner?.sub ?? null,
@@ -306,6 +313,20 @@ export async function readImpById(db: ImpQueries, id: string): Promise<ImpRecord
   return row === undefined ? undefined : toImpRecord(row);
 }
 
+// the staged imp that a move ticket's receive created, if it has one
+export async function readStagedImp(
+  db: ImpQueries,
+  ticketId: string,
+): Promise<ImpRecord | undefined> {
+  const row = await db
+    .selectFrom('imps')
+    .selectAll()
+    .where('move_ticket_id', '=', ticketId)
+    .executeTakeFirst();
+
+  return row === undefined ? undefined : toImpRecord(row);
+}
+
 export async function countImpsByState(db: ImpDatabase): Promise<Map<ImpState, number>> {
   const rows = await db
     .selectFrom('imps')
@@ -343,6 +364,7 @@ export function updateImpCommitted(
       .updateTable('imps')
       .set({
         move_state: null,
+        move_ticket_id: null,
         ...(isWarm && { state: 'sleeping', slept_at: committedAt, trust_pending: 1 }),
       })
       .where('id', '=', id)

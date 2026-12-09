@@ -214,6 +214,7 @@ export interface Imps {
   memory_fork_pending: Generated<number>;
   memory_mib: number;
   move_state: MoveState | null;
+  move_ticket_id: string | null;
   name: string;
   next_boot_cause: ColdBootCause | null;
   oops_boot_id: string | null;

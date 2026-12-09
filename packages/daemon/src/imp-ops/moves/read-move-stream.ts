@@ -213,7 +213,7 @@ export async function readMoveStream(
         cpuLimit: header.imp.cpu.limit,
         cpuWeight: header.imp.cpu.weight,
         start: false,
-        moveState: 'receiving',
+        moveTicketId: row.id,
         ...(header.imp.owner !== undefined && { owner: header.imp.owner }),
         ...(header.imp.project !== undefined && { project: header.imp.project }),
         ...(header.imp.labels !== undefined && { labels: header.imp.labels }),
@@ -256,7 +256,7 @@ export async function readMoveStream(
       throw new MoveRequestError('BAD_REQUEST', 'the stream has data after END');
     }
   } catch (error) {
-    await removeStagedImp(deps, { id: header.imp.id, name: header.imp.name });
+    await removeStagedImp(deps, { id: header.imp.id, name: header.imp.name, ticketId: row.id });
 
     throw error;
   } finally {

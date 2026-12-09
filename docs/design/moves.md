@@ -106,9 +106,10 @@ expires unread.
 ### Receiving a move over a set
 
 The sender's index of the set carries the imp's header in the annotation `dev.impz.move.header`: its
-name, project, ID, settings, grants by secret name, boots and the byte length of its disk. The
-receiver refuses a header for a sleeping imp, because a set carries no memory. The receiver runs one
-durable operation per set ticket, `move-receive`, with these steps:
+name, project, ID, settings, boots and the byte length of its disk. It carries no grant, so neither
+the secrets' names nor their filters leave the sender. The receiver refuses a header for a sleeping
+imp, because a set carries no memory. The receiver runs one durable operation per set ticket,
+`move-receive`, with these steps:
 
 1. Claim the ticket: read the sender's index until the set appears in it, then mark the ticket
    claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
@@ -119,18 +120,21 @@ durable operation per set ticket, `move-receive`, with these steps:
    the ticket's disk length. On a refusal, send `abort` to the sender, and keep the copy until the
    sender answers `aborted`.
 4. Create the imp as `receiving` from the disk artifact, with the settings and boots from the
-   header. Skip every grant, even one whose secret this host holds, and every lease, and log the
-   secret names you skipped.
+   header. Record the ticket on the imp's row in the insert that creates it. Skip every lease, and
+   log that grants do not travel, without naming any.
 5. Accept, then ask until the sender answers. Commit the imp on a `moved` answer, and drop it on an
    `aborted` one.
 6. After `moved`, tell the sender `done`. After either outcome, remove the ticket.
 
-A restart repeats the steps up to the create. Just before its first accept, and only once it can
-dial the sender, the receiver records that a call may have reached the sender. So the receiver can
-still undo the move when it no longer trusts the sender. After a restart that finds the record, it
-`ask`s first, and accepts again when the ask finds no outcome or the sender refuses the ask. The
-`move-receive` reconciler starts an operation for a set ticket that has none. The receiver's startup
-recovery leaves set tickets, and the imps they name, to this operation.
+Each step after the claim acts only on the imp whose row records its ticket. Two tickets can name
+one imp ID, and neither removes or commits the other's copy. A restart repeats the steps up to the
+accept. The create keeps the ticket's finished imp, and removes and makes again one it left half
+made. Just before its first accept, and only once it can dial the sender, the receiver records that
+a call may have reached the sender. So the receiver can still undo the move when it no longer trusts
+the sender. After a restart that finds the record, it `ask`s first, and accepts again when the ask
+finds no outcome or the sender refuses the ask. The `move-receive` reconciler starts an operation
+for a set ticket that has none. The receiver's startup recovery leaves set tickets, and the imps
+they name, to this operation.
 
 When no read of a set ticket begins within 30 minutes of its record, the sender aborts the ticket
 and frees the imp. `moves.send` over a set waits for the commit and answers

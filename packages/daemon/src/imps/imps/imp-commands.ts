@@ -77,7 +77,7 @@ interface CreateImpInput {
   readonly isBackedUp?: boolean | undefined;
 
   readonly id?: string;
-  readonly moveState?: 'receiving';
+  readonly moveTicketId?: string;
   readonly slot?: number;
   readonly isDiskGrowPending?: boolean;
 
@@ -122,9 +122,9 @@ export interface ImpCommands {
 
   readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
 
-  // Destroys the imp only if, under its lock, it is still a move's staged copy; a commit that
-  // landed first leaves it.
-  readonly destroyStagedImp: (id: string) => Promise<void>;
+  // Destroys the imp only if, under its lock, it is still a move's staged copy of the ticket given;
+  // a commit that landed first, or another ticket's copy with the same ID, stays.
+  readonly destroyStagedImp: (id: string, moveTicketId: string | null) => Promise<void>;
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
   readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
@@ -490,11 +490,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       });
     },
 
-    destroyStagedImp: async (id) => {
+    destroyStagedImp: async (id, moveTicketId) => {
       await lock.withImpId(
         id,
         async (imp) => {
-          if (imp?.moveState === 'receiving') {
+          if (imp?.moveState === 'receiving' && imp.moveTicketId === moveTicketId) {
             await removeLockedImp(imp);
           }
         },

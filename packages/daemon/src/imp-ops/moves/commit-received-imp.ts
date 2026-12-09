@@ -5,8 +5,8 @@ import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SetMoveReceiveParts } from './types';
 
-// Makes the received imp runnable once the sender has recorded `moved`. A commit that landed
-// already is left as it is.
+// Makes the ticket's received imp runnable once the sender has recorded `moved`. A commit that
+// landed already is left as it is, and another ticket's staged copy with the same ID is refused.
 export async function commitReceivedImp(
   deps: Readonly<{
     db: ImpDatabase;
@@ -21,6 +21,10 @@ export async function commitReceivedImp(
   await deps.parts.imps.lockImpId(row.imp_id, async (imp) => {
     if (imp === undefined) {
       throw new Error(`the received imp of ${row.id} is gone`);
+    }
+
+    if (imp.moveState === 'receiving' && imp.moveTicketId !== row.id) {
+      throw new Error(`the received imp ${imp.id} is the staged copy of another ticket`);
     }
 
     if (imp.moveState === 'receiving') {

@@ -39,6 +39,7 @@ test('it builds a default imp record', () => {
     isBackedUp: true,
     isTrustPending: false,
     moveState: null,
+    moveTicketId: null,
     owner: null,
     project: null,
     labels: {},
