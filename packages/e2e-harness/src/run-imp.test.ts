@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { parseImages, parseImp, parseSystemInfo } from './run-imp';
+import { findImpRow, parseImages, parseImp, parseSystemInfo } from './run-imp';
 
 test('#parseImp reads an imp as impz --json prints it, with its dates as ISO strings', () => {
   const stdout = JSON.stringify({
@@ -174,4 +174,47 @@ test('#parseImages refuses an image whose source impd does not know, naming the 
   expect(() => parseImages(stdout)).toThrow(
     expect.objectContaining({ issues: [expect.objectContaining({ path: [0, 'source'] })] }),
   );
+});
+
+function setupTest() {
+  return {
+    readRow: (name: string, project?: string) =>
+      parseImp(
+        JSON.stringify({
+          id: 'imp_01hzy3k8',
+          name,
+          ...(project !== undefined && { project }),
+          image: 'base',
+          state: 'running',
+          vcpus: 2,
+          memoryMib: 1024,
+          slot: 3,
+          ip: '10.100.0.13',
+          port: 22_003,
+          url: 'http://web.imp.localhost:8080',
+          lastActiveAt: '2026-10-01T09:00:00.000Z',
+          resources: { wakeCount: 0, awakeMs: 0 },
+          createdAt: '2026-09-30T08:00:00.000Z',
+        }),
+      ),
+  };
+}
+
+test('#findImpRow finds an imp of a project by its project/name ref', () => {
+  const ctx = setupTest();
+  const rows = [ctx.readRow('web'), ctx.readRow('web-1', 'mvs')];
+
+  expect(findImpRow(rows, 'mvs/web-1')?.project).toBe('mvs');
+});
+
+test('#findImpRow finds no imp of a project by its bare name', () => {
+  const ctx = setupTest();
+
+  expect(findImpRow([ctx.readRow('web-1', 'mvs')], 'web-1')).toBeUndefined();
+});
+
+test('#findImpRow finds no imp of another project by the ref of a project', () => {
+  const ctx = setupTest();
+
+  expect(findImpRow([ctx.readRow('web-1', 'other')], 'mvs/web-1')).toBeUndefined();
 });
