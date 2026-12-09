@@ -61,6 +61,7 @@ export async function writeScrubbedCopy(db: ImpQueries, path: string): Promise<v
     copy.close();
   }
 
+  chmodSync(partial, 0o600);
   rmSync(path, { force: true });
   renameSync(partial, path);
   removePartialCopy(path);
@@ -101,7 +102,7 @@ export async function writeDatabaseCopy(
     }
 
     try {
-      await writeConsistentCopy(db, path);
+      await writeScrubbedCopy(db, path);
 
       return {
         path,
@@ -111,6 +112,7 @@ export async function writeDatabaseCopy(
       };
     } catch (error) {
       rmSync(path, { force: true });
+      removePartialCopy(path);
       throw error;
     }
   });
