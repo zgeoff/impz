@@ -79,8 +79,8 @@ These hold for every feature, so keep them here and out of each map. The help ma
 
 - Check a change on `local`: run `bun verify use --target local`, then `bun verify up`. It starts
   impd on stand-in VMs in seconds, with the image `tiny` and no imps.
-- Check a feature whose summary says "on a real VM" on `local-kvm`, real VMs in Docker. It needs
-  KVM, a kernel and the host image, as [Real VMs](references/local-kvm.md) says.
+- Check a feature with "on a real VM" in its summary on `local-kvm`, real VMs in Docker. It needs
+  KVM, a kernel and the host image: read [Real VMs](references/local-kvm.md).
 - `prod` is the deployed impd, read-only and over MCP alone. Record no verdict there, and follow
   [On prod](references/prod.md).
 - A run serves one target, so run `bun verify down` before you switch. `use --target` is saved in
@@ -106,7 +106,7 @@ These hold for every feature, so keep them here and out of each map. The help ma
   run it first to clear one an earlier check left.
 - `mcp call` returns `ok: true` when the tool fails too. Read `data.isError`, and the reason in
   `data.content`. To print one field of a long answer, add `--get`, such as
-  `--get structuredContent.imps`: the command then prints that value alone, with no envelope.
+  `--get structuredContent.imps`: the command prints that value alone, with no envelope.
 - Leave `--expect-data` off every command. It fails on a mismatch and hides what impd did.
 - `imp-events` can miss a removal that impd sends just after `destroy-imp` answers, so read again
   when the last event is missing.
