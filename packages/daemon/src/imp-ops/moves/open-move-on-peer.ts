@@ -34,7 +34,7 @@ export async function openMoveOnPeer(
 ): Promise<MoveOpenReply> {
   if (target.url === null) {
     throw new ImpdError('PRECONDITION_FAILED', {
-      message: `${target.issuer} has no URL on record: run impz host trust again with --url`,
+      message: `${target.issuer} has no URL on record: run impz host untrust, then impz host trust with --url`,
     });
   }
 

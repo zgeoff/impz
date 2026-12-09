@@ -449,7 +449,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
       if (host.url === null) {
         throw new ImpdError('PRECONDITION_FAILED', {
-          message: `${request.to} has no URL on record: run impz host trust again with --url`,
+          message: `${request.to} has no URL on record: run impz host untrust, then impz host trust with --url`,
         });
       }
 

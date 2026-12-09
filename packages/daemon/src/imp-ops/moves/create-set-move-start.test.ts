@@ -129,6 +129,30 @@ test('it refuses a start to a host this host does not trust', async () => {
   });
 });
 
+test('it refuses a start to a host trusted with no URL, says to trust it again with one, and leaves the imp running', async () => {
+  const ctx = await setupTest();
+  const targetKey = await ctx.targetApp.client.hosts.readKey();
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.hosts.untrust({ name: 'target' });
+  await ctx.sourceApp.client.hosts.trust({ name: 'target', key: targetKey.key });
+
+  const starting = ctx.startMove('dev');
+
+  expect(starting).rejects.toThrow(
+    `${ctx.targetIssuer} has no URL on record: run impz host untrust, then impz host trust with --url`,
+  );
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('dev');
+
+  expect({ moveState: imp?.moveState, state: imp?.state }).toStrictEqual({
+    moveState: null,
+    state: 'running',
+  });
+});
+
 test('it refuses a start of an imp that has a move under way, and leaves that move as it was', async () => {
   const ctx = await setupTest();
   const created = await ctx.createImp('dev');
