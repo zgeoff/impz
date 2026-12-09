@@ -76,6 +76,16 @@ stream's claim takes only a `stream` ticket. The open call writes the nonce, che
 key is still trusted, counts the live set tickets and inserts the row in one transaction. Migration
 067 adds `kind` and `set_secret`, and the `url` of `trusted_issuers`.
 
+## The receiver's operation
+
+A set ticket's receive is the durable operation `move-receive`, whose parameters are the ticket's
+ID. The step results hold the claim time, the artifact IDs of the fetch and its index annotations,
+and the outcome. The fetch holds its artifacts under `set:move-receive/<ticketId>` until the create
+step takes the disk artifact for the imp and releases the rest. The undo of each step before the
+accept removes what the step made, and sends `abort` first, unless the accept may have gone out: a
+step that may have accepted leaves the staged imp and the ticket for `ask` to settle. The reconciler
+`move-receive` runs every 5 seconds and starts an operation for each set ticket that has none.
+
 ## The sender's tickets
 
 A ticket that the receiver minted opens the sender's record of a move. `recordSendTicket` takes the

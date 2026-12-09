@@ -34,7 +34,7 @@ sequenceDiagram
 ## Contracts
 
 ```ts
-await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
+await impz.moves.send({ name: 'shop/pr-142', to: 'host:3f9a…' });
 // → { ticketId: 'mt-0193…', phase: 'committed' }
 ```
 
@@ -95,6 +95,38 @@ receiver's first-read deadline. A start that fails, or is cut short by a restart
 exists undoes every step, after the artifact and set operations of the start have ended: the imp
 stops and is no longer `sending`, and no set or artifact stays held. The receiver's ticket for it
 expires unread.
+
+### Receiving a move over a set
+
+The sender's index of the set carries the imp's header in the annotation `dev.impz.move.header`: its
+name, project, ID, settings, grants by secret name, boots and the byte length of its disk. A header
+for a sleeping imp is refused, because a set carries no memory. The receiver runs one durable
+operation per set ticket, `move-receive`, with these steps:
+
+1. Claim: read the sender's index until it appears, then mark the ticket claimed, so the expiry
+   leaves it alone. The step fails once the ticket's first-read time has passed.
+2. Fetch the set, with the ticket's byte count as the limit.
+3. Check the header against the ticket and this host: the name, the project, a free host label, no
+   imp of the same ID, the image present, and a disk whose length matches the set's disk and fits
+   the ticket's bytes. A refusal sends `abort` to the sender, and keeps the copy until the sender
+   answers `aborted`.
+4. Create the imp as `receiving` from the disk artifact, with the settings and boots from the
+   header. Grants of a secret this host lacks are skipped and logged, and the sender sends no
+   leases.
+5. Accept, then ask until the sender answers. A `moved` answer commits the imp, and an `aborted`
+   answer drops it. A signed `401` that names no such ticket, after the sender's 24 h ticket has
+   lapsed, counts as `aborted`.
+6. Tell the sender `done`, and remove the ticket.
+
+A restart repeats the steps up to the create, and `ask`s in place of accepting again when it had
+sent the accept. The `move-receive` reconciler starts an operation for a set ticket that has none.
+The receiver's startup recovery leaves set tickets, and the imps they name, to this operation.
+
+The sender aborts a set ticket that no read began within 30 minutes of its record, so a receiver
+that never came frees the imp. `moves.send` over a set waits for the commit and answers
+`{ ticketId, phase: 'committed' }`; `moves.status` adds `set: { ticketId, phase, outcome }` while a
+set move runs. `impz move` uses a set move when both hosts report `moveSets`, the imp is running or
+stopped, and the command has no `--stop`.
 
 ## Constraints
 
