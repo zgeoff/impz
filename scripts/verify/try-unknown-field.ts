@@ -20,9 +20,14 @@ export async function tryUnknownField(endpoints: Endpoints): Promise<{
 
   const error: unknown = outcome.reason;
 
-  return error instanceof ORPCError
-    ? { refused: error.code, keys: readKeys(error.data) }
-    : { refused: 'failed', keys: [] };
+  if (!(error instanceof ORPCError)) {
+    return { refused: 'failed', keys: [] };
+  }
+
+  const code: unknown = error.code;
+  const data: unknown = error.data;
+
+  return { refused: typeof code === 'string' ? code : 'failed', keys: readKeys(data) };
 }
 
 function readKeys(data: unknown): string[] {
