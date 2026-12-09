@@ -22,6 +22,8 @@ import { askUntilAnswered } from './ask-until-answered';
 import { callSender, resolveSenderTarget } from './call-sender';
 import { commitReceivedImp } from './commit-received-imp';
 import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
+import { createRoomHolds } from './create-room-holds';
+import type { RoomHolds } from './create-room-holds';
 import { dropReceivedImp } from './drop-received-imp';
 import { MoveHeaderRefusedError } from './move-header-refused-error';
 import {
@@ -31,6 +33,7 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
+import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireSetHeader } from './require-set-header';
@@ -69,6 +72,14 @@ export interface SetMoveReceive {
 // drops or runs the imp on its own judgement: it asks the sender for the outcome until it answers.
 export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMoveReceive {
   const logger = getImpdLogger('move');
+  const roomHolds: { current: RoomHolds | null } = { current: null };
+
+  // the room for each staged imp's disk, held from its fetch to its creation
+  const readRoomHolds = (): RoomHolds => {
+    roomHolds.current ??= createRoomHolds(deps.readParts().diskBudget);
+
+    return roomHolds.current;
+  };
 
   const requireRow = async (ticketId: string): Promise<MoveTicketRow> => {
     const row = await readMoveTicket(deps.db, ticketId);
@@ -236,6 +247,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const mayHaveAccepted = await readMayHaveAccepted(deps.db, ctx.operationId);
           const row = await readMoveTicket(deps.db, ctx.params.ticketId);
 
+          readRoomHolds().release(ctx.params.ticketId);
+
           if (!mayHaveAccepted && row !== undefined) {
             await sendAbort(deps.readParts(), row);
             await removeMoveTickets(deps.db, row.id, null);
@@ -273,6 +286,17 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             maxBytes: row.bytes,
           });
 
+          // the room for the imp's disk is held from here to its creation, so a writer that takes
+          // the free space between the steps cannot make the creation refuse
+          const parsed = parseSetHeader(fetched.annotations);
+
+          if ('header' in parsed) {
+            await readRoomHolds().reserve(
+              row.id,
+              Math.ceil(parsed.header.imp.diskBytes / MIB) * MIB,
+            );
+          }
+
           return {
             result: {
               ...progress,
@@ -284,6 +308,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
         undo: async (ctx) => {
           const mayHaveAccepted = await readMayHaveAccepted(deps.db, ctx.operationId);
+
+          readRoomHolds().release(ctx.params.ticketId);
 
           if (!mayHaveAccepted) {
             await releaseFetchedSet(deps, ctx.params.ticketId);
@@ -335,7 +361,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               });
           }
 
-          await parts.diskBudget.withRoom(diskMib * MIB, async () => {
+          const createStaged = async (): Promise<void> => {
             await parts.imps.createImp({
               id: header.imp.id,
               name: header.imp.name,
@@ -382,7 +408,19 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
                   key: checked.diskKey,
                 }),
             });
-          });
+          };
+
+          const holds = readRoomHolds();
+
+          if (holds.isHeld(row.id)) {
+            try {
+              await createStaged();
+            } finally {
+              holds.release(row.id);
+            }
+          } else {
+            await parts.diskBudget.withRoom(diskMib * MIB, createStaged);
+          }
 
           await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
