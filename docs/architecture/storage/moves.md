@@ -84,7 +84,10 @@ and the outcome. The fetch holds its artifacts under `set:move-receive/<ticketId
 step takes the disk artifact for the imp and releases the rest. The undo of each step before the
 accept removes what the step made, and sends `abort` first, unless the accept may have gone out: a
 step that may have accepted leaves the staged imp and the ticket for `ask` to settle. The reconciler
-`move-receive` runs every 5 seconds and starts an operation for each set ticket that has none.
+`move-receive` starts an operation for each set ticket that has none, on each run. After a restart,
+the recovery writes the move of each open `move-receive` operation but leaves it unrun until the
+moves are built, and then starts it in the background, so a receiver that waits on its sender never
+holds up the start of impd.
 
 ## The sender's tickets
 
