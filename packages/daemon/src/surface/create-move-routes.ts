@@ -32,7 +32,7 @@ export function createMoveRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       if (!('ticket' in input)) {
-        return deps.moves.sendSet(readTarget(context), input.to, context.context.requireLive);
+        return deps.moves.sendSet(readWriteTarget(context), input.to, context.context.requireLive);
       }
 
       return deps.moves.send(readTarget(context), input.to, input.ticket, {
