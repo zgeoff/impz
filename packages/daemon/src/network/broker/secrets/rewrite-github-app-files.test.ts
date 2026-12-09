@@ -76,6 +76,33 @@ test('it rewrites a value file that holds an installation token as the key and t
   });
 });
 
+test('it rewrites a value file whose last refresh failed after a good one as a failed mint', async () => {
+  const ctx = await setupTest();
+
+  const valueFile = await ctx.createGithubAppSecret(
+    'app',
+    formatOAuthState({
+      // oxlint-disable-next-line id-length -- `v` is the state file's version field
+      v: 1,
+      refreshToken: 'fake-private-key',
+      accessToken: 'ghs_SECRETTOKEN',
+      idToken: null,
+      expiresAt: 2000,
+      refreshedAt: 123,
+      status: 'ready',
+      error: 'HTTP 503',
+    }),
+  );
+
+  await rewriteGithubAppFiles(ctx.db, ctx.files);
+
+  expect(parseGithubAppFile(ctx.files.read(valueFile) ?? '')).toMatchObject({
+    status: 'failed',
+    lastMintAt: 123,
+    error: 'HTTP 503',
+  });
+});
+
 test('it leaves a value file that is already in the new format as it is', async () => {
   const ctx = await setupTest();
 

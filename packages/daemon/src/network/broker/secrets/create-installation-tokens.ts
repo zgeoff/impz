@@ -22,8 +22,8 @@ interface TokenRejection {
 
 export interface InstallationTokenCache extends InstallationTokens {
   // after a 401: forgets the token and, for a request that can be sent again, reads a new one.
-  // Answers whether to send the request again. A key forces a mint at most once in 5 minutes, and
-  // inside that window the token stays and the answer is false.
+  // Answers whether to send the request again, which is whether a mint was tried. A key forces a
+  // mint at most once in 5 minutes, and inside that window the answer is false.
   readonly reject: (
     impId: string,
     secret: Readonly<InstallationSecret>,
@@ -183,6 +183,10 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
             scope,
           });
 
+    // the secret's own outcome is recorded whether or not the imp still holds the grant
+    await record(secret, result);
+
+    // last before the token is kept, so a change that landed during the mint is seen
     if (!(await probeCurrent(impId, secret))) {
       return buildFailure(
         null,
@@ -190,8 +194,6 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
         'the secret or its grant changed during the mint',
       );
     }
-
-    await record(secret, result);
 
     if (result.kind === 'token') {
       entry.token = result;
@@ -261,6 +263,9 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
         return rejection.canRetry;
       }
 
+      // the token is forgotten even when no mint follows
+      entry.token = null;
+
       const at = deps.now();
 
       if (entry.forcedAt !== null && at - entry.forcedAt < FORCED_MINT_FLOOR_MS) {
@@ -268,15 +273,15 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       }
 
       entry.forcedAt = at;
-      entry.token = null;
 
       if (!rejection.canRetry) {
         return false;
       }
 
-      const fresh = await read(impId, secret, scope);
+      // a failed mint is remembered, so the request that asks again gets the failure
+      await read(impId, secret, scope);
 
-      return fresh.kind === 'token';
+      return true;
     },
 
     test: (githubApp, privateKey) =>
@@ -311,8 +316,15 @@ function buildKey(
   secret: Readonly<InstallationSecret>,
   scope: Readonly<GrantScope>,
 ): string {
-  const repositories =
-    scope.repositories === 'all' ? 'all' : scope.repositories.toSorted().join(',');
+  // null for the whole installation, so a list never matches it
+  const repositories = scope.repositories === 'all' ? null : scope.repositories.toSorted();
 
-  return JSON.stringify([impId, secret.name, secret.generation, scope.kind, repositories]);
+  return JSON.stringify([
+    impId,
+    secret.name,
+    secret.generation,
+    secret.valueFile,
+    scope.kind,
+    repositories,
+  ]);
 }

@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { parseOAuthState } from './parse-oauth-state';
+import type { OAuthStateFile } from './parse-oauth-state';
 
 // A github-app secret's value file holds the App's private key and the outcome of the last mint,
 // and never an installation token: impd keeps those in memory.
@@ -46,8 +47,18 @@ export function parseLegacyGithubAppFile(text: string): GithubAppFile | null {
     // oxlint-disable-next-line id-length -- `v` is the state file's version field
     v: 1,
     privateKey: legacy.refreshToken,
-    status: legacy.status === 'ready' ? 'ready' : 'pending',
+    status: pickLegacyStatus(legacy),
     lastMintAt: legacy.refreshedAt,
     error: legacy.error,
   };
+}
+
+// a refresh that failed after a good one left the state ready with an error, which a mint now
+// reports as failed
+function pickLegacyStatus(legacy: Readonly<OAuthStateFile>): GithubAppFile['status'] {
+  if (legacy.status !== 'ready') {
+    return 'pending';
+  }
+
+  return legacy.error === null ? 'ready' : 'failed';
 }

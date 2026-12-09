@@ -5,7 +5,7 @@ import { sendWithCA } from '../../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
 import type { StreamEnd } from '../../../platform/process/tap-stream';
-import { admitRequest, isMintRefusal } from './admit-request';
+import { admitRequest, isMintRefusal, refuseMint } from './admit-request';
 import type { AdmitDeps, Credential } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
@@ -165,9 +165,17 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
         path: url.pathname,
       });
 
+      if (renewed !== null && isMintRefusal(renewed)) {
+        // the token that was refused is gone and no other could be minted
+        try {
+          await response.body?.cancel();
+        } catch {}
+
+        return refuseMint(deps, request, { started, auditPath }, renewed);
+      }
+
       if (
         renewed === null ||
-        isMintRefusal(renewed) ||
         renewed.installation === null ||
         renewed.installation.token === rejected.token ||
         (renewed.filter !== null &&
@@ -180,7 +188,14 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
         await response.body?.cancel();
       } catch {}
 
-      return sendWith(renewed);
+      const resent = await sendWith(renewed);
+
+      // the new token is refused too: it is forgotten, and no third is minted
+      if (resent.status === 401) {
+        await renewed.installation.reject(false);
+      }
+
+      return resent;
     }
 
     if (

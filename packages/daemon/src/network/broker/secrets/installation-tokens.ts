@@ -17,7 +17,7 @@ export interface MintedToken {
 export interface MintFailure {
   readonly kind: 'failed';
 
-  // GitHub's status; null when GitHub answered 5xx or nothing, or the JWT could not be signed
+  // GitHub's status; null when GitHub gave no answer or the JWT could not be signed
   readonly status: number | null;
 
   // GitHub's message, or impd's words when GitHub gave none. Only the audit row and the guest's 502

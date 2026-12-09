@@ -83,25 +83,15 @@ export async function admitRequest(
     message: string,
     reason: AuditRefusal,
     detail: string | null = null,
-  ): Admission => {
-    deps.recordAudit({
-      impId: deps.impId,
-      impName: deps.impName,
-      secretName: null,
-      at: new Date(),
-      method: request.method,
-      host: deps.host,
-      path: auditPath,
-      status,
-      requestBytes: 0,
-      responseBytes: 0,
-      durationMs: Math.round(performance.now() - started),
-      reason,
-      ...(detail !== null && { detail }),
-    });
-
-    return { kind: 'refused', response: new Response(`${message}\n`, { status }) };
-  };
+  ): Admission => ({
+    kind: 'refused',
+    response: refuseRequest(
+      deps,
+      request,
+      { started, auditPath },
+      { status, message, reason, detail },
+    ),
+  });
 
   if (findHostName(request.headers.get('host')) !== deps.host) {
     return refuse(421, `this connection is for ${deps.host}`, 'wrong-host');
@@ -122,14 +112,10 @@ export async function admitRequest(
   }
 
   if (isMintRefusal(credential)) {
-    const cause = describeMintFailure(credential.mintFailed);
-
-    return refuse(
-      502,
-      `impd could not get a GitHub token for ${deps.host}: ${cause}`,
-      'mint-failed',
-      cause,
-    );
+    return {
+      kind: 'refused',
+      response: refuseMint(deps, request, { started, auditPath }, credential),
+    };
   }
 
   if (
@@ -144,6 +130,60 @@ export async function admitRequest(
   }
 
   return { kind: 'admitted', credential, url, auditPath };
+}
+
+interface RequestTiming {
+  readonly started: number;
+  readonly auditPath: string;
+}
+
+interface Refusal {
+  readonly status: number;
+  readonly message: string;
+  readonly reason: AuditRefusal;
+  readonly detail: string | null;
+}
+
+function refuseRequest(
+  deps: AdmitDeps,
+  request: Request,
+  timing: Readonly<RequestTiming>,
+  refusal: Readonly<Refusal>,
+): Response {
+  deps.recordAudit({
+    impId: deps.impId,
+    impName: deps.impName,
+    secretName: null,
+    at: new Date(),
+    method: request.method,
+    host: deps.host,
+    path: timing.auditPath,
+    status: refusal.status,
+    requestBytes: 0,
+    responseBytes: 0,
+    durationMs: Math.round(performance.now() - timing.started),
+    reason: refusal.reason,
+    ...(refusal.detail !== null && { detail: refusal.detail }),
+  });
+
+  return new Response(`${refusal.message}\n`, { status: refusal.status });
+}
+
+// answers 502 and audits the refusal of a request whose grant could not get a token
+export function refuseMint(
+  deps: AdmitDeps,
+  request: Request,
+  timing: Readonly<RequestTiming>,
+  refusal: Readonly<MintRefusal>,
+): Response {
+  const cause = describeMintFailure(refusal.mintFailed);
+
+  return refuseRequest(deps, request, timing, {
+    status: 502,
+    message: `impd could not get a GitHub token for ${deps.host}: ${cause}`,
+    reason: 'mint-failed',
+    detail: cause,
+  });
 }
 
 function findHostName(value: string | null): string | null {

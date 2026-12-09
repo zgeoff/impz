@@ -49,8 +49,8 @@ test.each([
   [401, 401, 'HTTP 401 from GitHub'],
   [404, 404, 'HTTP 404 from GitHub'],
   [422, 422, 'HTTP 422 from GitHub'],
-  [500, null, 'HTTP 500 from GitHub'],
-  [503, null, 'HTTP 503 from GitHub'],
+  [500, 500, 'HTTP 500 from GitHub'],
+  [503, 503, 'HTTP 503 from GitHub'],
 ])('it reports GitHub’s %s as the status %s with the error %s', (answered, status, error) => {
   const ctx = setupTest();
 

@@ -36,6 +36,7 @@ import { createTerminators } from '../tls/terminators';
 import type { TerminatorKey } from '../tls/terminators';
 import { startBrokerFront } from './broker-front';
 import type { AuditedLease, BrokerFront } from './broker-front';
+import { isSameGrant } from './is-same-grant';
 import { createRefusalBudget } from './refusal-budget';
 
 interface BrokerProxy {
@@ -360,13 +361,4 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 // A grant of a github-app secret covers every repo of the installation.
 function readGrantScope(): GrantScope {
   return { kind: 'github-app', repositories: 'all' };
-}
-
-// A github-app grant covers every repo of the installation, so its scope is the same on both reads.
-function isSameGrant(before: Readonly<GrantedRule>, after: Readonly<GrantedRule>): boolean {
-  return (
-    before.secretName === after.secretName &&
-    before.generation === after.generation &&
-    JSON.stringify(before.filter) === JSON.stringify(after.filter)
-  );
 }

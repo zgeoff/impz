@@ -1916,6 +1916,44 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
   expect(written).toStrictEqual([]);
 });
 
+test('it answers a test mint that GitHub failed with a 5xx without a status', async () => {
+  const ctx = await setupTest();
+
+  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+
+  const fake = buildFakeInstallationTokens([
+    { kind: 'failed', status: 503, message: 'unavailable', error: 'HTTP 503 from GitHub' },
+  ]);
+
+  const store = createSecretStore({
+    db: ctx.db,
+    files,
+    refresher: createOAuthRefresher({
+      db: ctx.db,
+      files,
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    }),
+    tokens: fake.tokens,
+    applyGrants: () => Promise.resolve(),
+    isIdentityOn: false,
+    now: Date.now,
+  });
+
+  const refusal: unknown = await store
+    .addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: buildMockGithubAppKey().privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    })
+    .catch((error: unknown) => error);
+
+  expect(refusal).toMatchObject({
+    code: 'MINT_FAILED',
+    data: { status: null, message: 'unavailable' },
+  });
+});
+
 test('it drops the cached tokens of a github-app secret when it is replaced and when it is deleted', async () => {
   const ctx = await setupTest();
 

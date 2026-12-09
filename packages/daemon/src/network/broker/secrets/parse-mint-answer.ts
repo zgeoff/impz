@@ -74,9 +74,8 @@ function buildStatusFailure(status: number, text: string): MintFailure {
   const given = parsed.success ? parsed.data.message.slice(0, MAX_MESSAGE) : '';
   const error = `HTTP ${String(status)} from GitHub`;
   const message = given === '' ? error : given;
-  const reported = status >= 500 ? null : status;
 
-  return buildFailure(reported, message, error);
+  return buildFailure(status, message, error);
 }
 
 function parseJson(text: string): unknown {

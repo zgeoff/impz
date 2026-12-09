@@ -85,6 +85,7 @@ async function setupTest() {
 
   const answers = new Map<string, () => Response | Promise<Response>>();
 
+  const mintBodies: string[] = [];
   const credentials: { authorization: string | null; apiKey: string | null }[] = [];
   const identities: { path: string; lines: string[] }[] = [];
 
@@ -94,6 +95,10 @@ async function setupTest() {
       const body = await request.arrayBuffer();
 
       const path = new URL(request.url).pathname;
+
+      if (path.endsWith('/access_tokens')) {
+        mintBodies.push(new TextDecoder().decode(body));
+      }
 
       credentials.push({
         authorization: request.headers.get('authorization'),
@@ -179,6 +184,7 @@ async function setupTest() {
     tunnelled,
     answers,
     mints,
+    mintBodies,
     mintAnswers,
     tunnelAnswers,
     frontGate,
@@ -2140,7 +2146,161 @@ test('it forces a new mint after a 401 at most once in 5 minutes, and gives the 
 
   expect(
     ctx.seen.filter((entry) => entry.path === '/v1').map((entry) => entry.authorization),
-  ).toStrictEqual(['Bearer ghs_2', 'Bearer ghs_3', 'Bearer ghs_3']);
+  ).toStrictEqual(['Bearer ghs_2', 'Bearer ghs_3', 'Bearer ghs_4']);
+
+  expect(ctx.mints).toHaveLength(4);
+});
+
+test('it answers 502 and audits a refusal when the mint after a 401 fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  ctx.answers.set('/v1', () => {
+    ctx.mintAnswers.push(() => Response.json({ message: 'nope' }, { status: 422 }));
+
+    return new Response('refused', { status: 401 });
+  });
+
+  const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  const refused = await waitFor(async () => {
+    const found = await listRefusedRequests(ctx.db, null, 10, null);
+
+    expect(found).toHaveLength(1);
+
+    return found;
+  });
+
+  expect(result).toStrictEqual({
+    code: 0,
+    stdout: 'impd could not get a GitHub token for api.github.com: HTTP 422: nope\n502',
+    stderr: '',
+  });
+
+  expect(refused).toMatchObject([{ status: 502, reason: 'mint-failed', detail: 'HTTP 422: nope' }]);
+});
+
+test('it names GitHub’s 5xx status in the 502 of a request whose token could not be minted', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  ctx.mintAnswers.push(() => Response.json({ message: 'unavailable' }, { status: 503 }));
+
+  const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  expect(result.stdout).toBe(
+    'impd could not get a GitHub token for api.github.com: HTTP 503: unavailable\n502',
+  );
+});
+
+test('it sends a read and refuses a push with the token minted for a read-only role', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({
+      ca: ctx.upstreamCaPem,
+      upstreams: { 'api.github.com': ctx.upstreamOrigin, 'github.com': ctx.upstreamOrigin },
+    }),
+  );
+
+  // GitHub's endpoint on the stand-in: the token carries the permissions asked for
+  ctx.answers.set('/app/installations/4242/access_tokens', () => {
+    ctx.mints.push(ctx.mints.length + 1);
+
+    return Response.json(
+      {
+        token: `ghs_readonly_${String(ctx.mints.length)}`,
+        expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString(),
+        permissions: { contents: 'read', metadata: 'read' },
+      },
+      { status: 201 },
+    );
+  });
+
+  ctx.answers.set('/octo/repo.git/info/refs', () => new Response('from git'));
+
+  // GitHub refuses a push from a token minted without write access to contents
+  ctx.answers.set('/octo/repo.git/git-receive-pack', () => new Response('denied', { status: 403 }));
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'reader',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'read' },
+    },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'reader');
+
+  const read = await ctx.guest.curl(
+    'https://github.com/octo/repo.git/info/refs?service=git-upload-pack',
+  );
+
+  const push = await ctx.guest.curl('https://github.com/octo/repo.git/git-receive-pack', [
+    '-X',
+    'POST',
+    '--data',
+    'push',
+    '-w',
+    '%{http_code}',
+  ]);
+
+  expect([read.stdout, push.stdout]).toStrictEqual(['from git', 'denied403']);
+
+  expect(ctx.mintBodies).toStrictEqual([
+    '{"permissions":{"contents":"read"}}',
+    '{"permissions":{"contents":"read"}}',
+  ]);
+
+  // `Basic x-access-token:ghs_readonly_2`: the same read-only token on both requests
+  expect(
+    ctx.seen.filter((entry) => entry.path.startsWith('/octo/')).map((entry) => entry.authorization),
+  ).toStrictEqual([
+    'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3JlYWRvbmx5XzI=',
+    'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3JlYWRvbmx5XzI=',
+  ]);
 });
 
 test('it keeps sending the valid access token of a secret that needs a new sign-in', async () => {

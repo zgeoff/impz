@@ -48,6 +48,9 @@ async function setupTest() {
 
   network.use(endpoint.handler);
 
+  // runs when a mint has answered and its outcome is about to be recorded
+  const hooks: { beforeRecord: (() => Promise<void>) | null } = { beforeRecord: null };
+
   const tokens = createInstallationTokens({
     db: harness.db,
     files,
@@ -57,7 +60,11 @@ async function setupTest() {
       timeoutMs: 5000,
     },
     now: () => clock.nowMs,
-    withLock: locks.runExclusive,
+    withLock: async (name, work) => {
+      await hooks.beforeRecord?.();
+
+      return locks.runExclusive(name, work);
+    },
   });
 
   const addApp = async (
@@ -95,6 +102,40 @@ async function setupTest() {
     return imp.id;
   };
 
+  const replace = async (
+    name: string,
+    secret: Readonly<InstallationSecret>,
+  ): Promise<InstallationSecret> => {
+    const newFile = buildValueFile(name);
+
+    files.write(newFile, SECRET_KINDS['github-app'].formatValueFile(key.privateKeyPem));
+
+    await upsertSecret(
+      harness.db,
+      {
+        name,
+        kind: 'github-app',
+        rules: SECRET_PRESETS.github.rules,
+        env: SECRET_PRESETS.github.env,
+        githubApp: secret.githubApp,
+        valueFile: newFile,
+      },
+      false,
+      () => Promise.resolve(),
+    );
+
+    const record = await readSecret(harness.db, name);
+
+    invariant(record?.githubApp);
+
+    return {
+      name: record.name,
+      generation: record.generation,
+      valueFile: record.valueFile,
+      githubApp: record.githubApp,
+    };
+  };
+
   const grant = async (impId: string, name: string): Promise<void> => {
     const secret = await readSecret(harness.db, name);
 
@@ -112,8 +153,10 @@ async function setupTest() {
     endpoint,
     key,
     tokens,
+    hooks,
     addApp,
     addImp,
+    replace,
     grant,
     readFile: async (name: string) => {
       const secret = await readSecret(harness.db, name);
@@ -225,6 +268,48 @@ test('it sends the scope’s repositories sorted, and mints a token again only f
     { permissions: { contents: 'read' }, repositories: ['a', 'b'] },
     { permissions: { contents: 'read' }, repositories: ['c'] },
   ]);
+});
+
+test('it keeps a list of repositories apart from the whole installation, whatever the list holds', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
+
+  ctx.issue('ghs_all');
+  ctx.issue('ghs_listed');
+
+  const whole = await ctx.tokens.read(impId, secret, ctx.all);
+
+  const listed = await ctx.tokens.read(impId, secret, {
+    kind: 'github-app',
+    repositories: ['all'],
+  });
+
+  expect(whole).toMatchObject({ value: 'ghs_all' });
+  expect(listed).toMatchObject({ value: 'ghs_listed' });
+});
+
+test('it mints again for a secret replaced with the same binding, which keeps its generation', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
+
+  ctx.issue('ghs_old');
+  ctx.issue('ghs_new');
+
+  await ctx.tokens.read(impId, secret, ctx.all);
+
+  const replaced = await ctx.replace('app', secret);
+
+  expect(replaced.generation).toBe(secret.generation);
+
+  const after = await ctx.tokens.read(impId, replaced, ctx.all);
+
+  expect(after).toMatchObject({ value: 'ghs_new' });
 });
 
 test('it never serves a token across imps, and keeps one for each', async () => {
@@ -361,7 +446,7 @@ test('it calls GitHub for a failing key once in 30 seconds, and answers each req
 });
 
 test.each([
-  [503, null, 'HTTP 503 from GitHub'],
+  [503, 503, 'HTTP 503 from GitHub'],
   [404, 404, 'HTTP 404 from GitHub'],
 ])('it reports GitHub’s %s as status %s and the error %s', async (answered, status, error) => {
   const ctx = await setupTest();
@@ -524,6 +609,7 @@ test('it mints a new token after an upstream 401 for a request that can be sent 
   ctx.issue('ghs_one');
   ctx.issue('ghs_two');
   ctx.issue('ghs_three');
+  ctx.issue('ghs_four');
 
   await ctx.tokens.read(impId, secret, ctx.all);
 
@@ -537,18 +623,67 @@ test('it mints a new token after an upstream 401 for a request that can be sent 
     canRetry: true,
   });
 
+  expect(ctx.endpoint.requests).toHaveLength(2);
+
   const afterRejection = await ctx.tokens.read(impId, secret, ctx.all);
 
   ctx.clock.nowMs += 5 * 60_000;
 
   const later = await ctx.tokens.reject(impId, secret, ctx.all, {
-    token: 'ghs_two',
+    token: 'ghs_three',
     canRetry: true,
   });
 
   expect([first, second, later]).toStrictEqual([true, false, true]);
-  expect(afterRejection).toMatchObject({ value: 'ghs_two' });
-  expect(ctx.endpoint.requests).toHaveLength(3);
+  expect(afterRejection).toMatchObject({ value: 'ghs_three' });
+  expect(ctx.endpoint.requests).toHaveLength(4);
+});
+
+test.each([true, false])(
+  'it forgets a rejected token inside the 5 minute window too, when the request can be sent again: %p',
+  async (canRetry) => {
+    const ctx = await setupTest();
+    const impId = await ctx.addImp('dev');
+    const secret = await ctx.addApp('app');
+
+    await ctx.grant(impId, 'app');
+
+    ctx.issue('ghs_one');
+    ctx.issue('ghs_two');
+    ctx.issue('ghs_three');
+
+    await ctx.tokens.read(impId, secret, ctx.all);
+    await ctx.tokens.reject(impId, secret, ctx.all, { token: 'ghs_one', canRetry: true });
+
+    const resend = await ctx.tokens.reject(impId, secret, ctx.all, { token: 'ghs_two', canRetry });
+    const next = await ctx.tokens.read(impId, secret, ctx.all);
+
+    expect(resend).toBeFalse();
+    expect(next).toMatchObject({ value: 'ghs_three' });
+  },
+);
+
+test('it answers that a request is sent again when the mint that follows a 401 fails, and gives the next read the failure', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
+
+  ctx.issue('ghs_one');
+  ctx.endpoint.refuse(422, 'actions is not granted');
+
+  await ctx.tokens.read(impId, secret, ctx.all);
+
+  const resend = await ctx.tokens.reject(impId, secret, ctx.all, {
+    token: 'ghs_one',
+    canRetry: true,
+  });
+
+  const next = await ctx.tokens.read(impId, secret, ctx.all);
+
+  expect(resend).toBeTrue();
+  expect(next).toMatchObject({ kind: 'failed', status: 422 });
 });
 
 test('it drops a token after an upstream 401 for a request with a body, without minting another', async () => {
@@ -602,6 +737,10 @@ test('it keeps no token from a mint that finished after the imp lost its grant',
 
   expect(result.kind).toBe('failed');
 
+  const recorded = await ctx.readFile('app');
+
+  expect(recorded).toMatchObject({ status: 'ready', lastMintAt: ctx.clock.nowMs });
+
   await ctx.grant(impId, 'app');
 
   ctx.issue('ghs_after');
@@ -648,6 +787,27 @@ test('it keeps no token from a mint that finished after the secret was replaced'
       { once: true },
     ),
   );
+
+  const result = await ctx.tokens.read(impId, secret, ctx.all);
+
+  expect(result.kind).toBe('failed');
+});
+
+test('it keeps no token from a mint when the secret was replaced after GitHub answered', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
+
+  ctx.issue('ghs_old');
+  ctx.issue('ghs_new');
+
+  ctx.hooks.beforeRecord = async () => {
+    ctx.hooks.beforeRecord = null;
+
+    await ctx.replace('app', secret);
+  };
 
   const result = await ctx.tokens.read(impId, secret, ctx.all);
 
