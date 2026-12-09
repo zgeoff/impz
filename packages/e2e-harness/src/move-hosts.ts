@@ -4,6 +4,7 @@ import { readTextOrNull } from '@impz/scripts/lib/read-text-or-null';
 import { match } from 'ts-pattern';
 import { checkPrivileges } from './check-privileges';
 import type { HarnessEnv } from './config';
+import { createMissingImages } from './create-missing-images';
 import type { DevInstance } from './instance';
 import {
   REPO_ROOT,
@@ -19,6 +20,7 @@ import { resetBaseline } from './reset-baseline';
 import { resolveDataWipe } from './resolve-data-wipe';
 import { createInstanceClient, runImpWith } from './run-imp';
 import { connectHeadscale, disconnectHeadscale } from './start-headscale';
+import type { FixtureImage } from './suites';
 import { writeHostTrust } from './write-host-trust';
 
 // B's data dir stays between runs, so only its first start seeds the default
@@ -226,6 +228,12 @@ export interface HostBFixtureDeps {
 
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
+  // builds the images that a move over a set needs on the target, which takes no image by stream
+  readonly stockImages: (
+    host: Readonly<DevInstance>,
+    images: readonly FixtureImage[],
+  ) => Promise<void>;
+
   readonly removeHost: (host: Readonly<DevInstance>) => Promise<void>;
   readonly keep: boolean;
   readonly log: (line: string) => void;
@@ -275,6 +283,7 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
       await writeHostTrust(clientA, HOST_B, keyB.key, urls?.target);
       await writeHostTrust(clientB, 'a', keyA.key, urls?.source);
     },
+    stockImages: (host, images) => createMissingImages(images, host),
     resetHost: async (host, prefix) => {
       const client = await createInstanceClient(host);
 
@@ -299,6 +308,7 @@ export function createHostBFixture(
   options: Readonly<MoveHostsOptions>,
   prefix: string,
   deps: Readonly<HostBFixtureDeps>,
+  images: readonly FixtureImage[] = [],
 ): HostBFixture {
   const names = buildNames();
   const hostB = readHostB(options);
@@ -350,6 +360,10 @@ export function createHostBFixture(
 
         await startLoggedIn();
         await reset();
+      }
+
+      if (options.env?.['IMP_MOVE_SETS'] === 'true') {
+        await deps.stockImages(hostB, images);
       }
     },
     reset,

@@ -63,6 +63,11 @@ async function setupTest() {
 
       return Promise.resolve();
     },
+    stockImages: (host, images) => {
+      steps.push(`stock ${host.container} ${images.join(',')}`);
+
+      return Promise.resolve();
+    },
     keep: false,
     removeHost: (host) => {
       steps.push(`remove ${host.container} ${host.dataDir}`);
@@ -331,4 +336,22 @@ test('#createHostBFixture stops B and removes its CLI config', async () => {
 
   expect(ctx.steps).toStrictEqual(['leftovers']);
   expect(existsSync(ctx.cliDir)).toBeFalse();
+});
+
+test('#createHostBFixture builds the suite’s images on B after its reset when the hosts take moves over sets', async () => {
+  const ctx = await setupTest();
+
+  updateEnv('IMP_DEV_PORT_OFFSET', '1400');
+
+  await createHostBFixture(
+    { tailnet: 'off', env: { IMP_MOVE_SETS: 'true' } },
+    'e2e-mvs-',
+    ctx.deps,
+    ['e2e-tiny'],
+  ).start();
+
+  expect(ctx.steps.slice(-2)).toStrictEqual([
+    `reset ${instance.container}-mv-b e2e-mvs-`,
+    `stock ${instance.container}-mv-b e2e-tiny`,
+  ]);
 });

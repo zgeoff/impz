@@ -217,6 +217,7 @@ function readHostBFixture(fixture: string, run: Readonly<HarnessRun>) {
         readMoveOptions(name),
         suite.prefix,
         buildHostBFixtureDeps(run.args.keep, run.env),
+        suite.images,
       );
     }
   }
