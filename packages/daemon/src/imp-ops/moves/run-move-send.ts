@@ -1,11 +1,9 @@
-import { EGRESS_MODE_TRAITS, MOVE_RECEIVE_PATH, formatImpRef } from '@impz/api';
+import { EGRESS_MODE_TRAITS, MOVE_RECEIVE_PATH } from '@impz/api';
 import type { WarmHost } from '@impz/api';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { EgressService } from '../../network/egress/egress-service';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImageArtifact, updateImageReceivedDigest } from '../../platform/db/create-image';
-import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { updateImpMove } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -32,6 +30,7 @@ import { openMoveParts } from './open-move-parts';
 import type { StreamPart } from './open-move-parts';
 import type { PeerSigner } from './peer-signer';
 import { pickMoveHeaderVersion } from './pick-move-header-version';
+import { readMoveHeader } from './read-move-header';
 import { readMovedLeases, requireLeasesKept } from './read-moved-leases';
 import { removeMoveParts } from './remove-move-parts';
 import { requireOk } from './require-ok';
@@ -230,71 +229,19 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
   const imp = options.imp;
   const warm = options.warm;
 
-  const image =
-    imp.imageArtifactId === null
-      ? undefined
-      : await readImageArtifact(deps.db, imp.imageArtifactId);
-
-  if (image === undefined) {
-    throw new Error(`${formatImpRef(imp)} has no image row`);
-  }
-
-  const listed = await listCheckpoints(deps.db, imp.id);
-
-  const checkpoints = listed.toReversed();
-
-  const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
-  const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
   const leases = await readMovedLeases(deps, imp);
 
   const warmHeader = warm === null ? null : await readWarmHeader(deps, imp, warm);
   const address = deriveSlotAddress(imp.slot, { subnet: deps.config.subnet, portBase: 0 });
 
-  return {
-    version: pickMoveHeaderVersion(warmHeader?.link ?? null, buildHostTapLink(address)),
-    imp: {
-      id: imp.id,
-      name: imp.name,
-      clonedDigest: imp.imageDigest,
-      vcpus: imp.vcpus,
-      memoryMib: imp.memoryMib,
-      maxMemoryMib: imp.maxMemoryMib,
-      httpPort: imp.httpPort,
-      diskBytes: imp.diskBytes,
-      cpu: imp.cpu,
-      egress: { mode: egress.mode, allow: [...egress.allow] },
-      grants: grants.filter((grant) => grant.filter === null).map((grant) => grant.secret),
-      filteredGrants: grants.flatMap((grant) =>
-        grant.filter === null ? [] : [{ secret: grant.secret, filter: grant.filter }],
-      ),
-      isIdentityResetPending: imp.isIdentityResetPending,
-      isDiskGrowPending: imp.isDiskGrowPending,
-      isBackedUp: imp.isBackedUp,
-      owner: imp.owner,
-      project: imp.project,
-      labels: imp.labels,
-      coldBoots: await listColdBoots(deps.db, imp.id),
-      leases,
-    },
-    image: {
-      name: imp.imageName ?? image.ref,
-      ref: image.ref,
-      digest: image.digest,
-      receivedDigest: image.receivedDigest,
-      sizeBytes: image.sizeBytes,
-      source: image.source,
-      sourceImp: image.sourceImp,
-      arch: image.arch,
-      isIncluded: options.isImageIncluded,
-    },
-    checkpoints: checkpoints.map((checkpoint) => ({
-      label: checkpoint.label,
-      createdAt: checkpoint.createdAt,
-      diskBytes: checkpoint.diskBytes,
-    })),
+  return readMoveHeader(deps, imp, {
+    isImageIncluded: options.isImageIncluded,
     streams: options.streams,
     warm: warmHeader,
-  };
+    version: pickMoveHeaderVersion(warmHeader?.link ?? null, buildHostTapLink(address)),
+    isCheckpointsKept: true,
+    leases,
+  });
 }
 
 async function* encodeStream(

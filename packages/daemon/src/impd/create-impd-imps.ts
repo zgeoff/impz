@@ -28,6 +28,7 @@ import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { readSetTicketText } from '../platform/db/read-move-ticket';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -225,6 +226,15 @@ export function createImpdImps(
     findArtifacts: () => artifacts,
     repositories: registry === undefined ? {} : { registry },
     connectPeer: peerRepositories.connect,
+    readPeerTicket: async (ticketId) => {
+      const text = await readSetTicketText(deps.db, ticketId);
+
+      if (text === undefined) {
+        throw new Error(`the set ticket ${ticketId} is gone, so its set cannot be read`);
+      }
+
+      return text;
+    },
   });
 
   const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };

@@ -11,6 +11,7 @@ import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { AnnotationsSchema } from './annotations-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { createFetchOperation } from './create-fetch-operation';
 import type { FetchParams } from './create-fetch-operation';
@@ -27,7 +28,10 @@ import type {
   FetchRepository,
 } from './types';
 
-const FetchResultSchema = z.object({ ids: z.array(z.string()) });
+const FetchResultSchema = z.object({
+  ids: z.array(z.string()),
+  annotations: AnnotationsSchema.default({}),
+});
 
 export interface ArtifactSetsDeps {
   readonly db: ImpDatabase;
@@ -53,6 +57,9 @@ export interface ArtifactSetsDeps {
 
   // reads another host's store, for the fetch of a set that a peer sent
   readonly connectPeer: (target: PeerTarget) => ArtifactRepository;
+
+  // the plaintext ticket of a send that a peer holds, from this host's own record of it
+  readonly readPeerTicket: (ticketId: string) => Promise<string>;
 }
 
 interface ArtifactSetsStack extends ArtifactSets {
@@ -84,7 +91,13 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
   const resolveFetchRepository = (target: FetchRepository): ArtifactRepository =>
     match(target)
       .with({ kind: 'registry' }, requireRegistry)
-      .with({ kind: 'peer' }, (peer) => deps.connectPeer(peer))
+      .with({ kind: 'peer' }, (peer) =>
+        deps.connectPeer({
+          url: peer.url,
+          issuer: peer.issuer,
+          readTicket: () => deps.readPeerTicket(peer.ticketId),
+        }),
+      )
       .exhaustive();
 
   const rememberFailure = (requestId: string, error: unknown): void => {
@@ -183,13 +196,17 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         repository: request.repository,
         holder: request.holder,
         tags: request.tags,
+        maxBytes: request.maxBytes ?? null,
       });
 
       const fetched = FetchResultSchema.parse(result);
 
       const artifacts = await Promise.all(fetched.ids.map((id) => readArtifact(deps.db, id)));
 
-      return artifacts.flatMap((artifact) => (artifact === undefined ? [] : [artifact]));
+      return {
+        artifacts: artifacts.flatMap((artifact) => (artifact === undefined ? [] : [artifact])),
+        annotations: fetched.annotations,
+      };
     },
   };
 }

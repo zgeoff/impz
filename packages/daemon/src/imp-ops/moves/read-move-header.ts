@@ -1,0 +1,98 @@
+import { formatImpRef } from '@impz/api';
+import type { EgressService } from '../../network/egress/egress-service';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { readImageArtifact } from '../../platform/db/create-image';
+import { listColdBoots } from '../../platform/db/list-cold-boots';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpGrants } from '../imp-grants';
+import type { MoveHeader } from './move-header';
+
+export interface MoveHeaderDeps {
+  readonly db: ImpDatabase;
+  readonly grants: Pick<ImpGrants, 'listGrantDetails'>;
+  readonly egress: Pick<EgressService, 'readPolicy'>;
+}
+
+// What differs between the header of a stream and the header of a set
+export interface MoveHeaderParts {
+  readonly isImageIncluded: boolean;
+  readonly streams: MoveHeader['streams'];
+  readonly warm: MoveHeader['warm'];
+  readonly version: MoveHeader['version'];
+
+  // false for a set, which carries the imp's disk and nothing of its checkpoints
+  readonly isCheckpointsKept: boolean;
+
+  // undefined leaves the leases out of the header
+  readonly leases: MoveHeader['imp']['leases'];
+}
+
+// The header of a move, the one record of the imp that the receiver checks and creates it from: a
+// stream sends it first, and a set carries it in its index.
+export async function readMoveHeader(
+  deps: MoveHeaderDeps,
+  imp: ImpRecord,
+  parts: Readonly<MoveHeaderParts>,
+): Promise<MoveHeader> {
+  const image =
+    imp.imageArtifactId === null
+      ? undefined
+      : await readImageArtifact(deps.db, imp.imageArtifactId);
+
+  if (image === undefined) {
+    throw new Error(`${formatImpRef(imp)} has no image row`);
+  }
+
+  const listed = parts.isCheckpointsKept ? await listCheckpoints(deps.db, imp.id) : [];
+  const checkpoints = listed.toReversed();
+
+  const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
+  const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
+
+  return {
+    version: parts.version,
+    imp: {
+      id: imp.id,
+      name: imp.name,
+      clonedDigest: imp.imageDigest,
+      vcpus: imp.vcpus,
+      memoryMib: imp.memoryMib,
+      maxMemoryMib: imp.maxMemoryMib,
+      httpPort: imp.httpPort,
+      diskBytes: imp.diskBytes,
+      cpu: imp.cpu,
+      egress: { mode: egress.mode, allow: [...egress.allow] },
+      grants: grants.filter((grant) => grant.filter === null).map((grant) => grant.secret),
+      filteredGrants: grants.flatMap((grant) =>
+        grant.filter === null ? [] : [{ secret: grant.secret, filter: grant.filter }],
+      ),
+      isIdentityResetPending: imp.isIdentityResetPending,
+      isDiskGrowPending: imp.isDiskGrowPending,
+      isBackedUp: imp.isBackedUp,
+      owner: imp.owner,
+      project: imp.project,
+      labels: imp.labels,
+      coldBoots: await listColdBoots(deps.db, imp.id),
+      ...(parts.leases !== undefined && { leases: parts.leases }),
+    },
+    image: {
+      name: imp.imageName ?? image.ref,
+      ref: image.ref,
+      digest: image.digest,
+      receivedDigest: image.receivedDigest,
+      sizeBytes: image.sizeBytes,
+      source: image.source,
+      sourceImp: image.sourceImp,
+      arch: image.arch,
+      isIncluded: parts.isImageIncluded,
+    },
+    checkpoints: checkpoints.map((checkpoint) => ({
+      label: checkpoint.label,
+      createdAt: checkpoint.createdAt,
+      diskBytes: checkpoint.diskBytes,
+    })),
+    streams: parts.streams,
+    warm: parts.warm,
+  };
+}

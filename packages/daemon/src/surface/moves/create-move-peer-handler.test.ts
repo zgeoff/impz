@@ -1498,7 +1498,7 @@ test.each([
   expect(answer).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });
 });
 
-test('it refuses a read of the set once the ticket is fetched', async () => {
+test('it answers a read of the set once the ticket is fetched, for a receiver that died before it saved its fetch', async () => {
   const peer = await createSetPeer();
 
   await peer.publishSleep();
@@ -1508,7 +1508,7 @@ test('it refuses a read of the set once the ticket is fetched', async () => {
 
   const answer = await peer.respond(request);
 
-  expect(answer.status).toBe(403);
+  expect(answer.status).toBe(200);
 });
 
 test.each(['accept', 'abort', 'ask', 'done'])(

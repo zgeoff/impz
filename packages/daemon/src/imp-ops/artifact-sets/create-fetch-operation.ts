@@ -33,6 +33,7 @@ import type { FetchPlan } from './fetch-plan-schema';
 import { isFetchableArtifactID } from './is-fetchable-artifact-id';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
+import { MAX_BOUNDED_MANIFESTS, requireWithinBounds } from './require-within-bounds';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
 import { toPartMediaType } from './to-part-media-type';
@@ -46,8 +47,8 @@ const FetchRepositorySchema = z.discriminatedUnion('kind', [
     url: z.string(),
     issuer: z.string(),
 
-    // the plaintext ticket, which every read of the peer presents, so a restart reads on
-    ticket: z.string(),
+    // the ID of the ticket whose secret every read of the peer presents, read afresh at each dial
+    ticketId: z.string(),
   }),
 ]);
 
@@ -57,6 +58,9 @@ const FetchParamsFieldsSchema = z.object({
   repository: FetchRepositorySchema,
   holder: z.string(),
   tags: z.enum(['keep', 'drop']),
+
+  // the byte limit of the set, kept with the params so a restart enforces the same one
+  maxBytes: z.int().nonnegative().nullable().default(null),
 });
 
 // Params that an older impd stored name the registry as `repositoryKind`, and no peer was ever
@@ -149,6 +153,13 @@ export function createFetchOperation(
 
     const described = [];
 
+    if (params.maxBytes !== null && parsedIndex.data.manifests.length > MAX_BOUNDED_MANIFESTS) {
+      throw new ArtifactSetError(
+        'SET_INVALID',
+        `set ${params.name} names ${String(parsedIndex.data.manifests.length)} manifests, over the ${String(MAX_BOUNDED_MANIFESTS)} that a bounded fetch takes`,
+      );
+    }
+
     for (const entry of parsedIndex.data.manifests) {
       const id = entry.annotations[ANNOTATION_ARTIFACT_ID];
       const tagsText = entry.annotations[ANNOTATION_ARTIFACT_TAGS];
@@ -212,6 +223,8 @@ export function createFetchOperation(
         tags: TagsAnnotationSchema.parse(JSON.parse(tagsText)),
       });
     }
+
+    requireWithinBounds(params.name, params.maxBytes, described);
 
     if (new Set(described.map((item) => item.id)).size !== described.length) {
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} names an artifact twice`);
@@ -331,7 +344,7 @@ export function createFetchOperation(
       isNew: !existing.has(item.id),
     }));
 
-    return { artifacts: collectParentsFirst(planned) };
+    return { artifacts: collectParentsFirst(planned), annotations: parsedIndex.data.annotations };
   };
 
   const stageArtifact = async (
@@ -546,7 +559,10 @@ export function createFetchOperation(
             const plan = FetchPlanSchema.parse(operation?.result);
 
             return {
-              result: { ids: plan.artifacts.map((artifact) => artifact.id) },
+              result: {
+                ids: plan.artifacts.map((artifact) => artifact.id),
+                annotations: plan.annotations,
+              },
               write: (trx) => commitRows(trx, ctx.operationId, ctx.params, plan),
             };
           }),

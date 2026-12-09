@@ -14,7 +14,9 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { createSetMoveStart } from './create-set-move-start';
+import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from './move-header';
 
 async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
   const hosts = await setupMoveHosts({
@@ -68,6 +70,42 @@ test('it starts a move of a stopped imp: the imp is sending, its disk is publish
     sets: [{ name: `move/${started.ticketId}`, holder: `set:move/${started.ticketId}` }],
     sent: { id: started.ticketId, issuer: ctx.targetIssuer, set: `move/${started.ticketId}` },
     received: [{ id: started.ticketId, kind: 'set', name: 'dev' }],
+  });
+});
+
+test('it publishes the set with the header of the imp in its index, with no checkpoints and no image', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'before' });
+
+  const started = await ctx.startMove('dev');
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${started.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  expect({
+    imp: { id: header.imp.id, name: header.imp.name, project: header.imp.project ?? null },
+    checkpoints: header.checkpoints,
+    image: header.image.isIncluded,
+    streams: header.streams,
+    warm: header.warm,
+  }).toStrictEqual({
+    imp: { id: created.id, name: 'dev', project: null },
+    checkpoints: [],
+    image: false,
+    streams: null,
+    warm: null,
   });
 });
 
@@ -668,9 +706,28 @@ test.each([
       },
       releaseSet: () => Promise.resolve(),
     },
-    readParts: () => {
-      throw new Error('the step needs no part of the composition root');
-    },
+    readParts: () => ({
+      imps: {
+        lockImp: () => Promise.reject(new Error('the step locks no imp')),
+        haltImp: () => Promise.reject(new Error('the step halts no imp')),
+        requireUnleased: () => Promise.reject(new Error('the step checks no lease')),
+      },
+      signer: { readIssuer: () => Promise.resolve(null) },
+      peer: {
+        signer: {
+          issuer: 'host-a',
+          sign: () => new Uint8Array(),
+          readIssuer: () => Promise.resolve(null),
+          now: () => 0,
+        },
+      },
+      ranges: { isAllowed: () => false },
+      requirePeerUrl: (url) => url,
+      record: () => Promise.reject(new Error('the step records no ticket')),
+      grants: { listGrantDetails: () => Promise.resolve([]) },
+      egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
+      now: () => 0,
+    }),
     findRunner: () => {
       throw new Error('the step needs no runner');
     },

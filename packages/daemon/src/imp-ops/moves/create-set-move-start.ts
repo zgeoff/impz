@@ -6,7 +6,10 @@ import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { listLeases } from '../../platform/db/list-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -30,9 +33,12 @@ import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import type { SendTickets } from './create-send-tickets';
+import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_START_KIND } from './move-start-kind';
 import { openMoveOnPeer } from './open-move-on-peer';
 import type { PeerSigner } from './peer-signer';
+import { readMoveHeader } from './read-move-header';
+import type { MoveHeaderDeps } from './read-move-header';
 import type { PeerDeps } from './send-to-peer';
 
 // A start whose ticket could not be recorded this long before the receiver's first-read deadline
@@ -66,6 +72,8 @@ export interface SetMoveStartParts {
   readonly peer: PeerDeps;
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;
   readonly requirePeerUrl: (url: string) => string;
+  readonly grants: MoveHeaderDeps['grants'];
+  readonly egress: MoveHeaderDeps['egress'];
   readonly record: SendTickets['recordHash'];
   readonly now: () => number;
 }
@@ -363,12 +371,35 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             await ctx.writeUndo({});
 
+            const imp = await readImpById(deps.db, ctx.params.impId);
+
+            if (imp === undefined) {
+              throw buildNotFoundError('imp', ctx.params.impId);
+            }
+
+            const parts = deps.readParts();
+
+            await logSkipped(deps.db, imp, parts.now());
+
+            const header = await readMoveHeader(
+              { db: deps.db, grants: parts.grants, egress: parts.egress },
+              imp,
+              {
+                isImageIncluded: false,
+                streams: null,
+                warm: null,
+                version: 1,
+                isCheckpointsKept: false,
+                leases: undefined,
+              },
+            );
+
             await deps.sets.publishSet({
               name: `move/${progress.ticketId}`,
               repository: 'peer',
               artifactIds: [progress.artifactId],
               holder: `set:move/${progress.ticketId}`,
-              annotations: {},
+              annotations: { [MOVE_HEADER_ANNOTATION]: JSON.stringify(header) },
             });
 
             return {};
@@ -520,4 +551,23 @@ async function haltRunning(
   await imps.requireUnleased(imp, false);
 
   return imps.haltImp(imp);
+}
+
+// A set carries the imp's disk and its header, and nothing of its checkpoints or leases, so the
+// move says what stays behind.
+async function logSkipped(db: ImpDatabase, imp: ImpRecord, nowMs: number): Promise<void> {
+  const checkpoints = await listCheckpoints(db, imp.id);
+  const leases = await listLeases(db, nowMs, [imp.id]);
+
+  if (checkpoints.length > 0 || leases.length > 0) {
+    getImpdLogger('move')
+      .with({ imp: imp.name })
+      .warning(
+        '{checkpoints} checkpoint(s) and {leases} lease(s) do not travel in a move over a set',
+        {
+          checkpoints: checkpoints.length,
+          leases: leases.length,
+        },
+      );
+  }
 }

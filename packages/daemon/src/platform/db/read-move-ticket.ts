@@ -12,6 +12,21 @@ export function readMoveTicket(db: ImpQueries, id: string): Promise<MoveTicketRo
   return db.selectFrom('move_tickets').selectAll().where('id', '=', id).executeTakeFirst();
 }
 
+// The plaintext `<id>.<secret>` of a set ticket that this host minted, or undefined when the ticket
+// is gone or holds no secret
+export async function readSetTicketText(db: ImpQueries, id: string): Promise<string | undefined> {
+  const row = await db
+    .selectFrom('move_tickets')
+    .select('set_secret')
+    .where('id', '=', id)
+    .where('kind', '=', 'set')
+    .executeTakeFirst();
+
+  const secret = row?.set_secret;
+
+  return secret === undefined || secret === null ? undefined : `${id}.${secret}`;
+}
+
 export function readStagedMoveTicket(
   db: ImpQueries,
   impId: string,

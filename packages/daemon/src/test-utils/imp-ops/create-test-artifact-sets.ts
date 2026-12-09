@@ -18,6 +18,9 @@ interface HostOptions {
   // reads another host's store, as a fetch of a set that a peer sent does
   readonly connectPeer?: (target: PeerTarget) => ArtifactRepository;
 
+  // the plaintext ticket of a send that a peer holds; a host that reads no peer has none
+  readonly readPeerTicket?: (ticketId: string) => Promise<string>;
+
   // the room that a fetch holds before it stages a file; a task runs at once by default
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'>;
 
@@ -93,6 +96,10 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
         (() => {
           throw new Error('this host reads no peer');
         }),
+      readPeerTicket:
+        hostOptions.readPeerTicket ??
+        options.readPeerTicket ??
+        (() => Promise.reject(new Error('this host reads no peer'))),
     });
 
     const stack = base.createStack({

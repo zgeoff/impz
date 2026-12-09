@@ -158,13 +158,28 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       peer,
     );
 
-  const target = await createTestArtifactSets({ connectPeer });
+  // the plaintext tickets that the receiver holds, by ID
+  const heldTickets = new Map<string, string>();
 
-  const readTarget = (ticket: string): PeerTarget => ({
-    url: SET_PEER_URL,
-    issuer: senderHost.issuer,
-    ticket,
+  const target = await createTestArtifactSets({
+    connectPeer,
+    readPeerTicket: (ticketId) => {
+      const held = heldTickets.get(ticketId);
+
+      return held === undefined
+        ? Promise.reject(new Error(`the receiver holds no ticket ${ticketId}`))
+        : Promise.resolve(held);
+    },
   });
+
+  // the repository of a fetch that reads the set of this ticket, which the receiver then holds
+  const readTarget = (text: string) => {
+    const [ticketId = ''] = text.split('.');
+
+    heldTickets.set(ticketId, text);
+
+    return { url: SET_PEER_URL, issuer: senderHost.issuer, ticketId };
+  };
 
   // marks the source's imp as sending, publishes an empty set for the ticket when no test has
   // published one, and records the ticket that lets the receiver read the set
@@ -304,6 +319,13 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     respond,
     connectPeer,
     readTarget,
+
+    // the same peer for a repository that is built directly, which reads the ticket as given
+    buildPeerTarget: (text: string): PeerTarget => ({
+      url: SET_PEER_URL,
+      issuer: senderHost.issuer,
+      readTicket: () => Promise.resolve(text),
+    }),
 
     // the sender's open send that holds the ticket, for the receiver's issuer
     openSend,

@@ -424,12 +424,14 @@ test('it fetches a sleep through a registry with its ID, digest and bytes, and s
     annotations: {},
   });
 
-  const [fetched] = await target.sets.fetchSet({
+  const fetchedSet = await target.sets.fetchSet({
     name: 'set-1',
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
+
+  const [fetched] = fetchedSet.artifacts;
 
   invariant(fetched, 'the fetch returned the sleep');
 
@@ -503,10 +505,11 @@ test('it reads the params that an older impd stored for a registry fetch', async
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
+    maxBytes: null,
   });
 });
 
-test('it keeps the peer, its issuer and its ticket in the stored params of a fetch', async () => {
+test('it keeps the peer, its issuer and its ticket ID, never the secret, in the stored params of a fetch', async () => {
   const ctx = await setupTest();
 
   const [, fetch] = ctx.target.sets.definitions;
@@ -514,9 +517,10 @@ test('it keeps the peer, its issuer and its ticket in the stored params of a fet
   const stored = {
     requestId: 'request-1',
     name: 'move/t1',
-    repository: { kind: 'peer', url: 'http://100.64.0.2:3000', issuer: 'host:abc', ticket: 't1.s' },
+    repository: { kind: 'peer', url: 'http://100.64.0.2:3000', issuer: 'host:abc', ticketId: 't1' },
     holder: 'set:move/t1',
     tags: 'drop',
+    maxBytes: 1024,
   } as const;
 
   expect(fetch?.parseParams(stored)).toStrictEqual(stored);

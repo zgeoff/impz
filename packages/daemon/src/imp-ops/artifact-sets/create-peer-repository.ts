@@ -12,8 +12,8 @@ export interface PeerTarget {
   // the issuer that must sign each answer
   readonly issuer: string;
 
-  // the plaintext ticket of the peer's open send, which every read presents
-  readonly ticket: string;
+  // reads the plaintext ticket of the peer's open send, which every read presents
+  readonly readTicket: () => Promise<string>;
 }
 
 // A read fails when no byte arrives for this long, however many bytes it has read: a 32 GiB blob on
@@ -44,7 +44,7 @@ export function createPeerRepository(
         method: 'GET',
         peer: target.url,
         path: `${SET_READ_PATHS.blobPrefix}${hex}`,
-        ticket: target.ticket,
+        ticket: await target.readTicket(),
         issuer: target.issuer,
         init: { signal },
         stream: { sha256Hex: hex, idleMs: PEER_IDLE_MS },
@@ -66,7 +66,7 @@ export function createPeerRepository(
         method: 'GET',
         peer: target.url,
         path: SET_READ_PATHS.index,
-        ticket: target.ticket,
+        ticket: await target.readTicket(),
         issuer: target.issuer,
         init: { signal, deadlineMs: PEER_IDLE_MS },
       });

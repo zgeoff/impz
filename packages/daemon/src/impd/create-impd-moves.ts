@@ -122,6 +122,8 @@ export function createImpdMoves(
     peer: peerDeps,
     ranges: buildPeerRanges(config.moves.testCidr),
     requirePeerUrl: service.requirePeerUrl,
+    grants: parts.broker,
+    egress: parts.egress,
     record: service.recordSendTicketHash,
     now,
   });
