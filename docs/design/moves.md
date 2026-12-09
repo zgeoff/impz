@@ -128,7 +128,7 @@ imp, because a set carries no memory. The receiver runs one durable operation pe
 
 Each step after the claim acts only on the imp whose row records its ticket. Two tickets can name
 one imp ID, and neither removes or commits the other's copy. A restart repeats the steps up to the
-accept. The create keeps the ticket's finished imp, and removes and makes again one it left half
+accept. On a restart, the create keeps an imp it finished, and removes and remakes one it left half
 made. Just before its first accept, and only once it can dial the sender, the receiver records that
 a call may have reached the sender. So the receiver can still undo the move when it no longer trusts
 the sender. After a restart that finds the record, it `ask`s first, and accepts again when the ask
