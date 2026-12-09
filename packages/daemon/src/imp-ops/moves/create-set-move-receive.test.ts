@@ -982,12 +982,9 @@ test('it holds the room of the fetched disk once while a zfs host clones the imp
 // The release delay of a zfs host is 20 s on impd's own timer, which never fires within the test,
 // so each charge the move leaves behind stays pending. The free space drops by the move's data
 // once the fetch stages it, as a zfs host's does once the write commits.
-test.each([
-  ['its fetch', 1.5],
-  ['its creation', 2.5],
-])(
-  'it moves an imp to a zfs host with room for its data once, where %s once refused',
-  async (_step, freeDataTimes) => {
+test.each([1.5, 2.5])(
+  'it moves an imp to a zfs host whose free space past its reserve is %s times the data',
+  async (freeDataTimes) => {
     const MIB = 1024 * 1024;
     const RESERVE_BYTES = 1024 ** 3;
     const targetZfs = buildStubZfsStorage('tank/b');

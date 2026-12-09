@@ -17,7 +17,7 @@ interface Held {
 
 // Room that stays reserved between two steps of one operation, so a writer that takes the free
 // space between them cannot make the later step refuse. The room is in memory only: a restart
-// loses it, and the later step then reserves afresh.
+// loses it, and the later step then checks the room itself.
 export function createRoomHolds(diskBudget: Pick<DiskBudget, 'withRoom'>): RoomHolds {
   const held = new Map<string, Held>();
 
