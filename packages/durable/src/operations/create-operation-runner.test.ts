@@ -662,6 +662,61 @@ test('it undoes the steps that ran and ends cancelled when cancelled during a st
   expect(operation?.state).toBe('cancelled');
 });
 
+test('it gives an undo the signal of its run, aborted by a cancel', async () => {
+  const ctx = await setupTest();
+
+  const seen: { isAborted: boolean | null } = { isAborted: null };
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: {
+        onRestart: 'rerun',
+        run: () => Promise.resolve(undefined),
+        undo: (undoCtx) => {
+          seen.isAborted = undoCtx.signal.aborted;
+
+          return Promise.resolve();
+        },
+      },
+      cut: {
+        onRestart: 'rerun',
+        run: (stepCtx) =>
+          new Promise<undefined>((_resolve, reject) => {
+            stepCtx.signal.addEventListener('abort', () => {
+              reject(new Error('cancelled'));
+            });
+          }),
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitForChange(ctx.changes, {
+    read: () => ctx.readOperation(started.operationId),
+    isChanged: (operation) => operation?.currentStep === 'cut',
+    signal: AbortSignal.timeout(4000),
+  });
+
+  await runner.cancel(started.operationId);
+
+  await waitFor(() => {
+    expect(seen.isAborted).not.toBeNull();
+  });
+
+  expect(seen.isAborted).toBeTrue();
+});
+
 test('it ends a queued operation cancelled without running a step', async () => {
   const ctx = await setupTest();
 

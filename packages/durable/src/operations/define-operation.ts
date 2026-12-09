@@ -23,6 +23,9 @@ export interface UndoContext<TParams> {
   readonly operationId: string;
   readonly targetId: string | null;
   readonly params: TParams;
+
+  // aborted when the operation is cancelled, which may be before its undo starts
+  readonly signal: AbortSignal;
   readonly undoRecord: unknown;
 }
 

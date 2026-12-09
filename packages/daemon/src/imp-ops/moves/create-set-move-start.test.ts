@@ -393,6 +393,7 @@ test('it leaves the imp sending and the set published when every undo runs after
       operationId: operation?.id ?? '',
       targetId: created.id,
       params: { requestId: 'r', impId: created.id, issuer: ctx.targetIssuer },
+      signal: new AbortController().signal,
       undoRecord: null,
     });
   }

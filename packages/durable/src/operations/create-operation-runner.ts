@@ -200,15 +200,14 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       )
       .with({ kind: 'run-step' }, (found) => runStep(operation, definition, found.step, signal))
       .with({ kind: 'undo-step' }, (found) =>
-        undoStep(operation, getRunnableStep(definition, found.step), found.step),
+        undoStep(operation, getRunnableStep(definition, found.step), found.step, signal),
       )
       .with({ kind: 'end' }, (found) =>
         endOperation(operation, 'running', found.state, operation.error),
       )
       .exhaustive();
 
-  // The operation's move to running shares a commit with its first step's start, so a restart
-  // never finds a running operation whose first step is still queued.
+  // The move to running commits with the first step's start, so no restart finds that step queued
   const startOperation = async (
     operation: Operation,
     definition: OperationDefinition<JsonValue, TTrx>,
@@ -324,9 +323,8 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     await finishStep(operation, { step, output: ran.output, next }, signal);
   };
 
-  // A step's success commits with the next step's start, or the operation's end after the last
-  // step. It commits alone when a cancel is pending or the step left a result or a write that the
-  // next start could read.
+  // A step's success commits with the next start, or the operation's end after the last step. It
+  // commits alone when a cancel is pending or its result or write may be read by the next start.
   const finishStep = async (
     operation: Operation,
     finished: FinishedStep<TTrx>,
@@ -509,6 +507,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     operation: Operation,
     runnable: RunnableStep<TTrx>,
     step: OperationStep,
+    signal: AbortSignal,
   ): Promise<void> => {
     invariant(runnable.undo !== null, `step ${step.name} has no undo`);
 
@@ -517,6 +516,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         operationId: operation.id,
         targetId: operation.targetId,
         params: operation.params,
+        signal,
         undoRecord: step.undoRecord,
       });
     } catch (error) {
