@@ -214,8 +214,8 @@ export const SUITES: readonly Suite[] = [
     fixtures: ['host-b-sets'],
     settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
 
-    // the moves suite spends 83 s on 9 journeys, about 9 s each, and this journey makes two moves
-    seconds: 20,
+    // the moves suite spends 83 s on 9 journeys, about 9 s each, and this journey makes three moves
+    seconds: 30,
   },
   {
     name: 'moves-tailnet',

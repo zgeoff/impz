@@ -57,3 +57,77 @@ test('it moves a running imp over a set with one call, and boots it on the targe
 
   expect(content).toBe('set-ok\n');
 });
+
+test('it carries the owner, project and labels of a running imp over a set, and runs it on the target only', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}placed`;
+  const ref = `mvs/${name}`;
+
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--project',
+    'mvs',
+    '--label',
+    'tier=test',
+  );
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, ref);
+
+  await waitForExec(ref);
+
+  const before = await ctx.client.imps.get({ name: ref });
+
+  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', ref, HOST_B);
+
+  const after = await ctx.clientB.imps.get({ name: ref });
+  const left = await readImp(ref);
+  const running = await readImp(ref, ctx.hosts.hostB);
+
+  expect({
+    placement: { owner: after.owner, project: after.project, labels: after.labels },
+    left,
+    state: running?.state,
+  }).toStrictEqual({
+    placement: { owner: before.owner, project: 'mvs', labels: { tier: 'test' } },
+    left: undefined,
+    state: 'stopped',
+  });
+
+  expect(before.owner).toBeDefined();
+});
+
+test('it moves a stopped imp over a set, with the file written before it stopped', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}stopped`;
+
+  await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+  await writeGuestFile(name, '/root/kept', 'stopped-ok');
+  await runImp('stop', name);
+
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
+  const left = await readImp(name);
+
+  expect({ out: out.includes(`${name}: moved to ${HOST_B}`), left }).toStrictEqual({
+    out: true,
+    left: undefined,
+  });
+
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+
+  const content = await waitFor(`${name} to boot on B`, () =>
+    runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
+  );
+
+  expect(content).toBe('stopped-ok\n');
+});
