@@ -25,6 +25,7 @@ import { ERROR_STATUS_MAP } from './error-status-map';
 import { createReadTicketHolder } from './exec/create-read-ticket-holder';
 import { createExecTickets, isCallerLive } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
+import { isLongRpcPath } from './is-long-rpc-path';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import type { PublicMcpTransport } from './oauth/public-listener';
@@ -234,6 +235,10 @@ export function createApp(deps: AppDeps) {
 
     // parse: 'none' leaves the body unread for oRPC.
     .all('/rpc*', { parse: 'none' }, async (context) => {
+      if (isLongRpcPath(new URL(context.request.url).pathname)) {
+        context.server?.timeout(context.request, 0);
+      }
+
       const answered = await sessionCalls.respond(context.request);
 
       if (answered !== null) {
