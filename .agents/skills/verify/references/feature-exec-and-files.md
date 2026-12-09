@@ -31,9 +31,10 @@ bun verify terminal press enter
 bun verify terminal wait --regex 'wv-exec +running' --timeout-ms 60000
 bun verify terminal type --text 'impz exec wv-exec -- uname -a'
 bun verify terminal press enter
-bun verify terminal wait --regex '^Linux wv-exec '
+bun verify terminal wait --regex '^Linux '
 ```
 
+- See the imp's name as the hostname in the `uname` line.
 - Copy a file you wrote in `shell` into the imp, and `cat` it back with `impz exec`.
 - Add a service that prints a line every few seconds, and read `impz logs`.
 - Over MCP, create `wv-mcp-files` with `imp_create`, write a file with `imp_write_file`, and read it

@@ -25,7 +25,7 @@ internet on the operator's domain. On a real VM.
 bun verify action create-imp --name wv-net
 bun verify action exec-imp --name wv-net --command 'wget -q -T 5 -O /dev/null http://1.1.1.1 && echo reached'
 bun verify terminal start shell
-bun verify terminal type --text 'impz policy wv-net none'
+bun verify terminal type --text 'clear; impz policy wv-net none'
 bun verify terminal press enter
 bun verify terminal wait --regex '^none'
 bun verify action exec-imp --name wv-net --command 'wget -q -T 5 -O /dev/null http://1.1.1.1 && echo reached'
@@ -36,8 +36,9 @@ bun verify action exec-imp --name wv-net --command 'wget -q -T 5 -O /dev/null ht
 - Make `wv-net-b` with `impz new wv-net-b --image tiny --net wv-lan` after `impz net create wv-lan`
   and `impz net join wv-lan wv-net`. Then fetch `http://wv-net-b:8080/` from `wv-net` with
   `exec-imp`, and see the page of the `tiny` image's `www` service.
-- In `shell`, run `impz proxy wv-net 18080:8080 &`, fetch `http://127.0.0.1:18080/` with `curl`, and
-  see the same page. Then `kill %1`.
+- In `shell`, run `impz proxy wv-net 18080:8080 &`, fetch `http://127.0.0.1:18080/` with
+  `curl --retry 5 --retry-connrefused`, which waits for the proxy to listen, and see the same page.
+  Then `kill %1`.
 - End with `destroy-imp` on each imp, and `impz net rm wv-lan`.
 
 ## Gotchas

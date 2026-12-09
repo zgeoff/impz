@@ -33,8 +33,9 @@ bun verify terminal wait --text 'imp:wv-tpl-src'
 
 - Create an imp from the template with `impz new wv-tpl-copy --image wv-tpl`, and see it `running`.
 - On `local-kvm`, type `impz image build packages/daemon/e2e/fixtures/tiny --name wv-build`, and
-  wait for the prompt with `--timeout-ms 100000`, then boot an imp from it with `impz new`.
-- End with `impz rm` on each imp, `impz template rm wv-tpl` and `impz image rm wv-build`.
+  wait for the prompt with `--timeout-ms 100000`, then boot an imp from it with `impz new`. Remove
+  it at the end with `impz image rm wv-build`.
+- End with `impz rm` on each imp, and `impz template rm wv-tpl`.
 
 ## Gotchas
 
