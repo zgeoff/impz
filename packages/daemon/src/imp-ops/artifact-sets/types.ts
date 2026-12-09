@@ -107,7 +107,7 @@ interface FetchRequest {
 }
 
 // The artifacts a fetch holds, and the annotations of the index that named them
-export interface FetchedSet {
+interface FetchedSet {
   readonly artifacts: Artifact[];
   readonly annotations: Readonly<Record<string, string>>;
 }

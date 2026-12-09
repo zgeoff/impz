@@ -10,6 +10,7 @@ import type { SendTickets } from './create-send-tickets';
 // Takes the imp's move mark and stream record off in the same transaction that finds no open send
 // ticket for it, so a ticket that a start recorded meanwhile is never left open beside a cleared
 // mark. Returns false, and writes nothing, when a ticket exists: the ticket owns the move then.
+/* @internal */
 export function removeUnticketedMark(db: ImpDatabase, impId: string): Promise<boolean> {
   return withImpTransaction(db, async (trx, at) => {
     if ((await readOpenSendTicket(trx, impId)) !== undefined) {

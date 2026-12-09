@@ -80,7 +80,7 @@ const MoveSendSetInputSchema = z.object({
 export const MoveSendInputSchema = z.union([MoveSendStreamInputSchema, MoveSendSetInputSchema]);
 
 // the phase of the sender's ticket of a move over a set
-export const MoveSetPhaseSchema = z.enum(['open', 'fetched', 'accepted', 'committed']);
+const MoveSetPhaseSchema = z.enum(['open', 'fetched', 'accepted', 'committed']);
 
 export const MoveSetSentSchema = z.object({
   ticketId: z.string(),
@@ -110,7 +110,7 @@ export const MoveTicketSchema = z.object({
 export type MoveTicket = z.infer<typeof MoveTicketSchema>;
 
 // The sender's ticket of a move over a set, with the outcome that it has on record
-export const MoveSetStatusSchema = z.object({
+const MoveSetStatusSchema = z.object({
   ticketId: z.string(),
   phase: MoveSetPhaseSchema,
   outcome: z.enum(['moved', 'aborted']).nullable(),

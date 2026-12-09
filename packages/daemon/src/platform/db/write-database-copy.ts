@@ -22,6 +22,7 @@ export interface DatabaseCopyFile {
 
 // VACUUM INTO copies in one read transaction, so the copy is whole whatever
 // writes run meanwhile; its target must be absent or empty.
+/* @internal */
 export async function writeConsistentCopy(db: ImpQueries, path: string): Promise<void> {
   await sql`VACUUM INTO ${path}`.execute(db);
 
@@ -34,6 +35,7 @@ const COPY_SIDECARS = ['', '-journal', '-wal', '-shm'] as const;
 const PARTIAL_SUFFIX = '.partial';
 
 // The files a crash can leave beside a copy that was being scrubbed
+/* @internal */
 export function listPartialCopyFiles(path: string): string[] {
   return COPY_SIDECARS.map((sidecar) => `${path}${PARTIAL_SUFFIX}${sidecar}`);
 }
