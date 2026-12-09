@@ -30,6 +30,7 @@ import {
 } from './list-imps';
 import { writeMovedLeases } from './list-leases';
 import { writeTokenRecord } from './list-token-records';
+import { writeMoveTicket } from './read-move-ticket';
 import { requireLiveCredential } from './require-live-credential';
 import { SlotTakenError } from './slot-taken-error';
 import { updateImpState } from './update-imp-state';
@@ -647,7 +648,14 @@ test('#createImpInFreeSlot gives a warm move the slot its own ticket keeps', asy
 
   await ctx.db
     .insertInto('move_tickets')
-    .values(buildMockMoveTicketRow({ name: 'moved', slot: 0, stream_by: Date.now() + 60_000 }))
+    .values(
+      buildMockMoveTicketRow({
+        id: 'mine',
+        name: 'moved',
+        slot: 0,
+        stream_by: Date.now() + 60_000,
+      }),
+    )
     .execute();
 
   const imp = await createImpInFreeSlot(
@@ -660,7 +668,12 @@ test('#createImpInFreeSlot gives a warm move the slot its own ticket keeps', asy
       vcpus: 2,
       memoryMib: 2048,
     },
-    { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 0 },
+    {
+      count: 4,
+      findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
+      slot: 0,
+      ownTicketId: 'mine',
+    },
   );
 
   expect(imp.slot).toBe(0);
@@ -709,6 +722,39 @@ test('#createImpInFreeSlot refuses a warm move a slot past this host’s slots',
       { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 4 },
     ),
   ).rejects.toThrowWithMessage(SlotTakenError, 'slot 4 is taken on this host');
+});
+
+test('#createImpInFreeSlot refuses a named slot that another ticket reserves', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const nowMs = 1_800_000_000_000;
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ id: 'other', slot: 1, issued_at: nowMs, stream_by: nowMs + 60_000 }),
+  );
+
+  expect(
+    createImpInFreeSlot(
+      ctx.db,
+      {
+        name: 'moved',
+        imageName: image.name,
+        imageArtifactId: image.id,
+        imageDigest: image.digest,
+        vcpus: 2,
+        memoryMib: 2048,
+      },
+      {
+        count: 4,
+        findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
+        slot: 1,
+        ownTicketId: 'mine',
+        now: () => nowMs,
+      },
+    ),
+  ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
 });
 
 test('#updateImpAddress records the address the imp answers on', async () => {

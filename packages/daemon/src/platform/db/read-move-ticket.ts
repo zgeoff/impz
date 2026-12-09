@@ -47,6 +47,25 @@ export async function writeMoveTicket(db: ImpQueries, row: NewMoveTicketRow): Pr
   await db.insertInto('move_tickets').values(row).execute();
 }
 
+// The id of a live ticket that reserves the slot, leaving out the ticket that the caller owns
+export async function readSlotReservation(
+  db: ImpQueries,
+  slot: number,
+  now: number,
+  exceptTicketId: string | undefined,
+): Promise<string | undefined> {
+  const row = await db
+    .selectFrom('move_tickets')
+    .select('id')
+    .where('slot', '=', slot)
+    .where('committed_at', 'is', null)
+    .where('id', '!=', exceptTicketId ?? '')
+    .where((eb) => eb.or([eb('stream_used_at', 'is not', null), eb('stream_by', '>', now)]))
+    .executeTakeFirst();
+
+  return row?.id;
+}
+
 export function createMoveTicketInFreeSlot(
   db: ImpDatabase,
   row: NewMoveTicketRow & { readonly slot: number },
@@ -98,7 +117,8 @@ export function claimMoveTicketStream(
 }
 
 // Marks a set ticket read, so the expirer leaves it, and returns the time of the mark, which an
-// earlier mark keeps. Undefined when the ticket is gone.
+// earlier mark keeps. Undefined when the ticket is gone, or when a first read comes after the
+// first-read deadline.
 export async function claimMoveTicketSet(
   db: ImpQueries,
   id: string,
@@ -110,6 +130,7 @@ export async function claimMoveTicketSet(
     .where('id', '=', id)
     .where('kind', '=', 'set')
     .where('stream_used_at', 'is', null)
+    .where('stream_by', '>', at)
     .execute();
 
   const row = await db

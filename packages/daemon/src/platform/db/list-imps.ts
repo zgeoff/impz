@@ -13,6 +13,7 @@ import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { MOVE_TRANSITIONS } from './move-transitions';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { readSlotReservation } from './read-move-ticket';
 import { requireFreeHostLabel } from './require-free-host-label';
 import { requireTransition } from './require-transition';
 import { SlotTakenError } from './slot-taken-error';
@@ -252,6 +253,9 @@ interface FreeSlots {
 
   readonly now?: () => number;
 
+  // the move ticket whose reservation the named slot is; any other live ticket on it refuses
+  readonly ownTicketId?: string | undefined;
+
   // the check of the caller's credential, which the transaction runs before anything else
   readonly check?: LiveCheck | undefined;
 }
@@ -282,7 +286,16 @@ export function createImpInFreeSlot(
       .where('slot', '=', slots.slot)
       .executeTakeFirst();
 
-    if (holder !== undefined || lease !== undefined || slots.slot >= slots.count) {
+    const now = (slots.now ?? Date.now)();
+
+    const reserved = await readSlotReservation(trx, slots.slot, now, slots.ownTicketId);
+
+    if (
+      holder !== undefined ||
+      lease !== undefined ||
+      reserved !== undefined ||
+      slots.slot >= slots.count
+    ) {
       throw new SlotTakenError(slots.slot);
     }
 
