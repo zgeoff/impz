@@ -34,8 +34,9 @@ impz secret add gh-build --kind github-app --client-id Iv1.0123456789abcdef --in
 type GithubAppConfig = {
   clientId: string;
   installationId: string;
-  // left out: every permission the App has. Part of the binding, so a change is a rebind.
-  // Keys match /^[a-z][a-z_]*$/, at most 64 of them; impd keeps no list of GitHub's names.
+  // left out: every permission the App has. Part of the binding, so a change needs --rebind
+  // (connectors guide, "Rotate or rebind"). 1 to 64 keys matching /^[a-z][a-z_]*$/;
+  // impd keeps no list of GitHub's names.
   permissions?: Record<string, 'read' | 'write' | 'admin'>;
 };
 
@@ -46,9 +47,9 @@ type GithubAppState = GithubAppConfig & {
   error: string | null; // GitHub's status and message, and the scope, from the last failed mint
 };
 
-// secret add when the test mint fails
-// → BAD_REQUEST, data: { reason: 'mint_failed', status: 422 }   GitHub answered 4xx
-// → BAD_GATEWAY, data: { reason: 'mint_failed', status: null }  GitHub answered 5xx or not at all
+// secret add when the test mint fails: a new code in IMP_ERRORS
+// → MINT_FAILED, data: { status: 422, message: 'permissions: actions is not granted' }
+//   status is null when GitHub answered 5xx, answered nothing, or the JWT could not be signed
 ```
 
 ### A grant's scope
@@ -58,7 +59,7 @@ await impd.grants.add({
   name: 's42-build',
   secret: 'gh-build',
   scope: { kind: 'github-app', repositories: ['widgets'] }, // or repositories: 'all'
-  generation: '7', // the generation secrets.list showed
+  generation: '7', // from secrets.list; CONFLICT when the secret was rebound since
 });
 // → {}
 
@@ -83,11 +84,15 @@ type GrantAddInput = {
   secret: string;
   filter?: GrantFilter | null;
   generation?: string;
-  scope?: GrantScope;
+  scope?: GrantScope; // required when the secret is github-app, refused for every other kind
 };
 
 // grants.list's output, in place of a list of names
-type GrantEntry = { secret: string; filter: GrantFilter | null; scope: GrantScope | null };
+type GrantEntry = {
+  secret: string;
+  filter: GrantFilter | null;
+  scope: GrantScope | null; // null only for a secret of another kind
+};
 ```
 
 ```sh
@@ -105,7 +110,8 @@ type ScopedGrant = {
   secret: string;
   filter: GrantFilter | null;
   scope: GrantScope;
-  permissions: Record<string, 'read' | 'write' | 'admin'> | null; // the source secret's set
+  // the source secret's set; a restore skips the grant when the target's secret differs
+  permissions: Record<string, 'read' | 'write' | 'admin'> | null;
 };
 // scopedGrants: ScopedGrant[], default []
 ```
@@ -115,7 +121,8 @@ type ScopedGrant = {
 ```ts
 const token = await tokens.read(secret, scope);
 // → { kind: 'token', value: 'ghs_…', expiresAt: new Date('2026-12-10T02:00:00Z') }
-//   or { kind: 'failed', status: 422, error: 'permissions: actions is not granted' }
+//   or { kind: 'failed', status: 404, error: 'There is at least one repository that does not exist' }
+//   a failure reaches the guest as a 502 whose body holds GitHub's status and message
 
 // network/broker. Adapter: GitHub's POST /app/installations/{id}/access_tokens; a fake for tests.
 interface InstallationTokens {
@@ -145,10 +152,11 @@ await impd.grants.add({
 - The cache key is the secret's name, its generation and its scope with the repo names sorted, so a
   token minted for one key never serves a request under another.
 - impd serves a cached token only while it has more than 10 minutes left, and otherwise mints a new
-  one.
+  one. When that mint fails, impd keeps serving the old token until it expires.
 - Requests that arrive together for one key share one mint.
-- After a failed mint, impd answers each request for that key with a 502 that carries GitHub's
-  status and message for 30 seconds, and calls GitHub for it again only after that.
+- After a failed mint, with no live token left, impd answers each request for that key with a 502
+  that carries GitHub's status and message for 30 seconds, and calls GitHub for it again only after
+  that.
 - When the upstream answers 401 to a request without a body, impd drops that token, mints once more
   and sends the request again once. A 401 forces a new mint for one key at most once in 5 minutes;
   inside that window the 401 goes back to the guest.
@@ -162,16 +170,16 @@ await impd.grants.add({
   scope.
 - At start, impd rewrites each `github-app` value file that holds an installation token, without the
   token.
-- When a failed mint leaves no token to add, the terminator records a refused request with the
+- When a failed mint leaves no token to add, the terminator records a refused request with the audit
   reason `mint-failed`.
 - A rebind or a removal of the secret stops every token under the old generation from serving a
-  request.
+  request. A `--replace` drops the secret's cached tokens.
 
 **Secrets**
 
 - `secret add` and `secret add --replace` of a `github-app` secret mint a test token with the new
   key and permissions, with no `repositories` field. When the test mint fails, impd stores nothing
-  and answers with GitHub's status and message.
+  and answers with `MINT_FAILED`, so a failed `--replace` leaves the old secret as it was.
 - `impz secret refresh` of a `github-app` secret mints a test token, records the outcome, and exits
   1 unless the status is `ready`.
 - The OAuth refresher handles only `oauth` secrets.
@@ -204,8 +212,11 @@ await impd.grants.add({
 - The CLI and the Pulumi provider carry `permissions` on a `github-app` secret and `scope` on a
   grant. The Pulumi provider treats a change of `permissions` as a binding change, which needs a
   rebind.
-- `system.features` reports `grantScopes: true`. The CLI and the Pulumi provider check it before
-  they send `permissions` or `scope`.
+- `system.features` reports `grantScopes: true`, from the first of the work items to land; every one
+  of them ships in 9.0.0. The CLI and the Pulumi provider check it before they send `permissions` or
+  `scope`.
+- The scope union lives in `@impz/api` from the first work item. Until grants carry a scope, the
+  broker reads every `github-app` grant as `repositories: 'all'`.
 
 **Inputs**
 
@@ -227,7 +238,8 @@ await impd.grants.add({
   a credential, instead of dropping it and granting more.
 - **The work ships in 9.0.0,** so the grant scope, the change to `grants.list`, the change to a
   `github-app` secret's state in `secrets.list`, the `mint-failed` refusal and the strict inputs
-  break older clients in one release.
+  break older clients in one release. The `MINT_FAILED` code and the `mint-failed` refusal follow
+  the naming of their own lists.
 
 ## Designer's calls and assumptions
 
@@ -261,6 +273,9 @@ await impd.grants.add({
   such tokens. Limits on a token's grants belong to the child-tokens work.
 - **A GitHub outage longer than a cached token's remaining life fails requests.** The agent sees the
   502 with GitHub's error, and the next mint after the outage succeeds.
+- **A repo name outside the installation fails only at the imp's first request.** `grants.add` makes
+  no call to GitHub. The agent gets a 502 with GitHub's error, the refusal is in the audit, and
+  `secret ls` names the scope.
 - **One failing scope marks the whole secret `failed` in `secret ls`.** The owner sees the scope in
   the error, and the next successful mint of any scope sets it back to `ready`.
 
