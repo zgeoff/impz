@@ -1,9 +1,9 @@
 # On prod
 
 When your task says impd was deployed, or names `prod`, read the deployed impd through its public
-MCP route on `prod`, after you finish every check on a launch target. You attach to it with no `up`,
-as `service:wringer-ro`, a service client that impd gives the `read` scope on every imp. `prod`
-refuses each `[write]` command but `publish`, so run no action there.
+MCP route on `prod`, after you finish every check on a launch target. Attach to it with no `up`, as
+`service:wringer-ro`, a service client that impd gives the `read` scope on every imp. `prod` refuses
+each `[write]` command but `publish`, so run no action there.
 
 - When a step fails, give its `data` or `error` in your reply. Still run step 5.
 - Record no verdict on `prod`, and run no `publish` after these steps. The report keeps each
@@ -42,8 +42,8 @@ refuses each `[write]` command but `publish`, so run no action there.
    bun verify mcp call imp_event_list
    ```
 
-   See only the read tools, each with `inReadTools: true`: a `read` client sees no other tool. See
-   each call answer with no tool error.
+   See only the read tools, each with `inReadTools: true`, because a `read` client sees no other
+   tool. See each call answer with no tool error.
 
 5. Run `bun verify detach`, then `bun verify use --target local`. `detach` removes the run's copy of
    the secret, which it kept to scrub the secret from the evidence. When `attach` never started the

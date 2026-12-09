@@ -184,9 +184,9 @@ command but `publish`.
 
 <!-- repo: registry -->
 
-The registry, [create-verify-registry.ts](../../../scripts/verify/create-verify-registry.ts),
-declares the targets, actions, commands, doctor checks and features. CI runs `bun verify lint` on
-each PR, through `verify:lint` in [ci.yml](../../../.github/ci.yml).
+Declare the targets, actions, commands, doctor checks and features in the registry,
+[create-verify-registry.ts](../../../scripts/verify/create-verify-registry.ts). CI runs
+`bun verify lint` on each PR, through `verify:lint` in [ci.yml](../../../.github/ci.yml).
 
 <!-- /repo -->
 

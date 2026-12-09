@@ -37,7 +37,7 @@ bun verify imp-events --name wv-life
 
 - Type `impz sleep`, `impz wake`, `impz stop` and `impz start` the same way, and read `impz ls` or
   `imps list` before and after each one.
-- For the API path, `bun verify action create-imp --name wv-life2`, then
+- For the API path, run `bun verify action create-imp --name wv-life2`, then
   `bun verify action sleep-imp-by-id --name wv-life2`.
 - End with `impz rm` on each imp you made, and read `imp-events` for its removal.
 

@@ -44,7 +44,7 @@ bun verify mcp call imp_read_file --args '{"name":"wv-mcp-cp","path":"/root/note
 
 ## Gotchas
 
-- `impz fork --memory` leaves the fork asleep, and it restores from the fork on its first wake.
-  Until then, `impz explain` finds no last boot.
+- `impz fork --memory` leaves the fork asleep, and its first wake restores it from the source's
+  memory. Until then, `impz explain` finds no last boot.
 - An MCP client may not pin. Pin in `shell`, which acts with the root token.
 - `checkpoints kept` lists every kept checkpoint on the run. Find yours by the imp ID it came from.

@@ -22,4 +22,4 @@ bun verify http request --path /ui/
 
 ## Gotchas
 
-- The dashboard's own tests run with `bun run test:dashboard`, apart from `bun run test`.
+- Run the dashboard's own tests with `bun run test:dashboard`, apart from `bun run test`.

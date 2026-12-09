@@ -2,7 +2,7 @@
 
 A program with no person present, such as an agent, signs in to impd's public MCP route as a service
 client, and uses imps as MCP tools. impd's service-clients file limits which imps the client
-reaches, and its scope limits which tools it sees.
+reaches, and the client's scope limits which tools it sees.
 
 ## Sub-features
 
@@ -12,8 +12,8 @@ reaches, and its scope limits which tools it sees.
   `--not-reached`, and see it on prod when your task names prod, as [On prod](prod.md) says.
 - reads: `imp_list`, `imp_image_list` and `imp_event_list` list the imps, images and events in the
   client's reach. Called with no cursor, `imp_event_list` gives each imp as it is now.
-- scope: the client creates and destroys imps named `wv-mcp-*`. impd answers any other imp, one that
-  exists included, with `NOT_FOUND`, and leaves it out of every list.
+- scope: the client creates and destroys imps named `wv-mcp-*`. impd answers `NOT_FOUND` for any
+  other imp, even one that exists, and leaves it out of every list.
 - files, exec and checkpoints over MCP need a real VM: see
   [exec-and-files](feature-exec-and-files.md) and
   [checkpoints-and-forks](feature-checkpoints-and-forks.md).

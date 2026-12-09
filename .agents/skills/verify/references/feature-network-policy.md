@@ -8,8 +8,8 @@ internet on the operator's domain. On a real VM.
 
 - policy: `impz policy <imp>` shows it, and `impz policy <imp> none` or `box --allow <host>` sets
   it. The guest's next connection follows the new policy.
-- private networks: `impz net create`, `impz new --net`, `join` and `leave`. Driven only as far as
-  `impz net ls`.
+- private networks: `impz net create`, `impz new --net`, `join` and `leave`. Drive them only as far
+  as `impz net ls`.
 - expose: `impz expose <imp>` serves the imp on the operator's domain. Can't be driven: impd refuses
   it with no `IMP_DOMAIN` and `IMP_PUBLIC_IP`, which neither launch target sets.
 - port forwards: `impz proxy <imp> <port>`. Not covered by this map.
