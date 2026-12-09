@@ -12574,6 +12574,9 @@
                   "installationId": {
                     "type": "string",
                     "pattern": "^[0-9]{1,20}$"
+                  },
+                  "permissions": {
+                    "x-unrepresentable": "custom"
                   }
                 },
                 "required": [
@@ -12940,25 +12943,31 @@
                 "type": "string",
                 "pattern": "^[0-9]{1,20}$"
               },
+              "permissions": {
+                "readOnly": true,
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z_]*$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "admin"
+                  ]
+                }
+              },
               "status": {
                 "type": "string",
                 "enum": [
                   "pending",
-                  "ready"
+                  "ready",
+                  "failed"
                 ]
               },
-              "expiresAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "refreshedAt": {
+              "lastMintAt": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -12980,8 +12989,7 @@
               "clientId",
               "installationId",
               "status",
-              "expiresAt",
-              "refreshedAt",
+              "lastMintAt",
               "error"
             ],
             "additionalProperties": false
@@ -13196,25 +13204,31 @@
                   "type": "string",
                   "pattern": "^[0-9]{1,20}$"
                 },
+                "permissions": {
+                  "readOnly": true,
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z_]*$"
+                  },
+                  "additionalProperties": {
+                    "type": "string",
+                    "enum": [
+                      "read",
+                      "write",
+                      "admin"
+                    ]
+                  }
+                },
                 "status": {
                   "type": "string",
                   "enum": [
                     "pending",
-                    "ready"
+                    "ready",
+                    "failed"
                   ]
                 },
-                "expiresAt": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "format": "date-time"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "refreshedAt": {
+                "lastMintAt": {
                   "anyOf": [
                     {
                       "type": "string",
@@ -13236,8 +13250,7 @@
                 "clientId",
                 "installationId",
                 "status",
-                "expiresAt",
-                "refreshedAt",
+                "lastMintAt",
                 "error"
               ],
               "additionalProperties": false
@@ -13451,25 +13464,31 @@
                 "type": "string",
                 "pattern": "^[0-9]{1,20}$"
               },
+              "permissions": {
+                "readOnly": true,
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z_]*$"
+                },
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "admin"
+                  ]
+                }
+              },
               "status": {
                 "type": "string",
                 "enum": [
                   "pending",
-                  "ready"
+                  "ready",
+                  "failed"
                 ]
               },
-              "expiresAt": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "format": "date-time"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "refreshedAt": {
+              "lastMintAt": {
                 "anyOf": [
                   {
                     "type": "string",
@@ -13491,8 +13510,7 @@
               "clientId",
               "installationId",
               "status",
-              "expiresAt",
-              "refreshedAt",
+              "lastMintAt",
               "error"
             ],
             "additionalProperties": false
@@ -14085,7 +14103,14 @@
                 "wrong-host",
                 "websocket",
                 "no-grant",
-                "outside-filter"
+                "outside-filter",
+                "mint-failed"
+              ]
+            },
+            "detail": {
+              "type": [
+                "string",
+                "null"
               ]
             }
           },
@@ -14097,7 +14122,8 @@
             "path",
             "status",
             "durationMs",
-            "reason"
+            "reason",
+            "detail"
           ],
           "additionalProperties": false
         }
@@ -23563,6 +23589,34 @@
         },
         "required": [
           "retryAfterS"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "MINT_FAILED": {
+      "status": 502,
+      "data": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "message"
         ],
         "additionalProperties": false
       }

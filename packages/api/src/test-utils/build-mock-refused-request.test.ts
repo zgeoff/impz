@@ -16,6 +16,7 @@ test('it builds a default refused request', () => {
     status: 403,
     durationMs: expect.toBeWithin(0, 60_001),
     reason: 'egress-policy',
+    detail: null,
   });
 
   expect(parsed).toStrictEqual(refused);
@@ -39,5 +40,6 @@ test('it applies overrides on top of the defaults', () => {
     status: 426,
     durationMs: expect.toBeWithin(0, 60_001),
     reason: 'websocket',
+    detail: null,
   });
 });

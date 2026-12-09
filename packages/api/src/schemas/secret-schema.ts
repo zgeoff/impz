@@ -127,10 +127,42 @@ export const OAuthConfigInputSchema = OAuthConfigSchema.strict();
 
 export type OAuthConfig = z.infer<typeof OAuthConfigSchema>;
 
+const MAX_GITHUB_PERMISSIONS = 64;
+
+// A record parse drops an own `__proto__` key, which would leave a permission out of the set the
+// caller meant, so the check runs on the input before the parse. impd keeps no list of GitHub's
+// permission names: GitHub knows which ones the installation has and adds names over time.
+const GithubPermissionsSchema = z
+  .custom<unknown>(
+    (permissions) =>
+      typeof permissions !== 'object' ||
+      permissions === null ||
+      !Object.hasOwn(permissions, '__proto__'),
+    'a permission name may not be __proto__',
+  )
+  .pipe(
+    z
+      .record(
+        z.string().regex(/^[a-z][a-z_]*$/u, 'must be a permission name such as pull_requests'),
+        z.enum(['read', 'write', 'admin']),
+      )
+      .refine((permissions) => {
+        const count = Object.keys(permissions).length;
+
+        return count >= 1 && count <= MAX_GITHUB_PERMISSIONS;
+      }, `needs 1 to ${MAX_GITHUB_PERMISSIONS} permissions`)
+      .readonly(),
+  );
+
+export type GithubPermissions = z.infer<typeof GithubPermissionsSchema>;
+
 export const GithubAppConfigSchema = z.object(
   {
     clientId: PrintableSchema.min(1).max(256),
     installationId: z.string().regex(/^[0-9]{1,20}$/u, 'must be the installation ID, digits only'),
+
+    // left out: every permission the App has. Part of the binding, so a change needs a rebind.
+    permissions: GithubPermissionsSchema.optional(),
   },
   {
     error: (issue) =>
@@ -142,10 +174,11 @@ export const GithubAppConfigInputSchema = GithubAppConfigSchema.strict();
 
 export type GithubAppConfig = z.infer<typeof GithubAppConfigSchema>;
 
+// The outcome of the last mint of any imp and scope. `error` holds GitHub's status and impd's own
+// words, such as `HTTP 404 from GitHub`, and never GitHub's message, which can name a repo.
 const GithubAppStateSchema = GithubAppConfigSchema.extend({
-  status: z.enum(['pending', 'ready']),
-  expiresAt: z.date().nullable(),
-  refreshedAt: z.date().nullable(),
+  status: z.enum(['pending', 'ready', 'failed']),
+  lastMintAt: z.date().nullable(),
   error: z.string().nullable(),
 });
 
@@ -250,6 +283,29 @@ export const GrantFilterInputSchema = GrantFilterSchema.strict();
 
 export type GrantFilter = z.infer<typeof GrantFilterSchema>;
 
+const GithubRepoNameSchema = z
+  .string()
+  .max(100)
+  .regex(
+    /^[A-Za-z0-9._-]+$/u,
+    'a repo name holds only letters, digits, ., _ and -; drop the owner',
+  );
+
+// A union keyed by the secret's kind; a later kind adds a member.
+const GithubAppScopeSchema = z.strictObject({
+  kind: z.literal('github-app'),
+
+  // bare names in the installation's account, such as 'widgets'
+  repositories: z.union([
+    z.literal('all'),
+    z.array(GithubRepoNameSchema).min(1).max(500).readonly(),
+  ]),
+});
+
+export const GrantScopeSchema = GithubAppScopeSchema;
+
+export type GrantScope = z.infer<typeof GrantScopeSchema>;
+
 export const GrantSchema = z.object({
   secret: SecretNameSchema,
   filter: GrantFilterSchema.nullable(),
@@ -275,6 +331,8 @@ const AuditRefusalSchema = z.enum([
   'no-grant',
 
   'outside-filter',
+
+  'mint-failed',
 ]);
 
 export type AuditRefusal = z.infer<typeof AuditRefusalSchema>;
@@ -308,6 +366,9 @@ export const RefusedRequestSchema = z.object({
   status: z.int(),
   durationMs: z.int().nonnegative(),
   reason: AuditRefusalSchema,
+
+  // why, beyond the reason: for mint-failed, GitHub's status and message
+  detail: z.string().nullable(),
 });
 
 export type RefusedRequest = z.infer<typeof RefusedRequestSchema>;

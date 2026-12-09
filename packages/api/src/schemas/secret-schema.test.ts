@@ -9,6 +9,7 @@ import {
   GrantFilterInputSchema,
   GrantFilterSchema,
   GrantSchema,
+  GrantScopeSchema,
   OAuthConfigInputSchema,
   OAuthConfigSchema,
   RefusedRequestSchema,
@@ -623,6 +624,7 @@ test('#RefusedRequestSchema accepts a tunnel the broker refused, to an IP addres
     status: 403,
     durationMs: 3,
     reason: 'address-refused',
+    detail: null,
   } as const;
 
   const result = RefusedRequestSchema.safeParse(payload);
@@ -640,11 +642,28 @@ test('#RefusedRequestSchema accepts a refused head that named no method or host'
     status: 400,
     durationMs: 1,
     reason: 'not-http',
+    detail: null,
   } as const;
 
   const result = RefusedRequestSchema.safeParse(payload);
 
   expect(result.data).toStrictEqual(payload);
+});
+
+test('#RefusedRequestSchema accepts a mint-failed refusal with GitHub’s status and message', () => {
+  const payload = {
+    at: new Date('2026-01-02T03:04:05.000Z'),
+    imp: 'dev',
+    method: 'GET',
+    host: 'api.github.com',
+    path: '/user',
+    status: 502,
+    durationMs: 3,
+    reason: 'mint-failed',
+    detail: 'HTTP 422: permissions: actions is not granted',
+  } as const;
+
+  expect(RefusedRequestSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
 test('#RefusedRequestSchema rejects a reason it does not know', () => {
@@ -687,6 +706,7 @@ test('#RefusedRequestSchema accepts a request refused outside a grant’s filter
     status: 403,
     durationMs: 3,
     reason: 'outside-filter',
+    detail: null,
   } as const;
 
   expect(RefusedRequestSchema.safeParse(payload).data).toStrictEqual(payload);
@@ -846,4 +866,43 @@ test.each([
 
 test('#GrantFilterInputSchema keeps the check that a filter names methods or paths', () => {
   expect(GrantFilterInputSchema.safeParse({}).success).toBe(false);
+});
+
+test('#GrantScopeSchema accepts all repos and a list of bare repo names', () => {
+  expect([
+    GrantScopeSchema.safeParse({ kind: 'github-app', repositories: 'all' }).success,
+    GrantScopeSchema.safeParse({ kind: 'github-app', repositories: ['widgets', 'a.b_c-d'] })
+      .success,
+  ]).toStrictEqual([true, true]);
+});
+
+test.each([
+  ['an empty list', { kind: 'github-app', repositories: [] }],
+  ['a name with an owner', { kind: 'github-app', repositories: ['acme/widgets'] }],
+  ['a name of 101 characters', { kind: 'github-app', repositories: ['a'.repeat(101)] }],
+  ['another kind', { kind: 'oauth', repositories: 'all' }],
+  ['an unknown field', { kind: 'github-app', repositories: 'all', extra: true }],
+])('#GrantScopeSchema refuses %s', (_name, scope) => {
+  expect(GrantScopeSchema.safeParse(scope).success).toBeFalse();
+});
+
+test('#SecretSchema shows a github-app secret’s mint state and permissions', () => {
+  const secret = {
+    name: 'app',
+    kind: 'github-app',
+    rules: [],
+    env: [],
+    imps: [],
+    createdAt: new Date(0),
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'read' },
+      status: 'failed',
+      lastMintAt: new Date(5),
+      error: 'HTTP 404 from GitHub',
+    },
+  } as const;
+
+  expect(SecretSchema.safeParse(secret).data).toStrictEqual(secret);
 });

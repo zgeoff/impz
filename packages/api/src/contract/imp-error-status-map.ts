@@ -14,4 +14,5 @@ export const IMP_ERROR_STATUS_MAP: Readonly<Record<string, number>> = {
   LEASE_NOT_HELD: 409,
   AGENT_OUTDATED: 409,
   MOVING: 409,
+  MINT_FAILED: 502,
 } satisfies Record<ImpOwnCode, number>;

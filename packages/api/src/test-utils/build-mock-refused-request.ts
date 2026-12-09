@@ -11,6 +11,7 @@ export function buildMockRefusedRequest(overrides: Partial<RefusedRequest> = {})
     status: 403,
     durationMs: faker.number.int({ min: 0, max: 60_000 }),
     reason: 'egress-policy',
+    detail: null,
     ...overrides,
   };
 }
