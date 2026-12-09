@@ -7,6 +7,7 @@ import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
@@ -361,39 +362,35 @@ test('it keeps the imp marked while the captured disk cannot be committed, and l
 });
 
 test('it finishes the start when impd restarts after the ticket was recorded', async () => {
-  const ctx = await setupTest();
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    table: 'move_send_tickets',
+  });
+
+  const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
   const created = await ctx.createImp('dev');
-  const started = await ctx.startMove('dev');
 
-  // the state that a crash after the record and before its success leaves
-  await runSql(
-    ctx.source.db,
-    "UPDATE operation_steps SET state = 'running', ended_at = NULL WHERE name = 'record'",
-  );
+  void Promise.allSettled([ctx.startMove('dev')]);
 
-  await runSql(
-    ctx.source.db,
-    "UPDATE operations SET state = 'running', ended_at = NULL, current_step = 'record' WHERE kind = 'move-start'",
-  );
+  await killer.stopped;
 
   await ctx.source.restartImpd();
   await ctx.source.moves.waitForRecovery();
 
-  const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
-  const imp = await ctx.readImp('dev');
-  const sets = await ctx.readSets();
-  const sent = await ctx.readSendTicket(created.id);
+  await waitFor(async () => {
+    const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
 
-  expect({
-    state: operation?.state,
-    moveState: imp?.moveState,
-    sets,
-    sent: sent?.id,
-  }).toStrictEqual({
-    state: 'succeeded',
+    expect(operation?.state).toBe('succeeded');
+  });
+
+  const imp = await ctx.readImp('dev');
+  const sent = await ctx.readSendTicket(created.id);
+  const sets = await ctx.readSets();
+
+  expect({ moveState: imp?.moveState, sets }).toStrictEqual({
     moveState: 'sending',
-    sets: [{ name: `move/${started.ticketId}`, holder: `set:move/${started.ticketId}` }],
-    sent: started.ticketId,
+    sets: [{ name: `move/${sent?.id}`, holder: `set:move/${sent?.id}` }],
   });
 });
 
@@ -571,15 +568,15 @@ test.each([
   expect(calls).toStrictEqual(['writeUndo', call]);
 });
 
-test('it leaves the imp stopped with no set and no disk when the publish of the set fails', async () => {
+test('it leaves the imp stopped with no set and no disk when the publish step fails after the set is published', async () => {
   const ctx = await setupTest();
 
   await ctx.createImp('dev');
 
-  // the set's index cannot be written
+  // the set's index is written, and the move's publish step then fails at the commit of its end
   await runSql(
     ctx.source.db,
-    "CREATE TRIGGER refuse_index BEFORE INSERT ON set_indexes BEGIN SELECT RAISE(ABORT, 'no index'); END",
+    "CREATE TRIGGER refuse_publish_end BEFORE UPDATE OF state ON operation_steps WHEN NEW.name = 'publish' AND NEW.state = 'succeeded' AND (SELECT kind FROM operations WHERE id = NEW.operation_id) = 'move-start' BEGIN SELECT RAISE(ABORT, 'no publish end'); END",
   );
 
   const starting = ctx.startMove('dev');
@@ -590,12 +587,21 @@ test('it leaves the imp stopped with no set and no disk when the publish of the 
 
   await runArtifactRetention(ctx.source);
 
+  const [published] = await readOperationsOfKind(ctx.source.db, 'artifact-publish');
   const imp = await ctx.readImp('dev');
   const sets = await ctx.readSets();
   const holders = await ctx.readHolders();
   const disks = await ctx.readSourceDisks();
 
-  expect({ state: imp?.state, moveState: imp?.moveState, sets, holders, disks }).toStrictEqual({
+  expect({
+    published: published?.state,
+    state: imp?.state,
+    moveState: imp?.moveState,
+    sets,
+    holders,
+    disks,
+  }).toStrictEqual({
+    published: 'succeeded',
     state: 'stopped',
     moveState: null,
     sets: [],
@@ -605,9 +611,60 @@ test('it leaves the imp stopped with no set and no disk when the publish of the 
 });
 
 test.each([
+  ['before', 'before-commit', 0],
+  ['after', 'after-commit', 1],
+] as const)(
+  'it leaves the imp stopped with no set and no disk when impd restarts as the set index is written, %s its commit',
+  async (_label, moment, setsAtCut) => {
+    const killer = buildOperationKiller({ stopAt: 1, moment, table: 'set_indexes' });
+
+    const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
+
+    await ctx.createImp('dev');
+
+    void Promise.allSettled([ctx.startMove('dev')]);
+
+    await killer.stopped;
+
+    const atCut = await ctx.readSets();
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await waitFor(async () => {
+      const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+      expect(operation?.state).toBe('failed');
+    });
+
+    await runArtifactRetention(ctx.source);
+
+    const imp = await ctx.readImp('dev');
+    const sets = await ctx.readSets();
+    const holders = await ctx.readHolders();
+    const disks = await ctx.readSourceDisks();
+
+    expect({
+      atCut: atCut.length,
+      state: imp?.state,
+      moveState: imp?.moveState,
+      sets,
+      holders,
+      disks,
+    }).toStrictEqual({
+      atCut: setsAtCut,
+      state: 'stopped',
+      moveState: null,
+      sets: [],
+      holders: [],
+      disks: [],
+    });
+  },
+);
+
+test.each([
   ['capture of the disk', 'captureArtifactDisk'],
   ['commit of the disk', 'renameArtifact'],
-  ['publish of the set', 'openPart'],
 ] as const)(
   'it leaves the imp stopped with no set and no disk when impd restarts during the %s',
   async (_label, parkedCall) => {
@@ -657,11 +714,6 @@ test.each([
 
               return storage.renameArtifact(from, to);
             },
-            openPart: async (key, part) => {
-              await park('openPart');
-
-              return backend.openPart(key, part);
-            },
           };
         },
       },
@@ -699,27 +751,30 @@ test.each([
   },
 );
 
-test('it leaves the imp stopped with no set and no disk when impd restarts before the ticket is recorded', async () => {
-  const ctx = await setupTest();
+test('it leaves the imp stopped with no set and no disk when impd restarts as the ticket is recorded, before its commit', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'before-commit',
+    table: 'move_send_tickets',
+  });
+
+  const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
   const created = await ctx.createImp('dev');
 
-  await ctx.startMove('dev');
+  void Promise.allSettled([ctx.startMove('dev')]);
 
-  // the state that a crash in the record, before its ticket was written, leaves
-  await runSql(ctx.source.db, 'DELETE FROM move_send_tickets');
+  await killer.stopped;
 
-  await runSql(
-    ctx.source.db,
-    "UPDATE operation_steps SET state = 'running', ended_at = NULL WHERE name = 'record'",
-  );
-
-  await runSql(
-    ctx.source.db,
-    "UPDATE operations SET state = 'running', ended_at = NULL, current_step = 'record' WHERE kind = 'move-start'",
-  );
+  const setsAtCut = await ctx.readSets();
 
   await ctx.source.restartImpd();
   await ctx.source.moves.waitForRecovery();
+
+  await waitFor(async () => {
+    const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+    expect(operation?.state).toBe('failed');
+  });
 
   await runArtifactRetention(ctx.source);
 
@@ -729,7 +784,17 @@ test('it leaves the imp stopped with no set and no disk when impd restarts befor
   const disks = await ctx.readSourceDisks();
   const sent = await ctx.readSendTicket(created.id);
 
-  expect({ moveState: imp?.moveState, sets, holders, disks, sent }).toStrictEqual({
+  expect({
+    setsAtCut: setsAtCut.length,
+    state: imp?.state,
+    moveState: imp?.moveState,
+    sets,
+    holders,
+    disks,
+    sent,
+  }).toStrictEqual({
+    setsAtCut: 1,
+    state: 'stopped',
     moveState: null,
     sets: [],
     holders: [],

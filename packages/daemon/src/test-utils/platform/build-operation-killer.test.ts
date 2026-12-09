@@ -4,7 +4,7 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from './build-operation-killer';
 import { createTestDatabase } from './create-test-database';
 
-async function setupTest(moment: 'before-commit' | 'after-commit') {
+async function setupTest(moment: 'before-commit' | 'after-commit', table?: string) {
   const database = await createTestDatabase();
 
   const tidy = defineOperation<{ readonly room: string }, ImpTransaction>({
@@ -13,7 +13,12 @@ async function setupTest(moment: 'before-commit' | 'after-commit') {
     steps: { sweep: { onRestart: 'rerun', run: () => Promise.resolve(undefined) } },
   });
 
-  const killer = buildOperationKiller({ stopAt: 1, moment });
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment,
+    ...(table !== undefined && { table }),
+  });
+
   const wrapped = killer.wrap(database.db);
 
   return {
@@ -74,4 +79,17 @@ test('it counts the transactions that write an operation', async () => {
   await ctx.killer.stopped;
 
   expect(ctx.killer.countWrites()).toBe(1);
+});
+
+test('it counts no write of an operation, and lets it commit, when it names another table', async () => {
+  const ctx = await setupTest('before-commit', 'set_indexes');
+
+  await ctx.queueTidy();
+
+  const open = await ctx.readOpen();
+
+  expect({
+    open: open.map((operation) => operation.kind),
+    writes: ctx.killer.countWrites(),
+  }).toStrictEqual({ open: ['room.tidy'], writes: 0 });
 });
