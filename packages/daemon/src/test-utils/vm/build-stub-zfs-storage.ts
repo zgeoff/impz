@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
+import { $ } from 'bun';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { buildStubZfs } from './build-stub-zfs';
@@ -43,8 +44,9 @@ export function buildStubZfsStorage(
         const bytes = await backend.captureArtifactDisk(key, impId);
         const part = await backend.openPart(key, 'disk');
 
+        // cp keeps the disk's holes, which Bun's copy fills with zeros on a tmpfs
         if (!existsSync(part)) {
-          copyFileSync(backend.resolveImpPaths(impId).disk, part);
+          await $`cp --sparse=always ${backend.resolveImpPaths(impId).disk} ${part}`.quiet();
         }
 
         return bytes;

@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -46,6 +46,7 @@ import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
+import { $ } from 'bun';
 import invariant from 'tiny-invariant';
 import { TEST_TOKEN } from '../test-token';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
@@ -239,12 +240,11 @@ export async function startTestImpd(
   const logs: string[] = [];
   const filesystemGrows: string[] = [];
 
+  // cp keeps a disk's holes, which Bun's copy fills with zeros on a tmpfs, such as CI's TMPDIR
   const cloneDisk =
     options.cloneDisk ??
-    ((source: string, target: string) => {
-      copyFileSync(source, target);
-
-      return Promise.resolve();
+    (async (source: string, target: string) => {
+      await $`cp --sparse=always ${source} ${target}`.quiet();
     });
 
   const createStorage = (): StorageBackend =>

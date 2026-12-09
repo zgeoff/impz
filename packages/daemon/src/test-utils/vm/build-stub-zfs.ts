@@ -1,5 +1,6 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import invariant from 'tiny-invariant';
 import type { CommandResult } from '../../platform/process/run-command';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
 
@@ -650,9 +651,11 @@ function buildSuccess(stdout = ''): CommandResult {
   return { exitCode: 0, stdout, stderr: '' };
 }
 
+// cp keeps a disk's holes, which Bun's copy fills with zeros on a tmpfs, such as CI's TMPDIR
 function copyFiles(from: string, to: string): void {
   if (existsSync(from)) {
-    cpSync(from, to, { recursive: true });
+    mkdirSync(dirname(to), { recursive: true });
+    invariant(Bun.spawnSync(['cp', '-rT', '--sparse=always', from, to]).exitCode === 0);
   }
 }
 
