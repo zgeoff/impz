@@ -6,8 +6,8 @@
   a project with labels, and follow it in `impz events`
 - [images-and-templates](feature-images-and-templates.md): List the images and the guest
   architecture, and make a template from an imp
-- [dashboard](feature-dashboard.md): Manage imps in the browser at /ui/ (can't be driven: no browser
-  driver, and no run builds the dashboard)
+- [dashboard](feature-dashboard.md): Load the dashboard at /ui/, and manage imps in the browser
+  (can't be driven: no browser driver)
 - [moves-and-backups](feature-moves-and-backups.md): Move an imp to another host, and back imps up
   off the host (can't be driven: a run starts one host and sets no backup repository)
 

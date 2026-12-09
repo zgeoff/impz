@@ -11,8 +11,8 @@ services. An MCP client reads and writes the imp's files. On a real VM.
 - services: `impz service add <imp> <service> -- <argv>` starts a process that impd keeps running.
   `impz service ls` shows its state and PID, and `impz logs <imp> <service>` prints its output. The
   `tiny` image runs the service `www` already.
-- console and sessions: `impz console` opens a shell that outlives the terminal, and `impz sessions`
-  lists them. Not covered by this map.
+- console and sessions: `impz console <imp>` opens a shell in a session that outlives the terminal,
+  and `ctrl+]` detaches from it. `impz sessions <imp>` lists the sessions.
 - files over MCP: `imp_write_file`, `imp_read_file` and `imp_exec` act on imps in the client's
   reach, named `wv-mcp-*`.
 - remove: `impz rm` destroys the imp, and prints nothing.
@@ -38,6 +38,8 @@ bun verify terminal wait --regex '^Linux wv-exec '
 - Add a service that prints a line every few seconds, and read `impz logs`.
 - Over MCP, create `wv-mcp-files` with `imp_create`, write a file with `imp_write_file`, and read it
   with `imp_read_file`.
+- Type `impz console wv-exec`, run a command in it, press `ctrl+]` with `terminal press`, and see
+  the session in `impz sessions wv-exec`.
 - End with `impz rm` on each imp.
 
 ## Gotchas

@@ -10,7 +10,9 @@ which imps it sees: an imp outside its grants answers as if it did not exist.
 - grants: a token made with grants, such as `exec` on the imps named `wv-api`, lists only those
   imps, and impd answers `NOT_FOUND` for any other.
 - scope and patterns: `--scope` with `--imps <pattern>` is the older way to limit a token.
-- SSH keys and `impz token whoami`: not covered by this map.
+- whoami: `impz token whoami` names the token the CLI holds and its grants, such as the root token
+  with `manage:all`.
+- SSH keys: not covered by this map.
 
 ## How a user reaches it
 
@@ -31,6 +33,7 @@ bun verify terminal press enter
 
 - In the action's `data`, see the token's grant, the imps it listed, and what impd answered for the
   imp outside its grants. Then see `impz token ls` without the token `wv-grants`.
+- Type `impz token whoami`, and see the token `shell` signs in with.
 - End with `destroy-imp` on both imps.
 
 ## Gotchas

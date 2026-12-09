@@ -367,7 +367,7 @@ export function createVerifyRegistry(): Wringer {
       {
         name: 'dashboard',
         summary:
-          "Manage imps in the browser at /ui/ (can't be driven: no browser driver, and no run builds the dashboard)",
+          "Load the dashboard at /ui/, and manage imps in the browser (can't be driven: no browser driver)",
         area: 'Imps',
       },
       {

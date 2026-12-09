@@ -5,7 +5,8 @@ MCP route on `prod`, after you finish every check on a launch target. Attach to 
 `service:wringer-ro`, a service client that impd gives the `read` scope on every imp. `prod` refuses
 each `[write]` command but `publish`, so run no action there.
 
-- When a step fails, give its `data` or `error` in your reply. Still run step 5.
+- When a step fails, give the command or the check's name and its `error.code` in your reply, and
+  leave out any URL or host name its message holds. Still run step 5.
 - Record no verdict on `prod`, and run no `publish` after these steps. The report keeps each
   feature's latest verdict, so a later `publish` would put what prod holds into the public PR.
 - The deployed imps and events show the work of the people who use prod. In your reply, give counts

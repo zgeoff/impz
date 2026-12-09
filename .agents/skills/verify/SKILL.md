@@ -84,6 +84,10 @@ These hold for every feature, so keep them here and out of each map.
   `$ `, whose `impz` is this checkout's CLI, signed in to the run's impd with its root token. Start
   it with `bun verify terminal start shell`, then `terminal type` a line, `terminal press enter` and
   `terminal wait` for what the user sees next. `terminal wait` matches one screen row at a time.
+- `terminal press` returns once it sends the key, before the command ends. Before the next command,
+  wait for its output, or for the next prompt with `terminal wait --regex '^\$ *$'`.
+- Start `shell` once per run, and reuse it from map to map: `terminal list` shows whether it runs.
+  With two sessions running, `terminal type` refuses until you pass `--session`.
 - The terminal keeps its screen as evidence, so run nothing in `shell` that prints a secret, such as
   `impz token new`. The `try-token-grants` action makes and deletes a token for you.
 - On a launch target, `mcp call` signs in as the run's service client, which reaches only imps named
@@ -92,7 +96,8 @@ These hold for every feature, so keep them here and out of each map.
   whole run, so destroy each one before `done`. `destroy-imp` succeeds on an imp already gone, so
   run it first to clear one an earlier check left.
 - `mcp call` returns `ok: true` when the tool fails too. Read `data.isError`, and the reason in
-  `data.content`.
+  `data.content`. To print one field of a long answer, add `--get`, such as
+  `--get structuredContent.imps`.
 - Leave `--expect-data` off every command. It fails on a mismatch and hides what impd did.
 
 <!-- /repo -->
@@ -156,7 +161,9 @@ picks the target for later commands.
 | `local-kvm` | `bun verify use --target local-kvm`, then `bun verify up` | read-write | Real VMs in Docker; needs KVM, a kernel and the host image, as [Real VMs](references/local-kvm.md) says. |
 | `prod`      | [On prod](references/prod.md)                             | read-only  | The deployed impd, over MCP alone. Record no verdict there.                                              |
 
-A run serves one target, so run `bun verify down` before you switch.
+A run serves one target, so run `bun verify down` before you switch. `use --target` is saved in this
+worktree, so `up` starts the target used last: run `bun verify status` before `up`, and pick the
+target you need.
 
 <!-- /repo -->
 

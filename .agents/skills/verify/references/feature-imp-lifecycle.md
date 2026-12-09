@@ -39,9 +39,12 @@ bun verify imp-events --name wv-life
   `imps list` before and after each one.
 - For the API path, run `bun verify action create-imp --name wv-life2`, then
   `bun verify action sleep-imp-by-id --name wv-life2`.
+- Type `impz set wv-shop/wv-life --label tier=api`, and see the new label in `imps get`. Type
+  `impz info`, and see the host's count of imps.
 - End with `impz rm` on each imp you made, and read `imp-events` for its removal.
 
 ## Gotchas
 
-- `imp-events` names an imp by its name alone, with no project.
+- `imp-events` names an imp by its name alone, with no project, so it mixes the events of two imps
+  that share a name. Give each imp a name no other imp on the run holds.
 - Each `--label` on `impz set` replaces every label the imp has.

@@ -13,7 +13,7 @@ its files and running processes as they were. On a real VM.
   PID.
 - explain: `impz explain <imp>` shows how its last boot went, such as `restored from memory` after a
   wake.
-- hold: `impz hold <imp> <time>` keeps it awake for a while. Not covered by this map.
+- hold: `impz hold <imp> <time>` keeps it awake for a while, and prints the time it holds until.
 
 ## How a user reaches it
 
@@ -33,6 +33,7 @@ bun verify imps list
 - See the PID the first exec printed come back from `pgrep` after the wake.
 - Then start `shell` with `bun verify terminal start shell`, type `impz explain wv-sleep`, and see
   how the last boot went.
+- Type `impz hold wv-sleep 10m` in `shell`, and see the time it holds until.
 - End with `bun verify action destroy-imp --name wv-sleep`.
 
 ## Gotchas
