@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import { readImpById } from '../../platform/db/list-imps';
+import { readImpById, updateImpMove } from '../../platform/db/list-imps';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
 import { writeSendOutcome } from '../../platform/db/write-send-outcome';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
@@ -216,6 +216,51 @@ test('it refuses an accept after a read that stopped inside the parts of an arti
   const accepted = await ctx.peer.post('accept');
 
   expect(accepted).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });
+});
+
+test('it answers an accept with aborted when the imp no longer carries its sending mark', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  const checked = await ctx.requireChecked();
+
+  await updateImpMove(ctx.peer.source.db, ctx.peer.impId, null);
+
+  const answer = await ctx.peer.tickets.calls.accept(checked);
+  const outcomes = await ctx.readOutcomes();
+
+  expect({ answer, outcomes }).toStrictEqual({
+    answer: { outcome: 'aborted', phase: 'fetched' },
+    outcomes: [{ outcome: 'aborted' }],
+  });
+});
+
+test('it refuses a ticket that does not exist with the no-such-ticket reason', async () => {
+  const ctx = await setupTest();
+
+  const checking = ctx.peer.tickets.calls.requireTicket(
+    new Request('http://sender.test/move/send/ask', { headers: buildTicketHeader('t9.secret') }),
+  );
+
+  expect(checking).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+    data: { reason: 'no-such-ticket' },
+  });
+
+  await Promise.allSettled([checking]);
+});
+
+test('it refuses a ticket with a wrong secret without the no-such-ticket reason', async () => {
+  const ctx = await setupTest();
+
+  const checking = ctx.peer.tickets.calls.requireTicket(
+    new Request('http://sender.test/move/send/ask', { headers: buildTicketHeader('t1.wrong') }),
+  );
+
+  expect(checking).rejects.toMatchObject({ code: 'UNAUTHORIZED', data: undefined });
+
+  await Promise.allSettled([checking]);
 });
 
 test('it refuses an accept before the receiver has fetched the set', async () => {

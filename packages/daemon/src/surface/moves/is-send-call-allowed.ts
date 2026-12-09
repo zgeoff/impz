@@ -5,7 +5,7 @@ import type { SendOutcome, SendPhase } from '../../platform/db/types';
 // says
 const PHASE_CALLS: Readonly<Record<SendPhase, readonly SendCall[]>> = {
   open: ['fetch', 'abort'],
-  fetched: ['accept', 'abort', 'ask'],
+  fetched: ['fetch', 'accept', 'abort', 'ask'],
   accepted: ['ask'],
   committed: ['ask', 'done'],
 };

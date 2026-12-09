@@ -16,7 +16,7 @@ export class MoveRequestError extends ImpdError<MoveRequestCode> {
   override name = 'MoveRequestError';
 
   // `cause` holds the detail that the answer must not carry, for the log and the audit
-  constructor(code: MoveRequestCode, message: string, cause?: unknown) {
-    super(code, { message, cause });
+  constructor(code: MoveRequestCode, message: string, cause?: unknown, data?: unknown) {
+    super(code, { message, cause, data });
   }
 }

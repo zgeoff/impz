@@ -42,6 +42,7 @@ import { OfferRefusalError } from './offer-refusal-error';
 import type { PeerSigner } from './peer-signer';
 import { pickSendRecovery } from './pick-send-recovery';
 import { removeSentCopy } from './remove-sent-copy';
+import { removeMarkOrAbortTicket } from './remove-unticketed-mark';
 import { requireNoSendTicket } from './require-no-send-ticket';
 import { requirePeerAddress } from './require-peer-address';
 import { requirePeerIssuer } from './require-peer-issuer';
@@ -608,7 +609,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       }
 
       if (isMarked) {
-        await removeMark(imp);
+        await removeMarkOrAbortTicket(deps, imp);
       }
 
       const after = await readImpById(deps.db, imp.id);

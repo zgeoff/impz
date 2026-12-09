@@ -58,12 +58,12 @@ type MoveCall = 'open' | 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 
 ### Phases
 
-| Phase       | The receiver has                                   | Calls it may make        |
-| ----------- | -------------------------------------------------- | ------------------------ |
-| `open`      | a ticket, and a reserved slot for a warm move only | `fetch`, `abort`         |
-| `fetched`   | every artifact, and the imp as `receiving`         | `accept`, `abort`, `ask` |
-| `accepted`  | sent its accept                                    | `ask`                    |
-| `committed` | a runnable imp                                     | `ask`, `done`            |
+| Phase       | The receiver has                                   | Calls it may make                 |
+| ----------- | -------------------------------------------------- | --------------------------------- |
+| `open`      | a ticket, and a reserved slot for a warm move only | `fetch`, `abort`                  |
+| `fetched`   | every artifact, and the imp as `receiving`         | `fetch`, `accept`, `abort`, `ask` |
+| `accepted`  | sent its accept                                    | `ask`                             |
+| `committed` | a runnable imp                                     | `ask`, `done`                     |
 
 The `open` call comes before any ticket exists, so the table has no row for it: the receiver checks
 that a trusted host signed it, and mints the ticket in answer.

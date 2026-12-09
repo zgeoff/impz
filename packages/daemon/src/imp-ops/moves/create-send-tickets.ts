@@ -21,6 +21,7 @@ import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { removeSetIndex } from '../artifact-sets/remove-set-index';
 import { isSameHash, readTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
+import { NO_SUCH_TICKET_REASON } from './no-such-ticket-reason';
 import type { PeerSigner } from './peer-signer';
 import { readSendFetched } from './read-send-fetched';
 import { recordSendTicket, recordSendTicketHash } from './record-send-ticket';
@@ -106,6 +107,13 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         );
       }
 
+      const imp = await readImpById(trx, ticket.imp_id);
+
+      // an imp that no longer carries its mark has left the move, so the accept cannot move it
+      if (imp?.moveState !== 'sending') {
+        return writeAborted(trx, nowMs, ticket.id, 'before-expiry');
+      }
+
       const outcome = await writeSendOutcome(trx, ticket.id, 'moved', {
         atMs: nowMs,
         bound: 'before-expiry',
@@ -122,11 +130,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
       invariant(phase.numUpdatedRows === 1n, `ticket ${ticket.id}: its accept wrote no phase`);
 
-      const imp = await readImpById(trx, ticket.imp_id);
-
-      if (imp?.moveState === 'sending') {
-        await writeImpMove(trx, nowMs, imp.id, 'moved');
-      }
+      await writeImpMove(trx, nowMs, imp.id, 'moved');
 
       return { outcome: 'moved', phase: 'accepted' };
     });
@@ -255,10 +259,14 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
         const row = await readSendTicket(deps.db, ticket.id);
 
-        if (
-          row === undefined ||
-          !isSameHash(row.secret_sha256, hashSecret(ticket.secret).toString('hex'))
-        ) {
+        // a receiver acts on the first answer alone: this host has no ticket with that ID
+        if (row === undefined) {
+          throw new MoveRequestError('UNAUTHORIZED', 'no such move ticket', undefined, {
+            reason: NO_SUCH_TICKET_REASON,
+          });
+        }
+
+        if (!isSameHash(row.secret_sha256, hashSecret(ticket.secret).toString('hex'))) {
           throw new MoveRequestError('UNAUTHORIZED', 'unknown move ticket');
         }
 
