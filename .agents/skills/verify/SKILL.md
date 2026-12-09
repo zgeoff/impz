@@ -77,16 +77,17 @@ These hold for every feature, so keep them here and out of each map.
 <!-- repo: conventions -->
 
 - `bun verify up` on `local` starts impd on stand-in VMs, with the image `tiny` and no imps. A
-  stand-in boots no guest: create, sleep, wake, checkpoints, forks, projects and templates work, and
-  `impz exec` fails. Drive each feature whose summary says "on a real VM" on `local-kvm`.
+  stand-in boots no guest: create, sleep, wake, stop, start, checkpoints, forks, projects and
+  templates work, and anything that runs in the guest fails, such as `impz exec` or a file tool.
+  Drive each feature whose summary says "on a real VM" on `local-kvm`.
 - Drive the CLI as a user types it, in the terminal program `shell`: a bash shell with the prompt
   `$ `, whose `impz` is this checkout's CLI, signed in to the run's impd with its root token. Start
   it with `bun verify terminal start shell`, then `terminal type` a line, `terminal press enter` and
   `terminal wait` for what the user sees next. `terminal wait` matches one screen row at a time.
 - The terminal keeps its screen as evidence, so run nothing in `shell` that prints a secret, such as
   `impz token new`. The `try-token-grants` action makes and deletes a token for you.
-- `mcp call` signs in as the run's service client, which reaches only imps named `wv-mcp-*`.
-  `imps list`, `imps get` and the actions act as an operator with the root token.
+- On a launch target, `mcp call` signs in as the run's service client, which reaches only imps named
+  `wv-mcp-*`. `imps list`, `imps get` and the actions act as an operator with the root token.
 - Name each imp you make `wv-<name>`, or `wv-mcp-<name>` to reach it over MCP. Imps stay for the
   whole run, so destroy each one before `done`. `destroy-imp` succeeds on an imp already gone, so
   run it first to clear one an earlier check left.

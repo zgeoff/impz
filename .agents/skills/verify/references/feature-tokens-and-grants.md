@@ -15,7 +15,8 @@ which imps it sees: an imp outside its grants answers as if it did not exist.
 ## How a user reaches it
 
 - The CLI, in the `shell` terminal program, with the root token.
-- The `try-token-grants` action, which makes the token, uses it, and deletes it through the API.
+- The `try-token-grants` action, which makes the token `wv-grants`, uses it, and deletes it through
+  the API.
 
 ## How to drive it
 

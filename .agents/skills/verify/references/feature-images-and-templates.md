@@ -12,7 +12,8 @@ makes a template, an image made from an imp's disk, to create more imps from.
 - templates: `impz template create <imp> <name>` makes an image from the imp's disk, and it shows in
   `impz image ls` with the imp as its ref. `impz new --image <template>` boots a copy.
 - image build: `impz image build <dir> --name <name>` builds a Dockerfile into an image. Can't be
-  driven on `local`: stand-in VMs build nothing. Not yet tried on `local-kvm`.
+  driven on `local`: stand-in VMs build nothing. No map drives it on `local-kvm` yet, so name it in
+  `--not-reached`.
 
 ## How a user reaches it
 

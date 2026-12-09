@@ -8,7 +8,8 @@ reaches, and its scope limits which tools it sees.
 
 - sign-in: the client signs in with the `client_credentials` grant. `doctor` checks it.
 - tools: `mcp tools` lists every tool to a `manage` client, each marked whether it reads. A `read`
-  client sees only the read tools: drive that on prod, as [On prod](prod.md) says.
+  client sees only the read tools. No launch target has a `read` client, so name it in
+  `--not-reached`, and see it on prod when your task names prod, as [On prod](prod.md) says.
 - reads: `imp_list`, `imp_image_list` and `imp_event_list` list the imps, images and events in the
   client's reach. Called with no cursor, `imp_event_list` gives each imp as it is now.
 - scope: the client creates and destroys imps named `wv-mcp-*`. impd answers any other imp, one that

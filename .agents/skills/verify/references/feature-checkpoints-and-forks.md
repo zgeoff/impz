@@ -2,7 +2,7 @@
 
 A user saves an imp's disk as a checkpoint, rolls the imp back to it, and forks new imps from it or
 from the running imp with its memory. A pinned checkpoint outlives its imp until an operator
-releases it. On a real VM.
+releases it. On a real VM: the file tools that show a restore need a guest.
 
 ## Sub-features
 
