@@ -273,7 +273,15 @@ test('#HOST_TESTS_GROUP names one of the fast groups', () => {
 });
 
 test('#SUITES gives no suite a prefix that a fixture image name starts with', () => {
-  const fixtures = ['base', 'e2e-tiny-', 'e2e-bare-', 'e2e-ws-', 'e2e-git-', 'e2e-ra-'];
+  const fixtures = [
+    'base',
+    'e2e-tiny-',
+    'e2e-bare-',
+    'e2e-ws-',
+    'e2e-git-',
+    'e2e-ra-',
+    'e2e-busybox',
+  ];
 
   expect(SUITES).toSatisfyAll((suite: Readonly<Suite>) =>
     fixtures.every((fixture) => !fixture.startsWith(suite.prefix)),

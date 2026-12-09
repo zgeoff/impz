@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { E2E_IMAGES } from './e2e-images';
 import { FIXTURES_DIR, REPO_ROOT } from './instance';
 import type { DevInstance } from './instance';
-import { pickImageStock } from './pick-image-stock';
 import { listImages, runImpWith } from './run-imp';
 import type { FixtureImage } from './suites';
 
@@ -14,7 +14,13 @@ interface Build {
   readonly hashed: boolean;
 }
 
-const BUILDS: Readonly<Record<FixtureImage, Build>> = {
+interface Pull {
+  readonly reference: string;
+}
+
+const BUILDS: Readonly<Record<FixtureImage, Build | Pull>> = {
+  // pulled, so a move over a set finds the same digest on both hosts
+  'e2e-busybox': { reference: E2E_IMAGES.busybox },
   base: { directory: join(REPO_ROOT, 'images', 'base'), hashed: false },
   'e2e-tiny': { directory: join(FIXTURES_DIR, 'tiny'), hashed: true },
   'e2e-bare': { directory: join(FIXTURES_DIR, 'tiny'), file: 'Dockerfile.bare', hashed: true },
@@ -28,7 +34,7 @@ const names = new Map<FixtureImage, string>();
 export function resolveImageName(image: FixtureImage): string {
   const build = BUILDS[image];
 
-  if (!build.hashed) {
+  if ('reference' in build || !build.hashed) {
     return image;
   }
 
@@ -43,54 +49,38 @@ export function resolveImageName(image: FixtureImage): string {
   return name;
 }
 
-// Builds each image that the target lacks. With a `source`, the target holds each image under the
-// digest that the source has, since a move checks the digest: an image of the same name with
-// another digest is replaced, and a build that still differs fails here, not at the move.
+// Makes each image that the target lacks: it builds a fixture image and pulls a registry one. Two
+// hosts hold a pulled image under one digest, the registry's, and two builds of a fixture differ.
 export async function createMissingImages(
   images: readonly FixtureImage[],
   target: DevInstance,
-  source?: DevInstance,
 ): Promise<void> {
   const existing = await listImages(target);
 
-  const sourceImages = source === undefined ? [] : await listImages(source);
-
-  const have = new Map(existing.map((row) => [row.name, row.digest]));
-  const sourceDigests = new Map(sourceImages.map((row) => [row.name, row.digest]));
+  const have = new Set(existing.map((row) => row.name));
 
   for (const image of images) {
     const name = resolveImageName(image);
-    const stock = pickImageStock(have, name, sourceDigests.get(name));
 
-    if (stock === 'keep') {
+    if (have.has(name)) {
       continue;
     }
 
-    if (stock === 'replace') {
-      await runImpWith({ target }, 'image', 'rm', name);
+    const build = BUILDS[image];
+    const started = Date.now();
+
+    if ('reference' in build) {
+      await runImpWith({ target }, 'image', 'add', build.reference, '--name', name);
+
+      console.log(`    image ${name} pulled in ${String(Date.now() - started)} ms`);
+      continue;
     }
 
-    const build = BUILDS[image];
     const fileArgs = build.file === undefined ? [] : ['--file', build.file];
-    const started = Date.now();
 
     await runImpWith({ target }, 'image', 'build', build.directory, '--name', name, ...fileArgs);
 
     console.log(`    image ${name} built in ${String(Date.now() - started)} ms`);
-
-    const wanted = sourceDigests.get(name);
-
-    if (wanted !== undefined) {
-      const rows = await listImages(target);
-
-      const built = rows.find((row) => row.name === name);
-
-      if (built?.digest !== wanted) {
-        throw new Error(
-          `${name} on the target has the digest ${built?.digest ?? 'none'}, not the source's ${wanted}, so a move refuses it`,
-        );
-      }
-    }
   }
 }
 

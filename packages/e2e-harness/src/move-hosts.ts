@@ -235,7 +235,7 @@ export interface HostBFixtureDeps {
 
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
-  // builds the images that a move over a set needs on the target, which takes no image by stream
+  // stocks the images that a move over a set needs on the target, which takes no image by stream
   readonly stockImages: (
     host: Readonly<DevInstance>,
     images: readonly FixtureImage[],
@@ -297,7 +297,7 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
 
       await writeHostTrust(clientA, HOST_B, keyB.key, targetURL);
     },
-    stockImages: (host, images) => createMissingImages(images, host, instance),
+    stockImages: (host, images) => createMissingImages(images, host),
     resetHost: async (host, prefix) => {
       const client = await createInstanceClient(host);
 

@@ -11,7 +11,14 @@ import type { HostBFixtureName } from './move-hosts';
 import { buildRegistryPlan, buildRegistrySettings } from './registry-plan';
 import { buildRouteOrigin } from './run-sign-in';
 
-export type FixtureImage = 'base' | 'e2e-tiny' | 'e2e-bare' | 'e2e-ws' | 'e2e-git' | 'e2e-ra';
+export type FixtureImage =
+  | 'base'
+  | 'e2e-tiny'
+  | 'e2e-bare'
+  | 'e2e-ws'
+  | 'e2e-git'
+  | 'e2e-ra'
+  | 'e2e-busybox';
 
 export interface Suite {
   readonly name: string;
@@ -209,7 +216,7 @@ export const SUITES: readonly Suite[] = [
   {
     name: 'moves-sets',
     prefix: 'e2e-mvs-',
-    images: ['e2e-tiny'],
+    images: ['e2e-busybox'],
     journeys: ['moves-sets'],
     fixtures: ['host-b-sets'],
     settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
