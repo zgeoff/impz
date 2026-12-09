@@ -14,6 +14,7 @@ import type { StorageBackendKind } from '../../vm/vm-config';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import type { PeerSigner } from './peer-signer';
+import { pickSetMoveRoom } from './pick-set-move-room';
 import { requireSigningKey } from './require-signing-key';
 import type { PeerCaller } from './types';
 
@@ -56,7 +57,9 @@ export async function openSetMove(
   await requireFreeName(deps, call.input);
 
   try {
-    await deps.diskBudget.requireRoom(pickRoomBytes(deps.storageKind, call.input.bytes));
+    await deps.diskBudget.requireRoom(
+      pickSetMoveRoom(deps.storageKind, call.input.bytes).totalBytes,
+    );
   } catch (error) {
     throw refuse('room', getErrorMessage(error), error);
   }
@@ -164,10 +167,4 @@ async function requireFreeName(deps: OpenSetMoveDeps, input: MoveOpen): Promise<
       `${formatImpRef(taken)} holds the host label of ${formatImpRef({ project: input.project, name: input.name })}`,
     );
   }
-}
-
-// The room a stream move holds, by the bytes of data it transfers: a copy beside the received file
-// on xfs, and the received data alone on zfs, where the imp's disk is a clone of it.
-function pickRoomBytes(kind: StorageBackendKind, bytes: number): number {
-  return kind === 'zfs' ? bytes : 2 * bytes;
 }

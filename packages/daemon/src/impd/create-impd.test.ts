@@ -1309,6 +1309,7 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
         holder: 'pin:test',
         tags: 'drop',
         maxBytes: null,
+        roomBytes: null,
       },
       principal: 'impd',
       targetId: null,

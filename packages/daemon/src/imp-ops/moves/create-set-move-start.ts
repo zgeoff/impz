@@ -32,7 +32,7 @@ import { hashSecret } from '../../platform/secrets/hash-secret';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { ARTIFACT_CREATE_KIND } from '../../vm/storage/artifacts/constants';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ARTIFACT_PUBLISH_KIND } from '../artifact-sets/constants';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { PeerRanges } from './build-peer-ranges';
@@ -88,7 +88,7 @@ export interface SetMoveStartParts {
 
 interface SetMoveStartDeps {
   readonly db: ImpDatabase;
-  readonly dataDir: string;
+  readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'releaseArtifact'>;
   readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
   readonly readParts: () => SetMoveStartParts;
@@ -253,7 +253,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               // the move transfers the disk's data, as a stream move counts it, and the disk's
               // length bounds what the receiver accepts of the set
               return {
-                bytes: await countDataBytes(buildImpPaths(deps.dataDir, stopped.id).disk),
+                bytes: await countDataBytes(deps.storage.resolveImpPaths(stopped.id).disk),
                 diskBytes: stopped.diskBytes,
               };
             });

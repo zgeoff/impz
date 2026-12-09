@@ -104,6 +104,10 @@ interface FetchRequest {
   // Refuses the set before it stages a byte when its layers declare more than this, plus the
   // allowance of one document per manifest, or when it names too many manifests.
   readonly maxBytes?: number;
+
+  // The most room the fetch holds while it stages its files, which is otherwise the lengths its
+  // fresh layers declare: a sparse disk declares its length, and its staged file takes its data.
+  readonly roomBytes?: number;
 }
 
 // The artifacts a fetch holds, and the annotations of the index that named them

@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, writeFileSync } from 'node:fs';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
 import { buildStubZfs } from './build-stub-zfs';
@@ -41,6 +41,18 @@ export function buildStubZfsStorage(
         await backend.createImpDisk(impId, source);
 
         writeDisk(impId);
+      },
+
+      // a real clone carries the disk's file into the artifact, which the fake's clone leaves empty
+      captureArtifactDisk: async (key, impId) => {
+        const bytes = await backend.captureArtifactDisk(key, impId);
+        const part = await backend.openPart(key, 'disk');
+
+        if (!existsSync(part)) {
+          copyFileSync(backend.resolveImpPaths(impId).disk, part);
+        }
+
+        return bytes;
       },
       receiveMoveSnapshots: async (impId, steps, readStep, buildId) => {
         const received = await backend.receiveMoveSnapshots(impId, steps, readStep, buildId);

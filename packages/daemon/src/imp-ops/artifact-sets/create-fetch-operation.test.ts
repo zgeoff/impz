@@ -275,6 +275,45 @@ test('it refuses a fetch that would eat into the disk reserve before it stages a
   });
 });
 
+test('it holds the room it was given while it stages, in place of the lengths the layers declare', async () => {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+  const asked: number[] = [];
+
+  const source = await createTestArtifactSets(options);
+
+  const target = await createTestArtifactSets({
+    ...options,
+    diskBudget: {
+      withRoom: (bytes, task) => {
+        asked.push(bytes);
+
+        return task();
+      },
+    },
+  });
+
+  const image = await source.createImage('imp-a', 'a disk');
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  await target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+    roomBytes: 2,
+  });
+
+  expect(asked).toStrictEqual([2]);
+});
+
 test('it commits one row and readable files when two fetches of the same absent ID commit together', async () => {
   const ctx = await setupTest();
   const image = await ctx.source.createImage('imp-a', 'a disk');
@@ -506,6 +545,7 @@ test('it reads the params that an older impd stored for a registry fetch', async
     holder: 'pin:fetched',
     tags: 'keep',
     maxBytes: null,
+    roomBytes: null,
   });
 });
 
@@ -521,6 +561,7 @@ test('it keeps the peer, its issuer and its ticket ID, never the secret, in the 
     holder: 'set:move/t1',
     tags: 'drop',
     maxBytes: 1024,
+    roomBytes: 512,
   } as const;
 
   expect(fetch?.parseParams(stored)).toStrictEqual(stored);

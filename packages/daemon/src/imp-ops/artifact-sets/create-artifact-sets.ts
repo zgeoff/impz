@@ -207,6 +207,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         holder: request.holder,
         tags: request.tags,
         maxBytes: request.maxBytes ?? null,
+        roomBytes: request.roomBytes ?? null,
       });
 
       const fetched = FetchResultSchema.parse(result);

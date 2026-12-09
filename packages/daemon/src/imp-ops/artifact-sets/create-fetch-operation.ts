@@ -61,6 +61,10 @@ const FetchParamsFieldsSchema = z.object({
 
   // the byte limit of the set, kept with the params so a restart enforces the same one
   maxBytes: z.int().nonnegative().nullable().default(null),
+
+  // the most room the staging holds, kept with the params as the limit is; null holds what the
+  // fresh layers declare
+  roomBytes: z.int().nonnegative().nullable().default(null),
 });
 
 // Params that an older impd stored name the registry as `repositoryKind`, and no peer was ever
@@ -314,7 +318,9 @@ export function createFetchOperation(
     const allocated = new Map<string, number>();
 
     // refuses before the first byte lands when the files would eat into the host's reserve
-    await deps.diskBudget.withRoom(freshBytes, async () => {
+    const roomBytes = Math.min(params.roomBytes ?? freshBytes, freshBytes);
+
+    await deps.diskBudget.withRoom(roomBytes, async () => {
       for (const item of fresh) {
         const stagedBytes = await stageArtifact(operationId, item, signal, repository);
 

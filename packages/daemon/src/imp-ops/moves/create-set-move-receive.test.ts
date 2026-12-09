@@ -5,10 +5,15 @@ import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
-import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
+import {
+  createUbuntuImage,
+  createZfsUbuntuImage,
+  setupMoveHosts,
+} from '../../test-utils/imp-ops/create-move-hosts';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
 
 type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Response>;
@@ -22,7 +27,7 @@ async function setupTest(options: Readonly<{ target?: TestImpdOptions }> = {}) {
 
   const hosts = await setupMoveHosts({
     source: { env: { IMP_MOVE_SETS: 'true' } },
-    target: { ...options.target, env: { IMP_MOVE_SETS: 'true' } },
+    target: { ...options.target, env: { ...options.target?.env, IMP_MOVE_SETS: 'true' } },
     moveTimeoutMs: 30_000,
     receiverHook: (request, forward) => {
       const path = new URL(request.url).pathname;
@@ -67,9 +72,9 @@ async function setupTest(options: Readonly<{ target?: TestImpdOptions }> = {}) {
     },
 
     // an imp that the sender holds stopped, with the images of both hosts in place
-    createStopped: async (name: string) => {
+    createStopped: async (name: string, diskMib = 1) => {
       const image = await hosts.source.images.resolveImage('ubuntu');
-      const created = await hosts.source.imps.createImp({ name, image, diskMib: 1 });
+      const created = await hosts.source.imps.createImp({ name, image, diskMib });
 
       await hosts.sourceApp.client.imps.stop({ name });
 
@@ -878,6 +883,66 @@ test('it finishes a move that began before the receiver turned the setting off',
     sent: { ticketId: expect.any(String), phase: 'committed' },
     moved: null,
     tickets: [],
+  });
+});
+
+test('it receives a sparse disk whose data fits the room of the host though its length does not', async () => {
+  const ctx = await setupTest({ target: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+
+  await ctx.stockImages();
+  await ctx.createStopped('dev', 128);
+
+  ctx.target.diskUsage.availableBytes = 1024 ** 3 + 32 * 1024 ** 2;
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await readImpByName(ctx.target.db, 'dev');
+
+  expect({ sent, diskBytes: moved?.diskBytes }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    diskBytes: 128 * 1024 ** 2,
+  });
+});
+
+test('it holds no room beyond the fetched disk when a zfs host clones the imp disk from it', async () => {
+  const targetZfs = buildStubZfsStorage('tank/imp');
+  const budget: { read: () => Promise<number> } = { read: () => Promise.resolve(-1) };
+  const pendingAtCreate: number[] = [];
+
+  const ctx = await setupTest({
+    target: {
+      createStorage: (dataDir) => {
+        const storage = targetZfs.createStorage(dataDir);
+
+        return {
+          ...storage,
+          createImpDisk: async (impId, source) => {
+            const pendingBytes = await budget.read();
+
+            pendingAtCreate.push(pendingBytes);
+
+            await storage.createImpDisk(impId, source);
+          },
+        };
+      },
+    },
+  });
+
+  budget.read = async () => {
+    const status = await ctx.target.diskBudget.readStatus();
+
+    return status.pendingBytes;
+  };
+
+  await createUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  await ctx.createStopped('dev');
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  expect({ sent, pendingAtCreate }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    pendingAtCreate: [0],
   });
 });
 

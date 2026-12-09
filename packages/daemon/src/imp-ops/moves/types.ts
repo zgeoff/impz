@@ -78,7 +78,7 @@ export type StreamOutcome = { readonly receipt: Receipt } | { readonly error: Er
 // impd has built them
 export interface SetMoveReceiveParts {
   readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'lockImpId' | 'requireFreeName'>;
-  readonly storage: Pick<StorageBackend, 'createImpDisk'>;
+  readonly storage: Pick<StorageBackend, 'kind' | 'createImpDisk'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly peer: PeerDeps;
