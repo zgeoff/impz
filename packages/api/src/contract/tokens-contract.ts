@@ -16,7 +16,17 @@ import {
 import { ACCESS } from './access';
 import { contractBase as base } from './contract-base';
 
-const GenerationsSchema = z.record(SecretNameSchema, z.string());
+// A record parse drops an own `__proto__` key, which would leave out a secret the caller meant to
+// check, so the check runs on the input before the parse.
+const GenerationsSchema = z
+  .custom<Record<string, string>>(
+    (generations) =>
+      typeof generations !== 'object' ||
+      generations === null ||
+      !Object.hasOwn(generations, '__proto__'),
+    'a generations key may not be __proto__',
+  )
+  .pipe(z.record(SecretNameSchema, z.string()));
 
 export const tokensContract = {
   list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(TokenSchema)),
