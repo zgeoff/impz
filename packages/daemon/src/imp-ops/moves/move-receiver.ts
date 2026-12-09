@@ -269,19 +269,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     };
 
     void settle();
-    void removeSessionLater(row.id, session);
+    void removeSessionLater(sessions, row.id, session);
 
     return session;
-  };
-
-  const removeSessionLater = async (id: string, session: ReceiveSession): Promise<void> => {
-    await session.result;
-
-    setTimeout(() => {
-      if (sessions.get(id) === session) {
-        sessions.delete(id);
-      }
-    }, PART_WAIT_MS).unref();
   };
 
   const receive = async (
@@ -586,4 +576,20 @@ function toStreamFailure(error: unknown): Error {
     message: getErrorMessage(error),
     cause: error,
   });
+}
+
+// Outside the receiver, so its timer holds only the sessions: a closure inside would hold the
+// receiver's whole scope, with its database and its host, for the minute after a stopped impd.
+async function removeSessionLater(
+  sessions: Map<string, ReceiveSession>,
+  id: string,
+  session: ReceiveSession,
+): Promise<void> {
+  await session.result;
+
+  setTimeout(() => {
+    if (sessions.get(id) === session) {
+      sessions.delete(id);
+    }
+  }, PART_WAIT_MS).unref();
 }
