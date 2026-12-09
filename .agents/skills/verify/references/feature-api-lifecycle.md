@@ -1,12 +1,16 @@
 # api-lifecycle
 
-Run this journey on the `local` target, because its fake VMs are enough. The journey checks that an
-operator can create an imp, list it, put it to sleep and destroy it through impd's API. It checks
-that a token's grants limit what the token sees, that a host can trust a peer's key, that a host
-with `IMP_MOVE_SETS` off refuses a move over a set, that an imp in a project is read by
-`project/name` and served at its own host label, and that the image list and the system info name
-the guest architecture. It runs no command in a guest. Before it, run
-`bun verify use --target local`, `bun verify up` and `bun verify doctor`.
+Run this journey on the `local` target, because its fake VMs are enough. It runs no command in a
+guest. Run it to check that an operator can create an imp, list it, put it to sleep and destroy it
+through impd's API, and that:
+
+- a token's grants limit what the token sees;
+- a host can trust a peer's key;
+- a host with `IMP_MOVE_SETS` off refuses a move over a set;
+- an imp in a project is read by `project/name` and served at its own host label;
+- the image list and the system info name the guest architecture.
+
+Before the journey, run `bun verify use --target local`, `bun verify up` and `bun verify doctor`.
 
 `bun verify up` also starts `impz events`, the CLI's event feed, and records what it prints.
 `bun verify imp-events` reads that record, from the point that `use --feature` marks.
@@ -54,8 +58,8 @@ bun verify imps list
   `data.listed` of `["wv-peer"]`, `data.url` of `"http://100.64.0.99:7070"`, `data.refused` of
   `"CONFLICT"` for a second key under that name, `data.refusedUrl` of `"CONFLICT"` for the same key
   under another URL, and `data.remaining` of `[]`.
-- `try-move-set` returns `data.moveSets: false`, because the verify host leaves `IMP_MOVE_SETS` off,
-  and `data.refused` of `"PRECONDITION_FAILED"` for the move of `wv-api`, which stays `running`.
+- The verify host leaves `IMP_MOVE_SETS` off, so `try-move-set` returns `data.moveSets: false` and
+  `data.refused` of `"PRECONDITION_FAILED"` for the move of `wv-api`, which stays `running`.
 - `images list` holds the image `tiny`, and every image has `arch: "x86_64"` or `arch: "arm64"`.
 - `system guest-arch` returns `data.guestArch` of `"x86_64"` or `"arm64"`, the same as the `arch` of
   `tiny`.

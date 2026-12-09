@@ -21,7 +21,7 @@ sequenceDiagram
   S->>R: open (signed), for a move over a set
   R-->>S: answer: a ticket
   S->>S: capture disk, publish set
-  R->>S: fetch set (signed); a stream move sends the stream to R instead
+  R->>S: fetch set (signed), or in a stream move S streams it to R
   R->>R: write imp as receiving
   R->>S: accept (signed)
   S->>S: record moved
@@ -69,12 +69,12 @@ The `open` call comes before any ticket exists, so the table has no row for it: 
 that a trusted host signed it, and mints the ticket in answer.
 
 On the sender, `decide()` passes only the calls in the table's row for the sender's phase of the
-ticket. For a ticket whose outcome is `aborted`, it passes only `ask`. The receiver makes the
-sender's calls as `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask` and
-`/move/send/done`, and each answers `{ outcome, phase }`. The sender counts the receiver's reads
-before it decides an `accept`: when they make a whole fetch, an `open` ticket counts as `fetched`.
-The sender keeps its record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`,
-which [the storage doc](../architecture/storage/moves.md#the-senders-tickets) describes.
+ticket. For a ticket whose outcome is `aborted`, it passes only `ask`. The receiver calls the sender
+at `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask` and `/move/send/done`, and each
+answers `{ outcome, phase }`. Before it decides an `accept`, the sender counts the receiver's reads,
+and takes an `open` ticket as `fetched` when those reads make a whole fetch. The sender keeps its
+record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
+[the storage doc](../architecture/storage/moves.md#the-senders-tickets) describes.
 
 ### Opening a move over a set
 
@@ -99,33 +99,34 @@ expires unread.
 ### Receiving a move over a set
 
 The sender's index of the set carries the imp's header in the annotation `dev.impz.move.header`: its
-name, project, ID, settings, grants by secret name, boots and the byte length of its disk. A header
-for a sleeping imp is refused, because a set carries no memory. The receiver runs one durable
-operation per set ticket, `move-receive`, with these steps:
+name, project, ID, settings, grants by secret name, boots and the byte length of its disk. The
+receiver refuses a header for a sleeping imp, because a set carries no memory. The receiver runs one
+durable operation per set ticket, `move-receive`, with these steps:
 
-1. Claim: read the sender's index until it appears, then mark the ticket claimed, so the expiry
-   leaves it alone. The step fails once the ticket's first-read time has passed.
+1. Claim the ticket: read the sender's index until the set appears in it, then mark the ticket
+   claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
+   passed.
 2. Fetch the set, with the ticket's byte count as the limit.
 3. Check the header against the ticket and this host: the name, the project, a free host label, no
    imp of the same ID, the image present, and a disk whose length matches the set's disk and fits
-   the ticket's bytes. A refusal sends `abort` to the sender, and keeps the copy until the sender
+   the ticket's bytes. On a refusal, send `abort` to the sender, and keep the copy until the sender
    answers `aborted`.
 4. Create the imp as `receiving` from the disk artifact, with the settings and boots from the
-   header. No grant travels in a move over a set, even one whose secret this host holds, and no
-   lease does: the receiver logs the secret names it skipped.
-5. Accept, then ask until the sender answers. A `moved` answer commits the imp, and an `aborted`
-   answer drops it.
+   header. Skip every grant, even one whose secret this host holds, and every lease, and log the
+   secret names you skipped.
+5. Accept, then ask until the sender answers. Commit the imp on a `moved` answer, and drop it on an
+   `aborted` one.
 6. After `moved`, tell the sender `done`. After either outcome, remove the ticket.
 
-A restart repeats the steps up to the create. The receiver records that a call may have reached the
-sender just before its first accept, and only once it can dial the sender, so a sender it no longer
-trusts still lets the move be undone. After a restart that finds the record, it `ask`s first, and
-accepts again when the ask finds no outcome or the sender refuses the ask. The `move-receive`
-reconciler starts an operation for a set ticket that has none. The receiver's startup recovery
-leaves set tickets, and the imps they name, to this operation.
+A restart repeats the steps up to the create. Just before its first accept, and only once it can
+dial the sender, the receiver records that a call may have reached the sender. So the receiver can
+still undo the move when it no longer trusts the sender. After a restart that finds the record, it
+`ask`s first, and accepts again when the ask finds no outcome or the sender refuses the ask. The
+`move-receive` reconciler starts an operation for a set ticket that has none. The receiver's startup
+recovery leaves set tickets, and the imps they name, to this operation.
 
-The sender aborts a set ticket that no read began within 30 minutes of its record, so a receiver
-that never came frees the imp. `moves.send` over a set waits for the commit and answers
+When no read of a set ticket begins within 30 minutes of its record, the sender aborts the ticket
+and frees the imp. `moves.send` over a set waits for the commit and answers
 `{ ticketId, phase: 'committed' }`; `moves.status` adds `set: { ticketId, phase, outcome }` while a
 set move runs. `impz move` uses a set move when the source reports `moveSets`, the imp is running or
 stopped, and the command has no `--stop`; a target that takes no set move refuses it.
@@ -158,11 +159,11 @@ stopped, and the command has no `--stop`; a target that takes no set move refuse
 - The sender removes its record of a ticket 7 days after the ticket expires, when the outcome is
   `aborted`, or `moved` with its `done` finished. It never removes a `moved` ticket before its
   `done` finishes.
-- The sender's signed `401` says which of two things went wrong: it holds no ticket with that ID, or
-  the ticket's secret does not match. A receiver that gets the second keeps its copy and asks again.
-  A receiver that gets the first and has not committed drops its copy, but only once the ticket's 24
-  h have passed: the sender never removes a `moved` ticket before its `done`, so a missing ticket
-  past expiry was aborted.
+- When the sender refuses a call with a signed `401`, it gives one of two causes: it holds no ticket
+  with that ID, or the ticket's secret does not match. A receiver that gets the second keeps its
+  copy and asks again. A receiver that gets the first and has not committed drops its copy, but only
+  once the ticket's 24 h have passed: the sender never removes a `moved` ticket before its `done`,
+  so a missing ticket past expiry was aborted.
 
 ## Decisions
 

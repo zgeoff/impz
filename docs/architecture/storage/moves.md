@@ -51,12 +51,11 @@ stopped. A warm move of an imp on a private network is refused, since its peers 
 
 ## The set reads
 
-A receiver that fetches a set from the sender reads it through two signed GET routes beside the
-stream move's four peer routes: `/move/set/index` and `/move/set/blob/<sha256 hex>`. The sender
-answers only the host that the sender's ticket names, for the set `move/<ticketId>`, in the order
-that [Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. With
-`IMP_MOVE_SETS` on, the sender publishes the set before it records the ticket, so these routes have
-a set to serve.
+A receiver fetches a set from the sender through two signed GET routes, `/move/set/index` and
+`/move/set/blob/<sha256 hex>`, beside the stream move's four peer routes. The sender answers only
+the host that the sender's ticket names, for the set `move/<ticketId>`, in the order that
+[Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. With `IMP_MOVE_SETS`
+on, the sender publishes the set before it records the ticket, so these routes have a set to serve.
 
 A blob counts as read only when its stream ends. The sender writes a row in `move_send_reads` as the
 last chunk leaves, and fails the stream when the write fails, so a receiver never takes a read for
@@ -79,15 +78,15 @@ key is still trusted, counts the live set tickets and inserts the row in one tra
 
 ## The receiver's operation
 
-A set ticket's receive is the durable operation `move-receive`, whose parameters are the ticket's
-ID. The step results hold the claim time, the artifact IDs of the fetch and its index annotations,
-and the outcome. The fetch holds its artifacts under `set:move-receive/<ticketId>` until the create
-step takes the disk artifact for the imp and releases the rest. The undo of each step before the
-accept sends `abort`, waits for the sender's `aborted`, and only then removes what the step made. A
-step that may have accepted leaves the staged imp and the ticket for `ask` to settle. The reconciler
-`move-receive` starts an operation for each set ticket that has none, on each run. After a restart,
-impd resumes each open `move-receive` operation in the background once its move service is built, so
-a receiver that waits on its sender never holds up the start of impd.
+The receiver runs one durable operation, `move-receive`, for each set ticket, with the ticket's ID
+as its parameter. The step results hold the claim time, the artifact IDs of the fetch and its index
+annotations, and the outcome. The fetch holds its artifacts under `set:move-receive/<ticketId>`
+until the create step takes the disk artifact for the imp and releases the rest. The undo of each
+step before the accept sends `abort`, waits for the sender's `aborted`, and only then removes what
+the step made. A step that may have accepted leaves the staged imp and the ticket for `ask` to
+settle. The reconciler `move-receive` starts an operation for each set ticket that has none, on each
+run. After a restart, impd resumes each open `move-receive` operation in the background once its
+move service is built, so a receiver that waits on its sender never holds up the start of impd.
 
 ## The sender's tickets
 
