@@ -408,12 +408,24 @@ test('#formatRefusedRequests lists each refusal with its reason, and a dash for 
       durationMs: 0,
       reason: 'not-http',
     }),
+    buildMockRefusedRequest({
+      at: new Date(0),
+      imp: 'dev',
+      method: 'GET',
+      host: 'api.github.com',
+      path: '/user',
+      status: 502,
+      durationMs: 2,
+      reason: 'mint-failed',
+      detail: 'HTTP 422: no access',
+    }),
   ]);
 
   expect(text.split('\n')).toStrictEqual([
-    'TIME                      IMP  METHOD   HOST        PATH  STATUS  MS  REASON',
-    '1970-01-01T00:00:00.000Z  dev  CONNECT  exfil.test  -     403     1   egress-policy',
-    '1970-01-01T00:00:00.000Z  dev  -        -           -     400     0   not-http',
+    'TIME                      IMP  METHOD   HOST            PATH   STATUS  MS  REASON         DETAIL',
+    '1970-01-01T00:00:00.000Z  dev  CONNECT  exfil.test      -      403     1   egress-policy  -',
+    '1970-01-01T00:00:00.000Z  dev  -        -               -      400     0   not-http       -',
+    '1970-01-01T00:00:00.000Z  dev  GET      api.github.com  /user  502     2   mint-failed    HTTP 422: no access',
   ]);
 });
 

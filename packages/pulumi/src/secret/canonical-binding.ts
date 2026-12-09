@@ -10,7 +10,13 @@ export interface CanonicalBinding {
     readonly clientId: string;
     readonly tokenFormat: string;
   } | null;
-  readonly githubApp: { readonly clientId: string; readonly installationId: string } | null;
+  readonly githubApp: {
+    readonly clientId: string;
+    readonly installationId: string;
+
+    // sorted by name, so the order a caller writes them in never counts as a change
+    readonly permissions: readonly (readonly [string, string])[] | null;
+  } | null;
 }
 
 interface CanonicalRule {
@@ -45,7 +51,11 @@ export function buildCanonicalBinding(binding: SecretBinding): CanonicalBinding 
       rules: buildCanonicalRules(preset.rules),
       env: [...preset.env].toSorted(),
       oauth: null,
-      githubApp: { ...binding.githubApp },
+      githubApp: {
+        clientId: binding.githubApp.clientId,
+        installationId: binding.githubApp.installationId,
+        permissions: buildCanonicalPermissions(binding.githubApp.permissions),
+      },
     };
   }
 
@@ -87,6 +97,7 @@ export function buildCanonicalSecret(secret: Readonly<Secret>): CanonicalBinding
         : {
             clientId: secret.githubApp.clientId,
             installationId: secret.githubApp.installationId,
+            permissions: buildCanonicalPermissions(secret.githubApp.permissions),
           },
   };
 }
@@ -111,4 +122,12 @@ function buildCanonicalRules(rules: readonly BrokerRule[]): CanonicalRule[] {
       identity: rule.identity === true,
     }))
     .toSorted((left, right) => left.host.localeCompare(right.host));
+}
+
+function buildCanonicalPermissions(
+  permissions: Readonly<Record<string, string>> | undefined,
+): (readonly [string, string])[] | null {
+  return permissions === undefined
+    ? null
+    : Object.entries(permissions).toSorted(([left], [right]) => left.localeCompare(right));
 }

@@ -31,6 +31,10 @@ export interface GithubAppBindingArgs {
 export interface GithubAppConfigArgs {
     clientId: pulumi.Input<string>;
     installationId: pulumi.Input<string>;
+    /**
+     * The permissions its tokens get, such as `contents: write`, each `read`, `write` or `admin`. Left out, a token gets every permission the App has. A change needs a rebind, which revokes the secret from every imp.
+     */
+    permissions?: pulumi.Input<{[key: string]: pulumi.Input<string>} | undefined>;
 }
 
 /**

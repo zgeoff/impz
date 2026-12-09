@@ -155,3 +155,26 @@ test('it tells a github-app binding from the github preset', () => {
 
   expect(isRebind(app, ctx.parseBinding({ preset: 'github' }))).toBe(true);
 });
+
+test('it counts a change of a github-app binding’s permissions as a rebind, and the order they are written in as none', () => {
+  const ctx = setupTest();
+
+  const app = (permissions?: Record<string, string>) =>
+    ctx.parseBinding({
+      kind: 'github-app',
+      githubApp: {
+        clientId: 'Iv1.fakeclient',
+        installationId: '4242',
+        ...(permissions !== undefined && { permissions }),
+      },
+    });
+
+  const before = app({ contents: 'write', issues: 'read' });
+
+  expect([
+    isRebind(before, app({ issues: 'read', contents: 'write' })),
+    isRebind(before, app({ contents: 'read', issues: 'read' })),
+    isRebind(before, app({ contents: 'write' })),
+    isRebind(before, app()),
+  ]).toStrictEqual([false, true, true, true]);
+});

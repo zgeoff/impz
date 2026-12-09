@@ -771,6 +771,61 @@ test('it rotates a github-app key in place and rebinds on a change of the instal
   ]);
 });
 
+test('it sets a github-app secret’s permissions, reads them back, and rebinds the secret on a change of them', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(app.handler);
+  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
+  app.issue('ghs_fake2', () => Date.now() + 3_600_000);
+
+  const binding = {
+    kind: 'github-app',
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'read' },
+    },
+  };
+
+  const created = await ctx.provider.create(
+    buildUrn('Secret', 'relay-key'),
+    buildSecretInputs(key.privateKeyPem, binding),
+  );
+
+  const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);
+
+  const widened = buildSecretInputs(key.privateKeyPem, {
+    ...binding,
+    githubApp: { ...binding.githubApp, permissions: { contents: 'write' } },
+  });
+
+  const diff = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    created.outs,
+    widened,
+  );
+
+  const rebound = await ctx.provider.update(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    created.outs,
+    widened,
+  );
+
+  expect(app.requests.map((request) => request.body)).toStrictEqual([
+    { permissions: { contents: 'read' } },
+    { permissions: { contents: 'write' } },
+  ]);
+
+  expect(findOut(read.props ?? {}, 'binding')).toStrictEqual(binding);
+  expect(diff.changes).toBe(true);
+  expect(findOut(rebound.outs, 'ref')).not.toStrictEqual(findOut(created.outs, 'ref'));
+});
+
 test('it reads a github-app secret back with its binding, so a plan shows no change', async () => {
   const ctx = await setupTest();
 

@@ -567,8 +567,8 @@ test('it replaces a secret on an impd with the feature', async () => {
 
   expect(result).toStrictEqual({
     stdout: [
-      'NAME  KIND    STATE  HOSTS                                         IMPS',
-      'gh    static  -      github.com,api.github.com,uploads.github.com  -',
+      'NAME  KIND    STATE  PERMISSIONS  HOSTS                                         IMPS',
+      'gh    static  -      -            github.com,api.github.com,uploads.github.com  -',
       '',
     ].join('\n'),
     stderr: '',
@@ -623,8 +623,8 @@ test('it says until when an added oauth secret’s access token is valid', async
 
   expect(result).toStrictEqual({
     stdout: [
-      'NAME   KIND   STATE                                 HOSTS        IMPS',
-      'codex  oauth  ready until 2030-01-01T00:00:00.000Z  chatgpt.com  -',
+      'NAME   KIND   STATE                                 PERMISSIONS  HOSTS        IMPS',
+      'codex  oauth  ready until 2030-01-01T00:00:00.000Z  -            chatgpt.com  -',
       '',
     ].join('\n'),
     stderr: 'impz: codex signed in, access token valid until 2030-01-01T00:00:00.000Z\n',
@@ -666,11 +666,11 @@ test('it adds a github-app secret from a PEM on stdin and says until when its to
 
   expect(result).toStrictEqual({
     stdout: [
-      'NAME  KIND        STATE                                 HOSTS                                         IMPS',
-      'app   github-app  ready until 2030-01-01T00:00:00.000Z  github.com,api.github.com,uploads.github.com  -',
+      'NAME  KIND        STATE                                    PERMISSIONS  HOSTS                                         IMPS',
+      'app   github-app  ready (minted 2029-12-31T23:00:00.000Z)  all          github.com,api.github.com,uploads.github.com  -',
       '',
     ].join('\n'),
-    stderr: 'impz: app signed in, access token valid until 2030-01-01T00:00:00.000Z\n',
+    stderr: 'impz: app minted a test token\n',
     code: 0,
   });
 });
@@ -685,6 +685,7 @@ test('it replaces a github-app secret’s key and rebinds it to another installa
   app.issue('ghs_fake1', () => Date.now() + 3_600_000);
   app.issue('ghs_fake2', () => Date.now() + 3_600_000);
   app.issue('ghs_fake3', () => Date.now() + 3_600_000);
+  app.issue('ghs_fake4', () => Date.now() + 3_600_000);
 
   await ctx.client.secrets.add({
     name: 'app',
@@ -756,6 +757,7 @@ test('it replaces a github-app secret’s key and rebinds it to another installa
     '4242',
     '4242',
     '9999',
+    '9999',
   ]);
 });
 
@@ -818,8 +820,8 @@ test('it says why an added oauth secret failed its sign-in', async () => {
 
   expect(result).toStrictEqual({
     stdout: [
-      'NAME   KIND   STATE                        HOSTS        IMPS',
-      'codex  oauth  needs_login (invalid_grant)  chatgpt.com  -',
+      'NAME   KIND   STATE                        PERMISSIONS  HOSTS        IMPS',
+      'codex  oauth  needs_login (invalid_grant)  -            chatgpt.com  -',
       '',
     ].join('\n'),
     stderr: 'impz: codex is needs_login: invalid_grant\n',
@@ -857,8 +859,8 @@ test('it prints a refreshed oauth secret that is ready', async () => {
 
   expect(result).toStrictEqual({
     stdout: [
-      'NAME   KIND   STATE                                 HOSTS        IMPS',
-      'codex  oauth  ready until 2030-01-01T00:00:00.000Z  chatgpt.com  -',
+      'NAME   KIND   STATE                                 PERMISSIONS  HOSTS        IMPS',
+      'codex  oauth  ready until 2030-01-01T00:00:00.000Z  -            chatgpt.com  -',
       '',
     ].join('\n'),
     stderr: '',
@@ -948,9 +950,9 @@ test('it shows a state column on secret ls, with a dash for other kinds', async 
 
   expect(result).toStrictEqual({
     stdout: [
-      'NAME   KIND    STATE                               HOSTS                                         IMPS',
-      'codex  oauth   needs_login (refresh_token_reused)  chatgpt.com                                   -',
-      'gh     static  -                                   github.com,api.github.com,uploads.github.com  -',
+      'NAME   KIND    STATE                               PERMISSIONS  HOSTS                                         IMPS',
+      'codex  oauth   needs_login (refresh_token_reused)  -            chatgpt.com                                   -',
+      'gh     static  -                                   -            github.com,api.github.com,uploads.github.com  -',
       '',
     ].join('\n'),
     stderr: '',
@@ -1262,4 +1264,141 @@ test('it refuses an audit kind other than broker, refused or api', async () => {
     stderr: 'impz: --kind must be one of broker, refused, api\n',
     code: 2,
   });
+});
+
+test('it adds a github-app secret with its permissions and lists them', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+  const added = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'build',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+      '--permissions',
+      'contents=write,pull_requests=write',
+    ],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: buildMockGithubAppKey().privateKeyPem,
+  });
+
+  const listed = await runCLIInProcess({
+    args: ['secret', 'ls', '--json'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(added.code).toBe(0);
+
+  expect(app.requests.map((request) => request.body)).toStrictEqual([
+    { permissions: { contents: 'write', pull_requests: 'write' } },
+  ]);
+
+  expect(JSON.parse(listed.stdout)).toMatchObject([
+    {
+      name: 'build',
+      githubApp: {
+        permissions: { contents: 'write', pull_requests: 'write' },
+        status: 'ready',
+        error: null,
+      },
+    },
+  ]);
+});
+
+test('it refuses a github-app secret whose test mint fails, with GitHub’s status and message, and stores nothing', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.refuse(422, 'permissions: actions is not granted');
+
+  const result = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'build',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+      '--permissions',
+      'actions=write',
+    ],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: buildMockGithubAppKey().privateKeyPem,
+  });
+
+  expect(result.code).toBe(1);
+  expect(result.stderr).toInclude('HTTP 422 from GitHub');
+
+  const stored = await ctx.client.secrets.list();
+
+  expect(stored).toStrictEqual([]);
+});
+
+test.each([
+  ['a pair with no level', 'contents'],
+  ['an empty pair', 'contents=write,'],
+])('it refuses --permissions with %s', async (_name, flag) => {
+  const ctx = await setupTest();
+
+  const result = await runCLIInProcess({
+    args: [
+      'secret',
+      'add',
+      'build',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+      '--permissions',
+      flag,
+    ],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    stdin: buildMockGithubAppKey().privateKeyPem,
+  });
+
+  expect(result).toMatchObject({ code: 2, stderr: expect.stringContaining('--permissions') });
+});
+
+test('it exits 1 for a refreshed github-app secret whose test mint fails, and shows the failure', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  app.refuse(404);
+
+  const result = await runCLIInProcess({
+    args: ['secret', 'refresh', 'app'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result.code).toBe(1);
+  expect(result.stdout).toInclude('failed (HTTP 404 from GitHub)');
+  expect(result.stderr).toInclude('app is failed: HTTP 404 from GitHub');
 });

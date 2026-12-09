@@ -4,7 +4,6 @@ import type {
   AuditEntry,
   BackupRun,
   BackupStatus,
-  BrokerRule,
   Checkpoint,
   Grant,
   Identity,
@@ -17,7 +16,6 @@ import type {
   OAuthPasskey,
   OrphanStorage,
   RefusedRequest,
-  Secret,
   Service,
   Session,
   SessionLog,
@@ -244,19 +242,6 @@ export function formatImageBuilds(builds: readonly ImageBuildRun[], nowMs: numbe
   );
 }
 
-export function formatSecrets(secrets: readonly Secret[]): string {
-  return formatTable(
-    ['NAME', 'KIND', 'STATE', 'HOSTS', 'IMPS'],
-    secrets.map((secret) => [
-      secret.name,
-      secret.kind,
-      formatSecretState(secret),
-      secret.rules.map((rule) => formatRule(rule)).join(','),
-      secret.imps.length === 0 ? '-' : secret.imps.join(','),
-    ]),
-  );
-}
-
 export function formatNetworks(networks: readonly Network[]): string {
   return formatTable(
     ['NAME', 'IMPS'],
@@ -389,7 +374,7 @@ export function formatAudit(entries: readonly AuditEntry[]): string {
 
 export function formatRefusedRequests(refused: readonly RefusedRequest[]): string {
   return formatTable(
-    ['TIME', 'IMP', 'METHOD', 'HOST', 'PATH', 'STATUS', 'MS', 'REASON'],
+    ['TIME', 'IMP', 'METHOD', 'HOST', 'PATH', 'STATUS', 'MS', 'REASON', 'DETAIL'],
     refused.map((entry) => [
       entry.at.toISOString(),
       entry.imp,
@@ -399,6 +384,7 @@ export function formatRefusedRequests(refused: readonly RefusedRequest[]): strin
       String(entry.status),
       String(entry.durationMs),
       entry.reason,
+      entry.detail ?? '-',
     ]),
   );
 }
@@ -508,30 +494,6 @@ function formatLastExit(exit: Service['lastExit']): string {
   }
 
   return exit.signal ?? `code ${String(exit.code)}`;
-}
-
-function formatRule(rule: Readonly<BrokerRule>): string {
-  const target = rule.upstream === undefined ? rule.host : `${rule.host} -> ${rule.upstream}`;
-
-  return rule.identity === true ? `${target} (identity)` : target;
-}
-
-function formatSecretState(secret: Readonly<Secret>): string {
-  const oauth = secret.oauth ?? secret.githubApp;
-
-  if (oauth === undefined) {
-    return '-';
-  }
-
-  if (oauth.status === 'ready') {
-    return oauth.expiresAt === null ? 'ready' : `ready until ${oauth.expiresAt.toISOString()}`;
-  }
-
-  if (oauth.status === 'pending') {
-    return oauth.error === null ? 'pending' : `pending (${oauth.error})`;
-  }
-
-  return `needs_login (${oauth.error ?? 'unknown'})`;
 }
 
 function formatGrantable(
