@@ -32,7 +32,16 @@ test('it moves a running imp over a set with one call, and boots it on the targe
 
   const name = `${ctx.prefix}run`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-busybox'), '--memory', '256');
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '1g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
 
@@ -71,6 +80,8 @@ test('it carries the owner, project and labels of a running imp over a set, and 
     resolveImageName('e2e-busybox'),
     '--memory',
     '256',
+    '--disk',
+    '1g',
     '--project',
     'mvs',
     '--label',
@@ -107,7 +118,16 @@ test('it moves a stopped imp over a set, with the file written before it stopped
 
   const name = `${ctx.prefix}stopped`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-busybox'), '--memory', '256');
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '1g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
 

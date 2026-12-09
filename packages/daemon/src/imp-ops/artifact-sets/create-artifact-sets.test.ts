@@ -16,6 +16,8 @@ import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { removeStaleOperationHolders } from '../../vm/storage/artifacts/remove-stale-operation-holders';
+import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
+import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from './constants';
 
@@ -1892,3 +1894,39 @@ test.each(['xfs', 'zfs'] as const)(
     });
   },
 );
+
+test('it publishes a sealed artifact from the part digests that the seal stored, hashing no part', async () => {
+  const hashed: string[] = [];
+
+  const hashParts: RunPartHashes = (paths, signal) => {
+    hashed.push(...paths);
+
+    return runPartHashes(paths, signal);
+  };
+
+  const memory = createMemoryArtifactRepository();
+
+  const source = await createTestArtifactSets({
+    repositories: { registry: memory.repository },
+    hashParts,
+  });
+
+  const image = await source.createImage('imp-a', 'the disk');
+
+  await source.artifacts.waitForSeals([image.id], new AbortController().signal);
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const index = await memory.repository.readIndex('set-1', new AbortController().signal);
+
+  expect({ hashed, published: index?.manifests.length }).toStrictEqual({
+    hashed: [],
+    published: 1,
+  });
+});

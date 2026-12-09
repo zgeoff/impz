@@ -5,6 +5,7 @@ import { createArtifactSets } from '../../imp-ops/artifact-sets/create-artifact-
 import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { ArtifactRepository } from '../../imp-ops/artifact-sets/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService, Tag } from '../../vm/storage/artifacts/types';
 import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
@@ -32,6 +33,9 @@ interface HostOptions {
 
   // a backend that wraps the host's own, such as one that stops after a step
   readonly storage?: StorageBackend;
+
+  // the hash that a publish runs on a part, such as one that counts its calls
+  readonly hashParts?: RunPartHashes;
 }
 
 // a file of this length with these bytes at these offsets, and holes everywhere else
@@ -80,7 +84,7 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
       db: base.db,
       storage,
       now: base.clock.now,
-      hashParts: runPartHashes,
+      hashParts: hostOptions.hashParts ?? runPartHashes,
       diskBudget: hostOptions.diskBudget ?? { withRoom: (_bytes, task) => task() },
       findRunner: () => stack.runner,
       findArtifacts: () => {
