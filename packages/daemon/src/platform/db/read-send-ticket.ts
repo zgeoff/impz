@@ -41,6 +41,29 @@ export function listExpiredSendTickets(db: ImpQueries, nowMs: number): Promise<S
     .execute();
 }
 
+// The tickets with no outcome that the receiver never read, issued before the given time. The
+// receiver's first-read deadline is shorter than the wait that this time stands for, so no such
+// ticket can still be read.
+export function listUnreadSendTickets(
+  db: ImpQueries,
+  issuedBeforeMs: number,
+): Promise<SendTicketRecord[]> {
+  return selectTickets(db)
+    .where('move_send_tickets.issued_at', '<', issuedBeforeMs)
+    .where('move_send_outcomes.outcome', 'is', null)
+    .where((builder) =>
+      builder.not(
+        builder.exists(
+          builder
+            .selectFrom('move_send_reads')
+            .select('move_send_reads.digest')
+            .whereRef('move_send_reads.ticket_id', '=', 'move_send_tickets.id'),
+        ),
+      ),
+    )
+    .execute();
+}
+
 // the tickets whose `done` marked a removal that has not ended
 export function listUnfinishedSendDones(db: ImpQueries): Promise<SendTicketRecord[]> {
   return selectTickets(db)

@@ -6,6 +6,7 @@ import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import {
   listExpiredSendTickets,
   listUnfinishedSendDones,
+  listUnreadSendTickets,
   readOpenSendTicket,
   readSendTicket,
 } from '../../platform/db/read-send-ticket';
@@ -66,7 +67,8 @@ export interface SendTickets {
   // writes `aborted` for the ticket unless it has `moved`, and answers with the outcome on record
   readonly abortTicket: (ticket: SendTicketRecord, bound: SendWriteBound) => Promise<SendAnswer>;
 
-  // aborts each ticket past its expiry that has no outcome; the number of tickets it aborted
+  // aborts each ticket past its expiry that has no outcome, and each that no read began 30 minutes
+  // after it was recorded; the number of tickets it aborted
   readonly expire: () => Promise<number>;
 
   // removes each finished ticket that expired more than 7 days ago; the number it removed
@@ -75,6 +77,10 @@ export interface SendTickets {
   // finishes each `done` that a restart cut short
   readonly recover: () => Promise<void>;
 }
+
+// The receiver reads a set within 30 minutes of minting its ticket, which comes before this host
+// records it, so a ticket older than this with no read will never be read.
+const FIRST_READ_WAIT_MS = 30 * 60 * 1000;
 
 // how long a finished ticket stays after its expiry, for a receiver that restarts late to ask
 const FINISHED_TICKET_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -315,7 +321,12 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
     expire: () =>
       withSendTicketTransaction(deps, async (trx, nowMs) => {
-        const expired = await listExpiredSendTickets(trx, nowMs);
+        const late = await listExpiredSendTickets(trx, nowMs);
+        const unread = await listUnreadSendTickets(trx, nowMs - FIRST_READ_WAIT_MS);
+
+        const lateIds = new Set(late.map((ticket) => ticket.id));
+
+        const expired = [...late, ...unread.filter((ticket) => !lateIds.has(ticket.id))];
 
         for (const ticket of expired) {
           await writeAborted(trx, nowMs, ticket.id, 'any-time');

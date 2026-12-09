@@ -424,8 +424,10 @@ test('it leaves a ticket with an outcome alone when it expires', async () => {
   expect({ expired, outcome: ticket?.outcome }).toStrictEqual({ expired: 0, outcome: 'moved' });
 });
 
-test('it leaves a ticket before its expiry alone', async () => {
+test('it leaves a read ticket before its expiry alone', async () => {
   const ctx = await setupTest();
+
+  await ctx.peer.readSet();
 
   ctx.peer.source.clock.advance(24 * 60 * 60 * 1000 - 1);
 
@@ -1110,4 +1112,42 @@ test('it keeps every outcome beside a phase that agrees with it, whatever calls 
     ),
     { numRuns: 30 },
   );
+});
+
+test('it aborts a ticket that no read began in 30 minutes, and frees its imp', async () => {
+  const ctx = await setupTest();
+
+  ctx.peer.source.clock.advance(30 * 60 * 1000 + 1);
+
+  const expired = await ctx.peer.tickets.expire();
+  const ticket = await ctx.readTicket();
+  const imp = await ctx.readImp();
+
+  expect({ expired, outcome: ticket?.outcome, moveState: imp?.moveState }).toStrictEqual({
+    expired: 1,
+    outcome: 'aborted',
+    moveState: null,
+  });
+});
+
+test('it leaves an unread ticket alone before its 30 minutes end', async () => {
+  const ctx = await setupTest();
+
+  ctx.peer.source.clock.advance(30 * 60 * 1000 - 1);
+
+  const expired = await ctx.peer.tickets.expire();
+
+  expect(expired).toBe(0);
+});
+
+test('it leaves a ticket that was read alone past 30 minutes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer.readSet();
+
+  ctx.peer.source.clock.advance(30 * 60 * 1000 + 1);
+
+  const expired = await ctx.peer.tickets.expire();
+
+  expect(expired).toBe(0);
 });

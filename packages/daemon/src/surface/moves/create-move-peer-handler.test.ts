@@ -1561,6 +1561,30 @@ test('it refuses a call whose ticket secret is wrong', async () => {
   expect(answer).toMatchObject({ status: 401, body: { code: 'UNAUTHORIZED' } });
 });
 
+test('it answers a ticket id it holds no ticket for with the no-such-ticket reason in its body', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const answer = await peer.post('ask', { ticket: 'nosuchticket.secret' });
+
+  expect(answer).toMatchObject({
+    status: 401,
+    body: { code: 'UNAUTHORIZED', data: { reason: 'no-such-ticket' } },
+  });
+});
+
+test('it answers a wrong secret for a ticket it holds without the no-such-ticket reason', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const answer = await peer.post('ask', { ticket: `${peer.ticket.split('.')[0]}.wrong` });
+
+  expect(answer).toMatchObject({ status: 401, body: { message: 'unknown move ticket' } });
+  expect(answer.body).not.toHaveProperty('data');
+});
+
 test('it refuses a replayed call with a conflict', async () => {
   const peer = await createSetPeer();
 
