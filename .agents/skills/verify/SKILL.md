@@ -180,13 +180,13 @@ command but `publish`.
 - `imp-events --name <imp>` lists the events of the imp that `impz events` printed since
   `use --feature`. impd can send the removal just after `destroy-imp` answers, so read again when
   the last event is missing.
-- `try-token-grants` and `try-host-trust` each drive a whole operator path through the API and
-  return what each step answered, so the token's secret and the peer's key never reach a screen.
+- `try-token-grants` and `try-host-trust` drive an operator path through the API, so no secret or
+  peer key reaches a screen.
 - `action exec-imp` runs one `sh -c` line in an imp on `local-kvm`, and wakes it.
-- `checkpoints kept` lists the checkpoints a pin keeps after their imp is gone. Release one with
-  `action unpin-kept-checkpoint --checkpoint <id>`, so no pin outlives your check.
-- `publish` uploads the evidence with a token. Check that `CLOUD_FILES_URL` and
-  `CLOUD_FILES_TOKEN_REF` are set, and report a blocker when one is not. Then run
+- `checkpoints kept` lists pinned checkpoints whose imp is gone. Release them with
+  `action unpin-kept-checkpoint --checkpoint <id>`.
+- `publish` needs `CLOUD_FILES_URL` and `CLOUD_FILES_TOKEN_REF`; report a blocker when one is unset.
+  Run
   `(CLOUD_FILES_TOKEN="$(op read "$CLOUD_FILES_TOKEN_REF")" && export CLOUD_FILES_TOKEN && bun verify publish)`.
 
 <!-- /repo -->
