@@ -10,7 +10,8 @@ VM.
   `impz secret ls` lists the secret with its hosts. `--upstream <origin>` sends a made-up host's
   requests to that origin.
 - grant: `impz grant <imp> <secret>` lets the imp use it, and `impz grants <imp>` lists its grants.
-- the guest: an exec in a granted imp has `HTTPS_PROXY` set to the broker.
+- the guest: an exec in a granted imp has `HTTPS_PROXY` set to the broker, and the broker's CA in
+  `SSL_CERT_FILE`.
 - the request: the broker adds the credential to the imp's HTTPS request for the host, and
   `impz audit` lists the request. Can't be driven: the broker takes only `CONNECT`, and the `tiny`
   image has no client that sends HTTPS through a proxy.

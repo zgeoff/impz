@@ -24,8 +24,7 @@ bun verify terminal press enter
 bun verify terminal screen
 ```
 
-- See impd refuse, or list nothing, with backups off. Name the move and the backup in
-  `--not-reached`.
+- See impd refuse, because backups are off. Name the move and the backup in `--not-reached`.
 
 ## Gotchas
 

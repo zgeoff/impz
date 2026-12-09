@@ -25,9 +25,9 @@ its files and running processes as they were. On a real VM.
 bun verify action create-imp --name wv-sleep
 bun verify action exec-imp --name wv-sleep --command 'echo kept > /root/note; sleep 600 & echo $!'
 bun verify action sleep-imp --name wv-sleep
-bun verify imps get --name wv-sleep
+bun verify imps list
 bun verify action exec-imp --name wv-sleep --command 'cat /root/note; pgrep sleep'
-bun verify imps get --name wv-sleep
+bun verify imps list
 ```
 
 - See the PID the first exec printed come back from `pgrep` after the wake.
@@ -36,4 +36,5 @@ bun verify imps get --name wv-sleep
 
 ## Gotchas
 
-- Any exec wakes the imp, so read its state with `imps get` before you run one.
+- Any exec wakes the imp, so read its state with `imps list` before you run one. `imps get` gives no
+  state.

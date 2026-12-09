@@ -35,7 +35,8 @@ bun verify mcp call imp_read_file --args '{"name":"wv-mcp-cp","path":"/root/note
 ```
 
 - Fork from the checkpoint and with `memory`, and read the file in each fork.
-- In `shell`, type `impz fork --memory wv-mcp-cp wv-mcp-live`, then `impz explain wv-mcp-live`.
+- In `shell`, type `impz fork --memory wv-mcp-cp wv-mcp-live`, then `impz exec wv-mcp-live -- true`
+  and `impz explain wv-mcp-live`.
 - Pin `first` with `impz checkpoint pin wv-mcp-cp first`, destroy `wv-mcp-cp`, and see the
   checkpoint in `checkpoints kept`. Release it with
   `bun verify action unpin-kept-checkpoint --checkpoint <id>`, with the ID that lists.
@@ -43,5 +44,7 @@ bun verify mcp call imp_read_file --args '{"name":"wv-mcp-cp","path":"/root/note
 
 ## Gotchas
 
+- `impz fork --memory` leaves the fork asleep, and it restores from the fork on its first wake.
+  Until then, `impz explain` finds no last boot.
 - An MCP client may not pin. Pin in `shell`, which acts with the root token.
 - `checkpoints kept` lists every kept checkpoint on the run. Find yours by the imp ID it came from.
