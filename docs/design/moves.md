@@ -11,6 +11,9 @@ of the set, as [Decisions](#decisions) says. Only the sender records whether the
 receiver waits for the sender's answer before it runs or drops its copy. An imp runs on at most one
 host at any time, and at least one host keeps its files until the other has committed.
 
+To build a move, read [Contracts](#contracts) for the calls and the receiver's steps, then
+[Builder decides](#builder-decides) for what this doc leaves to you.
+
 ## Shape
 
 ```mermaid
@@ -178,9 +181,10 @@ stopped or sleeping, and the command has no `--stop`; a target that takes no set
   no outcome, and the receiver then learns the outcome from `ask`. Expiry comes first: an `accept`
   after the ticket's expiry gets a `410`, even on an `aborted` ticket, and the receiver learns the
   outcome from `ask`.
-- The receiver never drops its copy or runs the imp on its own judgement. After a restart in
-  `fetched` or `accepted`, it calls `ask` until the sender answers. On `moved` it commits, and on
-  `aborted` it drops its copy.
+- The receiver never drops its copy or runs the imp on its own judgement, with one exception: a
+  signed `401` that says the sender holds no such ticket, once the ticket has expired (see the last
+  bullet below). After a restart in `fetched` or `accepted`, it calls `ask` until the sender
+  answers. On `moved` it commits, and on `aborted` it drops its copy.
 - A receiver in `fetched` that wants to give up calls `abort`, and drops its copy only when the
   answer is `aborted`.
 - On `aborted`, the sender's imp leaves `sending`.

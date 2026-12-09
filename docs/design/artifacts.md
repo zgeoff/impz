@@ -12,6 +12,10 @@ child artifact. To share images across the fleet, and for [moves](./moves.md) on
 to `peer`, impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups stay
 on restic.
 
+To give a move a new kind of artifact, add the kind to `ArtifactKind` and to the part rule under
+[Fetch](#fetch), then build the move as [moves](./moves.md) describes.
+[Builder decides](#builder-decides) lists what this doc leaves to you.
+
 ## Shape
 
 ```mermaid
@@ -65,7 +69,7 @@ interface CreateArtifactRequest {
   readonly source:
     | { readonly kind: 'imp-disk'; readonly impId: string } // the caller holds the guest's freeze
     | { readonly kind: 'tar'; readonly path: string } // an image's root filesystem
-    | { readonly kind: 'files'; readonly parts: Readonly<Partial<Record<PartName, string>>> }; // memory, config
+    | { readonly kind: 'files'; readonly parts: Readonly<Partial<Record<PartName, string>>> }; // one file for each part the kind has
   readonly meta?: JsonValue; // stored and published as given; MemoryIdentity from vm-runtime.md for memory
   readonly tag?: Tag; // fails when the tag names another artifact, except a moving tag
   readonly holder?: ArtifactHolder;
