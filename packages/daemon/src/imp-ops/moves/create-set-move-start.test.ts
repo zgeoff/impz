@@ -305,6 +305,61 @@ test('it leaves the imp stopped with no set and no disk when the capture of the 
   });
 });
 
+test('it keeps the imp marked while the captured disk cannot be committed, and leaves no hold once a restart commits it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+
+  // each run of the captured disk's operation fails at the start of its commit, and leaves the
+  // operation open with the commit to run
+  await runSql(
+    ctx.source.db,
+    "CREATE TRIGGER refuse_commit BEFORE UPDATE ON operation_steps WHEN NEW.name = 'commit' AND (SELECT kind FROM operations WHERE id = NEW.operation_id) = 'artifact-create' BEGIN SELECT RAISE(ABORT, 'no commit'); END",
+  );
+
+  const starting = ctx.startMove('dev');
+
+  expect(starting).rejects.toThrow();
+
+  await Promise.allSettled([starting]);
+
+  const during = await ctx.readImp('dev');
+
+  await runSql(ctx.source.db, 'DROP TRIGGER refuse_commit');
+
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  await waitFor(async () => {
+    const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+    expect(operation?.state).toBe('failed');
+  });
+
+  await runArtifactRetention(ctx.source);
+
+  const imp = await ctx.readImp('dev');
+  const sets = await ctx.readSets();
+  const holders = await ctx.readHolders();
+  const disks = await ctx.readSourceDisks();
+
+  expect({
+    during: during?.moveState,
+    state: imp?.state,
+    moveState: imp?.moveState,
+    sets,
+    holders,
+    disks,
+  }).toStrictEqual({
+    during: 'sending',
+    state: 'stopped',
+    moveState: null,
+    sets: [],
+    holders: [],
+    disks: [],
+  });
+});
+
 test('it finishes the start when impd restarts after the ticket was recorded', async () => {
   const ctx = await setupTest();
   const created = await ctx.createImp('dev');

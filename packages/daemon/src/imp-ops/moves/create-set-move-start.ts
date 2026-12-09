@@ -1,7 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { MoveOpenReply } from '@impz/api';
 import { defineOperation, readOperation, readOperationsOfKind } from '@impz/durable';
-import type { OperationDefinition, OperationRunner } from '@impz/durable';
+import type { OperationDefinition, OperationRunner, OperationState } from '@impz/durable';
 import * as z from 'zod';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
@@ -127,8 +127,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
   };
 
   // A restart recovers every open operation at once, so an artifact or set operation of this move
-  // can still be writing its hold while the move's own undo runs. The undo waits for them first,
-  // and so releases what they wrote.
+  // can still be writing its hold while the move's own undo runs. The undo waits for each to end,
+  // and fails while one is still open, so a later run of it can't write a hold after the release.
   const settleOperations = async (holder: string): Promise<void> => {
     const runner = deps.findRunner();
 
@@ -136,11 +136,18 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
     const published = await readOperationsOfKind(deps.db, ARTIFACT_PUBLISH_KIND);
 
     for (const operation of [...created, ...published]) {
-      const isOpen = operation.state === 'queued' || operation.state === 'running';
       const params = HolderParamsSchema.safeParse(operation.params);
 
-      if (isOpen && params.success && params.data.holder === holder) {
+      if (isOpen(operation.state) && params.success && params.data.holder === holder) {
         await Promise.allSettled([runner.run(operation.id)]);
+
+        const settled = await readOperation(deps.db, operation.id);
+
+        if (settled !== null && isOpen(settled.state)) {
+          throw new Error(
+            `operation ${operation.id} for ${holder} is still ${settled.state}, so the undo waits for it`,
+          );
+        }
       }
     }
   };
@@ -492,6 +499,10 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
       }
     },
   };
+}
+
+function isOpen(state: OperationState): boolean {
+  return state === 'queued' || state === 'running';
 }
 
 // a stopped imp as it is, and a running one stopped, which a lease can forbid
