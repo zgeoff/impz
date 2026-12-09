@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { WarmMoveSchema } from './move-status-schema';
+import { WarmMoveInputSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
 import { ProjectNameSchema } from './project-name-schema';
 
@@ -39,7 +39,7 @@ export type MoveCommitReply = z.infer<typeof MoveCommitReplySchema>;
 // facts the receiver compares with its own host, the lengths of the memory's two files and the
 // data the memory holds, and the system drive that the snapshot reopens.
 export const MoveOpenWarmSchema = z.strictObject({
-  move: WarmMoveSchema,
+  move: WarmMoveInputSchema,
   vmstateBytes: z.int().positive(),
   memBytes: z.int().positive(),
   memDataBytes: z.int().nonnegative(),
