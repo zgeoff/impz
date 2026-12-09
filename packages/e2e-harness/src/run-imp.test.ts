@@ -151,6 +151,7 @@ test('#parseImages reads the images as impz image ls --json prints them', () => 
     {
       name: 'imp-builder',
       ref: 'registry.example.test/builder@sha256:0000000000000000000000000000000000000000000000000000000000000001',
+      digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000001',
       source: 'oci',
     },
   ]);

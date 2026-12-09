@@ -283,7 +283,7 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
       await writeHostTrust(clientA, HOST_B, keyB.key, urls?.target);
       await writeHostTrust(clientB, 'a', keyA.key, urls?.source);
     },
-    stockImages: (host, images) => createMissingImages(images, host),
+    stockImages: (host, images) => createMissingImages(images, host, instance),
     resetHost: async (host, prefix) => {
       const client = await createInstanceClient(host);
 

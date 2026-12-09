@@ -3,7 +3,8 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { FIXTURES_DIR, REPO_ROOT } from './instance';
 import type { DevInstance } from './instance';
-import { listImageNames, runImpWith } from './run-imp';
+import { pickImageStock } from './pick-image-stock';
+import { listImages, runImpWith } from './run-imp';
 import type { FixtureImage } from './suites';
 
 interface Build {
@@ -42,19 +43,31 @@ export function resolveImageName(image: FixtureImage): string {
   return name;
 }
 
+// Builds each image that the target lacks. With a `source`, the target holds each image under the
+// digest that the source has, since a move checks the digest: an image of the same name with
+// another digest is replaced, and a build that still differs fails here, not at the move.
 export async function createMissingImages(
   images: readonly FixtureImage[],
   target: DevInstance,
+  source?: DevInstance,
 ): Promise<void> {
-  const existing = await listImageNames(target);
+  const existing = await listImages(target);
 
-  const have = new Set(existing);
+  const sourceImages = source === undefined ? [] : await listImages(source);
+
+  const have = new Map(existing.map((row) => [row.name, row.digest]));
+  const sourceDigests = new Map(sourceImages.map((row) => [row.name, row.digest]));
 
   for (const image of images) {
     const name = resolveImageName(image);
+    const stock = pickImageStock(have, name, sourceDigests.get(name));
 
-    if (have.has(name)) {
+    if (stock === 'keep') {
       continue;
+    }
+
+    if (stock === 'replace') {
+      await runImpWith({ target }, 'image', 'rm', name);
     }
 
     const build = BUILDS[image];
@@ -64,6 +77,20 @@ export async function createMissingImages(
     await runImpWith({ target }, 'image', 'build', build.directory, '--name', name, ...fileArgs);
 
     console.log(`    image ${name} built in ${String(Date.now() - started)} ms`);
+
+    const wanted = sourceDigests.get(name);
+
+    if (wanted !== undefined) {
+      const rows = await listImages(target);
+
+      const built = rows.find((row) => row.name === name);
+
+      if (built?.digest !== wanted) {
+        throw new Error(
+          `${name} on the target has the digest ${built?.digest ?? 'none'}, not the source's ${wanted}, so a move refuses it`,
+        );
+      }
+    }
   }
 }
 

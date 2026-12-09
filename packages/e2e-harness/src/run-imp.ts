@@ -59,7 +59,7 @@ const SystemInfoSchema = ApiSystemInfoSchema.pick({
 });
 
 const CheckpointRowSchema = CheckpointSchema.pick({ id: true, label: true });
-const ImageRowSchema = ImageSchema.pick({ name: true, ref: true, source: true });
+const ImageRowSchema = ImageSchema.pick({ name: true, ref: true, source: true, digest: true });
 
 export type ImpRow = z.infer<typeof ImpRowSchema>;
 
