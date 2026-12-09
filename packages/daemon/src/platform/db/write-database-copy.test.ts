@@ -419,7 +419,9 @@ test('#removePartialDatabaseCopies does nothing when the folder does not exist',
     rmSync(dataDir, { recursive: true, force: true });
   });
 
-  expect(() => removePartialDatabaseCopies(dataDir)).not.toThrow();
+  expect(() => {
+    removePartialDatabaseCopies(dataDir);
+  }).not.toThrow();
 });
 
 test('#writeConsistentCopy gives each restore of one copy a log ID of its own', async () => {
