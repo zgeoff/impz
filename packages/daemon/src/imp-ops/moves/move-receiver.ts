@@ -29,6 +29,7 @@ import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { PeerNonceOutcome } from '../../platform/db/write-peer-nonce';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -41,6 +42,7 @@ import { readImageInUse } from '../imp-import/read-image-in-use';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildOfferedDigests } from './build-offered-digests';
 import type { PeerRanges } from './build-peer-ranges';
+import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { PART_WAIT_MS, createPartPipe } from './create-part-pipe';
 import type { PartPipe } from './create-part-pipe';
 import { createTicketIssuer } from './create-ticket-issuer';
@@ -130,6 +132,9 @@ export interface MoveReceiverDeps {
   readonly readWarmHost: () => WarmHost;
   readonly readPeerUrl: () => Promise<string>;
   readonly onCommitted: (name: string) => void;
+
+  // told of each set ticket the moment it is minted, so its operation starts without a wait
+  readonly onSetOpened?: (ticketId: string) => void;
   readonly now: () => number;
 }
 
@@ -504,8 +509,8 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       receive,
       commit,
       abort,
-      open: (caller, claim, input) =>
-        openSetMove(
+      open: async (caller, claim, input) => {
+        const reply = await openSetMove(
           {
             db: deps.db,
             imps: deps.imps,
@@ -515,13 +520,27 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
             now: deps.now,
           },
           { caller, claim, input },
-        ),
+        );
+
+        const minted = parseOpaqueToken(MOVE_TICKET_PREFIX, reply.ticket);
+
+        if (minted !== null) {
+          deps.onSetOpened?.(minted.id);
+        }
+
+        return reply;
+      },
     },
 
     recover: async () => {
       const rows = await listMoveTickets(deps.db);
 
       for (const row of rows) {
+        // the move-receive operation owns a set ticket and the imp it names
+        if (row.kind === 'set') {
+          continue;
+        }
+
         const isCutShort =
           row.kind === 'stream' && row.stream_used_at !== null && row.receipt === null;
 

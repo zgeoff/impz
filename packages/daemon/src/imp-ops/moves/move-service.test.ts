@@ -2777,6 +2777,41 @@ test('it removes on a target restart a stream cut short and tickets never used',
   expect(rows).toStrictEqual([]);
 });
 
+test('it leaves a set ticket and the receiving imp it names alone on a target restart', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.target);
+
+  const staged = await ctx.target.imps.createImp({
+    name: 'half',
+    image: 'ubuntu',
+    moveState: 'receiving',
+  });
+
+  const now = ctx.target.now();
+
+  await writeMoveTicket(
+    ctx.target.db,
+    buildMockMoveTicketRow({
+      name: 'half',
+      kind: 'set',
+      set_secret: 'secret',
+      imp_id: staged.id,
+      issued_at: now,
+      stream_by: now - 1000,
+      stream_used_at: null,
+    }),
+  );
+
+  await ctx.target.moves.recover();
+
+  const kept = await readImpById(ctx.target.db, staged.id);
+  const rows = await ctx.target.db.selectFrom('move_tickets').select('kind').execute();
+
+  expect(kept).toMatchObject({ name: 'half', moveState: 'receiving' });
+  expect(rows).toStrictEqual([{ kind: 'set' }]);
+});
+
 test('it removes on a target restart the staged imp of a project, and keeps its namesake', async () => {
   const ctx = await setupTest();
 

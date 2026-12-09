@@ -34,6 +34,7 @@ import {
   MovePlanSchema,
   MoveResumeInputSchema,
   MoveSendInputSchema,
+  MoveSetSentSchema,
   MoveStatusSchema,
   MoveTicketSchema,
   WarmHostSchema,
@@ -175,7 +176,7 @@ export const callerContract = {
     send: base
       .meta(ACCESS.manageImpNoGrantable)
       .input(MoveSendInputSchema)
-      .output(MoveStatusSchema),
+      .output(z.union([MoveStatusSchema, MoveSetSentSchema])),
 
     status: base
       .meta(ACCESS.readImp)

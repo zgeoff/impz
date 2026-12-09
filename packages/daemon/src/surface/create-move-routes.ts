@@ -28,12 +28,18 @@ export function createMoveRoutes(os: RpcImplementer, deps: RouterDeps) {
         { from: context.input.from, warm: context.input.warm, guard: context.context.requireLive },
       ),
     ),
-    send: os.moves.send.handler((context) =>
-      deps.moves.send(readTarget(context), context.input.to, context.input.ticket, {
-        peer: context.input.peer,
+    send: os.moves.send.handler((context) => {
+      const input = context.input;
+
+      if (!('ticket' in input)) {
+        return deps.moves.sendSet(readTarget(context), input.to, context.context.requireLive);
+      }
+
+      return deps.moves.send(readTarget(context), input.to, input.ticket, {
+        peer: input.peer,
         guard: context.context.requireLive,
-      }),
-    ),
+      });
+    }),
 
     // a status of a reference to no imp reads as no move, as a status of a moved-away imp does
     status: os.moves.status.handler((context) => {

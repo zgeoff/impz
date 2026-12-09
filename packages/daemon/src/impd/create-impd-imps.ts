@@ -15,8 +15,11 @@ import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
 import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admission';
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
+import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
+import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
 import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
+import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
@@ -108,6 +111,11 @@ export interface GovernedImps {
 
   // the sender's start of a move over a set, which the moves attach their parts to once built
   readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
+
+  // the receiver's side of that move, which the moves attach their parts to once built
+  readonly moveReceive: SetMoveReceive & {
+    readonly attach: (parts: SetMoveReceiveParts) => void;
+  };
 }
 
 export function createImpdImps(
@@ -255,6 +263,19 @@ export function createImpdImps(
     },
   });
 
+  const moveReceiveHolder: { parts: SetMoveReceiveParts | null } = { parts: null };
+
+  const moveReceive = createSetMoveReceive({
+    db: deps.db,
+    artifacts,
+    sets: artifactSets,
+    readParts: () => {
+      invariant(moveReceiveHolder.parts, 'a move was received before the moves were built');
+
+      return moveReceiveHolder.parts;
+    },
+  });
+
   // the steps of a wake ask the imp service, which is built from the runtime
   const wakeHolder: { dependencies: WakeDependencies | null } = { dependencies: null };
 
@@ -299,6 +320,7 @@ export function createImpdImps(
             artifactCreate.definition,
             ...artifactSets.definitions,
             moveStart.definition,
+            moveReceive.definition,
           ],
         });
 
@@ -513,6 +535,12 @@ export function createImpdImps(
       ...moveStart,
       attach: (attached) => {
         moveStartHolder.parts = attached;
+      },
+    },
+    moveReceive: {
+      ...moveReceive,
+      attach: (attached) => {
+        moveReceiveHolder.parts = attached;
       },
     },
   };

@@ -239,6 +239,7 @@ test('it serves system.info from config and the database', async () => {
       secretIdentity: false,
       tokenGrants: true,
       hostTrust: true,
+      moveSets: false,
     },
     ksm: null,
   });

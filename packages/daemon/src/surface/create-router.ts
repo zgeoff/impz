@@ -8,6 +8,7 @@ import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import type { BackupService } from '../imp-ops/backup/backup-service';
 import type { CheckpointService } from '../imp-ops/checkpoints/checkpoint-service';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
+import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import type { Repeat } from '../imps/images/build/run-image-op';
 import type { ImageService } from '../imps/images/image-service';
@@ -72,7 +73,7 @@ export interface RouterDeps {
   readonly egress: Pick<EgressService, 'readPolicy' | 'setPolicy' | 'isEnforced'>;
   readonly networks: NetworkService;
   readonly backups: BackupService | null;
-  readonly moves: Omit<MoveService, 'peerCalls' | 'recover'>;
+  readonly moves: Omit<MoveService, 'peerCalls' | 'recover'> & SetMoveSend;
   readonly firecrackerVersion: string | null;
   readonly systemFiles: SystemFileInfo;
   readonly readKsmHostStats: (() => KsmHostStats | null) | null;

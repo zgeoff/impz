@@ -1,9 +1,12 @@
+import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
 import { createTrustBundle } from '../identity/trust/create-trust-bundle';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
 import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
 import { buildPeerRanges } from '../imp-ops/moves/build-peer-ranges';
+import { createSetMoveSend } from '../imp-ops/moves/create-set-move-send';
+import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { SetMoveStart } from '../imp-ops/moves/create-set-move-start';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
@@ -11,6 +14,8 @@ import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
+import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { waitAbortably } from '../platform/process/wait-abortably';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { makeConnectMovePeer } from '../surface/moves/make-connect-move-peer';
@@ -31,7 +36,7 @@ export type ImpdMoveBoundaries = Partial<
 > &
   Omit<PeerDeps, 'signer'>;
 
-export type ImpdMoves = MoveService & MovePeerHandler & Pick<SetMoveStart, 'start'>;
+export type ImpdMoves = MoveService & MovePeerHandler & Pick<SetMoveStart, 'start'> & SetMoveSend;
 
 // The trust bundle, which a read of a peer needs: a set of a peer can sit in an operation that a
 // restart resumes, so it exists, with the peer repository, before the recovery.
@@ -65,7 +70,7 @@ export function createImpdMoves(
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'watchRemoved'>;
-    governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'operations'>;
+    governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
   }>,
   hooks: Readonly<Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName' | 'onCommitted'>>,
 ): ImpdMoves {
@@ -96,6 +101,9 @@ export function createImpdMoves(
     ...boundaries,
     ...peerDeps,
     connectPeer: makeConnectMovePeer(peerDeps),
+    onSetOpened: (ticketId) => {
+      void startSetReceive(parts.governed, ticketId);
+    },
     onCommitted: (name) => {
       hooks.onCommitted(name);
       deps.moves?.onCommitted?.(name);
@@ -128,10 +136,37 @@ export function createImpdMoves(
     now,
   });
 
+  parts.governed.moveReceive.attach({
+    imps: parts.imps,
+    storage: deps.storage,
+    diskBudget: parts.storage.diskBudget,
+    images: parts.storage.images,
+    peer: peerDeps,
+    ranges: buildPeerRanges(config.moves.testCidr),
+    onCommitted: (name) => {
+      hooks.onCommitted(name);
+      deps.moves?.onCommitted?.(name);
+    },
+    wait: waitAbortably,
+    now,
+  });
+
   // a host that is no longer trusted loses the streams it has open
   parts.trust.watchRemoved(service.failIssuerSessions);
 
-  return { ...service, respond: handler.respond, start: parts.governed.moveStart.start };
+  const setSend = createSetMoveSend({
+    db: deps.db,
+    start: parts.governed.moveStart.start,
+    isEnabled: config.moves.sets,
+    wait: (durationMs) => Bun.sleep(durationMs),
+  });
+
+  return {
+    ...service,
+    ...setSend,
+    respond: handler.respond,
+    start: parts.governed.moveStart.start,
+  };
 }
 
 type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
@@ -149,4 +184,18 @@ function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
     ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
     ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),
   };
+}
+
+async function startSetReceive(
+  governed: Pick<GovernedImps, 'moveReceive' | 'operations'>,
+  ticketId: string,
+): Promise<void> {
+  try {
+    await governed.moveReceive.begin(governed.operations, ticketId);
+  } catch (error) {
+    getImpdLogger('move').warning('the receive of {ticket} did not start: {error}', {
+      ticket: ticketId,
+      error: getErrorMessage(error),
+    });
+  }
 }

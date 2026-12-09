@@ -97,6 +97,30 @@ export function claimMoveTicketStream(
   });
 }
 
+// Marks a set ticket read, so the expirer leaves it, and returns the time of the mark, which an
+// earlier mark keeps. Undefined when the ticket is gone.
+export async function claimMoveTicketSet(
+  db: ImpQueries,
+  id: string,
+  at: number,
+): Promise<number | undefined> {
+  await db
+    .updateTable('move_tickets')
+    .set({ stream_used_at: at })
+    .where('id', '=', id)
+    .where('kind', '=', 'set')
+    .where('stream_used_at', 'is', null)
+    .execute();
+
+  const row = await db
+    .selectFrom('move_tickets')
+    .select('stream_used_at')
+    .where('id', '=', id)
+    .executeTakeFirst();
+
+  return row?.stream_used_at ?? undefined;
+}
+
 // The set tickets that still hold a read or a place: not past the first-read deadline, or read
 // already. `issuer` narrows the count to one sender.
 export async function countLiveSetTickets(

@@ -31,6 +31,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { abortTicketedImp } from './abort-ticketed-imp';
+import { buildMoveStatus } from './build-move-status';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
 import { findReceiptImpId } from './build-ticket-header';
@@ -321,18 +322,14 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     const running = tasks.get(imp.id);
     const task = running === undefined ? undefined : { ...running };
 
-    const row = await readMoveSend(deps.db, imp.id);
+    const [row, ticket] = await Promise.all([
+      readMoveSend(deps.db, imp.id),
+      deps.tickets.readImpTicket(imp.id),
+    ]);
 
     const last = finished.get(imp.id);
 
-    return {
-      state: imp.moveState,
-      peer: row?.peer_url ?? null,
-      sentBytes: task?.sentBytes ?? 0,
-      totalBytes: task?.totalBytes ?? row?.total_bytes ?? 0,
-      isDone: task?.isDone ?? last?.isDone ?? false,
-      error: task?.error ?? row?.error ?? last?.error ?? null,
-    };
+    return buildMoveStatus({ imp, task, row, last, ticket });
   };
 
   const writeSendMark = async (

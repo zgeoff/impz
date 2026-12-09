@@ -8,6 +8,7 @@ import { authenticate } from '../identity/auth/authenticate';
 import { createLogouts } from '../identity/auth/create-logouts';
 import type { Revocations } from '../identity/auth/revocations';
 import type { CallerSources } from '../identity/auth/types';
+import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
@@ -43,7 +44,7 @@ export interface AppDeps extends Omit<RouterDeps, 'execTickets'> {
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly buildContexts: BuildContextRoute;
-  readonly moves: MoveService & MovePeerHandler;
+  readonly moves: MoveService & MovePeerHandler & SetMoveSend;
   readonly logRpcFailure?: (failure: unknown) => void;
 }
 
