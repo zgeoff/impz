@@ -177,15 +177,12 @@ test.each([
 
   const tickets = await ctx.readTickets();
 
-  expect({
-    refusal,
-    text: `${String(refusal)} ${JSON.stringify(refusal)}`,
-    tickets,
-  }).toStrictEqual({
+  expect({ refusal, tickets }).toStrictEqual({
     refusal: expect.objectContaining(row.refusal),
-    text: expect.not.stringMatching(/acme|web|8192|100/u),
     tickets: [],
   });
+
+  expect(`${String(refusal)} ${JSON.stringify(refusal)}`).not.toMatch(/acme|web|8192|100/u);
 });
 
 test('it refuses a ninth open ticket of one sender', async () => {

@@ -48,7 +48,10 @@ async function sendOverHttp(request: Request): Promise<Response> {
     (incoming) => {
       const chunks: Buffer[] = [];
 
-      incoming.on('data', (chunk: Buffer) => chunks.push(chunk));
+      incoming.on('data', (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+
       incoming.on('error', answered.reject);
 
       incoming.on('end', () => {
