@@ -340,8 +340,7 @@ A pull request runs these jobs. The `pr` job calls the shared `pr-gate.yml` and 
 | `pr`     | The gate: it fails when any job above failed or was cancelled.                                                                                                                                                                                                                                                 |
 
 `breaking-change.yml` calls the shared workflow of the same name, and its job is a required check
-too. `verify.yml` reports `verify / gate`. The required checks are `pr / checks`,
-`breaking-change / breaking-change` and `verify / gate`.
+too. The required checks are `pr / checks`, `breaking-change / breaking-change` and `verify / gate`.
 
 The `checks` job runs these package scripts, from `.github/ci.yml`: `deadcode`, `format:check`,
 `lint:full`, `lint:docs`, `lint:images`, `lint:formula`, `lint:shell-extensionless`, `verify:lint`,
