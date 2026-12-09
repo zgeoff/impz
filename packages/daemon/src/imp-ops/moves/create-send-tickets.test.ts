@@ -1140,6 +1140,20 @@ test('it leaves an unread ticket alone before its 30 minutes end', async () => {
   expect(expired).toBe(0);
 });
 
+test('it leaves a ticket whose index was read and no blob yet alone past 30 minutes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.peer
+    .connectPeer(ctx.peer.buildPeerTarget(ctx.peer.ticket))
+    .readIndex('move/t1', new AbortController().signal);
+
+  ctx.peer.source.clock.advance(30 * 60 * 1000 + 1);
+
+  const expired = await ctx.peer.tickets.expire();
+
+  expect(expired).toBe(0);
+});
+
 test('it leaves a ticket that was read alone past 30 minutes', async () => {
   const ctx = await setupTest();
 
