@@ -307,10 +307,11 @@ release.
   Pulumi's state, and a refresh never reports a changed value.
 - A change of `value`, or of the binding's `env` alone, calls `secrets.add` with `replace: true`.
   impd keeps the generation and the grants.
-- A change of the binding's kind, rules or oauth settings, or of a github-app binding's `clientId`
-  or `installationId`, is a rebind. It calls `secrets.add` with `value`, `replace: true` and
-  `rebind: true`. impd keeps the secret's name, deletes its grants and gives it a new generation, so
-  `ref` changes, and every Grant and Token that holds the `ref` updates in the same apply.
+- A change of the binding's kind, rules or oauth settings, or of a github-app binding's `clientId`,
+  `installationId` or `permissions`, is a rebind. It calls `secrets.add` with `value`,
+  `replace: true` and `rebind: true`. impd keeps the secret's name, deletes its grants and gives it
+  a new generation, so `ref` changes, and every Grant and Token that holds the `ref` updates in the
+  same apply.
 - When a rebind changes the binding's kind or the secret is oauth, `check` fails it unless `value`
   changes too. A value works only with the binding it was stored for, and impd keeps rotating an
   oauth secret's refresh token, so the program's earlier value may no longer work.
@@ -319,9 +320,9 @@ release.
 - The provider expands a preset with `SECRET_PRESETS` from `@impz/api` before it compares a binding
   with impd's, because `secrets.list` returns the expanded rules.
 - An oauth or github-app secret's create or update succeeds in every state that impd reports, and
-  sets `status` to it. A github-app secret reports `ready` or `pending`, because impd retries every
-  failed mint. To fix a `needs_login` secret, the operator signs in again and sets the new refresh
-  token as `value`.
+  sets `status` to it. A github-app secret reports `ready`, `pending` or `failed`: impd mints on a
+  request, so a failed mint stays `failed` until a later mint works. To fix a `needs_login` secret,
+  the operator signs in again and sets the new refresh token as `value`.
 
 ### Grant, NetworkMember and Template
 
