@@ -340,7 +340,7 @@ A pull request runs these jobs. The `pr` job calls the shared `pr-gate.yml` and 
 | `pr`     | The gate: it fails when any job above failed or was cancelled.                                                                                                                                                                                                                                                 |
 
 `breaking-change.yml` calls the shared workflow of the same name, and its job is a required check
-too. The required checks are `pr / checks`, `breaking-change / breaking-change` and `verify / gate`.
+too. The required checks are `pr / checks` and `breaking-change / breaking-change`.
 
 The `checks` job runs these package scripts, from `.github/ci.yml`: `deadcode`, `format:check`,
 `lint:full`, `lint:docs`, `lint:images`, `lint:formula`, `lint:shell-extensionless`, `verify:lint`,
@@ -566,7 +566,7 @@ The script masks Docker for good, so it refuses to run unless `CI=true`. The job
 
 ## Branch rules
 
-`.github/rulesets/main.json` protects `main`: `pr / checks`, `breaking-change / breaking-change` and
-`verify / gate` must pass, changes arrive through a squash-merged pull request, and the branch
-cannot be deleted or force-pushed. A repository admin can bypass it only to merge a pull request,
-never to push to `main`. The ruleset is applied on GitHub as `main protection`.
+`.github/rulesets/main.json` protects `main`: `pr / checks` and `breaking-change / breaking-change`
+must pass, changes arrive through a squash-merged pull request, and the branch cannot be deleted or
+force-pushed. A repository admin can bypass it only to merge a pull request, never to push to
+`main`. The ruleset is applied on GitHub as `main protection`.

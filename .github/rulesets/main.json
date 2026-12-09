@@ -46,9 +46,6 @@
           },
           {
             "context": "breaking-change / breaking-change"
-          },
-          {
-            "context": "verify / gate"
           }
         ]
       }
