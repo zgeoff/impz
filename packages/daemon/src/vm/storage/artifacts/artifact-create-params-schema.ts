@@ -7,6 +7,7 @@ const ArtifactKindSchema = z.enum([
   'sleep',
   'boot-template',
   'move-disk',
+  'system-drive',
 ]);
 
 const ImpDiskSourceSchema = z.object({ kind: z.literal('imp-disk'), impId: z.string() });

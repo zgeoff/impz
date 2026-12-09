@@ -49,7 +49,7 @@ export interface Artifacts {
   created_at: number;
   digest: string | null;
   id: string;
-  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk";
+  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk" | "system-drive";
   last_used_at: number;
   meta: string | null;
   origin_imp_id: string | null;
@@ -294,6 +294,7 @@ export interface MoveTickets {
   slot: number | null;
   stream_by: number;
   stream_used_at: number | null;
+  warm: string | null;
 }
 
 export interface NetworkMembers {

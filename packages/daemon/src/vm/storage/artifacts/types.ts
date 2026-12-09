@@ -5,14 +5,16 @@ import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 
 // `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list
-// of an imp's checkpoints shows it.
+// of an imp's checkpoints shows it. `system-drive` is the system drive that a warm move sends to a
+// host that lacks it, as one `disk` part.
 export type ArtifactKind =
   | 'image'
   | 'template'
   | 'checkpoint'
   | 'sleep'
   | 'boot-template'
-  | 'move-disk';
+  | 'move-disk'
+  | 'system-drive';
 
 export type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
 
