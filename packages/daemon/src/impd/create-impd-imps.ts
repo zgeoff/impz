@@ -15,7 +15,6 @@ import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
 import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admission';
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
-import { createReadPeerCall } from '../imp-ops/moves/create-read-peer-call';
 import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
@@ -234,11 +233,7 @@ export function createImpdImps(
     findArtifacts: () => artifacts,
     repositories: registry === undefined ? {} : { registry },
     connectPeer: peerRepositories.connect,
-    readPeerCall: createReadPeerCall(deps.db, () => {
-      invariant(moveReceiveHolder.parts, 'a set was read before the moves were built');
-
-      return moveReceiveHolder.parts;
-    }),
+    readPeerCall: peerRepositories.readCall,
   });
 
   const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };

@@ -5,6 +5,7 @@ import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
 import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
 import { buildPeerRanges } from '../imp-ops/moves/build-peer-ranges';
+import { createReadPeerCall } from '../imp-ops/moves/create-read-peer-call';
 import { createSetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { SetMoveStart } from '../imp-ops/moves/create-set-move-start';
@@ -41,6 +42,7 @@ export type ImpdMoves = MoveService & MovePeerHandler & Pick<SetMoveStart, 'star
 // The trust bundle, which a read of a peer needs: a set of a peer can sit in an operation that a
 // restart resumes, so it exists, with the peer repository, before the recovery.
 export function createImpdTrust(
+  config: Config,
   deps: Readonly<ImpdDeps>,
   self: Readonly<Pick<ImpdHost, 'key' | 'sign'>>,
   link: PeerRepositoryLink,
@@ -53,8 +55,12 @@ export function createImpdTrust(
   });
 
   const peerDeps = buildPeerDeps(deps, trust);
+  const readParts = () => ({ peer: peerDeps, ranges: buildPeerRanges(config.moves.testCidr) });
 
-  link.attach((target) => createPeerRepository(peerDeps, target));
+  link.attach({
+    connect: (target) => createPeerRepository(peerDeps, target),
+    readCall: createReadPeerCall(deps.db, readParts),
+  });
 
   return trust;
 }

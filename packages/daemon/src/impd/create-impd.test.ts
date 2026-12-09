@@ -1246,9 +1246,13 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
     },
   });
 
-  await writeTrustedIssuer(ctx.db, buildTrustedRecord(sender, 'sender'), () => ({
-    action: 'insert',
-  }));
+  await writeTrustedIssuer(
+    ctx.db,
+    { ...buildTrustedRecord(sender, 'sender'), url: 'http://100.64.0.2:7070' },
+    () => ({
+      action: 'insert',
+    }),
+  );
 
   // only the shape of the operation is read, to queue it; impd's own runner runs it
   const [, fetch] = createArtifactSets({
@@ -1270,7 +1274,10 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
 
   invariant(fetch !== undefined);
 
-  await writeMoveTicket(ctx.db, buildMockMoveTicketRow({ id: 't1', kind: 'set', set_secret: 's' }));
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ id: 't1', kind: 'set', set_secret: 's', peer_issuer: sender.issuer }),
+  );
 
   await ctx.db.transaction().execute((trx) =>
     queueOperation(trx, fetch, {
