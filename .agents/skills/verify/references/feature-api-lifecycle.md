@@ -25,6 +25,7 @@ bun verify action create-imp --name wv-api
 bun verify action create-imp --name wv-grant-out
 bun verify action try-token-grants --covered wv-api --outside wv-grant-out
 bun verify action try-host-trust
+bun verify action try-move-set --name wv-api
 bun verify action destroy-imp --name wv-grant-out
 bun verify imps list
 bun verify images list
@@ -52,6 +53,8 @@ bun verify imps list
   `data.listed` of `["wv-peer"]`, `data.url` of `"http://100.64.0.99:7070"`, `data.refused` of
   `"CONFLICT"` for a second key under that name, `data.refusedUrl` of `"CONFLICT"` for the same key
   under another URL, and `data.remaining` of `[]`.
+- `try-move-set` returns `data.moveSets: false`, because the verify host leaves `IMP_MOVE_SETS` off,
+  and `data.refused` of `"PRECONDITION_FAILED"` for the move of `wv-api`, which stays `running`.
 - `images list` holds the image `tiny`, and every image has `arch: "x86_64"` or `arch: "arm64"`.
 - `system guest-arch` returns `data.guestArch` of `"x86_64"` or `"arm64"`, the same as the `arch` of
   `tiny`.
