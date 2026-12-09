@@ -1186,7 +1186,7 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
     connectPeer: () => {
       throw new Error('this definition only queues the operation');
     },
-    readPeerTicket: () => Promise.reject(new Error('this definition only queues the operation')),
+    readPeerCall: () => Promise.reject(new Error('this definition only queues the operation')),
   }).definitions;
 
   invariant(publish !== undefined);
@@ -1265,7 +1265,7 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
     connectPeer: () => {
       throw new Error('this definition only queues the operation');
     },
-    readPeerTicket: () => Promise.reject(new Error('this definition only queues the operation')),
+    readPeerCall: () => Promise.reject(new Error('this definition only queues the operation')),
   }).definitions;
 
   invariant(fetch !== undefined);

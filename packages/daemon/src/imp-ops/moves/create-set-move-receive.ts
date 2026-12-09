@@ -201,9 +201,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
       if (target !== null && text !== undefined) {
         const repository = createPeerRepository(parts.peer, {
-          url: target.url,
-          issuer: target.issuer,
-          readTicket: () => Promise.resolve(text),
+          resolve: () => Promise.resolve({ url: target.url, issuer: target.issuer, ticket: text }),
         });
 
         const index = await repository.readIndex(`move/${row.id}`, signal).catch(() => {});

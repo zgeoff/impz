@@ -139,6 +139,25 @@ test('it keeps the secret of the ticket out of every row of the fetch operation'
   expect(JSON.stringify(rows).includes('secret')).toBe(false);
 });
 
+test('it refuses a fetch whose sender is no longer at the address that the fetch began with, and sends nothing there', async () => {
+  const ctx = await setupTest();
+
+  await ctx.publishSleep();
+
+  const fetching = ctx.peer.target.sets.fetchSet({
+    ...ctx.request,
+    repository: { ...ctx.repository, url: 'http://100.64.9.9:3000' },
+  });
+
+  expect(fetching).rejects.toThrow('no longer at the address');
+
+  await Promise.allSettled([fetching]);
+
+  const nonces = await ctx.peer.countNonces();
+
+  expect(nonces).toStrictEqual([{ count: 0 }]);
+});
+
 test('it stores the part digests of the artifacts that a fetch commits', async () => {
   const ctx = await setupTest();
   const sleep = await ctx.publishSleep();
@@ -414,6 +433,7 @@ test.each([
 
     await restarted.runner.recover();
 
+    const calls = await Promise.all(readFrom.map((target) => target.resolve()));
     const operations = await readOperationsOfKind(ctx.peer.target.db, ARTIFACT_FETCH_KIND);
     const breaks = await readArtifactInvariantBreaks(ctx.peer.target);
     const staged = await ctx.readStaged();
@@ -424,8 +444,8 @@ test.each([
       mem: ctx.peer.target.readStoredFile(sleep.id, 'mem'),
       rows: staged.rows,
       breaks,
-      readsOnlyThePeer: readFrom.every(
-        (target) => target.url === ctx.readTarget.url && target.issuer === ctx.readTarget.issuer,
+      readsOnlyThePeer: calls.every(
+        (call) => call.url === ctx.readTarget.url && call.issuer === ctx.readTarget.issuer,
       ),
     }).toStrictEqual({
       states: ['succeeded'],

@@ -16,7 +16,7 @@ import { ArtifactSetError } from './artifact-set-error';
 import { createFetchOperation } from './create-fetch-operation';
 import type { FetchParams } from './create-fetch-operation';
 import { createLocalPeerRepository } from './create-local-peer-repository';
-import type { PeerTarget } from './create-peer-repository';
+import type { PeerCall, PeerTarget } from './create-peer-repository';
 import { createPublishOperation } from './create-publish-operation';
 import type { PublishParams } from './create-publish-operation';
 import { removeSetIndex } from './remove-set-index';
@@ -58,8 +58,9 @@ export interface ArtifactSetsDeps {
   // reads another host's store, for the fetch of a set that a peer sent
   readonly connectPeer: (target: PeerTarget) => ArtifactRepository;
 
-  // the plaintext ticket of a send that a peer holds, from this host's own record of it
-  readonly readPeerTicket: (ticketId: string) => Promise<string>;
+  // the address, the signing issuer and the plaintext ticket of a send that a peer holds, from
+  // this host's own record of it and of its trust
+  readonly readPeerCall: (ticketId: string) => Promise<PeerCall>;
 }
 
 interface ArtifactSetsStack extends ArtifactSets {
@@ -93,9 +94,18 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
       .with({ kind: 'registry' }, requireRegistry)
       .with({ kind: 'peer' }, (peer) =>
         deps.connectPeer({
-          url: peer.url,
-          issuer: peer.issuer,
-          readTicket: () => deps.readPeerTicket(peer.ticketId),
+          resolve: async () => {
+            const call = await deps.readPeerCall(peer.ticketId);
+
+            if (call.url !== peer.url || call.issuer !== peer.issuer) {
+              throw new ArtifactSetError(
+                'REPOSITORY_MISSING',
+                `the sender of set ticket ${peer.ticketId} is no longer at the address that the fetch began with`,
+              );
+            }
+
+            return call;
+          },
         }),
       )
       .exhaustive();

@@ -2,7 +2,7 @@ import { onTestFinished } from 'bun:test';
 import { closeSync, ftruncateSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { createArtifactSets } from '../../imp-ops/artifact-sets/create-artifact-sets';
-import type { PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
+import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { ArtifactRepository } from '../../imp-ops/artifact-sets/types';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
@@ -18,8 +18,8 @@ interface HostOptions {
   // reads another host's store, as a fetch of a set that a peer sent does
   readonly connectPeer?: (target: PeerTarget) => ArtifactRepository;
 
-  // the plaintext ticket of a send that a peer holds; a host that reads no peer has none
-  readonly readPeerTicket?: (ticketId: string) => Promise<string>;
+  // the address and plaintext ticket of a send that a peer holds; a host that reads no peer has none
+  readonly readPeerCall?: (ticketId: string) => Promise<PeerCall>;
 
   // the room that a fetch holds before it stages a file; a task runs at once by default
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'>;
@@ -96,9 +96,9 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
         (() => {
           throw new Error('this host reads no peer');
         }),
-      readPeerTicket:
-        hostOptions.readPeerTicket ??
-        options.readPeerTicket ??
+      readPeerCall:
+        hostOptions.readPeerCall ??
+        options.readPeerCall ??
         (() => Promise.reject(new Error('this host reads no peer'))),
     });
 

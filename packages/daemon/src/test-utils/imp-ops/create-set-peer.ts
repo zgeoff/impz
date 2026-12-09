@@ -1,5 +1,5 @@
 import { createPeerRepository } from '../../imp-ops/artifact-sets/create-peer-repository';
-import type { PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
+import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { createSetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
@@ -158,13 +158,13 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       peer,
     );
 
-  // the plaintext tickets that the receiver holds, by ID
-  const heldTickets = new Map<string, string>();
+  // the calls that the receiver would make, by ticket ID
+  const heldCalls = new Map<string, PeerCall>();
 
   const target = await createTestArtifactSets({
     connectPeer,
-    readPeerTicket: (ticketId) => {
-      const held = heldTickets.get(ticketId);
+    readPeerCall: (ticketId) => {
+      const held = heldCalls.get(ticketId);
 
       return held === undefined
         ? Promise.reject(new Error(`the receiver holds no ticket ${ticketId}`))
@@ -176,7 +176,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const readTarget = (text: string) => {
     const [ticketId = ''] = text.split('.');
 
-    heldTickets.set(ticketId, text);
+    heldCalls.set(ticketId, { url: SET_PEER_URL, issuer: senderHost.issuer, ticket: text });
 
     return { url: SET_PEER_URL, issuer: senderHost.issuer, ticketId };
   };
@@ -322,9 +322,8 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
 
     // the same peer for a repository that is built directly, which reads the ticket as given
     buildPeerTarget: (text: string): PeerTarget => ({
-      url: SET_PEER_URL,
-      issuer: senderHost.issuer,
-      readTicket: () => Promise.resolve(text),
+      resolve: () =>
+        Promise.resolve({ url: SET_PEER_URL, issuer: senderHost.issuer, ticket: text }),
     }),
 
     // the sender's open send that holds the ticket, for the receiver's issuer

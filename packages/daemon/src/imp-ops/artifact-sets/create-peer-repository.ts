@@ -5,15 +5,21 @@ import { OciIndexSchema } from './oci-index-schema';
 import { SET_READ_PATHS } from './set-read-paths';
 import type { ArtifactRepository } from './types';
 
-export interface PeerTarget {
+// Where a request goes and what it presents, read again for each request so that a secret is never
+// sent to an address that its record has left.
+export interface PeerCall {
   // the peer's own URL, such as `http://100.64.0.2:3000`
   readonly url: string;
 
   // the issuer that must sign each answer
   readonly issuer: string;
 
-  // reads the plaintext ticket of the peer's open send, which every read presents
-  readonly readTicket: () => Promise<string>;
+  // the plaintext ticket of the peer's open send, which every read presents
+  readonly ticket: string;
+}
+
+export interface PeerTarget {
+  readonly resolve: () => Promise<PeerCall>;
 }
 
 // A read fails when no byte arrives for this long, however many bytes it has read: a 32 GiB blob on
@@ -40,12 +46,14 @@ export function createPeerRepository(
         throw new ArtifactSetError('SET_INVALID', `${blob.digest} is not a sha256 digest`);
       }
 
+      const call = await target.resolve();
+
       const response = await sendToPeer(deps, {
         method: 'GET',
-        peer: target.url,
+        peer: call.url,
         path: `${SET_READ_PATHS.blobPrefix}${hex}`,
-        ticket: await target.readTicket(),
-        issuer: target.issuer,
+        ticket: call.ticket,
+        issuer: call.issuer,
         init: { signal },
         stream: { sha256Hex: hex, idleMs: PEER_IDLE_MS },
       });
@@ -62,12 +70,14 @@ export function createPeerRepository(
     },
 
     readIndex: async (_name, signal) => {
+      const call = await target.resolve();
+
       const response = await sendToPeer(deps, {
         method: 'GET',
-        peer: target.url,
+        peer: call.url,
         path: SET_READ_PATHS.index,
-        ticket: await target.readTicket(),
-        issuer: target.issuer,
+        ticket: call.ticket,
+        issuer: call.issuer,
         init: { signal, deadlineMs: PEER_IDLE_MS },
       });
 

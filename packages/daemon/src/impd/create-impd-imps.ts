@@ -15,6 +15,7 @@ import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
 import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admission';
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
+import { createReadPeerCall } from '../imp-ops/moves/create-read-peer-call';
 import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
@@ -31,7 +32,6 @@ import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { readSetTicketText } from '../platform/db/read-move-ticket';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -234,15 +234,11 @@ export function createImpdImps(
     findArtifacts: () => artifacts,
     repositories: registry === undefined ? {} : { registry },
     connectPeer: peerRepositories.connect,
-    readPeerTicket: async (ticketId) => {
-      const text = await readSetTicketText(deps.db, ticketId);
+    readPeerCall: createReadPeerCall(deps.db, () => {
+      invariant(moveReceiveHolder.parts, 'a set was read before the moves were built');
 
-      if (text === undefined) {
-        throw new Error(`the set ticket ${ticketId} is gone, so its set cannot be read`);
-      }
-
-      return text;
-    },
+      return moveReceiveHolder.parts;
+    }),
   });
 
   const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };
