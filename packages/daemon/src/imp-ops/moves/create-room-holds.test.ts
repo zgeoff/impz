@@ -16,7 +16,7 @@ function setupTest() {
 }
 
 test('#reserve keeps the room pending until it is released', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
   await ctx.holds.reserve('t1', 6 * 1024 ** 3);
 
@@ -34,7 +34,7 @@ test('#reserve keeps the room pending until it is released', async () => {
 });
 
 test('#reserve leaves no room for a later writer that needs more than what remains', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
   await ctx.holds.reserve('t1', 6 * 1024 ** 3);
 
@@ -46,8 +46,7 @@ test('#reserve leaves no room for a later writer that needs more than what remai
 });
 
 test('#reserve refuses when the room is not there, and holds nothing', async () => {
-  const ctx = await setupTest();
-
+  const ctx = setupTest();
   const reserving = ctx.holds.reserve('t1', 12 * 1024 ** 3);
 
   expect(reserving).rejects.toMatchObject({ name: 'DiskFullError' });
@@ -63,7 +62,7 @@ test('#reserve refuses when the room is not there, and holds nothing', async () 
 });
 
 test('#reserve replaces the room that the key held', async () => {
-  const ctx = await setupTest();
+  const ctx = setupTest();
 
   await ctx.holds.reserve('t1', 6 * 1024 ** 3);
   await ctx.holds.reserve('t1', 7 * 1024 ** 3);

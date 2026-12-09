@@ -34,7 +34,12 @@ export function createRoomHolds(diskBudget: Pick<DiskBudget, 'withRoom'>): RoomH
       const ended = Promise.withResolvers<void>();
 
       const holding = diskBudget.withRoom(bytes, async () => {
-        held.set(key, { end: () => ended.resolve() });
+        held.set(key, {
+          end: () => {
+            ended.resolve();
+          },
+        });
+
         taken.resolve();
 
         await ended.promise;
