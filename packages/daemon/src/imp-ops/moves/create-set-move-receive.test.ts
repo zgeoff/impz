@@ -890,16 +890,16 @@ test('it receives a sparse disk whose data fits the room of the host though its 
   const ctx = await setupTest({ target: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
 
   await ctx.stockImages();
-  await ctx.createStopped('dev', 128);
+  await ctx.createStopped('dev', 16);
 
-  ctx.target.diskUsage.availableBytes = 1024 ** 3 + 32 * 1024 ** 2;
+  ctx.target.diskUsage.availableBytes = 1024 ** 3 + 4 * 1024 ** 2;
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
   const moved = await readImpByName(ctx.target.db, 'dev');
 
   expect({ sent, diskBytes: moved?.diskBytes }).toStrictEqual({
     sent: { ticketId: expect.any(String), phase: 'committed' },
-    diskBytes: 128 * 1024 ** 2,
+    diskBytes: 16 * 1024 ** 2,
   });
 });
 
