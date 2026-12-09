@@ -6,6 +6,7 @@ import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
+import { updateImpMoveTicket } from '../../platform/db/update-imp-move-ticket';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -848,6 +849,39 @@ test('it leaves the staged imp of another ticket with the same imp ID when its o
     const tickets = await listMoveTickets(ctx.target.db);
 
     expect(tickets).toStrictEqual([]);
+  });
+
+  const staged = await readImpById(ctx.target.db, created.id);
+
+  expect(staged).toMatchObject({ moveState: 'receiving', moveTicketId: 'the-other-ticket' });
+});
+
+test('it fails the receive at its settle, with no retry, when its staged copy belongs to another ticket', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  // a bug hands the staged copy to another ticket while the sender takes the accept
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept') {
+      await updateImpMoveTicket(ctx.target.db, created.id, 'the-other-ticket');
+    }
+
+    return forward();
+  });
+
+  void Promise.allSettled([ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer })]);
+
+  await waitFor(async () => {
+    const operation = await ctx.target.db
+      .selectFrom('operations')
+      .select(['state', 'current_step'])
+      .where('kind', '=', 'move-receive')
+      .executeTakeFirst();
+
+    expect(operation).toStrictEqual({ state: 'failed', current_step: 'settle' });
   });
 
   const staged = await readImpById(ctx.target.db, created.id);

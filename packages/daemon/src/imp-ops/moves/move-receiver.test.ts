@@ -3,7 +3,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listImages } from '../../platform/db/create-image';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
-import { listMoveTickets } from '../../platform/db/read-move-ticket';
+import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
 import {
   SOURCE_PEER,
@@ -298,6 +298,79 @@ test('it keeps the committed imp when an abort queued behind its commit reaches 
   expect([committed.status, aborted.status]).toStrictEqual([200, 200]);
   expect(abortBody).toMatchObject({ isCommitted: true, impId: staged.impId });
   expect(left).toMatchObject({ id: staged.impId, moveState: null });
+});
+
+test('it refuses a commit whose ticket names a staged copy that another ticket owns, and keeps the copy staged', async () => {
+  const ctx = await setupTest({ hook: makeStubDroppedCommit() });
+  const staged = await stageMoveAwaitingCommit(ctx);
+
+  const other = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'other',
+    bytes: 1,
+  });
+
+  const rows = await listMoveTickets(ctx.target.db);
+
+  const otherRow = rows.find((row) => row.name === 'other');
+
+  invariant(otherRow !== undefined, 'the target recorded the other ticket');
+
+  await updateMoveTicket(ctx.target.db, otherRow.id, {
+    imp_id: staged.impId,
+    receipt: '{}',
+    commit_until: ctx.target.now() + 600_000,
+  });
+
+  const committed = await ctx.target.moves.respond(
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/commit`, {
+      headers: buildTicketHeader(other.ticket),
+      now: ctx.target.now,
+    }),
+    SOURCE_PEER,
+  );
+
+  const left = await readImpByName(ctx.target.db, 'dev');
+
+  expect(committed.status).toBe(409);
+  expect(left).toMatchObject({ id: staged.impId, moveState: 'receiving' });
+});
+
+test("it removes only its own ticket on an abort whose ticket names another ticket's staged copy", async () => {
+  const ctx = await setupTest({ hook: makeStubDroppedCommit() });
+  const staged = await stageMoveAwaitingCommit(ctx);
+  const [owner] = await listMoveTickets(ctx.target.db);
+
+  invariant(owner !== undefined, 'the target recorded the staging ticket');
+
+  const other = await ctx.targetApp.client.moves.receive({
+    from: ctx.sourceIssuer,
+    name: 'other',
+    bytes: 1,
+  });
+
+  const rows = await listMoveTickets(ctx.target.db);
+
+  const otherRow = rows.find((row) => row.name === 'other');
+
+  invariant(otherRow !== undefined, 'the target recorded the other ticket');
+
+  await updateMoveTicket(ctx.target.db, otherRow.id, { imp_id: staged.impId });
+
+  const aborted = await ctx.target.moves.respond(
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/abort`, {
+      headers: buildTicketHeader(other.ticket),
+      now: ctx.target.now,
+    }),
+    SOURCE_PEER,
+  );
+
+  const tickets = await listMoveTickets(ctx.target.db);
+  const left = await readImpByName(ctx.target.db, 'dev');
+
+  expect(aborted.status).toBe(200);
+  expect(tickets.map((row) => row.id)).toStrictEqual([owner.id]);
+  expect(left).toMatchObject({ id: staged.impId, moveState: 'receiving' });
 });
 
 test('it removes the staged copy on an abort that carries the reissued ticket', async () => {

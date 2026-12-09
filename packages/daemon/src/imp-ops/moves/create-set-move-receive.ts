@@ -3,6 +3,7 @@ import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from 
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
+import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   claimMoveTicketSet,
@@ -466,6 +467,15 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
           const row = await requireRow(ctx.params.ticketId);
+
+          const received = row.imp_id === null ? undefined : await readImpById(deps.db, row.imp_id);
+
+          // only a bug stages another ticket's copy under this ticket's imp ID, so the step fails
+          // here instead of retrying a commit or a drop that can never succeed
+          invariant(
+            received?.moveState !== 'receiving' || received.moveTicketId === row.id,
+            `the received imp of ticket ${row.id} is the staged copy of another ticket`,
+          );
 
           const settling = { db: deps.db, artifacts: deps.artifacts, parts };
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;

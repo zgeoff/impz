@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import { updateImpCommitted } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
@@ -23,9 +24,10 @@ export async function commitReceivedImp(
       throw new Error(`the received imp of ${row.id} is gone`);
     }
 
-    if (imp.moveState === 'receiving' && imp.moveTicketId !== row.id) {
-      throw new Error(`the received imp ${imp.id} is the staged copy of another ticket`);
-    }
+    invariant(
+      imp.moveState !== 'receiving' || imp.moveTicketId === row.id,
+      `the received imp ${imp.id} is the staged copy of another ticket`,
+    );
 
     if (imp.moveState === 'receiving') {
       await updateImpCommitted(deps.db, imp.id, deps.parts.now());

@@ -394,6 +394,13 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         throw new MoveRequestError('CONFLICT', 'nothing to commit: the received copy is gone');
       }
 
+      if (imp.moveTicketId !== row.id) {
+        throw new MoveRequestError(
+          'CONFLICT',
+          "nothing to commit: the staged copy is another ticket's",
+        );
+      }
+
       if (row.commit_until !== null && deps.now() > row.commit_until) {
         throw new MoveRequestError('GONE', 'the commit window ended; reissue the ticket');
       }
@@ -414,14 +421,16 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
     sessions.get(checked.row.id)?.pipe.fail(new Error('the source aborted the move'));
 
-    const removeTickets = async () => {
+    // The ticket that owns the staged copy also removes the tickets it was reissued from, which
+    // name the same copy; any other ticket removes only its own row.
+    const removeTickets = async (ownedImpId: string | null) => {
       // the lock may have been long to take, so the key is checked again before the removal
       await requireSigningKey(deps.signer, deps.db, caller);
-      await removeMoveTickets(deps.db, checked.row.id, impId);
+      await removeMoveTickets(deps.db, checked.row.id, ownedImpId);
     };
 
     if (impId === null) {
-      await removeTickets();
+      await removeTickets(null);
 
       return { isCommitted: false };
     }
@@ -432,7 +441,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       const found = row === undefined ? 'none' : readSettled(row, imp);
 
       if (found !== 'committed') {
-        await removeTickets();
+        const ownedImpId = imp?.moveTicketId === checked.row.id ? impId : null;
+
+        await removeTickets(ownedImpId);
       }
 
       return found;
