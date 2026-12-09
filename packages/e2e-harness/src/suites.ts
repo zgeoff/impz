@@ -204,6 +204,17 @@ export const SUITES: readonly Suite[] = [
     // 83 s of journeys and 57 s for the base image, which only this lane suite builds
     seconds: 140,
   },
+
+  // A move over a set: both hosts take the setting, and each trusts the other with its address.
+  {
+    name: 'moves-sets',
+    prefix: 'e2e-mvs-',
+    images: ['e2e-tiny'],
+    journeys: ['moves-sets'],
+    fixtures: ['host-b-sets'],
+    settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
+    seconds: 60,
+  },
   {
     name: 'moves-tailnet',
     prefix: 'e2e-mvt-',

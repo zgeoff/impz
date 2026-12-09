@@ -163,11 +163,15 @@ export async function removeMoveLeftovers(env: HarnessEnv): Promise<void> {
   await runCommand(['docker', 'network', 'rm', names.network]);
 }
 
-export type HostBFixtureName = 'host-b' | 'host-b-tailnet' | 'host-b-tailnet-names';
+export type HostBFixtureName = 'host-b' | 'host-b-sets' | 'host-b-tailnet' | 'host-b-tailnet-names';
 
 export function readMoveOptions(fixture: HostBFixtureName): MoveHostsOptions {
   return match(fixture)
     .with('host-b', (): MoveHostsOptions => ({ tailnet: 'off' }))
+    .with('host-b-sets', (): MoveHostsOptions => ({
+      tailnet: 'off',
+      env: { IMP_MOVE_SETS: 'true' },
+    }))
     .with('host-b-tailnet', (): MoveHostsOptions => ({ tailnet: 'headscale' }))
     .with('host-b-tailnet-names', (): MoveHostsOptions => ({
       tailnet: 'tailscale',
@@ -214,7 +218,11 @@ export interface HostBFixtureDeps {
   ) => Promise<void>;
 
   // A and B each trust the other, as a signed move needs
-  readonly trustEachOther: (hostB: Readonly<DevInstance>) => Promise<void>;
+  // urls is where each host reaches the other, which a move over a set needs; null records none
+  readonly trustEachOther: (
+    hostB: Readonly<DevInstance>,
+    urls: Readonly<{ source: string; target: string }> | null,
+  ) => Promise<void>;
 
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
@@ -258,14 +266,14 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
         HOST_B,
       );
     },
-    trustEachOther: async (hostB) => {
+    trustEachOther: async (hostB, urls) => {
       const clientA = await createInstanceClient(instance);
       const clientB = await createInstanceClient(hostB);
       const keyA = await clientA.hosts.readKey();
       const keyB = await clientB.hosts.readKey();
 
-      await writeHostTrust(clientA, HOST_B, keyB.key);
-      await writeHostTrust(clientB, 'a', keyA.key);
+      await writeHostTrust(clientA, HOST_B, keyB.key, urls?.target);
+      await writeHostTrust(clientB, 'a', keyA.key, urls?.source);
     },
     resetHost: async (host, prefix) => {
       const client = await createInstanceClient(host);
@@ -303,7 +311,15 @@ export function createHostBFixture(
     mkdirSync(deps.cliDir, { recursive: true });
 
     await deps.login(hostB, { XDG_CONFIG_HOME: deps.cliDir });
-    await deps.trustEachOther(hostB);
+
+    const network = buildMoveNetwork(readOffset());
+    const isOverSets = options.env?.['IMP_MOVE_SETS'] === 'true';
+
+    const urls = isOverSets
+      ? { source: `http://${network.ipA}:7070`, target: `http://${network.ipB}:7070` }
+      : null;
+
+    await deps.trustEachOther(hostB, urls);
   };
 
   return {
