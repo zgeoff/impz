@@ -36,14 +36,38 @@ export function formatValidationIssues(data: unknown): string {
   return ` (${issues.join('; ')})`;
 }
 
-// A union of inputs refuses a field that none of its members defines with one issue that names
-// nothing, so name the field from the members' own issues, each key once.
+// A union reports one issue that names nothing, and keeps each member's own issues in `errors`.
+// When a member knows every field it was sent, its issues are the ones that matter, such as a wrong
+// type. When every member refused a field, name the fields, each once.
 function expandUnionIssue(issue: z.infer<typeof IssueSchema>): z.infer<typeof BranchIssueSchema>[] {
-  const unrecognized = (issue.errors ?? [])
-    .flat()
-    .filter((branch) => branch.code === 'unrecognized_keys');
+  const branches = issue.errors ?? [];
 
+  if (branches.length === 0) {
+    return [issue];
+  }
+
+  const prefix = issue.path ?? [];
+
+  const fitting = branches.find(
+    (members) => !members.some((branch) => branch.code === 'unrecognized_keys'),
+  );
+
+  if (fitting !== undefined && fitting.length > 0) {
+    return fitting.map((branch) => ({
+      message: branch.message,
+      path: [...prefix, ...(branch.path ?? [])],
+    }));
+  }
+
+  const unrecognized = branches.flat().filter((branch) => branch.code === 'unrecognized_keys');
   const distinct = [...new Map(unrecognized.map((branch) => [branch.message, branch])).values()];
 
-  return distinct.length > 0 ? distinct : [issue];
+  if (distinct.length === 0) {
+    return [issue];
+  }
+
+  return distinct.map((branch) => ({
+    message: branch.message,
+    path: [...prefix, ...(branch.path ?? [])],
+  }));
 }
