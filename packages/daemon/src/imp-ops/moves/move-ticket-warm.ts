@@ -4,7 +4,7 @@ import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 
 // What a receiver approved at open for the memory of a warm move over a set: the length of each file
 // that the move may carry, and the system drive. The fetch and the checks hold the sender to it.
-export const MoveTicketWarmSchema = z.object({
+const MoveTicketWarmSchema = z.object({
   vmstateBytes: z.int().positive(),
   memBytes: z.int().positive(),
 
