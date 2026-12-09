@@ -624,5 +624,5 @@ test('it points the first wake of a received imp at its own agent socket, and no
     return params.isVsockOverridden;
   });
 
-  expect(flags.toSorted()).toStrictEqual([false, true]);
+  expect(flags).toIncludeSameMembers([false, true]);
 });

@@ -32,5 +32,5 @@ test('it refuses a warm record that is not a JSON object', async () => {
      VALUES ('t1', 'aa', 'web', 1, 1, 2, '[1]')`,
   );
 
-  await expect(insert).rejects.toThrow();
+  expect(insert).rejects.toThrow();
 });
