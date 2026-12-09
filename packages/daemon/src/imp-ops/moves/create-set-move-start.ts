@@ -42,6 +42,7 @@ import type { MoveHeaderDeps } from './read-move-header';
 import { readSetWarmHeader } from './read-set-warm-header';
 import { SetWarmPlanSchema, readSetWarmPlan } from './read-set-warm-plan';
 import { requireFreshMoveTicket } from './require-fresh-move-ticket';
+import { roundToBlocks } from './round-to-blocks';
 import type { PeerDeps } from './send-to-peer';
 import { settleMoveOperations } from './settle-move-operations';
 import { toResult } from './to-result';
@@ -253,7 +254,11 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               const disk = await countDataBytes(deps.storage.resolveImpPaths(stopped.id).disk);
 
               return {
-                bytes: disk + (warm === undefined ? 0 : warm.vmstateBytes + warm.memDataBytes),
+                bytes:
+                  disk +
+                  (warm === undefined
+                    ? 0
+                    : roundToBlocks(warm.vmstateBytes) + roundToBlocks(warm.memDataBytes)),
                 diskBytes: stopped.diskBytes,
                 ...(warm !== undefined && { warm }),
               };

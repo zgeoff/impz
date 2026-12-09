@@ -159,6 +159,11 @@ export function createImpdMoves(
     images: parts.storage.images,
     peer: peerDeps,
     ranges: buildPeerRanges(config.moves.testCidr),
+    config,
+    dataDir: config.dataDir,
+    readIdentity: parts.readIdentity,
+    readWarmHost: service.readFacts,
+    sleepMemory,
     onCommitted: (name) => {
       hooks.onCommitted(name);
       deps.moves?.onCommitted?.(name);

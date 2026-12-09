@@ -372,7 +372,7 @@ test('it reserves the sender slot for a warm move, records what it approved, and
     tickets: [
       expect.objectContaining({
         slot: 3,
-        bytes: 4096 + 3000 + 5000,
+        bytes: 4096 + 3000 + 1_048_576,
         disk_bytes: 4096,
         warm: JSON.stringify({
           vmstateBytes: 1000,
@@ -415,7 +415,7 @@ test('it checks room for the drive that it asks for, beside the move', async () 
 
   await ctx.open({ bytes: 7096, warm: ctx.buildWarm() });
 
-  expect(asked).toStrictEqual([7096 + 5000]);
+  expect(asked).toStrictEqual([7096 + 1_048_576]);
 });
 
 test.each([

@@ -109,7 +109,10 @@ function pickMetaRefusal(facts: Readonly<SetWarmFacts>, meta: SnapshotMeta): Set
     };
   }
 
-  if (meta.systemDrivePath !== facts.ownDrivePath) {
+  if (
+    meta.systemDrivePath !== facts.ownDrivePath ||
+    (header.vm !== null && header.vm.systemDrivePath !== facts.ownDrivePath)
+  ) {
     return {
       code: 'BAD_REQUEST',
       message: `the snapshot's drive is not at ${facts.ownDrivePath}`,

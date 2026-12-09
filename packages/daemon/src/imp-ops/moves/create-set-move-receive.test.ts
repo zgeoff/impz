@@ -15,7 +15,9 @@ import {
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
 import { parseSetHeader } from './parse-set-header';
@@ -26,7 +28,11 @@ type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Resp
 // `index` or `blob`, or the name of one of the sender's routes. A test may set `onCall` to change
 // what a call meets.
 async function setupTest(
-  options: Readonly<{ source?: TestImpdOptions; target?: TestImpdOptions }> = {},
+  options: Readonly<{
+    source?: TestImpdOptions;
+    target?: TestImpdOptions;
+    isShared?: boolean;
+  }> = {},
 ) {
   const calls: string[] = [];
   const behaviour: { onCall: CallHook | null } = { onCall: null };
@@ -34,6 +40,7 @@ async function setupTest(
   const hosts = await setupMoveHosts({
     source: { ...options.source, env: { ...options.source?.env, IMP_MOVE_SETS: 'true' } },
     target: { ...options.target, env: { ...options.target?.env, IMP_MOVE_SETS: 'true' } },
+    ...(options.isShared !== undefined && { isShared: options.isShared }),
     moveTimeoutMs: 30_000,
     receiverHook: (request, forward) => {
       const path = new URL(request.url).pathname;
@@ -75,6 +82,16 @@ async function setupTest(
       };
 
       return parked.promise;
+    },
+
+    // an imp that the sender holds asleep with its memory
+    createSleeping: async (name: string) => {
+      const image = await hosts.source.images.resolveImage('ubuntu');
+      const created = await hosts.source.imps.createImp({ name, image, diskMib: 1 });
+
+      await hosts.sourceApp.client.imps.sleep({ name });
+
+      return created;
     },
 
     // an imp that the sender holds stopped, with the images of both hosts in place
@@ -541,7 +558,7 @@ test('it publishes a set header that carries no grant, of either kind', async ()
   await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
   const index = OciIndexSchema.parse(published.index);
-  const parsed = parseSetHeader(index.annotations);
+  const parsed = parseSetHeader(index.annotations, false);
   const header = 'header' in parsed ? parsed.header : undefined;
 
   expect(header?.imp).toMatchObject({ grants: [], filteredGrants: [] });
@@ -1197,4 +1214,128 @@ test('it holds the room of the received disk from the fetch until the imp is cre
   });
 
   expect(moved).toMatchObject({ name: 'dev', moveState: null });
+});
+
+test('it receives a sleeping imp as sleeping with its memory and a pending trust, and the sender keeps nothing', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createSleeping('dev');
+  const sentMeta = await readSleepMeta(ctx.source.db, created.id);
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await readImpById(ctx.target.db, created.id);
+  const receivedMeta = await readSleepMeta(ctx.target.db, created.id);
+  const left = await readImpById(ctx.source.db, created.id);
+
+  expect({ sent, moved, receivedMeta, left }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    moved: expect.objectContaining({
+      state: 'sleeping',
+      isTrustPending: true,
+      moveState: null,
+      slot: created.slot,
+    }),
+    receivedMeta: sentMeta,
+    left: undefined,
+  });
+});
+
+test('it wakes the received imp from its memory on the target', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+      cgroups: buildStubCpuCgroups().cgroups,
+    },
+  });
+
+  await ctx.stockImages();
+  await ctx.createSleeping('dev');
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
+  const after = await readImpByName(ctx.target.db, 'dev');
+
+  expect({ state: woken.state, isTrustPending: after?.isTrustPending }).toStrictEqual({
+    state: 'running',
+    isTrustPending: false,
+  });
+});
+
+test('it drops the received memory and its tag when the sender aborts a warm move', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.stockImages();
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept') {
+      await ctx.sourceApp.client.moves.abort({ name: 'dev' });
+    }
+
+    return forward();
+  });
+
+  const created = await ctx.createSleeping('dev');
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).catch(() => {});
+
+  await waitFor(async () => {
+    const dropped = await readImpByName(ctx.target.db, 'dev');
+    const memory = await readSleepMeta(ctx.target.db, created.id);
+    const holds = await ctx.countFetchHolds();
+
+    expect({ dropped, memory, holds }).toStrictEqual({
+      dropped: undefined,
+      memory: null,
+      holds: 0,
+    });
+  });
+
+  const kept = await readImpById(ctx.source.db, created.id);
+
+  expect(kept).toMatchObject({ state: 'sleeping', moveState: null });
+});
+
+test('it commits a received sleeping imp once, with its memory, when impd restarts as it is settled', async () => {
+  const killer = buildOperationKiller({ stopAt: 4, moment: 'before-commit', table: 'imps' });
+
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+      wrapDatabase: killer.wrap,
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createSleeping('dev');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  const moved = await readImpById(ctx.target.db, created.id);
+  const memory = await readSleepMeta(ctx.target.db, created.id);
+
+  expect({
+    state: moved?.state,
+    isTrustPending: moved?.isTrustPending,
+    hasMemory: memory !== null,
+  }).toStrictEqual({
+    state: 'sleeping',
+    isTrustPending: true,
+    hasMemory: true,
+  });
 });

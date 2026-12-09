@@ -248,3 +248,30 @@ test('#pickSetWarmRefusal refuses memory that cannot load here, with the reason'
     message: 'the memory snapshot cannot load here: the CPU flags differ',
   });
 });
+
+test('#pickSetWarmRefusal refuses a VM identity whose drive is at another path', () => {
+  const ctx = setupTest();
+  const base = ctx.buildFacts();
+
+  const facts = ctx.buildFacts({
+    header: {
+      ...base.header,
+      vm: {
+        arch: 'x86_64',
+        firecrackerVersion: 'v1.17.0',
+        snapshotVersion: 'v12.0.0',
+        hostKernel: '6.8.0',
+        guestKernel: 'a'.repeat(64),
+        systemDrive: ctx.drive,
+        systemDrivePath: '/elsewhere/drive.ext4',
+        agentVersion: '1',
+        bootReason: null,
+      },
+    },
+  });
+
+  expect(pickSetWarmRefusal(facts)).toStrictEqual({
+    code: 'BAD_REQUEST',
+    message: `the snapshot's drive is not at ${base.ownDrivePath}`,
+  });
+});

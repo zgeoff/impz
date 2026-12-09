@@ -1,10 +1,14 @@
+import type { WarmHost } from '@impz/api';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import type { SendOutcome, SendPhase } from '../../platform/db/types';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
+import type { SleepMemory } from '../../vm/sleep/types';
+import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { ImpOpsConfig } from '../imp-ops-config';
 import type { PeerRanges } from './build-peer-ranges';
 import type { Receipt } from './build-ticket-header';
 import type { PeerDeps } from './send-to-peer';
@@ -78,8 +82,15 @@ export type StreamOutcome = { readonly receipt: Receipt } | { readonly error: Er
 // impd has built them
 export interface SetMoveReceiveParts {
   readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'lockImpId' | 'requireFreeName'>;
-  readonly storage: Pick<StorageBackend, 'kind' | 'createImpDisk'>;
+  readonly storage: Pick<StorageBackend, 'kind' | 'createImpDisk' | 'resolveImpPaths' | 'openPart'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+
+  // what a warm move needs of this host
+  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns'>;
+  readonly dataDir: string;
+  readonly readIdentity: () => HostIdentity;
+  readonly readWarmHost: () => WarmHost;
+  readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly peer: PeerDeps;
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;

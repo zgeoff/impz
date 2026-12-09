@@ -19,6 +19,7 @@ import type { MoveTicketWarm } from './move-ticket-warm';
 import type { PeerSigner } from './peer-signer';
 import { collectWarmMismatches } from './read-warm-host';
 import { requireSigningKey } from './require-signing-key';
+import { roundToBlocks } from './round-to-blocks';
 import type { PeerCaller } from './types';
 
 // how long a set ticket waits for the receiver's first read of its set
@@ -67,7 +68,7 @@ export async function openSetMove(
   const warm =
     call.input.warm === undefined ? null : requireWarm(deps, call.input, call.input.warm);
 
-  const driveBytes = warm?.isDriveNeeded === true ? warm.driveBytes : 0;
+  const driveBytes = warm?.isDriveNeeded === true ? roundToBlocks(warm.driveBytes) : 0;
 
   // The fetch stages the disk's data once, and the imp's disk is a clone of the staged file on
   // either backend, which shares its blocks, so the move needs room for its data once. The check
