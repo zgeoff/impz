@@ -80,10 +80,12 @@ record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
 
 With `IMP_MOVE_SETS` on, the sender opens the move, where a stream move starts at the receiver. The
 sender's start stops the imp, marks it `sending`, and calls `POST /move/open` on the receiver, a
-signed call with no ticket that carries the imp's name, its project and the size of its disk. The
-receiver answers a set ticket and the time by which its first read must begin, 30 minutes after the
-call. The sender captures the disk as a `move-disk` artifact, publishes it as the set
-`move/<ticketId>` to its `peer` repository, and records its own ticket last. The ticket is the
+signed call with no ticket that carries the imp's name, its project, the bytes of data its disk
+holds, and the length of its disk. The receiver needs room for that data as a stream move does:
+twice the data on XFS, and the data alone on ZFS. A sparse disk's length is never what it asks of
+the host. The receiver answers a set ticket and the time by which its first read must begin, 30
+minutes after the call. The sender captures the disk as a `move-disk` artifact, publishes it as the
+set `move/<ticketId>` to its `peer` repository, and records its own ticket last. The ticket is the
 sender's record from then on: no undo of the start touches the imp or the set once it exists.
 
 The receiver holds the ticket's secret, so it can present it when it fetches the set. A set ticket
@@ -106,11 +108,11 @@ durable operation per set ticket, `move-receive`, with these steps:
 1. Claim the ticket: read the sender's index until the set appears in it, then mark the ticket
    claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
    passed.
-2. Fetch the set, with the ticket's byte count as the limit.
+2. Fetch the set, with the ticket's disk length as the limit on the size that the set declares.
 3. Check the header against the ticket and this host: the name, the project, a free host label, no
    imp of the same ID, the image present, and a disk whose length matches the set's disk and fits
-   the ticket's bytes. On a refusal, send `abort` to the sender, and keep the copy until the sender
-   answers `aborted`.
+   the ticket's disk length. On a refusal, send `abort` to the sender, and keep the copy until the
+   sender answers `aborted`.
 4. Create the imp as `receiving` from the disk artifact, with the settings and boots from the
    header. Skip every grant, even one whose secret this host holds, and every lease, and log the
    secret names you skipped.

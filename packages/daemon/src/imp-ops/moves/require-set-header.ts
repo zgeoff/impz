@@ -57,7 +57,11 @@ export async function requireSetHeader(
     throw new MoveHeaderRefusedError('BAD_REQUEST', disk);
   }
 
-  const refusal = pickDiskRefusal(header.imp.diskBytes, disk.logicalBytes, row.bytes);
+  const refusal = pickDiskRefusal(
+    header.imp.diskBytes,
+    disk.logicalBytes,
+    row.disk_bytes ?? row.bytes,
+  );
 
   if (refusal !== null) {
     throw new MoveHeaderRefusedError('BAD_REQUEST', refusal);

@@ -32,7 +32,6 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
-import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireSetHeader } from './require-set-header';
@@ -275,19 +274,14 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             },
             holder: `set:move-receive/${row.id}`,
             tags: 'drop',
-            maxBytes: row.bytes,
+
+            // the set declares the disk's length, which a sparse disk's data stays far under
+            maxBytes: row.disk_bytes ?? row.bytes,
           });
 
           // the room for the imp's disk is held from here to its creation, so a writer that takes
           // the free space between the steps cannot make the creation refuse
-          const parsed = parseSetHeader(fetched.annotations);
-
-          if ('header' in parsed) {
-            await readRoomHolds().reserve(
-              row.id,
-              Math.ceil(parsed.header.imp.diskBytes / MIB) * MIB,
-            );
-          }
+          await readRoomHolds().reserve(row.id, row.bytes);
 
           return {
             result: {
@@ -422,7 +416,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               holds.release(row.id);
             }
           } else {
-            await parts.diskBudget.withRoom(diskMib * MIB, createStaged);
+            await parts.diskBudget.withRoom(row.bytes, createStaged);
           }
 
           await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());

@@ -278,6 +278,7 @@ export interface MoveTickets {
   bytes: number;
   commit_until: number | null;
   committed_at: number | null;
+  disk_bytes: number | null;
   id: string;
   imp_id: string | null;
   issued_at: number;

@@ -515,6 +515,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
             db: deps.db,
             imps: deps.imps,
             diskBudget: deps.diskBudget,
+            storageKind: deps.storage.kind,
             signer: deps.signer,
             isEnabled: deps.config.moves.sets,
             now: deps.now,

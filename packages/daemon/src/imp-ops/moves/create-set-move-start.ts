@@ -32,12 +32,14 @@ import { hashSecret } from '../../platform/secrets/hash-secret';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { ARTIFACT_CREATE_KIND } from '../../vm/storage/artifacts/constants';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { ARTIFACT_PUBLISH_KIND } from '../artifact-sets/constants';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import type { SendTickets } from './create-send-tickets';
+import { countDataBytes } from './move-frames';
 import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_START_KIND } from './move-start-kind';
 import { openMoveOnPeer } from './open-move-on-peer';
@@ -62,6 +64,7 @@ type StartParams = z.infer<typeof StartParamsSchema>;
 // what the steps so far learned; each step that returns a result returns all of it
 const ProgressSchema = z.object({
   bytes: z.int().nonnegative().optional(),
+  diskBytes: z.int().positive().optional(),
   ticketId: z.string().optional(),
   secretSha256: z.string().optional(),
   firstReadByMs: z.int().optional(),
@@ -85,6 +88,7 @@ export interface SetMoveStartParts {
 
 interface SetMoveStartDeps {
   readonly db: ImpDatabase;
+  readonly dataDir: string;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'releaseArtifact'>;
   readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
   readonly readParts: () => SetMoveStartParts;
@@ -211,7 +215,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             invariant(authorized !== undefined, 'the mark ran with no target of its start');
 
-            const bytes: number = await parts.imps.lockImp(authorized, async (imp) => {
+            const sizes = await parts.imps.lockImp(authorized, async (imp) => {
               const name = formatImpRef(imp);
 
               if (imp.publicAuth !== null) {
@@ -246,10 +250,15 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 writeImpMove(trx, at, stopped.id, 'sending'),
               );
 
-              return stopped.diskBytes;
+              // the move transfers the disk's data, as a stream move counts it, and the disk's
+              // length bounds what the receiver accepts of the set
+              return {
+                bytes: await countDataBytes(buildImpPaths(deps.dataDir, stopped.id).disk),
+                diskBytes: stopped.diskBytes,
+              };
             });
 
-            return { result: { bytes } };
+            return { result: sizes };
           }),
 
         undo: async (ctx) => {
@@ -278,7 +287,11 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             const imp = await readImpById(deps.db, ctx.params.impId);
             const host = await parts.signer.readIssuer(ctx.params.issuer);
 
-            if (imp === undefined || progress.bytes === undefined) {
+            if (
+              imp === undefined ||
+              progress.bytes === undefined ||
+              progress.diskBytes === undefined
+            ) {
               throw buildNotFoundError('imp', ctx.params.impId);
             }
 
@@ -291,7 +304,12 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             const reply: MoveOpenReply = await openMoveOnPeer(
               { ...parts.peer, ranges: parts.ranges },
               { issuer: host.issuer, url: host.url },
-              { name: imp.name, project: imp.project, bytes: progress.bytes },
+              {
+                name: imp.name,
+                project: imp.project,
+                bytes: progress.bytes,
+                diskBytes: progress.diskBytes,
+              },
             );
 
             const ticket = parseOpaqueToken(MOVE_TICKET_PREFIX, reply.ticket);
@@ -318,6 +336,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             return {
               result: {
                 bytes: progress.bytes,
+                diskBytes: progress.diskBytes,
                 ticketId: ticket.id,
                 secretSha256: hashSecret(ticket.secret).toString('hex'),
                 firstReadByMs: reply.firstReadByMs,
@@ -355,6 +374,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             return {
               result: {
                 bytes: progress.bytes ?? 0,
+                diskBytes: progress.diskBytes ?? 1,
                 ticketId: progress.ticketId,
                 secretSha256: progress.secretSha256 ?? '',
                 firstReadByMs: progress.firstReadByMs ?? 0,

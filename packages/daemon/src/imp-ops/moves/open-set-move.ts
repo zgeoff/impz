@@ -10,6 +10,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
+import type { StorageBackendKind } from '../../vm/vm-config';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import type { PeerSigner } from './peer-signer';
@@ -27,6 +28,7 @@ export interface OpenSetMoveDeps {
   readonly db: ImpDatabase;
   readonly imps: Pick<Imps, 'requireFreeName'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
+  readonly storageKind: StorageBackendKind;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly isEnabled: boolean;
   readonly now: () => number;
@@ -54,7 +56,7 @@ export async function openSetMove(
   await requireFreeName(deps, call.input);
 
   try {
-    await deps.diskBudget.requireRoom(2 * call.input.bytes);
+    await deps.diskBudget.requireRoom(pickRoomBytes(deps.storageKind, call.input.bytes));
   } catch (error) {
     throw refuse('room', getErrorMessage(error), error);
   }
@@ -90,6 +92,7 @@ export async function openSetMove(
       set_secret: created.secret,
       name: call.input.name,
       bytes: call.input.bytes,
+      disk_bytes: call.input.diskBytes,
       imp_id: null,
       issued_at: at,
       stream_by: at + SET_FIRST_READ_MS,
@@ -161,4 +164,10 @@ async function requireFreeName(deps: OpenSetMoveDeps, input: MoveOpen): Promise<
       `${formatImpRef(taken)} holds the host label of ${formatImpRef({ project: input.project, name: input.name })}`,
     );
   }
+}
+
+// The room a stream move holds, by the bytes of data it transfers: a copy beside the received file
+// on xfs, and the received data alone on zfs, where the imp's disk is a clone of it.
+function pickRoomBytes(kind: StorageBackendKind, bytes: number): number {
+  return kind === 'zfs' ? bytes : 2 * bytes;
 }

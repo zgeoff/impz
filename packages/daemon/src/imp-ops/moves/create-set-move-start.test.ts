@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, truncateSync } from 'node:fs';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
@@ -13,6 +13,7 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { createSetMoveStart } from './create-set-move-start';
@@ -70,6 +71,29 @@ test('it starts a move of a stopped imp: the imp is sending, its disk is publish
     sets: [{ name: `move/${started.ticketId}`, holder: `set:move/${started.ticketId}` }],
     sent: { id: started.ticketId, issuer: ctx.targetIssuer, set: `move/${started.ticketId}` },
     received: [{ id: started.ticketId, kind: 'set', name: 'dev' }],
+  });
+});
+
+test('it opens the ticket for the data of a sparse disk, and records the length of the disk beside it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp, 'the imp was created');
+
+  // a hole of a GiB after the disk's few bytes of data
+  truncateSync(buildImpPaths(ctx.source.dataDir, imp.id).disk, 1024 ** 3);
+
+  await ctx.startMove('dev');
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({ bytes: ticket?.bytes, diskBytes: ticket?.disk_bytes }).toStrictEqual({
+    bytes: expect.toBeWithin(1, 64 * 1024 ** 2),
+    diskBytes: imp.diskBytes,
   });
 });
 
@@ -310,6 +334,7 @@ test('it leaves the imp sending and the set published when every undo runs after
 
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
+    dataDir: ctx.source.dataDir,
     artifacts: {
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
       releaseArtifact: (id) => {
@@ -732,6 +757,7 @@ test.each([
 
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
+    dataDir: ctx.source.dataDir,
     artifacts: {
       createArtifact: () => {
         calls.push('createArtifact');

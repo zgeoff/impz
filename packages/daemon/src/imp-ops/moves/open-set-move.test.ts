@@ -27,6 +27,7 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
     db: database.db,
     imps: { requireFreeName: () => {} },
     diskBudget: { requireRoom: () => Promise.resolve() },
+    storageKind: 'xfs',
     signer: {
       readIssuer: (issuer) =>
         Promise.resolve(trusted.find((record) => record.issuer === issuer) ?? null),
@@ -38,13 +39,21 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
 
   let nonceCount = 0;
 
-  const open = (input: { name?: string; bytes?: number } = {}, nonce?: string) => {
+  const open = (
+    input: { name?: string; bytes?: number; diskBytes?: number } = {},
+    nonce?: string,
+  ) => {
     nonceCount += 1;
 
     return openSetMove(deps, {
       caller: { issuer: sender.issuer, keyX: sender.key.x },
       claim: { nonce: nonce ?? `nonce-${String(nonceCount)}`, createdAtMs: NOW_MS },
-      input: { name: input.name ?? 'web', project: null, bytes: input.bytes ?? 4096 },
+      input: {
+        name: input.name ?? 'web',
+        project: null,
+        bytes: input.bytes ?? 4096,
+        diskBytes: input.diskBytes ?? 4096,
+      },
     });
   };
 
@@ -79,6 +88,7 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
         secret_sha256: hashSecret(secret ?? '').toString('hex'),
         name: 'web',
         bytes: 4096,
+        disk_bytes: 4096,
         imp_id: null,
         slot: null,
         peer_issuer: ctx.sender.issuer,
@@ -88,6 +98,48 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
     ],
   });
 });
+
+test('it admits a sparse disk whose data fits the room though its length twice over does not', async () => {
+  const ctx = await setupTest({
+    diskBudget: {
+      requireRoom: (bytes) =>
+        bytes > 1_000_000 ? Promise.reject(new Error('no room')) : Promise.resolve(),
+    },
+  });
+
+  await ctx.open({ bytes: 400_000, diskBytes: 32 * 1024 ** 3 });
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([
+    expect.objectContaining({ bytes: 400_000, disk_bytes: 32 * 1024 ** 3 }),
+  ]);
+});
+
+test.each([
+  ['xfs', 8192],
+  ['zfs', 4096],
+] as const)(
+  'it asks for the room that a %s stream move holds for the same data',
+  async (kind, wanted) => {
+    const asked: number[] = [];
+
+    const ctx = await setupTest({
+      storageKind: kind,
+      diskBudget: {
+        requireRoom: (bytes) => {
+          asked.push(bytes);
+
+          return Promise.resolve();
+        },
+      },
+    });
+
+    await ctx.open({ bytes: 4096, diskBytes: 1024 ** 3 });
+
+    expect(asked).toStrictEqual([wanted]);
+  },
+);
 
 test('it refuses with a fixed text when the setting is off, and writes nothing', async () => {
   const ctx = await setupTest({ isEnabled: false });

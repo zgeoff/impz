@@ -240,6 +240,7 @@ export function createImpdImps(
 
   const moveStart = createSetMoveStart({
     db: deps.db,
+    dataDir: config.dataDir,
     artifacts,
     sets: artifactSets,
     readParts: () => {

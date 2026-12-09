@@ -19,6 +19,7 @@ test('it builds a default move ticket row', () => {
     project: null,
     kind: 'stream',
     set_secret: null,
+    disk_bytes: null,
   });
 });
 
@@ -57,6 +58,7 @@ test('it applies overrides on top of the defaults', () => {
     project: 'forge',
     kind: 'stream',
     set_secret: null,
+    disk_bytes: null,
   });
 });
 
