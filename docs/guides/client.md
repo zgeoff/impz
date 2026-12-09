@@ -213,8 +213,10 @@ To check [imp identity](./imp-identity.md) tokens in a service, import `@impz/cl
 
 ## Features
 
-An older impd drops an input field it does not know, and the call succeeds without it. Check its
-features before you send a field that a later impd added:
+An impd before 9.0.0 drops an input field it does not know, and the call succeeds without it. From
+9.0.0, impd refuses an input field it does not define with `BAD_REQUEST` that names the field, so
+send only the fields your impd defines. Check its features before you send a field that a later impd
+added:
 
 | Field                                                                        | Feature             | Since  |
 | ---------------------------------------------------------------------------- | ------------------- | ------ |

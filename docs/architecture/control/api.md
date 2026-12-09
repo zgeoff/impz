@@ -42,7 +42,9 @@ then reads the flags from `system.info`.
 
 The router checks the caller's access before it validates the input or runs the handler, and a
 procedure whose metadata declares no access rule is refused ([auth](./auth.md#scopes)). Handlers
-that list filter by the caller's imps.
+that list filter by the caller's imps. Every procedure's input refuses a field it does not define
+with `BAD_REQUEST`, so an impd that adds a field to narrow a credential never drops it unread.
+Outputs keep accepting fields a client does not know.
 
 ## Exec and tunnels
 

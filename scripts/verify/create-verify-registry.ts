@@ -41,6 +41,7 @@ import { sleepImp } from './sleep-imp.ts';
 import { tryHostTrust } from './try-host-trust.ts';
 import { tryMoveSet } from './try-move-set.ts';
 import { tryTokenGrants } from './try-token-grants.ts';
+import { tryUnknownField } from './try-unknown-field.ts';
 import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 
 const impName = z.string().regex(/^wv-[a-z0-9-]+$/u, 'Name a verify imp wv-<name>.');
@@ -64,6 +65,8 @@ const hostTrustData = z.strictObject({
   refusedUrl: z.string(),
   remaining: z.array(z.string()),
 });
+
+const unknownFieldData = z.strictObject({ refused: z.string(), keys: z.array(z.string()) });
 
 // a verify imp's name, or project/name for one in a verify project
 const impRef = z
@@ -252,6 +255,16 @@ export function createVerifyRegistry(): Wringer {
       input: nameInput,
       data: moveSetData,
       run: (input, ctx) => tryMoveSet(ctx.endpoints, input.name),
+    })
+    .action({
+      name: 'try-unknown-field',
+      summary:
+        'Read an imp with a field that imps.get does not define, and report the refusal code and the keys it names',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: noInput,
+      data: unknownFieldData,
+      run: (_input, ctx) => tryUnknownField(ctx.endpoints),
     })
     .action({
       name: 'unpin-kept-checkpoint',
