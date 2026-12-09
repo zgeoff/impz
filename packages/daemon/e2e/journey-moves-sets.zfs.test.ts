@@ -158,7 +158,16 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
 
   const name = `${ctx.prefix}warm`;
 
-  await runImp('new', name, '--image', resolveImageName('e2e-busybox'), '--memory', '256');
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
 
