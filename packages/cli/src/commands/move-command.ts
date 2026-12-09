@@ -152,8 +152,8 @@ function readMode(isResume: boolean, isAbort: boolean): MoveRun['mode'] {
   return isAbort ? 'abort' : 'move';
 }
 
-// both hosts take a move over a set only when each has the setting on; a move that stops
-// the imp first, or carries its memory, still goes the older way
+// the source's setting picks the one call, whose target refuses it when it takes none; a move that
+// stops the imp first, or carries its memory, still goes the older way
 async function readIsOverSets(run: MoveRun): Promise<boolean> {
   if (run.stop) {
     return false;
@@ -167,9 +167,8 @@ async function readIsOverSets(run: MoveRun): Promise<boolean> {
   }
 
   const source = await readFeatures(run.from);
-  const target = await readFeatures(run.to);
 
-  return source.moveSets === true && target.moveSets === true;
+  return source.moveSets === true;
 }
 
 // an older target has no facts to give, and takes cold moves only
