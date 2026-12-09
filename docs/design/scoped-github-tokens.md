@@ -44,8 +44,8 @@ type GithubAppConfig = {
 type GithubAppState = GithubAppConfig & {
   status: 'pending' | 'ready' | 'failed'; // the outcome of the last mint of any imp and scope
   lastMintAt: Date | null;
-  // GitHub's status and message from the last failed mint; never an imp or a repo name, because
-  // a caller that may read any imp may list secrets
+  // GitHub's status and impd's own words for it, such as 'HTTP 404 from GitHub'; never GitHub's
+  // message, which can name a repo, because a caller that may read any imp may list secrets
   error: string | null;
 };
 
@@ -169,11 +169,16 @@ await impd.grants.add({
   mints once more and sends the request again once only when the request had no body. A 401 forces a
   new mint for one key at most once in 5 minutes; inside that window the 401 goes back to the guest.
 - impd keeps a mint's token only when the secret's generation and value file are the ones the mint
-  started with. After a mint, the terminator reads the imp's grant again, and sends the request only
-  when the grant still holds the scope it minted for.
+  started with, and while the imp still holds the grant. After a mint, the terminator reads the
+  imp's grant again, and sends the request only when the grant's secret, generation, scope and
+  filter are all the ones it read before the mint. Removing a grant drops the imp's cached tokens
+  for it.
 - impd checks GitHub's answer to every mint: its `permissions` must equal the secret's set when the
   secret has one, and its `repositories` must equal the scope's list when the scope has one. A
   difference counts as a failed mint, and impd uses no token from that answer.
+- impd records each repo's GitHub ID from the first mint for a grant's scope. A later mint whose
+  answer gives another ID for a name counts as a failed mint, so a repo renamed, with its old name
+  given to another repo, is never reached through the old grant.
 - A mint for `repositories: 'all'` sends no `repositories` field. impd never sends an empty
   `repositories` list.
 - A mint sends the secret's `permissions` when the secret has them, and no `permissions` field
@@ -185,8 +190,8 @@ await impd.grants.add({
 - At start, impd rewrites each `github-app` value file that holds an installation token, without the
   token.
 - When a failed mint leaves no token to add, the terminator records a refused request with the audit
-  reason `mint-failed`, the imp, and GitHub's status and message. The audit row is where the owner
-  finds which imp and scope failed.
+  reason `mint-failed`, the imp, and GitHub's status and message. GitHub's message goes only to the
+  audit row and the guest's 502. The audit row is where the owner finds which imp and scope failed.
 - A rebind or a removal of the secret stops every token under the old generation from serving a
   request. A `--replace` drops the secret's cached tokens.
 
@@ -285,14 +290,16 @@ await impd.grants.add({
   already returns each grant's filter, and the Pulumi provider reads it.
 - **Assumes a token scoped to one repo, with a narrowed permission set, can do only that over git,
   REST and GraphQL.** GitHub's docs say the token covers only the repositories and permissions it
-  lists. The check of every mint's answer covers a token that comes back wider. Before building the
-  grant scope, the builder checks through the broker, on private repos of the test installation:
+  lists. The check of every mint's answer covers a token that comes back wider. The builder checks
+  these through the broker, on private repos of the test installation:
   - a read role reads two repos with `gh pr list` and `git ls-remote`, and fails to push;
   - a build role scoped to one repo pushes over HTTPS and runs `gh pr create` and `gh issue create`
     there;
-  - the build role fails each of those on the second repo.
+  - the build role fails each of those on the second repo, and fails to read it with `gh pr list`
+    and `git ls-remote`.
 
-  When any check gives another result, the builder stops and reports to the owner.
+  The builder runs these checks before the PR that builds the grant scope merges. When any check
+  gives another result, the builder stops and reports to the owner.
 
 ## Accepted risks
 
@@ -307,9 +314,6 @@ await impd.grants.add({
 - **A client that skips the `grantScopes` check, against an impd before 9.0.0, gets the whole
   installation.** That impd drops `scope` and `permissions` without reading them. The owner's own
   clients check the flag, and the owner's hosts update to 9.0.0 through the release pipeline.
-- **A repo renamed, with its old name given to another repo in the same installation, is reached
-  through a grant made for the old name.** Both repos are in the account the role covers, and the
-  owner renames repos there.
 - **An impd before 9.0.0 that receives a move drops its scoped grants.** The agent in the moved imp
   gets refused on GitHub, and the owner's client grants the role again.
 - **A restore from before 9.0.0 gives each `github-app` grant `'all'` without comparing bindings.**
