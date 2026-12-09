@@ -3,6 +3,7 @@ import { copyFileSync } from 'node:fs';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
@@ -81,6 +82,36 @@ test('it stops a running imp before it marks it sending', async () => {
   expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
     state: 'stopped',
     moveState: 'sending',
+  });
+});
+
+test('it refuses a start whose approved placement the imp has left, before it stops the imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp !== undefined, 'the imp was created');
+
+  const starting = ctx.source.moves.start({
+    target: {
+      kind: 'resolved',
+      imp,
+      approved: { project: 'elsewhere', labels: {} },
+    },
+    to: ctx.targetIssuer,
+  });
+
+  expect(starting).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([starting]);
+
+  const after = await ctx.readImp('dev');
+
+  expect({ state: after?.state, moveState: after?.moveState }).toStrictEqual({
+    state: 'running',
+    moveState: null,
   });
 });
 

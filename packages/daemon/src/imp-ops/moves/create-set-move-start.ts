@@ -2,6 +2,7 @@ import { formatImpRef } from '@impz/api';
 import type { MoveOpenReply } from '@impz/api';
 import { defineOperation, readOperation, readOperationsOfKind } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, OperationState } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
@@ -102,6 +103,10 @@ export interface SetMoveStart {
 export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveStart {
   const failures = new Map<string, Error>();
 
+  // The caller's authority for the first step's lock. The mark step never runs again after a restart,
+  // so the authority needs no record.
+  const targets = new Map<string, ImpTarget>();
+
   const guard = async <T>(requestId: string, run: () => Promise<T>): Promise<T> => {
     try {
       return await run();
@@ -188,38 +193,39 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               throw buildNotFoundError('imp', ctx.params.impId);
             }
 
-            const bytes: number = await parts.imps.lockImp(
-              { kind: 'resolved', imp: existing },
-              async (imp) => {
-                const name = formatImpRef(imp);
+            const authorized = targets.get(ctx.params.requestId);
 
-                if (imp.publicAuth !== null) {
-                  throw buildPublicError(name);
-                }
+            invariant(authorized !== undefined, 'the mark ran with no target of its start');
 
-                const send = await readMoveSend(deps.db, imp.id);
-                const isTicketed = await readHasSendTicket(imp.id);
+            const bytes: number = await parts.imps.lockImp(authorized, async (imp) => {
+              const name = formatImpRef(imp);
 
-                if (send !== undefined || isTicketed) {
-                  throw new ImpdError('CONFLICT', { message: `${name} has a move already` });
-                }
+              if (imp.publicAuth !== null) {
+                throw buildPublicError(name);
+              }
 
-                if (imp.state !== 'running' && imp.state !== 'stopped') {
-                  throw buildInvalidStateError(imp.state, ['running', 'stopped'], 'move');
-                }
+              const send = await readMoveSend(deps.db, imp.id);
+              const isTicketed = await readHasSendTicket(imp.id);
 
-                const stopped = await haltRunning(parts.imps, imp);
+              if (send !== undefined || isTicketed) {
+                throw new ImpdError('CONFLICT', { message: `${name} has a move already` });
+              }
 
-                // the undo is on record before the mark, so a restart between them is undone
-                await ctx.writeUndo({});
+              if (imp.state !== 'running' && imp.state !== 'stopped') {
+                throw buildInvalidStateError(imp.state, ['running', 'stopped'], 'move');
+              }
 
-                await withImpTransaction(deps.db, (trx, at) =>
-                  writeImpMove(trx, at, stopped.id, 'sending'),
-                );
+              const stopped = await haltRunning(parts.imps, imp);
 
-                return stopped.diskBytes;
-              },
-            );
+              // the undo is on record before the mark, so a restart between them is undone
+              await ctx.writeUndo({});
+
+              await withImpTransaction(deps.db, (trx, at) =>
+                writeImpMove(trx, at, stopped.id, 'sending'),
+              );
+
+              return stopped.diskBytes;
+            });
 
             return { result: { bytes } };
           }),
@@ -457,6 +463,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
       const requestId = Bun.randomUUIDv7();
 
+      targets.set(requestId, request.target);
+
       try {
         const queued = await deps.findRunner().start(definition, {
           params: { requestId, impId: imp.id, issuer: request.to },
@@ -490,6 +498,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         );
       } finally {
         failures.delete(requestId);
+        targets.delete(requestId);
       }
     },
   };

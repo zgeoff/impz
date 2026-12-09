@@ -1,5 +1,5 @@
 import { Database } from 'bun:sqlite';
-import { chmodSync, closeSync, mkdirSync, openSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { removeLogID } from '@impz/durable';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
@@ -26,6 +26,47 @@ export async function writeConsistentCopy(db: ImpQueries, path: string): Promise
   await sql`VACUUM INTO ${path}`.execute(db);
 
   await removeCopyLogID(path);
+}
+
+const COPY_SIDECARS = ['', '-journal', '-wal', '-shm'] as const;
+
+// The suffix of the file that a scrubbed copy is built in before it takes its place
+const PARTIAL_SUFFIX = '.partial';
+
+// The files a crash can leave beside a copy that was being scrubbed
+export function listPartialCopyFiles(path: string): string[] {
+  return COPY_SIDECARS.map((sidecar) => `${path}${PARTIAL_SUFFIX}${sidecar}`);
+}
+
+export function removePartialCopy(path: string): void {
+  for (const file of listPartialCopyFiles(path)) {
+    rmSync(file, { force: true });
+  }
+}
+
+// writeConsistentCopy for a copy that is kept or sent away: no ticket secret reaches it. It is built
+// beside its path with secure_delete on, and takes its place only once the secrets are cleared and
+// the file is vacuumed.
+export async function writeScrubbedCopy(db: ImpQueries, path: string): Promise<void> {
+  const partial = `${path}${PARTIAL_SUFFIX}`;
+
+  removePartialCopy(path);
+
+  await writeConsistentCopy(db, partial);
+
+  const copy = new Database(partial);
+
+  try {
+    copy.run('PRAGMA secure_delete = ON');
+    copy.run('UPDATE move_tickets SET set_secret = NULL WHERE set_secret IS NOT NULL');
+    copy.run('VACUUM');
+  } finally {
+    copy.close();
+  }
+
+  rmSync(path, { force: true });
+  renameSync(partial, path);
+  removePartialCopy(path);
 }
 
 export interface WriteDatabaseCopyOptions {
