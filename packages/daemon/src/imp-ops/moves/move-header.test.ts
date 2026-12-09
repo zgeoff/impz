@@ -664,6 +664,12 @@ test.each([
     ['warm', 'answers', 0, 'ttlS'],
     'too_small',
   ],
+  [
+    'an answer whose address is an nft script',
+    { answers: [{ names: ['github.com'], address: '1.1.1.1 } ; flush ruleset', ttlS: 60 }] },
+    ['warm', 'answers', 0, 'address'],
+    'invalid_union',
+  ],
 ])('it rejects a warm move with %s', (_change, fields, path, code) => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,

@@ -108,7 +108,9 @@ const StreamStepSchema = z
 const HeldAnswerSchema = z
   .object({
     names: z.array(z.string()).readonly(),
-    address: z.string(),
+
+    // an address that the receiver writes into its nft sets, so only an IP address passes
+    address: z.union([z.ipv4(), z.ipv6()]),
     ttlS: z.int().positive(),
   })
   .readonly();
