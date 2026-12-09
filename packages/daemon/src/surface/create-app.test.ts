@@ -282,7 +282,7 @@ test('it mints a set ticket for an open call that a trusted host signs from an a
   await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
 
   const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096 },
+    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192 },
   });
 
   const answer = await ctx.readSignedAnswer(sent);
@@ -307,7 +307,7 @@ test('it refuses with a signed answer an open call that a trusted host signs whi
   await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
 
   const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096 },
+    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192 },
   });
 
   const answer = await ctx.readSignedAnswer(sent);
@@ -337,7 +337,7 @@ test('it refuses an open call that a host it does not trust signs from an allowe
   const stranger = await createStubPeerHost();
 
   const sent = await ctx.sendSigned(listener, stranger, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096 },
+    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192 },
   });
 
   const tickets = await listMoveTickets(ctx.db);
@@ -372,7 +372,7 @@ test('it refuses with a signed answer a second copy of an open call it answered'
   await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
 
   const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096 },
+    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192 },
   });
 
   const replayed = await listener.send(sent.request);
@@ -413,7 +413,7 @@ test('it refuses an open call for a name in use with a signed answer that names 
   await ctx.client.imps.create({ name: 'web', image: 'ubuntu' });
 
   const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 4096 },
+    body: { name: 'web', project: null, bytes: 4096, diskBytes: 8192 },
   });
 
   const answer = await ctx.readSignedAnswer(sent);
@@ -443,7 +443,12 @@ test('it refuses an open call this host has no room for with a signed answer tha
   await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
 
   const sent = await ctx.sendSigned(listener, sender, '/move/open', {
-    body: { name: 'web', project: null, bytes: 1_000_000_000_000_000 },
+    body: {
+      name: 'web',
+      project: null,
+      bytes: 1_000_000_000_000_000,
+      diskBytes: 1_000_000_000_000_000,
+    },
   });
 
   const answer = await ctx.readSignedAnswer(sent);
