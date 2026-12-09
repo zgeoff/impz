@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpQueries } from './open-database';
@@ -33,15 +34,17 @@ export function readOpenSendTicket(
     .executeTakeFirst();
 }
 
-// The newest ticket of an imp, whatever its outcome, so a status can show how an aborted move ended
+// The ticket of an imp that its status shows: one with no outcome first, then the newest issued,
+// then the last recorded, so a live move shows over an aborted one that was issued at the same time
 export function readLatestSendTicket(
   db: ImpQueries,
   impId: string,
 ): Promise<SendTicketRecord | undefined> {
   return selectTickets(db)
     .where('move_send_tickets.imp_id', '=', impId)
+    .orderBy(sql`move_send_outcomes.outcome IS NULL`, 'desc')
     .orderBy('move_send_tickets.issued_at', 'desc')
-    .orderBy('move_send_tickets.id', 'desc')
+    .orderBy(sql`move_send_tickets.rowid`, 'desc')
     .limit(1)
     .executeTakeFirst();
 }
