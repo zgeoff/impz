@@ -3,7 +3,6 @@ import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from 
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
-import { readStagedImp } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   claimMoveTicketSet,
@@ -13,6 +12,7 @@ import {
   updateMoveTicket,
 } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
+import { readStagedImp } from '../../platform/db/read-staged-imp';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';

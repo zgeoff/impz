@@ -313,20 +313,6 @@ export async function readImpById(db: ImpQueries, id: string): Promise<ImpRecord
   return row === undefined ? undefined : toImpRecord(row);
 }
 
-// the staged imp that a move ticket's receive created, if it has one
-export async function readStagedImp(
-  db: ImpQueries,
-  ticketId: string,
-): Promise<ImpRecord | undefined> {
-  const row = await db
-    .selectFrom('imps')
-    .selectAll()
-    .where('move_ticket_id', '=', ticketId)
-    .executeTakeFirst();
-
-  return row === undefined ? undefined : toImpRecord(row);
-}
-
 export async function countImpsByState(db: ImpDatabase): Promise<Map<ImpState, number>> {
   const rows = await db
     .selectFrom('imps')

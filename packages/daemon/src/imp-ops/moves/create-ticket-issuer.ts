@@ -11,6 +11,7 @@ import {
 } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow, NewMoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { LiveGuard } from '../../platform/db/types';
+import { updateImpMoveTicket } from '../../platform/db/update-imp-move-ticket';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
@@ -249,7 +250,17 @@ export function createTicketIssuer(deps: TicketIssuerDeps): TicketIssuer {
           peer_issuer: sender,
           project: staged.project,
         },
-        { ...(guard !== undefined && { guard }) },
+        {
+          ...(guard !== undefined && { guard }),
+
+          // the staged copy goes to the new ticket with its row, so its abort removes the copy
+          write: (row, rowGuard) =>
+            deps.db.transaction().execute(async (trx) => {
+              await rowGuard?.(trx);
+              await writeMoveTicket(trx, row);
+              await updateImpMoveTicket(trx, imp.id, row.id);
+            }),
+        },
       );
     });
   };

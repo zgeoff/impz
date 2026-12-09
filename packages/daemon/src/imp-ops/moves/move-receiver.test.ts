@@ -300,6 +300,30 @@ test('it keeps the committed imp when an abort queued behind its commit reaches 
   expect(left).toMatchObject({ id: staged.impId, moveState: null });
 });
 
+test('it removes the staged copy on an abort that carries the reissued ticket', async () => {
+  const ctx = await setupTest({ hook: makeStubDroppedCommit() });
+
+  await stageMoveAwaitingCommit(ctx);
+
+  const reissued = await ctx.targetApp.client.moves.reissue({
+    name: 'dev',
+    from: ctx.sourceIssuer,
+  });
+
+  const aborted = await ctx.target.moves.respond(
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/abort`, {
+      headers: buildTicketHeader(reissued.ticket),
+      now: ctx.target.now,
+    }),
+    SOURCE_PEER,
+  );
+
+  const left = await readImpByName(ctx.target.db, 'dev');
+
+  expect(aborted.status).toBe(200);
+  expect(left).toBeUndefined();
+});
+
 test('it refuses a reissue queued behind an abort, so no ticket comes back for a removed copy', async () => {
   const ctx = await setupTest({ hook: makeStubDroppedCommit() });
   const staged = await stageMoveAwaitingCommit(ctx);
