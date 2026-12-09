@@ -8053,8 +8053,16 @@
                 "type": "string"
               },
               "to": {
-                "type": "string",
-                "pattern": "^host:[0-9a-f]{32}$"
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^host:[0-9a-f]{32}$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                  }
+                ]
               }
             },
             "required": [
