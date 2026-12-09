@@ -13,8 +13,9 @@ which a path filter on `/graphql` can't give.
 ```mermaid
 flowchart LR
   caller[a client or impz grant] -->|"grants.add with scope"| impd
+  impd -->|"the imp's grant: secret, generation, scope"| term
   guest[agent in the imp] -->|"CONNECT api.github.com"| term[TLS terminator]
-  term -->|"secret, generation, scope"| cache[installation token cache]
+  term -->|"read(secret, scope)"| cache[installation token cache]
   cache -->|"miss: JWT, permissions, repositories"| mint[GitHub token endpoint]
   term -->|"request with the scoped token"| github[GitHub]
 ```
@@ -38,12 +39,16 @@ type GithubAppConfig = {
   permissions?: Record<string, 'read' | 'write' | 'admin'>;
 };
 
-// what secrets.list shows for a github-app secret; it holds no token and no expiry
+// what secrets.list shows for a github-app secret, in place of expiresAt and refreshedAt
 type GithubAppState = GithubAppConfig & {
-  status: 'pending' | 'ready' | 'failed'; // the outcome of the last mint; pending before any
+  status: 'pending' | 'ready' | 'failed'; // the outcome of the last mint of any scope
   lastMintAt: Date | null;
-  error: string | null; // GitHub's status and message from the last failed mint
+  error: string | null; // GitHub's status and message, and the scope, from the last failed mint
 };
+
+// secret add when the test mint fails
+// → BAD_REQUEST, data: { reason: 'mint_failed', status: 422 }   GitHub answered 4xx
+// → BAD_GATEWAY, data: { reason: 'mint_failed', status: null }  GitHub answered 5xx or not at all
 ```
 
 ### A grant's scope
@@ -53,7 +58,7 @@ await impd.grants.add({
   name: 's42-build',
   secret: 'gh-build',
   scope: { kind: 'github-app', repositories: ['widgets'] }, // or repositories: 'all'
-  generation: secret.generation,
+  generation: '7', // the generation secrets.list showed
 });
 // → {}
 
@@ -63,8 +68,10 @@ await impd.grants.list({ name: 's42-build' });
 ```
 
 ```ts
-// @impz/api. A union with one member, keyed by the secret's kind.
-type GrantScope = {
+// @impz/api. A union keyed by the secret's kind; a later kind adds a member.
+type GrantScope = GithubAppScope;
+
+type GithubAppScope = {
   kind: 'github-app';
   // bare names in the installation's account, such as 'widgets'; 1 to 500 of them
   repositories: 'all' | string[];
@@ -91,8 +98,15 @@ impz grant s42-triage gh-read --repos all
 ### Moves and backups
 
 ```ts
-// move header and backup manifest. …existing fields: grants, filteredGrants
-type ScopedGrant = { secret: string; filter: GrantFilter | null; scope: GrantScope };
+// move header and backup manifest. …existing fields: grants (names), filteredGrants
+// A list of its own, because an impd before 9.0.0 reads grants and filteredGrants only,
+// so it drops a scoped grant instead of granting the whole installation.
+type ScopedGrant = {
+  secret: string;
+  filter: GrantFilter | null;
+  scope: GrantScope;
+  permissions: Record<string, 'read' | 'write' | 'admin'> | null; // the source secret's set
+};
 // scopedGrants: ScopedGrant[], default []
 ```
 
@@ -100,7 +114,7 @@ type ScopedGrant = { secret: string; filter: GrantFilter | null; scope: GrantSco
 
 ```ts
 const token = await tokens.read(secret, scope);
-// → { kind: 'token', value: 'ghs_…', expiresAt: 1796900000000 }
+// → { kind: 'token', value: 'ghs_…', expiresAt: new Date('2026-12-10T02:00:00Z') }
 //   or { kind: 'failed', status: 422, error: 'permissions: actions is not granted' }
 
 // network/broker. Adapter: GitHub's POST /app/installations/{id}/access_tokens; a fake for tests.
@@ -111,6 +125,9 @@ interface InstallationTokens {
 ```
 
 ### Strict inputs
+
+An impd that drops a field it doesn't know would drop `scope` or `permissions` and grant the whole
+installation. Every input refuses unknown fields instead.
 
 ```ts
 await impd.grants.add({
@@ -133,13 +150,20 @@ await impd.grants.add({
 - After a failed mint, impd answers each request for that key with a 502 that carries GitHub's
   status and message for 30 seconds, and calls GitHub for it again only after that.
 - When the upstream answers 401 to a request without a body, impd drops that token, mints once more
-  and sends the request again once.
+  and sends the request again once. A 401 forces a new mint for one key at most once in 5 minutes;
+  inside that window the 401 goes back to the guest.
 - A mint for `repositories: 'all'` sends no `repositories` field. impd never sends an empty
   `repositories` list.
 - A mint sends the secret's `permissions` when the secret has them, and no `permissions` field
   otherwise.
 - impd never writes an installation token to disk. The value file of a `github-app` secret holds the
   private key and the outcome of the last mint.
+- Every mint, of any scope, writes its outcome to the secret's status. A failure's `error` names the
+  scope.
+- At start, impd rewrites each `github-app` value file that holds an installation token, without the
+  token.
+- When a failed mint leaves no token to add, the terminator records a refused request with the
+  reason `mint-failed`.
 - A rebind or a removal of the secret stops every token under the old generation from serving a
   request.
 
@@ -171,15 +195,23 @@ await impd.grants.add({
   `filteredGrants`.
 - A restore of a `github-app` grant that has no scope, from a backup or a move made before 9.0.0,
   restores it with `repositories: 'all'`.
+- A restore skips a scoped `github-app` grant, and reports it skipped, when the target's secret of
+  that name has a permission set other than the source's.
 - impd reads the move header and the backup manifest without refusing fields it doesn't know.
+
+**Clients**
+
+- The CLI and the Pulumi provider carry `permissions` on a `github-app` secret and `scope` on a
+  grant. The Pulumi provider treats a change of `permissions` as a binding change, which needs a
+  rebind.
+- `system.features` reports `grantScopes: true`. The CLI and the Pulumi provider check it before
+  they send `permissions` or `scope`.
 
 **Inputs**
 
 - Every procedure input refuses a field it doesn't define, with `BAD_REQUEST` naming the field.
   Outputs keep accepting fields a client doesn't know.
 - A contract test fails on a procedure whose input schema accepts unknown fields.
-- `system.features` reports `grantScopes: true`. The CLI checks it before it sends `--repos` or
-  `--permissions`.
 
 ## Decisions
 
@@ -193,15 +225,21 @@ await impd.grants.add({
   need a value file, a lock and a backoff entry per scope in the refresher.
 - **Every procedure input refuses unknown fields.** An older impd then refuses a field that narrows
   a credential, instead of dropping it and granting more.
-- **The work ships in 9.0.0,** so the grant scope, the change to `grants.list` and the strict inputs
+- **The work ships in 9.0.0,** so the grant scope, the change to `grants.list`, the change to a
+  `github-app` secret's state in `secrets.list`, the `mint-failed` refusal and the strict inputs
   break older clients in one release.
 
 ## Designer's calls and assumptions
 
 - **impd checks only the shape of a permission set.** GitHub knows which permissions the
   installation has and adds names over time. A copy of its list in impd would drift.
-- **A failed mint is remembered for 30 seconds.** Without it, every request on a failing key calls
-  GitHub.
+- **A failed mint is remembered for 30 seconds per key.** Without it, every request on a failing key
+  calls GitHub.
+- **A 401 forces a mint at most once in 5 minutes per key,** the floor the OAuth refresher keeps
+  today. Without it, a guest that keeps hitting an endpoint that answers 401 mints a token per
+  request.
+- **A restore compares permission sets.** A target secret with wider permissions would otherwise
+  widen the grant without anyone seeing it.
 - **Assumes GitHub refuses a permission the installation lacks with an error at mint time.**
   GitHub's docs say a token can't get a permission the App lacks, and list 422 among the codes
   without tying it to that case. Before building the test mint, the builder mints with a permission
@@ -219,13 +257,12 @@ await impd.grants.add({
 - **Each role's secret holds its own copy of the App's private key.** When the owner rotates the key
   and misses a copy, that role's next mint fails with GitHub's error, which `secret ls` shows. The
   owner fixes it with one `--replace`.
-- **A restore or a move matches a secret by name only.** When `gh-read` on the target host has write
-  permissions, the restored grant gets write. The owner defines the secrets on both hosts and sees
-  them in `secret ls`.
 - **A token that may grant a secret may grant it on any repo.** Only the owner's own clients hold
   such tokens. Limits on a token's grants belong to the child-tokens work.
 - **A GitHub outage longer than a cached token's remaining life fails requests.** The agent sees the
   502 with GitHub's error, and the next mint after the outage succeeds.
+- **One failing scope marks the whole secret `failed` in `secret ls`.** The owner sees the scope in
+  the error, and the next successful mint of any scope sets it back to `ready`.
 
 ## Builder decides
 
@@ -243,3 +280,9 @@ await impd.grants.add({
 - Narrowing which repos a token may grant on.
 - Egress rules for `box` imps, which keep their own method and path rules.
 - Changes to `oauth` secrets beyond leaving the refresher to them.
+
+## Open questions
+
+- **For the owner: which GitHub App and installation the builder checks the two assumptions
+  against.** Until then, the builder builds against the fake token endpoint and runs the checks
+  before the PR that needs them merges.
