@@ -206,9 +206,10 @@ takes in an image and grants. A move goes in four steps:
 
 With [`IMP_MOVE_SETS`](./configuration.md) on for both hosts, a stopped or running imp moves as an
 artifact set in one call. The target fetches the set from the source, so each host must trust the
-other with a URL (`impz host trust --url`). `impz move` takes this way when both hosts report
-`moveSets` and the command has no `--stop`, and a sleeping imp still moves by the steps above. The
-source aborts a move that the target does not start reading within 30 minutes.
+other with a URL (`impz host trust --url`). `impz move` takes this way when the source reports
+`moveSets` and the command has no `--stop`, and a sleeping imp still moves by the steps above. A
+target with the setting off refuses the move. The source aborts a move that the target does not
+start reading within 30 minutes.
 
 `impz ls` shows the mark in the NOTE column, and in `--json` as `move`. A marked imp does not start,
 wake, stop, sleep, change or go away: each call by name fails fast with `409 MOVING` and
