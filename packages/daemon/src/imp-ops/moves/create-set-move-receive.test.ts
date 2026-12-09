@@ -837,9 +837,9 @@ test('it holds the room of the received disk from the fetch until the imp is cre
   const sent = await sending;
   const moved = await readImpById(ctx.target.db, created.id);
 
-  expect({ pendingBytes: heldAtCut.pendingBytes, phase: sent.phase }).toStrictEqual({
+  expect({ pendingBytes: heldAtCut.pendingBytes, sent }).toStrictEqual({
     pendingBytes: 1024 * 1024,
-    phase: 'committed',
+    sent: { ticketId: expect.any(String), phase: 'committed' },
   });
 
   expect(moved).toMatchObject({ name: 'dev', moveState: null });
