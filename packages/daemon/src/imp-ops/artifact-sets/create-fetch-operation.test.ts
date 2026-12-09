@@ -293,7 +293,7 @@ test('it holds the room it was given while it stages a sparse disk whose data fi
     },
   });
 
-  const image = await source.createImage('imp-a', `${'a'.repeat(4096)}${'\0'.repeat(65_536)}`);
+  const image = await source.createImage('imp-a', `${'a'.repeat(4096)}${'\0'.repeat(2_097_152)}`);
 
   await source.sets.publishSet({
     name: 'set-1',
@@ -308,11 +308,11 @@ test('it holds the room it was given while it stages a sparse disk whose data fi
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
-    roomBytes: 4096,
+    roomBytes: 1_048_576,
   });
 
   expect({ asked, ids: fetched.artifacts.map((artifact) => artifact.id) }).toStrictEqual({
-    asked: [4096],
+    asked: [1_048_576],
     ids: [image.id],
   });
 });
@@ -350,7 +350,7 @@ test('it holds no room of its own while its caller holds the room it was given',
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
-    roomBytes: 4096,
+    roomBytes: 1_048_576,
     isRoomHeld: true,
   });
 
@@ -373,7 +373,7 @@ test('it refuses a fetch whose data passes the room it was given, and removes wh
 
   const image = await source.createImage(
     'imp-a',
-    `${'a'.repeat(4096)}${'\0'.repeat(4096)}${'b'.repeat(4096)}`,
+    `${'a'.repeat(4096)}${'\0'.repeat(1_048_576)}${'b'.repeat(4096)}`,
   );
 
   await source.sets.publishSet({
@@ -389,10 +389,10 @@ test('it refuses a fetch whose data passes the room it was given, and removes wh
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
-    roomBytes: 4096,
+    roomBytes: 1_048_576,
   });
 
-  expect(fetching).rejects.toThrow('more data than the 4096 bytes of room its fetch holds');
+  expect(fetching).rejects.toThrow('more data than the 1048576 bytes of room its fetch holds');
 
   await Promise.allSettled([fetching]);
 

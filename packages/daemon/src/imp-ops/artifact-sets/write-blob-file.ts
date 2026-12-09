@@ -19,9 +19,9 @@ interface WriteBlobOptions {
   // seek over each all-zero 4 KiB block, so the file keeps a hole where the body has zeros
   readonly isSparse: boolean;
 
-  // called with the bytes of each write before it lands, a hole's skipped blocks never; a throw
-  // stops the write there
-  readonly onWrite?: (bytes: number) => void;
+  // called with the file offset and length of each write before it lands, a hole's skipped blocks
+  // never; a throw stops the write there
+  readonly onWrite?: (offset: number, length: number) => void;
 
   // opens the file for writing; a test passes one whose writes stop short
   readonly openFile?: (path: string) => Promise<BlobFile>;
@@ -84,12 +84,15 @@ interface BlobSink {
 
 // Writes each run of blocks that holds a non-zero byte at its offset, and ends by setting the
 // file's length, so a trailing hole is part of the file.
-function createSparseSink(file: BlobFile, onWrite: (bytes: number) => void): BlobSink {
+function createSparseSink(
+  file: BlobFile,
+  onWrite: (offset: number, length: number) => void,
+): BlobSink {
   let position = 0;
   let carry = Buffer.alloc(0);
 
   const writeRun = async (run: Buffer, at: number): Promise<void> => {
-    onWrite(run.length);
+    onWrite(at, run.length);
 
     await writeFully(file, run, at);
   };
@@ -155,10 +158,17 @@ async function writeFully(
   }
 }
 
-function createDenseSink(file: BlobFile, onWrite: (bytes: number) => void): BlobSink {
+function createDenseSink(
+  file: BlobFile,
+  onWrite: (offset: number, length: number) => void,
+): BlobSink {
+  let position = 0;
+
   return {
     write: async (chunk) => {
-      onWrite(chunk.byteLength);
+      onWrite(position, chunk.byteLength);
+
+      position += chunk.byteLength;
 
       await writeFully(file, chunk, null);
     },

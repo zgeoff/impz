@@ -4,6 +4,7 @@ import type { ArtifactKind } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ArtifactSetError } from './artifact-set-error';
 import { collectPartFiles } from './collect-part-files';
+import type { RoomWrite } from './make-room-counter';
 import type { ArtifactRepository } from './types';
 import { writeBlobFile } from './write-blob-file';
 
@@ -24,8 +25,8 @@ interface Staging {
   readonly signal: AbortSignal;
   readonly repository: ArtifactRepository;
 
-  // called with the bytes of each write before it lands; a throw refuses the fetch
-  readonly countWrite: (bytes: number) => void;
+  // called with each write's file and place before it lands; a throw refuses the fetch
+  readonly countWrite: (write: Readonly<RoomWrite>) => void;
 }
 
 // Writes the files of one fetched artifact at its staging key, and answers what they take on disk.
@@ -54,7 +55,9 @@ export async function writeStagedArtifact(
       await writeBlobFile(join(directory, file), blob, body, {
         signal: staging.signal,
         isSparse: item.config.parts[at] !== 'vmstate',
-        onWrite: staging.countWrite,
+        onWrite: (offset, length) => {
+          staging.countWrite({ file: `${key}/${file}`, offset, length });
+        },
       });
 
       allocatedBytes += statSync(join(directory, file)).blocks * 512;

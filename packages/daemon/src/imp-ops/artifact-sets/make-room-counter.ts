@@ -1,14 +1,34 @@
+import { MOVE_BLOCK_BYTES } from '../moves/move-frames';
 import { ArtifactSetError } from './artifact-set-error';
 
-// Counts the bytes a fetch writes as data, and refuses the write that would pass the room its
-// caller named. With no room named, the fetch holds what its layers declare and counts nothing.
-export function makeRoomCounter(name: string, roomBytes: number | null): (bytes: number) => void {
-  const written = { bytes: 0 };
+export interface RoomWrite {
+  readonly file: string;
+  readonly offset: number;
+  readonly length: number;
+}
 
-  return (bytes) => {
-    written.bytes += bytes;
+// Counts each 1 MiB block of a file that any write touches as whole, as the sender sizes its ticket,
+// so no filesystem record or block allocates past the count. Refuses the write that takes the
+// count past the room. With no room named, it counts nothing.
+export function makeRoomCounter(
+  name: string,
+  roomBytes: number | null,
+): (write: Readonly<RoomWrite>) => void {
+  const touched = new Set<string>();
 
-    if (roomBytes !== null && written.bytes > roomBytes) {
+  return (write) => {
+    if (roomBytes === null || write.length === 0) {
+      return;
+    }
+
+    const first = Math.floor(write.offset / MOVE_BLOCK_BYTES);
+    const last = Math.floor((write.offset + write.length - 1) / MOVE_BLOCK_BYTES);
+
+    for (let block = first; block <= last; block += 1) {
+      touched.add(`${write.file}:${String(block)}`);
+    }
+
+    if (touched.size * MOVE_BLOCK_BYTES > roomBytes) {
       throw new ArtifactSetError(
         'SET_INVALID',
         `set ${name} holds more data than the ${String(roomBytes)} bytes of room its fetch holds`,
