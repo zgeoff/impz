@@ -53,13 +53,23 @@ async function setupTest() {
 
       return Promise.resolve();
     },
-    trustEachOther: (host) => {
-      steps.push(`trust ${host.container}`);
+    trustEachOther: (host, sourceURL) => {
+      steps.push(`trust ${host.container} ${sourceURL ?? 'no url'}`);
+
+      return Promise.resolve();
+    },
+    trustTargetURL: (host, url) => {
+      steps.push(`trust-url ${host.container} ${url}`);
 
       return Promise.resolve();
     },
     resetHost: (host, prefix) => {
       steps.push(`reset ${host.container} ${prefix}`);
+
+      return Promise.resolve();
+    },
+    stockImages: (host, images) => {
+      steps.push(`stock ${host.container} ${images.join(',')}`);
 
       return Promise.resolve();
     },
@@ -69,6 +79,7 @@ async function setupTest() {
 
       return Promise.resolve();
     },
+    readLogTail: (host) => Promise.resolve(`the log of ${host.container}`),
     log: (line) => {
       steps.push(`log ${line.trim()}`);
     },
@@ -220,7 +231,7 @@ test('#createHostBFixture connects Headscale to the move network before B starts
     `headscale ${instance.container}-mv`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
-    `trust ${instance.container}-mv-b`,
+    `trust ${instance.container}-mv-b no url`,
     `reset ${instance.container}-mv-b e2e-mvt-`,
   ]);
 });
@@ -239,7 +250,7 @@ test('#createHostBFixture starts B on the move network once leftovers are gone, 
     `network ${instance.container}-mv 10.105.120.0/24 10.105.120.1`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
-    `trust ${instance.container}-mv-b`,
+    `trust ${instance.container}-mv-b no url`,
     `reset ${instance.container}-mv-b e2e-mv-`,
   ]);
 });
@@ -268,13 +279,13 @@ test('#createHostBFixture makes B from nothing and resets it again when its rese
     `network ${instance.container}-mv 10.105.120.0/24 10.105.120.1`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
-    `trust ${instance.container}-mv-b`,
+    `trust ${instance.container}-mv-b no url`,
     `reset ${instance.container}-mv-b e2e-mv-`,
     `log ${instance.container}-mv-b could not be reset, so it starts from nothing: e2e-mv-cold is moving`,
     `remove ${instance.container}-mv-b ${instance.dataDir}-mv-b`,
     `up ${instance.container}-mv-b 10.105.120.11`,
     `login http://10.105.120.11:7070 ${ctx.cliDir} stale=false`,
-    `trust ${instance.container}-mv-b`,
+    `trust ${instance.container}-mv-b no url`,
     `reset ${instance.container}-mv-b e2e-mv-`,
   ]);
 });
@@ -310,7 +321,7 @@ test('#createHostBFixture keeps B’s data under --keep and rejects the start wh
     `network ${instance.container}-mv 10.100.0.0/24 10.100.0.1`,
     `up ${instance.container}-mv-b 10.100.0.11`,
     `login http://10.100.0.11:7070 ${ctx.cliDir} stale=false`,
-    `trust ${instance.container}-mv-b`,
+    `trust ${instance.container}-mv-b no url`,
     `reset ${instance.container}-mv-b e2e-mv-`,
   ]);
 });
@@ -323,6 +334,13 @@ test('#createHostBFixture resets B for the suite’s prefix', async () => {
   expect(ctx.steps).toStrictEqual([`reset ${instance.container}-mv-b e2e-mv-`]);
 });
 
+test('#createHostBFixture reads the log tail of B, not of A', async () => {
+  const ctx = await setupTest();
+  const tail = await createHostBFixture({ tailnet: 'off' }, 'e2e-mv-', ctx.deps).readLogTail();
+
+  expect(tail).toBe(`the log of ${instance.container}-mv-b`);
+});
+
 test('#createHostBFixture stops B and removes its CLI config', async () => {
   const ctx = await setupTest();
 
@@ -331,4 +349,46 @@ test('#createHostBFixture stops B and removes its CLI config', async () => {
 
   expect(ctx.steps).toStrictEqual(['leftovers']);
   expect(existsSync(ctx.cliDir)).toBeFalse();
+});
+
+test('#createHostBFixture builds the suite’s images on B after its reset when the hosts take moves over sets', async () => {
+  const ctx = await setupTest();
+
+  updateEnv('IMP_DEV_PORT_OFFSET', '1400');
+
+  await createHostBFixture(
+    { tailnet: 'off', env: { IMP_MOVE_SETS: 'true' } },
+    'e2e-mvs-',
+    ctx.deps,
+    ['e2e-tiny'],
+  ).start();
+
+  expect(ctx.steps.slice(-2)).toStrictEqual([
+    `reset ${instance.container}-mv-b e2e-mvs-`,
+    `stock ${instance.container}-mv-b e2e-tiny`,
+  ]);
+});
+
+test('#createHostBFixture links A to B’s address after A reboots onto the move setting, when the hosts take moves over sets', async () => {
+  const ctx = await setupTest();
+
+  updateEnv('IMP_DEV_PORT_OFFSET', '1400');
+
+  await createHostBFixture(
+    { tailnet: 'off', env: { IMP_MOVE_SETS: 'true' } },
+    'e2e-mvs-',
+    ctx.deps,
+  ).link();
+
+  expect(ctx.steps).toStrictEqual([
+    `trust-url ${instance.container}-mv-b http://10.105.120.11:7070`,
+  ]);
+});
+
+test('#createHostBFixture links nothing when the hosts take no moves over sets', async () => {
+  const ctx = await setupTest();
+
+  await createHostBFixture({ tailnet: 'off' }, 'e2e-mv-', ctx.deps).link();
+
+  expect(ctx.steps).toStrictEqual([]);
 });

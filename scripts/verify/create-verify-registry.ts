@@ -39,12 +39,14 @@ import { runImpCommand } from './run-imp-command.ts';
 import { sleepImpById } from './sleep-imp-by-id.ts';
 import { sleepImp } from './sleep-imp.ts';
 import { tryHostTrust } from './try-host-trust.ts';
+import { tryMoveSet } from './try-move-set.ts';
 import { tryTokenGrants } from './try-token-grants.ts';
 import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 
 const impName = z.string().regex(/^wv-[a-z0-9-]+$/u, 'Name a verify imp wv-<name>.');
 const nameInput = z.strictObject({ name: impName });
 const tokenGrantsInput = z.strictObject({ covered: impName, outside: impName });
+const moveSetData = z.strictObject({ moveSets: z.boolean(), refused: z.string() });
 
 const tokenGrantsData = z.strictObject({
   grants: z.array(z.unknown()),
@@ -240,6 +242,16 @@ export function createVerifyRegistry(): Wringer {
       input: noInput,
       data: hostTrustData,
       run: (_input, ctx) => tryHostTrust(ctx.endpoints),
+    })
+    .action({
+      name: 'try-move-set',
+      summary:
+        'Read whether the host takes moves over sets, and ask it to move the imp to itself over one, which a host with the setting off refuses',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: nameInput,
+      data: moveSetData,
+      run: (input, ctx) => tryMoveSet(ctx.endpoints, input.name),
     })
     .action({
       name: 'unpin-kept-checkpoint',

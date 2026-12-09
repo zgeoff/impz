@@ -1,7 +1,13 @@
+import type { ImageService } from '../../imps/images/image-service';
+import type { Imps } from '../../imps/imps/imp-service';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 import type { SendOutcome, SendPhase } from '../../platform/db/types';
 import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { PeerRanges } from './build-peer-ranges';
 import type { Receipt } from './build-ticket-header';
+import type { PeerDeps } from './send-to-peer';
 
 export type ReceivedPart =
   | { readonly kind: 'part'; readonly part: number }
@@ -67,3 +73,17 @@ export interface PartRequest {
 }
 
 export type StreamOutcome = { readonly receipt: Receipt } | { readonly error: Error };
+
+// the parts of a move over a set that only the composition root can reach, which are attached once
+// impd has built them
+export interface SetMoveReceiveParts {
+  readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'lockImpId' | 'requireFreeName'>;
+  readonly storage: Pick<StorageBackend, 'kind' | 'createImpDisk'>;
+  readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+  readonly images: Pick<ImageService, 'resolveImage'>;
+  readonly peer: PeerDeps;
+  readonly ranges: Pick<PeerRanges, 'isAllowed'>;
+  readonly onCommitted: (name: string) => void;
+  readonly wait: (durationMs: number, signal: AbortSignal) => Promise<void>;
+  readonly now: () => number;
+}

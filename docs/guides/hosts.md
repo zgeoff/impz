@@ -48,10 +48,11 @@ another host.
 - Trusting the same name, key and URL again changes nothing. A name that holds another key or
   another URL, or an issuer that another name holds, fails with `CONFLICT`: untrust first. A key
   rotation is not built yet.
-- Give `--url` the other host's impd address on the tailnet, such as `http://100.64.0.7:7070`, on
-  each host that sends imps to it as artifact sets ([`IMP_MOVE_SETS`](./configuration.md)). Write a
-  bare http or https origin. impd refuses a move to a URL that is not a literal tailnet address, and
-  to a host trusted with no URL.
+- For moves over artifact sets ([`IMP_MOVE_SETS`](./configuration.md)), on both hosts give `--url`
+  the other host's impd address on the tailnet, such as `http://100.64.0.7:7070`. The source calls
+  the target to open the move, and the target reads the set from the source. Write a bare http or
+  https origin. impd refuses a move to a URL that is not a literal tailnet address, and to a host
+  trusted with no URL.
 - A host refuses to trust its own key.
 - A key document has exactly `kty`, `crv`, `x`, `alg`, `use` and `kid`. A private `d`, another
   member, another key type, or an `x` that is not the unpadded base64url of 32 bytes is refused.
@@ -204,6 +205,14 @@ takes in an image and grants. A move goes in four steps:
 4. The source checks the receipt and marks the imp `moved`. It removes the imp's per-imp tailnet
    name, asks the target to commit, then destroys its own copy.
 
+With [`IMP_MOVE_SETS`](./configuration.md) on for both hosts, a stopped or running imp moves as an
+artifact set in one call, with no `--stop`. Each host must trust the other with a URL
+(`impz host trust --url`). `impz move` moves the imp over a set when the source reports `moveSets`
+and the command has no `--stop`. A sleeping imp still moves by the steps above. A target with the
+setting off refuses the move. The source aborts a move that the target does not start reading within
+30 minutes. A move over a set keeps no grant and no lease: grant the imp's secrets again on the
+target.
+
 `impz ls` shows the mark in the NOTE column, and in `--json` as `move`. A marked imp does not start,
 wake, stop, sleep, change or go away: each call by name fails fast with `409 MOVING` and
 `Retry-After: 30`. A request to its URL gets `503` with `Retry-After: 30`, and an SSH login an error
@@ -221,10 +230,12 @@ holds no lock on storage for its length: other imps, backups and `impz gc` go on
 | The disk, with everything in it (services too)                 | Open connections and sessions: they end                                     |
 | Each checkpoint, its label and time (with a new ID)            | Secret values: they never leave a host                                      |
 | The egress policy                                              | Grants of a secret the target has no secret by that name for                |
-| Grants, for each secret the target has by the same name        | The audit logs and the event history                                        |
+| Grants, for each secret the target has by the same name (1)    | The audit logs and the event history                                        |
 | A template copy's owed identity reset                          | Public exposure: a public imp does not move                                 |
 | The last 4 cold boots, so a client knows what ended its output | Leases from `leases.*`, with `--stop` (see below)                           |
-| Live leases and holds, each with the time it had left          |                                                                             |
+| Live leases and holds, each with the time it had left (1)      |                                                                             |
+
+(1) Not kept in a move over an artifact set.
 
 The image goes by digest, as files. A target with the digest uses its own; one without it gets the
 image in the stream and files it under a digest of what arrived, never the source's claim: the
@@ -348,8 +359,9 @@ A verified copy waits on the target until the source commits or aborts it.
 - Moves run over the tailnet only. The source refuses a peer URL that is not a literal tailnet
   address, and the target refuses a peer that the connected socket does not show on the tailnet. The
   tailnet ACL must let `tag:imp` reach `tag:imp` on the API port ([ACL](#the-acl)).
-- The imp must be stopped, or sleeping on a host the target matches ([warm moves](#warm-moves)). A
-  running imp moves with `--stop`, cold; `impz sleep` first keeps its memory.
+- In a stream move, the imp must be stopped, or sleeping on a host the target matches
+  ([warm moves](#warm-moves)). Move a running imp with `--stop`, cold, or run `impz sleep` first to
+  keep its memory. A move over an artifact set stops a running imp itself.
 - The imp must be tailnet-only. The credential and DNS record of a
   [public imp](./https.md#public-imps) belong to the source's domain, so `impz move` refuses it: run
   `impz unexpose`, move it, then `impz expose` on the target. A marked imp refuses `impz expose` and

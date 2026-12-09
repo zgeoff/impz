@@ -212,7 +212,7 @@ async function startImpdParts(
   );
 
   // before the recovery, which can resume a fetch from a peer
-  const trust = createImpdTrust(deps, self, governed.peerRepositories);
+  const trust = createImpdTrust(config, deps, self, governed.peerRepositories);
   const imps = governed.imps;
   const retention = createArtifactRetention({ db, storage });
 
@@ -506,7 +506,7 @@ async function startImpdParts(
       operations,
       retention,
       artifactSealer: governed.artifactSealer,
-      moveExpirers: [moves.sendExpirer, moves.ticketExpirer],
+      moveExpirers: [moves.sendExpirer, moves.ticketExpirer, governed.moveReceive.reconciler],
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });

@@ -22,7 +22,13 @@ export interface DiskBudget extends DiskRoom {
   readonly withGrowingRoom: <T>(
     task: (grow: (totalBytes: number, writtenBytes: number) => Promise<void>) => Promise<T>,
   ) => Promise<T>;
+
+  // holds the room for the release delay, which covers a write that follows the check
   readonly requireRoom: (bytes: number) => Promise<void>;
+
+  // refuses as `requireRoom` does and holds nothing, for a check whose writes come under a later
+  // hold of their own
+  readonly checkRoom: (bytes: number) => Promise<void>;
   readonly readStatus: () => Promise<DiskStatus>;
 }
 
@@ -75,15 +81,19 @@ export function createDiskBudget(deps: DiskBudgetDeps): DiskBudget {
     return { ...usage, pendingBytes: ledger.pendingBytes, reserveBytes, isLow };
   };
 
+  const requireFree = async (bytes: number, writtenBytes: number): Promise<void> => {
+    const status = await readStatus();
+
+    const free = status.availableBytes - status.pendingBytes + writtenBytes;
+
+    if (free - bytes < status.reserveBytes) {
+      throw new DiskFullError(Math.max(0, free), status.reserveBytes, bytes);
+    }
+  };
+
   const holdRoom = (bytes: number, readWrittenBytes: () => number = () => 0) =>
     mutex.runExclusive('ledger', async () => {
-      const status = await readStatus();
-
-      const free = status.availableBytes - status.pendingBytes + readWrittenBytes();
-
-      if (free - bytes < status.reserveBytes) {
-        throw new DiskFullError(Math.max(0, free), status.reserveBytes, bytes);
-      }
+      await requireFree(bytes, readWrittenBytes());
 
       ledger.pendingBytes += bytes;
     });
@@ -142,6 +152,7 @@ export function createDiskBudget(deps: DiskBudgetDeps): DiskBudget {
     withRoom,
     withGrowingRoom,
     requireRoom: (bytes) => withRoom(bytes, () => Promise.resolve()),
+    checkRoom: (bytes) => mutex.runExclusive('ledger', () => requireFree(bytes, 0)),
     readStatus,
   };
 }

@@ -1209,6 +1209,30 @@ test('#createImpDisk makes an imp disk a mounted clone of the image', async () =
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
 });
 
+test('#createImpDisk names the disk of a fetched artifact as an imp disk on zfs', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await ctx.backend.writeArtifactTree('md-moved', (directory) => {
+    writeFileSync(join(directory, 'disk.ext4'), 'moved disk');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'md-moved' });
+
+  expect(readdirSync(join(ctx.dataDir, 'imps', 'c', 'disk'))).toStrictEqual(['rootfs.ext4']);
+  expect(readFileSync(ctx.backend.resolveImpPaths('c').disk, 'utf8')).toBe('moved disk');
+});
+
 test('#resolveImpPaths puts the disk in its dataset and the memory in the memory dataset', () => {
   const ctx = setupTest();
   const paths = ctx.backend.resolveImpPaths('a');

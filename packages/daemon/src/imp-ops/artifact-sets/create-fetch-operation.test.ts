@@ -275,6 +275,133 @@ test('it refuses a fetch that would eat into the disk reserve before it stages a
   });
 });
 
+test('it holds the room it was given while it stages a sparse disk whose data fits it, in place of the length the layer declares', async () => {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+  const asked: number[] = [];
+
+  const source = await createTestArtifactSets(options);
+
+  const target = await createTestArtifactSets({
+    ...options,
+    diskBudget: {
+      withRoom: (bytes, task) => {
+        asked.push(bytes);
+
+        return task();
+      },
+    },
+  });
+
+  const image = await source.createImage('imp-a', `${'a'.repeat(4096)}${'\0'.repeat(2_097_152)}`);
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const fetched = await target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+    roomBytes: 1_048_576,
+  });
+
+  expect({ asked, ids: fetched.artifacts.map((artifact) => artifact.id) }).toStrictEqual({
+    asked: [1_048_576],
+    ids: [image.id],
+  });
+});
+
+test('it holds no room of its own while its caller holds the room it was given', async () => {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+  const asked: number[] = [];
+
+  const source = await createTestArtifactSets(options);
+
+  const target = await createTestArtifactSets({
+    ...options,
+    diskBudget: {
+      withRoom: (bytes, task) => {
+        asked.push(bytes);
+
+        return task();
+      },
+    },
+  });
+
+  const image = await source.createImage('imp-a', `${'a'.repeat(4096)}${'\0'.repeat(65_536)}`);
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const fetched = await target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+    roomBytes: 1_048_576,
+    isRoomHeld: true,
+  });
+
+  expect({ asked, ids: fetched.artifacts.map((artifact) => artifact.id) }).toStrictEqual({
+    asked: [],
+    ids: [image.id],
+  });
+});
+
+test('it refuses a fetch whose data passes the room it was given, and removes what it staged', async () => {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+
+  const source = await createTestArtifactSets(options);
+
+  const target = await createTestArtifactSets({
+    ...options,
+    diskBudget: { withRoom: (_bytes, task) => task() },
+  });
+
+  const image = await source.createImage(
+    'imp-a',
+    `${'a'.repeat(4096)}${'\0'.repeat(1_048_576)}${'b'.repeat(4096)}`,
+  );
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const fetching = target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+    roomBytes: 1_048_576,
+  });
+
+  expect(fetching).rejects.toThrow('more data than the 1048576 bytes of room its fetch holds');
+
+  await Promise.allSettled([fetching]);
+
+  expect({ rows: await readArtifacts(target.db), keys: target.readStoredKeys() }).toStrictEqual({
+    rows: [],
+    keys: [],
+  });
+});
+
 test('it commits one row and readable files when two fetches of the same absent ID commit together', async () => {
   const ctx = await setupTest();
   const image = await ctx.source.createImage('imp-a', 'a disk');
@@ -424,12 +551,14 @@ test('it fetches a sleep through a registry with its ID, digest and bytes, and s
     annotations: {},
   });
 
-  const [fetched] = await target.sets.fetchSet({
+  const fetchedSet = await target.sets.fetchSet({
     name: 'set-1',
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
+
+  const [fetched] = fetchedSet.artifacts;
 
   invariant(fetched, 'the fetch returned the sleep');
 
@@ -503,10 +632,12 @@ test('it reads the params that an older impd stored for a registry fetch', async
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
+    maxBytes: null,
+    roomBytes: null,
   });
 });
 
-test('it keeps the peer, its issuer and its ticket in the stored params of a fetch', async () => {
+test('it keeps the peer, its issuer and its ticket ID, never the secret, in the stored params of a fetch', async () => {
   const ctx = await setupTest();
 
   const [, fetch] = ctx.target.sets.definitions;
@@ -514,9 +645,11 @@ test('it keeps the peer, its issuer and its ticket in the stored params of a fet
   const stored = {
     requestId: 'request-1',
     name: 'move/t1',
-    repository: { kind: 'peer', url: 'http://100.64.0.2:3000', issuer: 'host:abc', ticket: 't1.s' },
+    repository: { kind: 'peer', url: 'http://100.64.0.2:3000', issuer: 'host:abc', ticketId: 't1' },
     holder: 'set:move/t1',
     tags: 'drop',
+    maxBytes: 1024,
+    roomBytes: 512,
   } as const;
 
   expect(fetch?.parseParams(stored)).toStrictEqual(stored);

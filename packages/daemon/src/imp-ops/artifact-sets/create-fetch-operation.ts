@@ -1,5 +1,3 @@
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
 import { isRecord } from '@zgeoff/std';
@@ -12,7 +10,7 @@ import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation
 import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
-import type { ArtifactKind, ArtifactService } from '../../vm/storage/artifacts/types';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -31,13 +29,15 @@ import {
 import { FetchPlanSchema } from './fetch-plan-schema';
 import type { FetchPlan } from './fetch-plan-schema';
 import { isFetchableArtifactID } from './is-fetchable-artifact-id';
+import { makeRoomCounter } from './make-room-counter';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
+import { MAX_BOUNDED_MANIFESTS, requireWithinBounds } from './require-within-bounds';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
 import { toPartMediaType } from './to-part-media-type';
 import type { ArtifactRepository, FetchRepository } from './types';
-import { writeBlobFile } from './write-blob-file';
+import { writeStagedArtifact } from './write-staged-artifact';
 
 const FetchRepositorySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('registry') }),
@@ -46,8 +46,8 @@ const FetchRepositorySchema = z.discriminatedUnion('kind', [
     url: z.string(),
     issuer: z.string(),
 
-    // the plaintext ticket, which every read of the peer presents, so a restart reads on
-    ticket: z.string(),
+    // the ID of the ticket whose secret every read of the peer presents, read afresh at each dial
+    ticketId: z.string(),
   }),
 ]);
 
@@ -57,6 +57,13 @@ const FetchParamsFieldsSchema = z.object({
   repository: FetchRepositorySchema,
   holder: z.string(),
   tags: z.enum(['keep', 'drop']),
+
+  // the byte limit of the set, kept with the params so a restart enforces the same one
+  maxBytes: z.int().nonnegative().nullable().default(null),
+
+  // the most room the staging holds, kept with the params as the limit is; null holds what the
+  // fresh layers declare
+  roomBytes: z.int().nonnegative().nullable().default(null),
 });
 
 // Params that an older impd stored name the registry as `repositoryKind`, and no peer was ever
@@ -75,20 +82,6 @@ export type FetchParams = z.infer<typeof FetchParamsFieldsSchema>;
 
 type StagedStep = FetchPlan['artifacts'][number];
 
-interface StagedItem {
-  readonly id: string;
-  readonly configDigest: string;
-  readonly config: {
-    readonly kind: ArtifactKind;
-    readonly parts: readonly ('disk' | 'config' | 'vmstate' | 'mem')[];
-  };
-  readonly layers: readonly {
-    readonly mediaType: string;
-    readonly digest: string;
-    readonly size: number;
-  }[];
-}
-
 interface FetchOperationDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<
@@ -100,6 +93,9 @@ interface FetchOperationDeps {
 
   // the staged files are held to this room before the first is written
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+
+  // true while the caller of this request holds its room, so the staging holds none of its own
+  readonly isRoomHeld: (requestId: string) => boolean;
   readonly resolveRepository: (target: FetchRepository) => ArtifactRepository;
   readonly rememberFailure: (requestId: string, error: unknown) => void;
 }
@@ -148,6 +144,13 @@ export function createFetchOperation(
     }
 
     const described = [];
+
+    if (params.maxBytes !== null && parsedIndex.data.manifests.length > MAX_BOUNDED_MANIFESTS) {
+      throw new ArtifactSetError(
+        'SET_INVALID',
+        `set ${params.name} names ${String(parsedIndex.data.manifests.length)} manifests, over the ${String(MAX_BOUNDED_MANIFESTS)} that a bounded fetch takes`,
+      );
+    }
 
     for (const entry of parsedIndex.data.manifests) {
       const id = entry.annotations[ANNOTATION_ARTIFACT_ID];
@@ -212,6 +215,8 @@ export function createFetchOperation(
         tags: TagsAnnotationSchema.parse(JSON.parse(tagsText)),
       });
     }
+
+    requireWithinBounds(params.name, params.maxBytes, described);
 
     if (new Set(described.map((item) => item.id)).size !== described.length) {
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} names an artifact twice`);
@@ -301,13 +306,29 @@ export function createFetchOperation(
     const allocated = new Map<string, number>();
 
     // refuses before the first byte lands when the files would eat into the host's reserve
-    await deps.diskBudget.withRoom(freshBytes, async () => {
+    const roomBytes = Math.min(params.roomBytes ?? freshBytes, freshBytes);
+
+    // a room the caller names is less than the layers declare, so their data must stay within it
+    const staging = {
+      signal,
+      repository,
+      countWrite: makeRoomCounter(params.name, params.roomBytes),
+    };
+
+    const stageFresh = async (): Promise<void> => {
       for (const item of fresh) {
-        const stagedBytes = await stageArtifact(operationId, item, signal, repository);
+        const key = toFetchStageKey(operationId, item.id);
+
+        const stagedBytes = await writeStagedArtifact(deps.storage, key, item, staging);
 
         allocated.set(item.id, stagedBytes);
       }
-    });
+    };
+
+    // a caller that holds the room has checked it, and its hold covers these writes
+    await (deps.isRoomHeld(params.requestId)
+      ? stageFresh()
+      : deps.diskBudget.withRoom(roomBytes, stageFresh));
 
     const planned: StagedStep[] = described.map((item) => ({
       id: item.id,
@@ -331,44 +352,7 @@ export function createFetchOperation(
       isNew: !existing.has(item.id),
     }));
 
-    return { artifacts: collectParentsFirst(planned) };
-  };
-
-  const stageArtifact = async (
-    operationId: string,
-    item: Readonly<StagedItem>,
-    signal: AbortSignal,
-    repository: ArtifactRepository,
-  ): Promise<number> => {
-    const files = collectPartFiles(item.id, item.config.kind, item.config.parts);
-    let allocatedBytes = 0;
-
-    await deps.storage.writeArtifactTree(
-      toFetchStageKey(operationId, item.id),
-      async (directory) => {
-        for (const [at, file] of files.entries()) {
-          const layer = item.layers[at];
-
-          if (layer === undefined) {
-            throw new ArtifactSetError('SET_INVALID', `artifact ${item.id} lacks a layer`);
-          }
-
-          const blob = { mediaType: layer.mediaType, digest: layer.digest, sizeBytes: layer.size };
-
-          const body = await repository.openBlob(blob, signal);
-
-          // a vmstate file is small and dense; the memory and the disk are mostly zeros
-          await writeBlobFile(join(directory, file), blob, body, {
-            signal,
-            isSparse: item.config.parts[at] !== 'vmstate',
-          });
-
-          allocatedBytes += statSync(join(directory, file)).blocks * 512;
-        }
-      },
-    );
-
-    return allocatedBytes;
+    return { artifacts: collectParentsFirst(planned), annotations: parsedIndex.data.annotations };
   };
 
   // The caller holds the database's one writer, so a row that is absent here stays absent until
@@ -546,7 +530,10 @@ export function createFetchOperation(
             const plan = FetchPlanSchema.parse(operation?.result);
 
             return {
-              result: { ids: plan.artifacts.map((artifact) => artifact.id) },
+              result: {
+                ids: plan.artifacts.map((artifact) => artifact.id),
+                annotations: plan.annotations,
+              },
               write: (trx) => commitRows(trx, ctx.operationId, ctx.params, plan),
             };
           }),

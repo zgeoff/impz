@@ -57,6 +57,7 @@ const StoredImpSchema = z.object({
   isBackedUp: z.boolean(),
   isTrustPending: z.boolean(),
   moveState: MoveStateSchema.nullable(),
+  moveTicketId: z.string().nullable().default(null),
   owner: PrincipalIdSchema.nullable().default(null),
   project: z.string().nullable().default(null),
   labels: LabelsSchema.default({}),

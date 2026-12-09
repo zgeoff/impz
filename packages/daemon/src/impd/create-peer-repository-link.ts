@@ -1,26 +1,35 @@
-import type { PeerTarget } from '../imp-ops/artifact-sets/create-peer-repository';
+import type { PeerCall, PeerTarget } from '../imp-ops/artifact-sets/create-peer-repository';
 import type { ArtifactRepository } from '../imp-ops/artifact-sets/types';
 
-export interface PeerRepositoryLink {
-  readonly attach: (connect: (target: PeerTarget) => ArtifactRepository) => void;
+interface PeerReads {
   readonly connect: (target: PeerTarget) => ArtifactRepository;
+  readonly readCall: (ticketId: string) => Promise<PeerCall>;
+}
+
+export interface PeerRepositoryLink {
+  readonly attach: (reads: PeerReads) => void;
+  readonly connect: PeerReads['connect'];
+  readonly readCall: PeerReads['readCall'];
 }
 
 // The imps are built before the moves, which hold the signer that a peer read needs, so the sets
 // reach the peer repository through this link.
 export function createPeerRepositoryLink(): PeerRepositoryLink {
-  let attached: ((target: PeerTarget) => ArtifactRepository) | null = null;
+  const attached: { reads: PeerReads | null } = { reads: null };
+
+  const requireReads = (): PeerReads => {
+    if (attached.reads === null) {
+      throw new Error('a peer set was read before the moves were built');
+    }
+
+    return attached.reads;
+  };
 
   return {
-    attach: (connect) => {
-      attached = connect;
+    attach: (reads) => {
+      attached.reads = reads;
     },
-    connect: (target) => {
-      if (attached === null) {
-        throw new Error('a peer set was read before the moves were built');
-      }
-
-      return attached(target);
-    },
+    connect: (target) => requireReads().connect(target),
+    readCall: (ticketId) => requireReads().readCall(ticketId),
   };
 }

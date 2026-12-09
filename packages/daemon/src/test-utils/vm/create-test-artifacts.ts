@@ -1,4 +1,3 @@
-import { Database } from 'bun:sqlite';
 import { onTestFinished } from 'bun:test';
 import {
   chmodSync,
@@ -13,11 +12,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createOperationRunner } from '@impz/durable';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
 import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
-import { openDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { runChecked } from '../../platform/process/run-command';
 import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
@@ -84,7 +83,7 @@ export async function createTestArtifacts(
 
   const clock = createFakeClock({ startMs: Date.UTC(2026, 0, 1) });
 
-  const db = await openDatabase(new Database(':memory:'), clock.now);
+  const db = await openMigratedCopy(clock.now);
 
   stack.defer(() => db.destroy());
 

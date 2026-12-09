@@ -1,0 +1,48 @@
+import type { MoveStatus } from '@impz/api';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
+
+interface StatusSources {
+  readonly imp: Readonly<Pick<ImpRecord, 'moveState'>>;
+
+  // the send that runs in this process, copied when the status was read
+  readonly task:
+    | Readonly<{
+        sentBytes: number;
+        totalBytes: number;
+        isDone: boolean;
+        error: string | null;
+      }>
+    | undefined;
+  readonly row:
+    | Readonly<{
+        peer_url: string | null;
+        total_bytes: number;
+        error: string | null;
+      }>
+    | undefined;
+  readonly last: Readonly<{ isDone: boolean; error: string | null }> | undefined;
+
+  // the sender's ticket of a move over a set, which has no `task` or `row`
+  readonly ticket: Readonly<SendTicketRecord> | undefined;
+}
+
+// The status of a move as the running send, the stored row, the last finished send and the
+// sender's ticket give it, in that order of precedence
+export function buildMoveStatus(sources: Readonly<StatusSources>): MoveStatus {
+  return {
+    ...(sources.ticket !== undefined && {
+      set: {
+        ticketId: sources.ticket.id,
+        phase: sources.ticket.phase,
+        outcome: sources.ticket.outcome,
+      },
+    }),
+    state: sources.imp.moveState,
+    peer: sources.row?.peer_url ?? null,
+    sentBytes: sources.task?.sentBytes ?? 0,
+    totalBytes: sources.task?.totalBytes ?? sources.row?.total_bytes ?? 0,
+    isDone: sources.task?.isDone ?? sources.last?.isDone ?? false,
+    error: sources.task?.error ?? sources.row?.error ?? sources.last?.error ?? null,
+  };
+}

@@ -9,6 +9,7 @@ import {
   readCheckpointDetails,
 } from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
+import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
@@ -56,6 +57,7 @@ interface CreateImpInput {
   readonly diskMib?: number | undefined;
 
   readonly prepareDisk?: (impId: string) => Promise<void>;
+  readonly isRoomHeld?: boolean;
 
   // Makes the imp from a running imp's memory and disk instead of a disk copy and a boot, under the
   // new imp's lock. The imp ends asleep, or the call removes it again.
@@ -76,7 +78,7 @@ interface CreateImpInput {
   readonly isBackedUp?: boolean | undefined;
 
   readonly id?: string;
-  readonly moveState?: 'receiving';
+  readonly moveTicketId?: string;
   readonly slot?: number;
   readonly isDiskGrowPending?: boolean;
 
@@ -121,9 +123,8 @@ export interface ImpCommands {
 
   readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
 
-  // Destroys the imp only if, under its lock, it is still a move's staged copy; a commit that
-  // landed first leaves it.
-  readonly destroyStagedImp: (id: string) => Promise<void>;
+  // Destroys the imp only if, under its lock, it is still the staged copy of the ticket given
+  readonly destroyStagedImp: (id: string, moveTicketId: string | null) => Promise<void>;
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
   readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
@@ -257,7 +258,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         }
       }
 
-      await context.diskBudget.requireRoom(0);
+      await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
 
       return lock.withNewImp(id, writeRecord, async (imp) => {
         const paths = context.findPaths(imp.id);
@@ -489,11 +490,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       });
     },
 
-    destroyStagedImp: async (id) => {
+    destroyStagedImp: async (id, moveTicketId) => {
       await lock.withImpId(
         id,
         async (imp) => {
-          if (imp?.moveState === 'receiving') {
+          if (isStagedFor(imp, moveTicketId)) {
             await removeLockedImp(imp);
           }
         },

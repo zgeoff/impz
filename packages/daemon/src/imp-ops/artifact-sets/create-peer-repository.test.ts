@@ -5,9 +5,11 @@ import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createSetPeer } from '../../test-utils/imp-ops/create-set-peer';
 import { createStubStartTimer } from '../../test-utils/imp-ops/create-stub-start-timer';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { readArtifactInvariantBreaks } from '../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { ARTIFACT_FETCH_KIND } from './constants';
+import type { PeerTarget } from './create-peer-repository';
 import type { FetchRepository } from './types';
 
 async function setupTest(options: Parameters<typeof createSetPeer>[0] = {}) {
@@ -38,7 +40,8 @@ async function setupTest(options: Parameters<typeof createSetPeer>[0] = {}) {
     return sleep;
   };
 
-  const repository: FetchRepository = { kind: 'peer', ...peer.readTarget(ticket) };
+  const readTarget = peer.readTarget(ticket);
+  const repository: FetchRepository = { kind: 'peer', ...readTarget };
 
   const request = {
     name: 'move/t1',
@@ -68,7 +71,7 @@ async function setupTest(options: Parameters<typeof createSetPeer>[0] = {}) {
       return hasReached ? peer.target.stop() : peer.target.db.transaction().execute(run);
     };
 
-  return { peer, publish, publishSleep, repository, request, readStaged, makeCut };
+  return { peer, publish, publishSleep, readTarget, repository, request, readStaged, makeCut };
 }
 
 test.each(['sleep', 'move-disk'] as const)(
@@ -84,8 +87,9 @@ test.each(['sleep', 'move-disk'] as const)(
         : await ctx.peer.createMoveDisk();
 
     const descriptor = await ctx.publish(created.id);
-    const fetched = await ctx.peer.target.sets.fetchSet(ctx.request);
+    const fetchedSet = await ctx.peer.target.sets.fetchSet(ctx.request);
 
+    const fetched = fetchedSet.artifacts;
     const [entry] = descriptor.artifacts;
 
     invariant(entry, 'the set names the artifact');
@@ -118,6 +122,41 @@ test.each(['sleep', 'move-disk'] as const)(
     });
   },
 );
+
+test('it keeps the secret of the ticket out of every row of the fetch operation', async () => {
+  const ctx = await setupTest();
+
+  await ctx.publishSleep();
+  await ctx.peer.target.sets.fetchSet(ctx.request);
+
+  const rows = await runSql(
+    ctx.peer.target.db,
+    `SELECT operations.params, operations.result, operations.error_message,
+       operation_steps.undo_record, operation_steps.error_message AS step_error
+       FROM operations JOIN operation_steps ON operation_steps.operation_id = operations.id`,
+  );
+
+  expect(JSON.stringify(rows).includes('secret')).toBe(false);
+});
+
+test('it refuses a fetch whose sender is no longer at the address that the fetch began with, and sends nothing there', async () => {
+  const ctx = await setupTest();
+
+  await ctx.publishSleep();
+
+  const fetching = ctx.peer.target.sets.fetchSet({
+    ...ctx.request,
+    repository: { ...ctx.repository, url: 'http://100.64.9.9:3000' },
+  });
+
+  expect(fetching).rejects.toThrow('no longer at the address');
+
+  await Promise.allSettled([fetching]);
+
+  const nonces = await ctx.peer.countNonces();
+
+  expect(nonces).toStrictEqual([{ count: 0 }]);
+});
 
 test('it stores the part digests of the artifacts that a fetch commits', async () => {
   const ctx = await setupTest();
@@ -382,7 +421,7 @@ test.each([
       ).toBe(true);
     });
 
-    const readFrom: unknown[] = [];
+    const readFrom: PeerTarget[] = [];
 
     const restarted = ctx.peer.target.createHost({
       connectPeer: (target) => {
@@ -394,6 +433,7 @@ test.each([
 
     await restarted.runner.recover();
 
+    const calls = await Promise.all(readFrom.map((target) => target.resolve()));
     const operations = await readOperationsOfKind(ctx.peer.target.db, ARTIFACT_FETCH_KIND);
     const breaks = await readArtifactInvariantBreaks(ctx.peer.target);
     const staged = await ctx.readStaged();
@@ -404,8 +444,8 @@ test.each([
       mem: ctx.peer.target.readStoredFile(sleep.id, 'mem'),
       rows: staged.rows,
       breaks,
-      readsOnlyThePeer: readFrom.every(
-        (target) => JSON.stringify(target) === JSON.stringify(ctx.repository),
+      readsOnlyThePeer: calls.every(
+        (call) => call.url === ctx.readTarget.url && call.issuer === ctx.readTarget.issuer,
       ),
     }).toStrictEqual({
       states: ['succeeded'],
@@ -421,7 +461,7 @@ test.each([
 test('it never writes to a peer', async () => {
   const ctx = await setupTest();
 
-  const repository = ctx.peer.connectPeer(ctx.peer.readTarget('t1.secret'));
+  const repository = ctx.peer.connectPeer(ctx.peer.buildPeerTarget('t1.secret'));
 
   const signal = new AbortController().signal;
 

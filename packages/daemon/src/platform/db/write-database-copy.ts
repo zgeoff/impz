@@ -1,5 +1,15 @@
 import { Database } from 'bun:sqlite';
-import { chmodSync, closeSync, mkdirSync, openSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { removeLogID } from '@impz/durable';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
@@ -22,10 +32,65 @@ export interface DatabaseCopyFile {
 
 // VACUUM INTO copies in one read transaction, so the copy is whole whatever
 // writes run meanwhile; its target must be absent or empty.
+/* @internal */
 export async function writeConsistentCopy(db: ImpQueries, path: string): Promise<void> {
   await sql`VACUUM INTO ${path}`.execute(db);
 
   await removeCopyLogID(path);
+}
+
+const COPY_SIDECARS = ['', '-journal', '-wal', '-shm'] as const;
+
+// The suffix of the file that a scrubbed copy is built in before it takes its place
+const PARTIAL_SUFFIX = '.partial';
+
+// removes the files a crash can leave beside a copy that was being scrubbed
+export function removePartialCopy(path: string): void {
+  for (const sidecar of COPY_SIDECARS) {
+    rmSync(`${path}${PARTIAL_SUFFIX}${sidecar}`, { force: true });
+  }
+}
+
+// Removes each copy that a crash cut short in the database copies folder: the folder is kept, and
+// a partial copy there still holds the ticket secrets that the scrub had not cleared.
+export function removePartialDatabaseCopies(dataDir: string): void {
+  const directory = join(dataDir, 'db-copies');
+
+  if (!existsSync(directory)) {
+    return;
+  }
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.includes(PARTIAL_SUFFIX)) {
+      rmSync(join(directory, entry.name), { force: true });
+    }
+  }
+}
+
+// writeConsistentCopy for a copy that is kept or sent away: no ticket secret reaches it. It is built
+// beside its path with secure_delete on, and takes its place only once the secrets are cleared and
+// the file is vacuumed.
+export async function writeScrubbedCopy(db: ImpQueries, path: string): Promise<void> {
+  const partial = `${path}${PARTIAL_SUFFIX}`;
+
+  removePartialCopy(path);
+
+  await writeConsistentCopy(db, partial);
+
+  const copy = new Database(partial);
+
+  try {
+    copy.run('PRAGMA secure_delete = ON');
+    copy.run('UPDATE move_tickets SET set_secret = NULL WHERE set_secret IS NOT NULL');
+    copy.run('VACUUM');
+  } finally {
+    copy.close();
+  }
+
+  chmodSync(partial, 0o600);
+  rmSync(path, { force: true });
+  renameSync(partial, path);
+  removePartialCopy(path);
 }
 
 export interface WriteDatabaseCopyOptions {
@@ -63,7 +128,7 @@ export async function writeDatabaseCopy(
     }
 
     try {
-      await writeConsistentCopy(db, path);
+      await writeScrubbedCopy(db, path);
 
       return {
         path,
@@ -73,6 +138,7 @@ export async function writeDatabaseCopy(
       };
     } catch (error) {
       rmSync(path, { force: true });
+      removePartialCopy(path);
       throw error;
     }
   });

@@ -1,19 +1,27 @@
 import { expect, test } from 'bun:test';
-import { copyFileSync } from 'node:fs';
+import { copyFileSync, truncateSync, writeFileSync } from 'node:fs';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
-import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
+import {
+  createUbuntuImage,
+  createZfsUbuntuImage,
+  setupMoveHosts,
+} from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
+import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { createSetMoveStart } from './create-set-move-start';
+import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from './move-header';
 
 async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
   const hosts = await setupMoveHosts({
@@ -70,6 +78,90 @@ test('it starts a move of a stopped imp: the imp is sending, its disk is publish
   });
 });
 
+test('it opens the ticket for the data of a sparse disk, and records the length of the disk beside it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp, 'the imp was created');
+
+  // a hole of 64 MiB after the disk's few bytes of data
+  truncateSync(ctx.source.storage.resolveImpPaths(imp.id).disk, 64 * 1024 ** 2);
+
+  await ctx.startMove('dev');
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({ bytes: ticket?.bytes, diskBytes: ticket?.disk_bytes }).toStrictEqual({
+    bytes: expect.toBeWithin(1, 4 * 1024 ** 2),
+    diskBytes: imp.diskBytes,
+  });
+});
+
+test('it opens the ticket for the data of a disk that a zfs host keeps in its dataset', async () => {
+  const sourceZfs = buildStubZfsStorage('tank/imp');
+
+  const ctx = await setupTest({ source: { createStorage: sourceZfs.createStorage } });
+
+  await createZfsUbuntuImage(ctx.source);
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp, 'the imp was created');
+  writeFileSync(ctx.source.storage.resolveImpPaths(imp.id).disk, 'the data of a zfs disk');
+
+  await ctx.startMove('dev');
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({ bytes: ticket?.bytes, diskBytes: ticket?.disk_bytes }).toStrictEqual({
+    bytes: 'the data of a zfs disk'.length,
+    diskBytes: imp.diskBytes,
+  });
+});
+
+test('it publishes the set with the header of the imp in its index, with no checkpoints and no image', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'before' });
+
+  const started = await ctx.startMove('dev');
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${started.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  expect({
+    imp: { id: header.imp.id, name: header.imp.name, project: header.imp.project ?? null },
+    checkpoints: header.checkpoints,
+    image: header.image.isIncluded,
+    streams: header.streams,
+    warm: header.warm,
+  }).toStrictEqual({
+    imp: { id: created.id, name: 'dev', project: null },
+    checkpoints: [],
+    image: false,
+    streams: null,
+    warm: null,
+  });
+});
+
 test('it stops a running imp before it marks it sending', async () => {
   const ctx = await setupTest();
 
@@ -81,6 +173,36 @@ test('it stops a running imp before it marks it sending', async () => {
   expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
     state: 'stopped',
     moveState: 'sending',
+  });
+});
+
+test('it refuses a start whose approved placement the imp has left, before it stops the imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+
+  const imp = await ctx.readImp('dev');
+
+  invariant(imp !== undefined, 'the imp was created');
+
+  const starting = ctx.source.moves.start({
+    target: {
+      kind: 'resolved',
+      imp,
+      approved: { project: 'elsewhere', labels: {} },
+    },
+    to: ctx.targetIssuer,
+  });
+
+  expect(starting).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([starting]);
+
+  const after = await ctx.readImp('dev');
+
+  expect({ state: after?.state, moveState: after?.moveState }).toStrictEqual({
+    state: 'running',
+    moveState: null,
   });
 });
 
@@ -241,6 +363,7 @@ test('it leaves the imp sending and the set published when every undo runs after
 
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
+    storage: ctx.source.storage,
     artifacts: {
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
       releaseArtifact: (id) => {
@@ -270,6 +393,7 @@ test('it leaves the imp sending and the set published when every undo runs after
       operationId: operation?.id ?? '',
       targetId: created.id,
       params: { requestId: 'r', impId: created.id, issuer: ctx.targetIssuer },
+      signal: new AbortController().signal,
       undoRecord: null,
     });
   }
@@ -416,6 +540,48 @@ test('it finishes the start when impd restarts after the ticket was recorded', a
   expect({ moveState: imp?.moveState, sets }).toStrictEqual({
     moveState: 'sending',
     sets: [{ name: `move/${sent?.id}`, holder: `set:move/${sent?.id}` }],
+  });
+});
+
+test('it records no ticket from a paused start when an abort and a second start came in between', async () => {
+  const gate = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    hook: async (_request, forward) => {
+      await gate.promise;
+
+      return forward();
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  const first = ctx.startMove('dev');
+
+  await waitFor(async () => {
+    const imp = await ctx.readImp('dev');
+
+    expect(imp?.moveState).toBe('sending');
+  });
+
+  await ctx.sourceApp.client.moves.abort({ name: 'dev' });
+
+  const second = ctx.startMove('dev');
+
+  gate.resolve();
+
+  const settled = await Promise.allSettled([first, second]);
+  const imp = await ctx.readImp('dev');
+  const sent = await ctx.readSendTicket(created.id);
+
+  expect({
+    outcomes: settled.map((each) => each.status),
+    moveState: imp?.moveState,
+    sent,
+  }).toStrictEqual({
+    outcomes: ['rejected', 'rejected'],
+    moveState: null,
+    sent: undefined,
   });
 });
 
@@ -621,6 +787,7 @@ test.each([
 
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
+    storage: ctx.source.storage,
     artifacts: {
       createArtifact: () => {
         calls.push('createArtifact');
@@ -637,9 +804,28 @@ test.each([
       },
       releaseSet: () => Promise.resolve(),
     },
-    readParts: () => {
-      throw new Error('the step needs no part of the composition root');
-    },
+    readParts: () => ({
+      imps: {
+        lockImp: () => Promise.reject(new Error('the step locks no imp')),
+        haltImp: () => Promise.reject(new Error('the step halts no imp')),
+        requireUnleased: () => Promise.reject(new Error('the step checks no lease')),
+      },
+      signer: { readIssuer: () => Promise.resolve(null) },
+      peer: {
+        signer: {
+          issuer: 'host-a',
+          sign: () => new Uint8Array(),
+          readIssuer: () => Promise.resolve(null),
+          now: () => 0,
+        },
+      },
+      ranges: { isAllowed: () => false },
+      requirePeerUrl: (url) => url,
+      record: () => Promise.reject(new Error('the step records no ticket')),
+      grants: { listGrantDetails: () => Promise.resolve([]) },
+      egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
+      now: () => 0,
+    }),
     findRunner: () => {
       throw new Error('the step needs no runner');
     },

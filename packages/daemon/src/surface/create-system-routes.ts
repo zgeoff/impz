@@ -173,7 +173,11 @@ async function readHttpsInfo(deps: RouterDeps): Promise<SystemInfo['https']> {
 }
 
 function readFeatures(deps: RouterDeps): typeof SYSTEM_FEATURES {
-  return { ...SYSTEM_FEATURES, secretIdentity: deps.broker.readIdentityIssuer() !== null };
+  return {
+    ...SYSTEM_FEATURES,
+    secretIdentity: deps.broker.readIdentityIssuer() !== null,
+    moveSets: deps.config.moves.sets,
+  };
 }
 
 function readIdentityInfo(deps: RouterDeps): Pick<SystemInfo, 'identity'> {

@@ -6,6 +6,8 @@ import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import {
   listExpiredSendTickets,
   listUnfinishedSendDones,
+  listUnreadSendTickets,
+  readLatestSendTicket,
   readOpenSendTicket,
   readSendTicket,
 } from '../../platform/db/read-send-ticket';
@@ -21,6 +23,7 @@ import type { OpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { removeSetIndex } from '../artifact-sets/remove-set-index';
 import { isSameHash, readTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
+import { NO_SUCH_TICKET_REASON } from './no-such-ticket-reason';
 import type { PeerSigner } from './peer-signer';
 import { readSendFetched } from './read-send-fetched';
 import { recordSendTicket, recordSendTicketHash } from './record-send-ticket';
@@ -62,10 +65,14 @@ export interface SendTickets {
   // the ticket of an imp that nothing has ended: not aborted, and not done
   readonly readImpTicket: (impId: string) => Promise<SendTicketRecord | undefined>;
 
+  // the newest ticket of an imp, aborted ones included, which a status reports
+  readonly readStatusTicket: (impId: string) => Promise<SendTicketRecord | undefined>;
+
   // writes `aborted` for the ticket unless it has `moved`, and answers with the outcome on record
   readonly abortTicket: (ticket: SendTicketRecord, bound: SendWriteBound) => Promise<SendAnswer>;
 
-  // aborts each ticket past its expiry that has no outcome; the number of tickets it aborted
+  // aborts each ticket past its expiry that has no outcome, and each that no read began 30 minutes
+  // after it was recorded; the number of tickets it aborted
   readonly expire: () => Promise<number>;
 
   // removes each finished ticket that expired more than 7 days ago; the number it removed
@@ -74,6 +81,10 @@ export interface SendTickets {
   // finishes each `done` that a restart cut short
   readonly recover: () => Promise<void>;
 }
+
+// The receiver reads a set within 30 minutes of minting its ticket, which comes before this host
+// records it, so a ticket older than this with no read will never be read.
+const FIRST_READ_WAIT_MS = 30 * 60 * 1000;
 
 // how long a finished ticket stays after its expiry, for a receiver that restarts late to ask
 const FINISHED_TICKET_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -106,6 +117,18 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         );
       }
 
+      const imp = await readImpById(trx, ticket.imp_id);
+
+      // an imp that no longer carries its mark has left the move, so the accept cannot move it
+      if (imp?.moveState !== 'sending') {
+        getImpdLogger('move').warning(
+          'the receiver accepted move {ticket}, but its imp no longer carries the move mark: aborted',
+          { ticket: ticket.id },
+        );
+
+        return writeAborted(trx, nowMs, ticket.id, 'before-expiry');
+      }
+
       const outcome = await writeSendOutcome(trx, ticket.id, 'moved', {
         atMs: nowMs,
         bound: 'before-expiry',
@@ -122,11 +145,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
       invariant(phase.numUpdatedRows === 1n, `ticket ${ticket.id}: its accept wrote no phase`);
 
-      const imp = await readImpById(trx, ticket.imp_id);
-
-      if (imp?.moveState === 'sending') {
-        await writeImpMove(trx, nowMs, imp.id, 'moved');
-      }
+      await writeImpMove(trx, nowMs, imp.id, 'moved');
 
       return { outcome: 'moved', phase: 'accepted' };
     });
@@ -255,10 +274,14 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
         const row = await readSendTicket(deps.db, ticket.id);
 
-        if (
-          row === undefined ||
-          !isSameHash(row.secret_sha256, hashSecret(ticket.secret).toString('hex'))
-        ) {
+        // a receiver acts on the first answer alone: this host has no ticket with that ID
+        if (row === undefined) {
+          throw new MoveRequestError('UNAUTHORIZED', 'no such move ticket', undefined, {
+            reason: NO_SUCH_TICKET_REASON,
+          });
+        }
+
+        if (!isSameHash(row.secret_sha256, hashSecret(ticket.secret).toString('hex'))) {
           throw new MoveRequestError('UNAUTHORIZED', 'unknown move ticket');
         }
 
@@ -269,7 +292,17 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         row: await readSendFetched(deps.db, checked.row),
       }),
       accept,
-      abort: (checked) => abortTicket(checked.row, 'before-expiry'),
+      abort: async (checked) => {
+        const answer = await abortTicket(checked.row, 'before-expiry');
+
+        // the receiver's own log holds its reason, which the call does not carry
+        getImpdLogger('move').info('the receiver gave up move {ticket}; its outcome is {outcome}', {
+          ticket: checked.row.id,
+          outcome: answer.outcome ?? 'none',
+        });
+
+        return answer;
+      },
       ask: (checked) => writeCommitted(checked.row.id, 'any-time'),
       done,
 
@@ -302,12 +335,18 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     recordHash: (input) => recordSendTicketHash(deps, input),
 
     readImpTicket: (impId) => readOpenSendTicket(deps.db, impId),
+    readStatusTicket: (impId) => readLatestSendTicket(deps.db, impId),
 
     abortTicket,
 
     expire: () =>
       withSendTicketTransaction(deps, async (trx, nowMs) => {
-        const expired = await listExpiredSendTickets(trx, nowMs);
+        const late = await listExpiredSendTickets(trx, nowMs);
+        const unread = await listUnreadSendTickets(trx, nowMs - FIRST_READ_WAIT_MS);
+
+        const lateIds = new Set(late.map((ticket) => ticket.id));
+
+        const expired = [...late, ...unread.filter((ticket) => !lateIds.has(ticket.id))];
 
         for (const ticket of expired) {
           await writeAborted(trx, nowMs, ticket.id, 'any-time');

@@ -13,14 +13,23 @@ import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startWarmMoveHosts } from '../test-utils/start-warm-move-hosts';
 import { runMove } from './move-command';
 
-async function setupTest() {
+async function setupTest(
+  options: {
+    readonly env?: Readonly<Record<string, string>>;
+    readonly sourceEnv?: Readonly<Record<string, string>>;
+  } = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   const calls: string[] = [];
 
-  const startImpd = async (host: string) => {
+  const startImpd = async (
+    host: string,
+    peerUrl: string,
+    hostEnv: Readonly<Record<string, string>> = {},
+  ) => {
     const dataDir = await mkdtemp(join(tmpdir(), `cli-move-${host}-`));
 
     stack.defer(() => rm(dataDir, { recursive: true, force: true }));
@@ -30,7 +39,7 @@ async function setupTest() {
       rootToken: 'root-token',
 
       // a move needs a tailnet address for the target
-      env: { IMP_PEER_URL: 'http://100.100.0.2:7070' },
+      env: { IMP_PEER_URL: peerUrl, ...options.env, ...hostEnv },
     });
 
     const impd = harness.impd;
@@ -56,8 +65,9 @@ async function setupTest() {
     };
   };
 
-  const source = await startImpd('a');
-  const target = await startImpd('b');
+  // a move over a set has each host reach the other at its own address
+  const source = await startImpd('a', 'http://100.100.0.1:7070', options.sourceEnv);
+  const target = await startImpd('b', 'http://100.100.0.2:7070');
   const configHome = await mkdtemp(join(tmpdir(), 'cli-move-config-'));
 
   stack.defer(() => rm(configHome, { recursive: true, force: true }));
@@ -66,8 +76,17 @@ async function setupTest() {
   const sourceKey = await source.client.hosts.readKey();
   const targetKey = await target.client.hosts.readKey();
 
-  await source.client.hosts.trust({ name: 'b', key: targetKey.key });
-  await target.client.hosts.trust({ name: 'a', key: sourceKey.key });
+  await source.client.hosts.trust({
+    name: 'b',
+    key: targetKey.key,
+    url: 'http://100.100.0.2:7070',
+  });
+
+  await target.client.hosts.trust({
+    name: 'a',
+    key: sourceKey.key,
+    url: 'http://100.100.0.1:7070',
+  });
 
   return {
     calls,
@@ -88,6 +107,9 @@ async function setupTest() {
 
     // the source reaches the target's move routes over the tailnet
     receiveFromSource: (request: Request) => target.moves.respond(request, '100.100.0.1'),
+
+    // the target reaches the source's set repository the same way
+    receiveFromTarget: (request: Request) => source.moves.respond(request, '100.100.0.2'),
   };
 }
 
@@ -898,3 +920,83 @@ test.each([
     });
   },
 );
+
+test('it moves a stopped imp with one send call when both hosts take moves over sets', async () => {
+  const ctx = await setupTest({ env: { IMP_MOVE_SETS: 'true' } });
+
+  await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
+
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+  await ctx.from.imps.stop({ name: 'dev' });
+
+  network.use(
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+  );
+
+  const print = mock<(line: string) => void>();
+
+  await runMove({
+    name: 'dev',
+    from: ctx.from,
+    to: ctx.to,
+    typedHost: 'a',
+    fromHost: 'a',
+    toHost: 'b',
+    mode: 'move',
+    stop: false,
+    output: { isTTY: false, write: () => {} },
+    print,
+    wait: () =>
+      new Promise((resolve) => {
+        setImmediate(resolve);
+      }),
+    now: () => 0,
+  });
+
+  const moved = await ctx.to.imps.get({ name: 'dev' });
+
+  expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b');
+  expect(moved.state).toBe('stopped');
+  expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
+});
+
+test('it takes the one send call when only the source takes moves over sets, and the target refuses it', async () => {
+  const ctx = await setupTest({ sourceEnv: { IMP_MOVE_SETS: 'true' } });
+
+  await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
+
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+  await ctx.from.imps.stop({ name: 'dev' });
+
+  network.use(
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+  );
+
+  const moving = runMove({
+    name: 'dev',
+    from: ctx.from,
+    to: ctx.to,
+    typedHost: 'a',
+    fromHost: 'a',
+    toHost: 'b',
+    mode: 'move',
+    stop: false,
+    output: { isTTY: false, write: () => {} },
+    print: () => {},
+    wait: () =>
+      new Promise((resolve) => {
+        setImmediate(resolve);
+      }),
+    now: () => 0,
+  });
+
+  expect(moving).rejects.toThrow();
+
+  await Promise.allSettled([moving]);
+
+  expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
+});

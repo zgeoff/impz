@@ -16,6 +16,8 @@ import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { readPartDigest } from '../../test-utils/vm/read-part-digest';
 import { seedMissingPartDigests } from '../../test-utils/vm/seed-missing-part-digests';
 import { removeStaleOperationHolders } from '../../vm/storage/artifacts/remove-stale-operation-holders';
+import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
+import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from './constants';
 
@@ -124,12 +126,14 @@ test('it publishes a set that a second host fetches with the same IDs, digests, 
     new AbortController().signal,
   );
 
-  const fetched = await ctx.target.sets.fetchSet({
+  const fetchedSet = await ctx.target.sets.fetchSet({
     name: 'set-1',
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
   });
+
+  const fetched = fetchedSet.artifacts;
 
   const fetchedFacts = fetched.map((artifact) => ({
     id: artifact.id,
@@ -338,12 +342,14 @@ test('it adds the holder to an artifact that exists here with the same digest an
     annotations: {},
   });
 
-  const fetched = await ctx.source.sets.fetchSet({
+  const fetchedSet = await ctx.source.sets.fetchSet({
     name: 'set-1',
     repository: { kind: 'registry' },
     holder: 'imp:imp-z',
     tags: 'drop',
   });
+
+  const fetched = fetchedSet.artifacts;
 
   expect({
     ids: fetched.map((artifact) => artifact.id),
@@ -515,14 +521,91 @@ test('it accepts a parent that is stored here and not in the set', async () => {
     tags: 'drop',
   });
 
-  const fetched = await ctx.target.sets.fetchSet({
+  const fetchedSet = await ctx.target.sets.fetchSet({
     name: 'set-1',
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'drop',
   });
 
+  const fetched = fetchedSet.artifacts;
+
   expect(fetched.map((artifact) => artifact.parentId)).toStrictEqual([parent.id]);
+});
+
+test('it returns the annotations of the index that it fetched', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'the disk', 'base');
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: { 'example.note': 'one artifact' },
+  });
+
+  const fetched = await ctx.target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+  });
+
+  expect(fetched.annotations).toStrictEqual({ 'example.note': 'one artifact' });
+});
+
+test('it refuses a set whose layers declare more than the byte limit, and stages no file', async () => {
+  const ctx = await setupTest();
+
+  const memory = { sizeBytes: 4 * 1024 * 1024, extents: [] };
+
+  const sleep = await ctx.source.createSleep('imp-a', { vmstate: 'state', mem: memory });
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [sleep.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const fetching = ctx.target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'drop',
+    maxBytes: 1024 * 1024,
+  });
+
+  expect(fetching).rejects.toMatchObject({ code: 'SET_INVALID' });
+
+  await Promise.allSettled([fetching]);
+
+  expect(ctx.target.readStoredKeys()).toStrictEqual([]);
+});
+
+test('it fetches a set whose layers fit the byte limit and its document allowance', async () => {
+  const ctx = await setupTest();
+  const sleep = await ctx.source.createSleep('imp-a', { vmstate: 'state', mem: 'memory' });
+
+  await ctx.source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [sleep.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const fetched = await ctx.target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'drop',
+    maxBytes: 0,
+  });
+
+  expect(fetched.artifacts.map((artifact) => artifact.id)).toStrictEqual([sleep.id]);
 });
 
 test('it refuses a fetch of an ID that exists here with another digest and leaves that row alone', async () => {
@@ -1782,12 +1865,14 @@ test.each(['xfs', 'zfs'] as const)(
       annotations: {},
     });
 
-    const [fetched] = await ctx.target.sets.fetchSet({
+    const fetchedSet = await ctx.target.sets.fetchSet({
       name: 'move/t1',
       repository: { kind: 'registry' },
       holder: 'set:move/t1',
       tags: 'drop',
     });
+
+    const [fetched] = fetchedSet.artifacts;
 
     const sourceCheckpoints = await listCheckpoints(ctx.source.db, 'imp-a');
     const targetCheckpoints = await listCheckpoints(ctx.target.db, 'imp-a');
@@ -1809,3 +1894,39 @@ test.each(['xfs', 'zfs'] as const)(
     });
   },
 );
+
+test('it publishes a sealed artifact from the part digests that the seal stored, hashing no part', async () => {
+  const hashed: string[] = [];
+
+  const hashParts: RunPartHashes = (paths, signal) => {
+    hashed.push(...paths);
+
+    return runPartHashes(paths, signal);
+  };
+
+  const memory = createMemoryArtifactRepository();
+
+  const source = await createTestArtifactSets({
+    repositories: { registry: memory.repository },
+    hashParts,
+  });
+
+  const image = await source.createImage('imp-a', 'the disk');
+
+  await source.artifacts.waitForSeals([image.id], new AbortController().signal);
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const index = await memory.repository.readIndex('set-1', new AbortController().signal);
+
+  expect({ hashed, published: index?.manifests.length }).toStrictEqual({
+    hashed: [],
+    published: 1,
+  });
+});

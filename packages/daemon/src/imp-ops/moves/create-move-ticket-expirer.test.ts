@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { writeMoveTicket } from '../../platform/db/read-move-ticket';
+import { claimMoveTicketSet, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -98,4 +98,29 @@ test('it keeps an unused stream ticket past its deadline, which answers a late s
   const ids = await ctx.readIds();
 
   expect(ids).toStrictEqual([{ id: 'stream' }]);
+});
+
+test('it leaves a set ticket alone that a read claimed, past its 30 min', async () => {
+  const ctx = await setupTest();
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({
+      id: 'claimed',
+      kind: 'set',
+      set_secret: 'secret',
+      issued_at: ctx.nowMs,
+      stream_by: ctx.nowMs + 30 * 60 * 1000,
+    }),
+  );
+
+  await claimMoveTicketSet(ctx.db, 'claimed', ctx.nowMs + 1000);
+
+  ctx.clock.nowMs += 2 * 60 * 60 * 1000;
+
+  await ctx.reconcile();
+
+  const ids = await ctx.readIds();
+
+  expect(ids).toStrictEqual([{ id: 'claimed' }]);
 });

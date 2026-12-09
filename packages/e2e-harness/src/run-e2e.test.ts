@@ -171,8 +171,10 @@ test('it gives the Headscale key, never the dev key, to setup, host B and each j
 
   const fixture = {
     start: mock(async () => {}),
+    link: mock(async () => {}),
     reset: mock(async () => {}),
     stop: mock(async () => {}),
+    readLogTail: mock(() => Promise.resolve('')),
   };
 
   ctx.deps.readHostImage.mockReturnValue('imp-host:dev-imp-0f3a91c2');
@@ -555,6 +557,48 @@ test('it starts no member when the run has no test tailnet key', async () => {
   expect(ctx.deps.setUpInstance).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ env: expect.objectContaining({ IMP_DEV_TAILNET: '0' }) }),
   );
+});
+
+test('it prints the log tail of host B beside the instance’s own when a two-host journey fails', async () => {
+  const ctx = setupTest();
+
+  const instance = createInstance({
+    container: 'imp-e2e-a',
+    dataDir: '/var/tmp/imp-e2e-a',
+    network: 'imp-e2e-a-net',
+    ip: '10.100.0.10',
+  });
+
+  const fixture = {
+    start: mock(async () => {}),
+    link: mock(async () => {}),
+    reset: mock(async () => {}),
+    stop: mock(async () => {}),
+    readLogTail: mock(() => Promise.resolve('WARNING impd.move the receiver gave up\n')),
+  };
+
+  ctx.deps.readHostImage.mockReturnValue('imp-host:dev-imp-0f3a91c2');
+  ctx.deps.setUpInstance.mockResolvedValue({ ...instance, token: 'fake-run-token' });
+  ctx.deps.readHostBFixture.mockReturnValue(fixture);
+  ctx.deps.runJourney.mockResolvedValue(1);
+  ctx.deps.readImpdLogTail.mockResolvedValue('INFO impd.move started a move\n');
+  ctx.deps.readImpdLogSince.mockResolvedValue('');
+  ctx.deps.now.mockReturnValue(1_767_225_600_000);
+
+  await runE2E({
+    argv: ['--only', 'moves-sets', '--keep'],
+    env: { PATH: '/usr/bin' },
+    bunPath: '/usr/local/bin/bun',
+    resultsDir: '/var/tmp/imp-e2e-results',
+    deps: ctx.deps,
+  });
+
+  const printed = ctx.deps.log.mock.calls.map((call) => call[0]);
+
+  expect(printed).toIncludeAllMembers([
+    '== impd log tail\nINFO impd.move started a move\n',
+    '== host-b-sets impd log tail\nWARNING impd.move the receiver gave up\n',
+  ]);
 });
 
 test('it runs each journey with its full argv and the env of the instance it set up', async () => {

@@ -22,7 +22,7 @@ function setupTest() {
           ranges: buildPeerRanges(null),
         },
         { issuer: 'host:peer', url },
-        { name: 'web', project: null, bytes: 1 },
+        { name: 'web', project: null, bytes: 1, diskBytes: 1 },
       ),
   };
 }

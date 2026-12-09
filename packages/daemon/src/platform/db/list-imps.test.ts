@@ -88,6 +88,7 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     isBackedUp: true,
     isTrustPending: false,
     moveState: null,
+    moveTicketId: null,
     owner: null,
     project: null,
     labels: {},

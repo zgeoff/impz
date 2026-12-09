@@ -33,17 +33,42 @@ await host.client.hosts.trust({ name: 'sender', key: sender.key });
 // the figure is for the fetch alone, without impd's startup
 resetPeakRss();
 
+const [ticketId = '', ticketSecret = ''] = sender.ticket.split('.');
+
+// the receiver keeps the secret of the ticket, as an open call leaves it
+await host.db
+  .insertInto('move_tickets')
+  .values({
+    id: ticketId,
+    secret_sha256: '',
+    kind: 'set',
+    set_secret: ticketSecret,
+    name: 'bench',
+    bytes: 0,
+    imp_id: null,
+    issued_at: Date.now(),
+    stream_by: Date.now() + 30 * 60 * 1000,
+    stream_used_at: null,
+    receipt: null,
+    commit_until: null,
+    committed_at: null,
+    slot: null,
+    peer_issuer: sender.issuer,
+    project: null,
+  })
+  .execute();
+
 const startedAtMs = performance.now();
 
 const fetched = await host.impd.governed.artifactSets.fetchSet({
   name: 'move/t1',
-  repository: { kind: 'peer', url: sender.url, issuer: sender.issuer, ticket: sender.ticket },
+  repository: { kind: 'peer', url: sender.url, issuer: sender.issuer, ticketId },
   holder: 'set:move/t1',
   tags: 'drop',
 });
 
 const seconds = (performance.now() - startedAtMs) / 1000;
 
-invariant(fetched.length === 1, 'the set held one move-disk');
+invariant(fetched.artifacts.length === 1, 'the set held one move-disk');
 
 process.stdout.write(`${JSON.stringify({ seconds, peakRssMiB: readPeakRssMiB() })}\n`);

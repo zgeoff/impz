@@ -32,6 +32,11 @@ function setupTest() {
 
         return Promise.resolve();
       },
+      linkFixture: (fixture: string) => {
+        steps.push(`link ${fixture}`);
+
+        return Promise.resolve();
+      },
       resetFixture: (fixture: string) => {
         steps.push(`reset ${fixture}`);
 
@@ -1403,6 +1408,7 @@ test('#runSuites starts a suite’s fixture before its settings, resets it after
   expect(ctx.steps).toStrictEqual([
     'start host-b',
     'reboot onto {"IMP_DEV_NETWORK":"e2e-mv"}',
+    'link host-b',
     'run moves-cold',
     'reset e2e-moves-',
     'reset host-b',
@@ -1569,6 +1575,7 @@ test('#runSuites reboots onto a suite’s settings again before the next journey
   expect(ctx.steps).toStrictEqual([
     'start host-b',
     'reboot onto {"IMP_DEV_NETWORK":"e2e-mv"}',
+    'link host-b',
     'run moves-cold',
     'reset e2e-moves-',
     'reset host-b',
@@ -1576,6 +1583,7 @@ test('#runSuites reboots onto a suite’s settings again before the next journey
     'stop host-b',
     'start host-b',
     'reboot onto {"IMP_DEV_NETWORK":"e2e-mv"}',
+    'link host-b',
     'run moves-abort',
     'reset e2e-moves-',
     'reset host-b',

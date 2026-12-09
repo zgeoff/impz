@@ -148,6 +148,7 @@ export { MOVE_RECEIVE_PATH } from './protocols/move-receive-path';
 
 export {
   MoveIssuerSchema,
+  MoveSetSentSchema,
   MoveStateSchema,
   WarmHostSchema,
   WarmMoveSchema,
@@ -175,6 +176,7 @@ export type {
 
 export type {
   MovePlan,
+  MoveSetSent,
   MoveState,
   MoveStatus,
   MoveTicket,

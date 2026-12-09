@@ -4,11 +4,13 @@ import { readTextOrNull } from '@impz/scripts/lib/read-text-or-null';
 import { match } from 'ts-pattern';
 import { checkPrivileges } from './check-privileges';
 import type { HarnessEnv } from './config';
+import { createMissingImages } from './create-missing-images';
 import type { DevInstance } from './instance';
 import {
   REPO_ROOT,
   createInstance,
   instance,
+  readImpdLogTail,
   readToken,
   runChecked,
   runCommand,
@@ -19,6 +21,7 @@ import { resetBaseline } from './reset-baseline';
 import { resolveDataWipe } from './resolve-data-wipe';
 import { createInstanceClient, runImpWith } from './run-imp';
 import { connectHeadscale, disconnectHeadscale } from './start-headscale';
+import type { FixtureImage } from './suites';
 import { writeHostTrust } from './write-host-trust';
 
 // B's data dir stays between runs, so only its first start seeds the default
@@ -163,11 +166,15 @@ export async function removeMoveLeftovers(env: HarnessEnv): Promise<void> {
   await runCommand(['docker', 'network', 'rm', names.network]);
 }
 
-export type HostBFixtureName = 'host-b' | 'host-b-tailnet' | 'host-b-tailnet-names';
+export type HostBFixtureName = 'host-b' | 'host-b-sets' | 'host-b-tailnet' | 'host-b-tailnet-names';
 
 export function readMoveOptions(fixture: HostBFixtureName): MoveHostsOptions {
   return match(fixture)
     .with('host-b', (): MoveHostsOptions => ({ tailnet: 'off' }))
+    .with('host-b-sets', (): MoveHostsOptions => ({
+      tailnet: 'off',
+      env: { IMP_MOVE_SETS: 'true' },
+    }))
     .with('host-b-tailnet', (): MoveHostsOptions => ({ tailnet: 'headscale' }))
     .with('host-b-tailnet-names', (): MoveHostsOptions => ({
       tailnet: 'tailscale',
@@ -197,7 +204,13 @@ export interface HostBFixture {
 
   readonly reset: () => Promise<void>;
 
+  // after A reboots onto the suite's settings, which let it accept B's address
+  readonly link: () => Promise<void>;
+
   readonly stop: () => Promise<void>;
+
+  // the last lines of B's impd log, which a failed journey prints beside A's
+  readonly readLogTail: () => Promise<string>;
 }
 
 export interface HostBFixtureDeps {
@@ -214,11 +227,26 @@ export interface HostBFixtureDeps {
   ) => Promise<void>;
 
   // A and B each trust the other, as a signed move needs
-  readonly trustEachOther: (hostB: Readonly<DevInstance>) => Promise<void>;
+  // sourceURL is where B reaches A, which a move over a set needs; null records none. A's record of
+  // B holds no address yet: A takes the move setting only when it reboots onto the suite's settings.
+  readonly trustEachOther: (
+    hostB: Readonly<DevInstance>,
+    sourceURL: string | null,
+  ) => Promise<void>;
+
+  // A records where it reaches B, which its trust accepts only once A runs on the move setting
+  readonly trustTargetURL: (hostB: Readonly<DevInstance>, targetURL: string) => Promise<void>;
 
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
+  // stocks the images that a move over a set needs on the target, which takes no image by stream
+  readonly stockImages: (
+    host: Readonly<DevInstance>,
+    images: readonly FixtureImage[],
+  ) => Promise<void>;
+
   readonly removeHost: (host: Readonly<DevInstance>) => Promise<void>;
+  readonly readLogTail: (host: Readonly<DevInstance>) => Promise<string>;
   readonly keep: boolean;
   readonly log: (line: string) => void;
 }
@@ -258,15 +286,23 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
         HOST_B,
       );
     },
-    trustEachOther: async (hostB) => {
+    trustEachOther: async (hostB, sourceURL) => {
       const clientA = await createInstanceClient(instance);
       const clientB = await createInstanceClient(hostB);
       const keyA = await clientA.hosts.readKey();
       const keyB = await clientB.hosts.readKey();
 
       await writeHostTrust(clientA, HOST_B, keyB.key);
-      await writeHostTrust(clientB, 'a', keyA.key);
+      await writeHostTrust(clientB, 'a', keyA.key, sourceURL ?? undefined);
     },
+    trustTargetURL: async (hostB, targetURL) => {
+      const clientA = await createInstanceClient(instance);
+      const clientB = await createInstanceClient(hostB);
+      const keyB = await clientB.hosts.readKey();
+
+      await writeHostTrust(clientA, HOST_B, keyB.key, targetURL);
+    },
+    stockImages: (host, images) => createMissingImages(images, host),
     resetHost: async (host, prefix) => {
       const client = await createInstanceClient(host);
 
@@ -281,6 +317,7 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
         await removeDataDir(target, env, host.containerCLI);
       }
     },
+    readLogTail: (host) => readImpdLogTail(40, host),
     log: (line) => {
       console.error(line);
     },
@@ -291,6 +328,7 @@ export function createHostBFixture(
   options: Readonly<MoveHostsOptions>,
   prefix: string,
   deps: Readonly<HostBFixtureDeps>,
+  images: readonly FixtureImage[] = [],
 ): HostBFixture {
   const names = buildNames();
   const hostB = readHostB(options);
@@ -303,7 +341,12 @@ export function createHostBFixture(
     mkdirSync(deps.cliDir, { recursive: true });
 
     await deps.login(hostB, { XDG_CONFIG_HOME: deps.cliDir });
-    await deps.trustEachOther(hostB);
+
+    const network = buildMoveNetwork(readOffset());
+    const isOverSets = options.env?.['IMP_MOVE_SETS'] === 'true';
+    const sourceURL = isOverSets ? `http://${network.ipA}:7070` : null;
+
+    await deps.trustEachOther(hostB, sourceURL);
   };
 
   return {
@@ -335,13 +378,23 @@ export function createHostBFixture(
         await startLoggedIn();
         await reset();
       }
+
+      if (options.env?.['IMP_MOVE_SETS'] === 'true') {
+        await deps.stockImages(hostB, images);
+      }
     },
     reset,
+    link: async () => {
+      if (options.env?.['IMP_MOVE_SETS'] === 'true') {
+        await deps.trustTargetURL(hostB, `http://${buildMoveNetwork(readOffset()).ipB}:7070`);
+      }
+    },
     stop: async () => {
       await deps.removeLeftovers();
 
       rmSync(deps.cliDir, { recursive: true, force: true });
     },
+    readLogTail: () => deps.readLogTail(hostB),
   };
 }
 

@@ -5,7 +5,7 @@ import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema, LabelsSchema } f
 import * as z from 'zod';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { writeConsistentCopy } from '../../platform/db/write-database-copy';
+import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
 
 const CopyImpSchema = z.object({
   id: z.string(),
@@ -85,7 +85,7 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
   mkdirSync(dirname(path), { recursive: true });
   rmSync(path, { force: true });
 
-  await writeConsistentCopy(db, path);
+  await writeScrubbedCopy(db, path);
 
   const copy = new Database(path, { readonly: true });
 

@@ -31,6 +31,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { abortTicketedImp } from './abort-ticketed-imp';
+import { buildMoveStatus } from './build-move-status';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
 import { findReceiptImpId } from './build-ticket-header';
@@ -42,6 +43,7 @@ import { OfferRefusalError } from './offer-refusal-error';
 import type { PeerSigner } from './peer-signer';
 import { pickSendRecovery } from './pick-send-recovery';
 import { removeSentCopy } from './remove-sent-copy';
+import { removeMarkOrAbortTicket } from './remove-unticketed-mark';
 import { requireNoSendTicket } from './require-no-send-ticket';
 import { requirePeerAddress } from './require-peer-address';
 import { requirePeerIssuer } from './require-peer-issuer';
@@ -107,7 +109,7 @@ export interface MoveSenderDeps {
   readonly ranges: PeerRanges;
 
   // the sender's tickets, which hold the imps that they name apart from the stream path
-  readonly tickets: Pick<SendTickets, 'readImpTicket' | 'abortTicket'>;
+  readonly tickets: Pick<SendTickets, 'readImpTicket' | 'readStatusTicket' | 'abortTicket'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
   readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
@@ -320,18 +322,14 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     const running = tasks.get(imp.id);
     const task = running === undefined ? undefined : { ...running };
 
-    const row = await readMoveSend(deps.db, imp.id);
+    const [row, ticket] = await Promise.all([
+      readMoveSend(deps.db, imp.id),
+      deps.tickets.readStatusTicket(imp.id),
+    ]);
 
     const last = finished.get(imp.id);
 
-    return {
-      state: imp.moveState,
-      peer: row?.peer_url ?? null,
-      sentBytes: task?.sentBytes ?? 0,
-      totalBytes: task?.totalBytes ?? row?.total_bytes ?? 0,
-      isDone: task?.isDone ?? last?.isDone ?? false,
-      error: task?.error ?? row?.error ?? last?.error ?? null,
-    };
+    return buildMoveStatus({ imp, task, row, last, ticket });
   };
 
   const writeSendMark = async (
@@ -608,7 +606,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       }
 
       if (isMarked) {
-        await removeMark(imp);
+        await removeMarkOrAbortTicket(deps, imp);
       }
 
       const after = await readImpById(deps.db, imp.id);

@@ -20,6 +20,7 @@ import {
   claimMoveTicketStream,
   listMoveTickets,
   readMoveTicket,
+  removeMoveTicketChain,
   removeMoveTickets,
   updateMoveTicket,
 } from '../../platform/db/read-move-ticket';
@@ -29,6 +30,7 @@ import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import type { PeerNonceOutcome } from '../../platform/db/write-peer-nonce';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -41,6 +43,7 @@ import { readImageInUse } from '../imp-import/read-image-in-use';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildOfferedDigests } from './build-offered-digests';
 import type { PeerRanges } from './build-peer-ranges';
+import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { PART_WAIT_MS, createPartPipe } from './create-part-pipe';
 import type { PartPipe } from './create-part-pipe';
 import { createTicketIssuer } from './create-ticket-issuer';
@@ -119,7 +122,7 @@ export interface MoveReceiverDeps {
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'commitStaged'>;
   readonly storageGate: Pick<StorageGate, 'join'>;
-  readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
+  readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'checkRoom' | 'withRoom'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'lockImpId' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
@@ -130,6 +133,9 @@ export interface MoveReceiverDeps {
   readonly readWarmHost: () => WarmHost;
   readonly readPeerUrl: () => Promise<string>;
   readonly onCommitted: (name: string) => void;
+
+  // told of each set ticket the moment it is minted, so its operation starts without a wait
+  readonly onSetOpened?: (ticketId: string) => void;
   readonly now: () => number;
 }
 
@@ -264,19 +270,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     };
 
     void settle();
-    void removeSessionLater(row.id, session);
+    void removeSessionLater(sessions, row.id, session);
 
     return session;
-  };
-
-  const removeSessionLater = async (id: string, session: ReceiveSession): Promise<void> => {
-    await session.result;
-
-    setTimeout(() => {
-      if (sessions.get(id) === session) {
-        sessions.delete(id);
-      }
-    }, PART_WAIT_MS).unref();
   };
 
   const receive = async (
@@ -419,14 +415,21 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
     sessions.get(checked.row.id)?.pipe.fail(new Error('the source aborted the move'));
 
-    const removeTickets = async () => {
+    // The ticket removes its own row and the tickets it was reissued from. A staged copy that
+    // records no ticket, from before tickets were recorded on it, takes every ticket that names it.
+    const removeTickets = async (imp: ImpRecord | undefined) => {
       // the lock may have been long to take, so the key is checked again before the removal
       await requireSigningKey(deps.signer, deps.db, caller);
-      await removeMoveTickets(deps.db, checked.row.id, impId);
+
+      const isUnrecorded = imp?.moveState === 'receiving' && imp.moveTicketId === null;
+
+      await (isUnrecorded
+        ? removeMoveTickets(deps.db, checked.row.id, imp.id)
+        : removeMoveTicketChain(deps.db, checked.row.id));
     };
 
     if (impId === null) {
-      await removeTickets();
+      await removeTickets(undefined);
 
       return { isCommitted: false };
     }
@@ -437,7 +440,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       const found = row === undefined ? 'none' : readSettled(row, imp);
 
       if (found !== 'committed') {
-        await removeTickets();
+        await removeTickets(imp);
       }
 
       return found;
@@ -447,7 +450,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       return { isCommitted: true, impId };
     }
 
-    await removeStagedImp(deps, { id: impId, name: checked.row.name });
+    await removeStagedImp(deps, { id: impId, name: checked.row.name, ticketId: checked.row.id });
 
     getImpdLogger('move').with({ imp: checked.row.name }).info('aborted by the source');
 
@@ -504,8 +507,8 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       receive,
       commit,
       abort,
-      open: (caller, claim, input) =>
-        openSetMove(
+      open: async (caller, claim, input) => {
+        const reply = await openSetMove(
           {
             db: deps.db,
             imps: deps.imps,
@@ -515,13 +518,27 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
             now: deps.now,
           },
           { caller, claim, input },
-        ),
+        );
+
+        const minted = parseOpaqueToken(MOVE_TICKET_PREFIX, reply.ticket);
+
+        if (minted !== null) {
+          deps.onSetOpened?.(minted.id);
+        }
+
+        return reply;
+      },
     },
 
     recover: async () => {
       const rows = await listMoveTickets(deps.db);
 
       for (const row of rows) {
+        // the move-receive operation owns a set ticket and the imp it names
+        if (row.kind === 'set') {
+          continue;
+        }
+
         const isCutShort =
           row.kind === 'stream' && row.stream_used_at !== null && row.receipt === null;
 
@@ -531,7 +548,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
           row.committed_at !== null && row.commit_until !== null && deps.now() > row.commit_until;
 
         if (isCutShort && row.imp_id !== null) {
-          await removeStagedImp(deps, { id: row.imp_id, name: row.name });
+          await removeStagedImp(deps, { id: row.imp_id, name: row.name, ticketId: row.id });
         }
 
         if (isCutShort || isUnused || isSpent) {
@@ -541,11 +558,17 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
       const left = await listMoveTickets(deps.db);
 
-      const ticketed = new Set(left.map((row) => row.imp_id));
+      // a staged imp is ticketed while the ticket that created it is left; one with no ticket
+      // recorded is ticketed while any ticket names it
+      const ticketIds = new Set(left.map((row) => row.id));
+      const namedImpIds = new Set(left.map((row) => row.imp_id));
 
       for (const imp of await listImps(deps.db)) {
-        if (imp.moveState === 'receiving' && !ticketed.has(imp.id)) {
-          await removeStagedImp(deps, { id: imp.id, name: imp.name });
+        const isTicketed =
+          imp.moveTicketId === null ? namedImpIds.has(imp.id) : ticketIds.has(imp.moveTicketId);
+
+        if (imp.moveState === 'receiving' && !isTicketed) {
+          await removeStagedImp(deps, { id: imp.id, name: imp.name, ticketId: imp.moveTicketId });
         }
       }
 
@@ -567,4 +590,20 @@ function toStreamFailure(error: unknown): Error {
     message: getErrorMessage(error),
     cause: error,
   });
+}
+
+// Outside the receiver, so its timer holds only the sessions: a closure inside would hold the
+// receiver's whole scope, with its database and its host, for the minute after a stopped impd.
+async function removeSessionLater(
+  sessions: Map<string, ReceiveSession>,
+  id: string,
+  session: ReceiveSession,
+): Promise<void> {
+  await session.result;
+
+  setTimeout(() => {
+    if (sessions.get(id) === session) {
+      sessions.delete(id);
+    }
+  }, PART_WAIT_MS).unref();
 }

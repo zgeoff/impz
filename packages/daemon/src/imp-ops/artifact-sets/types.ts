@@ -27,14 +27,15 @@ export interface BlobDescriptor {
 export type ArtifactRepositoryKind = 'peer' | 'registry';
 
 // What a fetch reads from. A peer is another host, named by the URL it listens on, the issuer that
-// must sign its answers, and the ticket of the send that holds the set.
+// must sign its answers, and the ID of the ticket of the send that holds the set. The secret of the
+// ticket is read from this host's own record at each dial, and never stored with the fetch.
 export type FetchRepository =
   | { readonly kind: 'registry' }
   | {
       readonly kind: 'peer';
       readonly url: string;
       readonly issuer: string;
-      readonly ticket: string;
+      readonly ticketId: string;
     };
 
 // Each call takes the signal of the operation that makes it, so an abort ends the call, and the
@@ -99,11 +100,30 @@ interface FetchRequest {
 
   // `keep` writes the index's tags, and a tag that names another artifact here refuses the fetch
   readonly tags: 'keep' | 'drop';
+
+  // Refuses the set before it stages a byte when its layers declare more than this, plus the
+  // allowance of one document per manifest, or when it names too many manifests.
+  readonly maxBytes?: number;
+
+  // The most room the fetch holds while it stages its files, which is otherwise the lengths its
+  // fresh layers declare: a sparse disk declares its length, and its staged file takes its data.
+  // The data the fetch writes stays within it: the write that would pass it refuses the fetch.
+  readonly roomBytes?: number;
+
+  // The caller holds `roomBytes` for the fetch, so the fetch holds none of its own while this
+  // process runs it. A fetch that a restart reruns holds its own.
+  readonly isRoomHeld?: boolean;
+}
+
+// The artifacts a fetch holds, and the annotations of the index that named them
+interface FetchedSet {
+  readonly artifacts: Artifact[];
+  readonly annotations: Readonly<Record<string, string>>;
 }
 
 export interface ArtifactSets {
   readonly publishSet: (request: PublishRequest) => Promise<SetDescriptor>;
-  readonly fetchSet: (request: FetchRequest) => Promise<Artifact[]>;
+  readonly fetchSet: (request: FetchRequest) => Promise<FetchedSet>;
 
   // Drops the index that a publish to `peer` stored under this name, and every row of its holder,
   // in one transaction. Nothing happens for a name with no index.

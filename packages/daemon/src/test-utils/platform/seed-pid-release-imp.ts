@@ -12,14 +12,17 @@ export async function seedPidReleaseImp(
   await sql`ALTER TABLE imps ADD COLUMN pid INTEGER`.execute(db);
   await sql`UPDATE imps SET pid = ${imp.pid}, vm_id = NULL WHERE id = ${imp.id}`.execute(db);
   await sql`ALTER TABLE imps DROP COLUMN guest_link`.execute(db);
+  await sql`ALTER TABLE imps DROP COLUMN move_ticket_id`.execute(db);
   await sql`ALTER TABLE api_audit DROP COLUMN imp_id`.execute(db);
   await sql`ALTER TABLE api_audit DROP COLUMN imp_project`.execute(db);
   await sql`ALTER TABLE broker_audit DROP COLUMN imp_project`.execute(db);
   await sql`ALTER TABLE tokens DROP COLUMN grants`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN peer_issuer`.execute(db);
+  await sql`ALTER TABLE move_tickets DROP COLUMN disk_bytes`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN set_secret`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN kind`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN project`.execute(db);
+  await sql`ALTER TABLE move_tickets DROP COLUMN reissued_from`.execute(db);
   await sql`ALTER TABLE move_sends DROP COLUMN peer_issuer`.execute(db);
   await sql`ALTER TABLE secrets DROP COLUMN github_app`.execute(db);
   await sql`DROP TABLE IF EXISTS peer_nonces`.execute(db);
