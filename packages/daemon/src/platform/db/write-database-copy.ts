@@ -34,15 +34,10 @@ const COPY_SIDECARS = ['', '-journal', '-wal', '-shm'] as const;
 // The suffix of the file that a scrubbed copy is built in before it takes its place
 const PARTIAL_SUFFIX = '.partial';
 
-// The files a crash can leave beside a copy that was being scrubbed
-/* @internal */
-export function listPartialCopyFiles(path: string): string[] {
-  return COPY_SIDECARS.map((sidecar) => `${path}${PARTIAL_SUFFIX}${sidecar}`);
-}
-
+// removes the files a crash can leave beside a copy that was being scrubbed
 export function removePartialCopy(path: string): void {
-  for (const file of listPartialCopyFiles(path)) {
-    rmSync(file, { force: true });
+  for (const sidecar of COPY_SIDECARS) {
+    rmSync(`${path}${PARTIAL_SUFFIX}${sidecar}`, { force: true });
   }
 }
 
