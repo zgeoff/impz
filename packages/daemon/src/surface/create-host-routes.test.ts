@@ -66,6 +66,7 @@ test('#trust then #list answers the row, with the thumbprint of its key', async 
           .update(`{"crv":"Ed25519","kty":"OKP","x":"${key.x}"}`)
           .digest('base64url'),
       ],
+      url: null,
       createdAt: trusted.createdAt,
     },
   ]);
@@ -81,6 +82,62 @@ test('#trust the same name and key again changes nothing', async () => {
   const rows = await ctx.client.hosts.list();
 
   expect({ second, rows }).toStrictEqual({ second: first, rows: [first] });
+});
+
+test('#trust stores a URL and #list answers it', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  const trusted = await ctx.client.hosts.trust({
+    name: 'cobalt',
+    key,
+    url: 'http://100.64.0.7:7070',
+  });
+
+  const rows = await ctx.client.hosts.list();
+
+  expect({ trusted: trusted.url, rows: rows.map((row) => row.url) }).toStrictEqual({
+    trusted: 'http://100.64.0.7:7070',
+    rows: ['http://100.64.0.7:7070'],
+  });
+});
+
+test('#trust the same name and key with another URL refuses with CONFLICT, and keeps the first', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key, url: 'http://100.64.0.7:7070' });
+
+  const trusting = ctx.client.hosts.trust({ name: 'cobalt', key, url: 'http://100.64.0.8:7070' });
+
+  expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([trusting]);
+
+  const rows = await ctx.client.hosts.list();
+
+  expect(rows.map((row) => row.url)).toStrictEqual(['http://100.64.0.7:7070']);
+});
+
+test.each([
+  ['credentials', 'http://user:secret@100.64.0.7:7070'],
+  ['a path', 'http://100.64.0.7:7070/move'],
+  ['an address off the tailnet', 'http://192.0.2.9:7070'],
+  ['a name', 'http://peer.example:7070'],
+])('#trust refuses a URL with %s, and trusts no host', async (_reason, url) => {
+  const ctx = await setupTest();
+
+  const trusting = ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey(), url });
+
+  expect(trusting).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+  await Promise.allSettled([trusting]);
+
+  const rows = await ctx.client.hosts.list();
+
+  expect(rows).toStrictEqual([]);
 });
 
 test('#trust refuses another key under a trusted name with CONFLICT, and keeps the first', async () => {

@@ -1,5 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import type { MovePlan, MoveStatus, WarmHost } from '@impz/api';
+import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -36,6 +37,7 @@ import { findReceiptImpId } from './build-ticket-header';
 import { buildUnsignedSendError } from './build-unsigned-send-error';
 import type { SendTickets } from './create-send-tickets';
 import type { ConnectMovePeer } from './move-peer';
+import { MOVE_START_KIND } from './move-start-kind';
 import { OfferRefusalError } from './offer-refusal-error';
 import type { PeerSigner } from './peer-signer';
 import { pickSendRecovery } from './pick-send-recovery';
@@ -348,7 +350,13 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
   const runRecover = async (): Promise<void> => {
     try {
+      const starts = await readOpenOperations(deps.db, { kind: MOVE_START_KIND });
+
       for (const imp of await listImps(deps.db)) {
+        if (starts.some((start) => start.targetId === imp.id)) {
+          continue;
+        }
+
         const ticket = await deps.tickets.readImpTicket(imp.id);
 
         if (ticket !== undefined) {

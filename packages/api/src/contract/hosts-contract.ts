@@ -3,6 +3,7 @@ import { EmptySchema } from '../schemas/empty-schema';
 import {
   HostKeyInfoSchema,
   HostKeySchema,
+  HostUrlSchema,
   ThumbprintSchema,
   TrustedHostNameSchema,
   TrustedHostSchema,
@@ -23,11 +24,13 @@ export const hostsContract = {
 
   list: base.meta(ACCESS.readHost).output(z.array(TrustedHostSchema)),
 
-  // The same name, issuer and key again changes nothing. Another key under the name, or the issuer
-  // under another name, fails with CONFLICT.
+  // The same name, issuer, key and URL again changes nothing. Another key or URL under the name, or
+  // the issuer under another name, fails with CONFLICT. The URL is where a move to the host goes.
   trust: base
     .meta(ACCESS.manageHost)
-    .input(z.object({ name: TrustedHostNameSchema, key: HostKeySchema }))
+    .input(
+      z.object({ name: TrustedHostNameSchema, key: HostKeySchema, url: HostUrlSchema.optional() }),
+    )
     .output(TrustedHostSchema),
 
   untrust: base

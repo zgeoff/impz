@@ -3,6 +3,8 @@ import { createTrustBundle } from '../identity/trust/create-trust-bundle';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
 import { createSetReads } from '../imp-ops/artifact-sets/create-set-reads';
+import { buildPeerRanges } from '../imp-ops/moves/build-peer-ranges';
+import type { SetMoveStart } from '../imp-ops/moves/create-set-move-start';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
 import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
@@ -14,7 +16,7 @@ import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler'
 import { makeConnectMovePeer } from '../surface/moves/make-connect-move-peer';
 import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
-import type { ArtifactService } from '../vm/storage/artifacts/types';
+import type { GovernedImps } from './create-impd-imps';
 import type { ImpdStorage } from './create-impd-storage';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
 import type { ImpdDeps } from './impd-deps';
@@ -29,7 +31,7 @@ export type ImpdMoveBoundaries = Partial<
 > &
   Omit<PeerDeps, 'signer'>;
 
-export type ImpdMoves = MoveService & MovePeerHandler;
+export type ImpdMoves = MoveService & MovePeerHandler & Pick<SetMoveStart, 'start'>;
 
 // The trust bundle, which a read of a peer needs: a set of a peer can sit in an operation that a
 // restart resumes, so it exists, with the peer repository, before the recovery.
@@ -57,13 +59,13 @@ export function createImpdMoves(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images'>;
-    artifacts: ArtifactService;
     imps: Imps;
     broker: MoveServiceDeps['grants'];
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'watchRemoved'>;
+    governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'operations'>;
   }>,
   hooks: Readonly<Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName' | 'onCommitted'>>,
 ): ImpdMoves {
@@ -83,10 +85,10 @@ export function createImpdMoves(
     imps: parts.imps,
     grants: parts.broker,
     egress: parts.egress,
-    artifacts: parts.artifacts,
+    artifacts: parts.governed.artifacts,
     sleepMemory: createSleepMemory({
       db: deps.db,
-      artifacts: parts.artifacts,
+      artifacts: parts.governed.artifacts,
       storage: deps.storage,
     }),
     readIdentity: parts.readIdentity,
@@ -114,10 +116,20 @@ export function createImpdMoves(
     now,
   });
 
+  parts.governed.moveStart.attach({
+    imps: parts.imps,
+    signer,
+    peer: peerDeps,
+    ranges: buildPeerRanges(config.moves.testCidr),
+    requirePeerUrl: service.requirePeerUrl,
+    record: service.recordSendTicketHash,
+    now,
+  });
+
   // a host that is no longer trusted loses the streams it has open
   parts.trust.watchRemoved(service.failIssuerSessions);
 
-  return { ...service, respond: handler.respond };
+  return { ...service, respond: handler.respond, start: parts.governed.moveStart.start };
 }
 
 type PeerTrust = Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;

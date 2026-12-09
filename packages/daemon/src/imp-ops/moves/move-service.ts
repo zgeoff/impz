@@ -5,6 +5,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildPeerRanges } from './build-peer-ranges';
+import { createMoveTicketExpirer } from './create-move-ticket-expirer';
 import { createSendTicketExpirer } from './create-send-ticket-expirer';
 import { createSendTickets } from './create-send-tickets';
 import type { SendCalls, SendTickets } from './create-send-tickets';
@@ -13,18 +14,24 @@ import type { MoveReceiver, MoveReceiverDeps } from './move-receiver';
 import { createMoveSender } from './move-sender';
 import type { MoveSender, MoveSenderDeps } from './move-sender';
 import { readWarmHost } from './read-warm-host';
+import { requireHostUrl } from './require-host-url';
 
 export type MoveService = MoveSender &
   Pick<MoveReceiver, 'issueTicket' | 'reissueTicket' | 'peerCalls' | 'failIssuerSessions'> & {
     readonly recover: () => Promise<void>;
     readonly readFacts: () => WarmHost;
 
+    // the bare origin of a host URL that is a credential-free literal tailnet address; refuses any other
+    readonly requirePeerUrl: (url: string) => string;
+
     // opens the sender's record of a move that the receiver's ticket names
     readonly recordSendTicket: SendTickets['record'];
+    readonly recordSendTicketHash: SendTickets['recordHash'];
 
     // the receiver's signed calls on that record
     readonly sendCalls: SendCalls;
     readonly sendExpirer: ReconcilerDefinition<ImpTransaction>;
+    readonly ticketExpirer: ReconcilerDefinition<ImpTransaction>;
   };
 
 type SharedKeys = 'storage' | 'imps' | 'grants' | 'egress' | 'readWarmHost';
@@ -95,9 +102,12 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     peerCalls: receiver.peerCalls,
     failIssuerSessions: receiver.failIssuerSessions,
     readFacts: readWarm,
+    requirePeerUrl: (url) => requireHostUrl(ranges, url),
     recordSendTicket: tickets.record,
+    recordSendTicketHash: tickets.recordHash,
     sendCalls: tickets.calls,
     sendExpirer: createSendTicketExpirer(tickets),
+    ticketExpirer: createMoveTicketExpirer({ db: deps.db, now: deps.now }),
     recover: async () => {
       await receiver.recover();
       await tickets.recover();

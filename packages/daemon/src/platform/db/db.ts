@@ -281,11 +281,13 @@ export interface MoveTickets {
   id: string;
   imp_id: string | null;
   issued_at: number;
+  kind: Generated<"stream" | "set">;
   name: string;
   peer_issuer: string | null;
   project: string | null;
   receipt: string | null;
   secret_sha256: string;
+  set_secret: string | null;
   slot: number | null;
   stream_by: number;
   stream_used_at: number | null;
@@ -545,6 +547,7 @@ export interface TrustedIssuers {
   keys: string;
   kind: string;
   name: string;
+  url: string | null;
 }
 
 export interface User {

@@ -8,12 +8,15 @@ type MoveRequestCode =
   | 'TOO_MANY_REQUESTS'
   | 'CONFLICT'
   | 'GONE'
-  | 'PAYLOAD_TOO_LARGE';
+  | 'PAYLOAD_TOO_LARGE'
+  | 'PRECONDITION_FAILED'
+  | 'DISK_FULL';
 
 export class MoveRequestError extends ImpdError<MoveRequestCode> {
   override name = 'MoveRequestError';
 
-  constructor(code: MoveRequestCode, message: string) {
-    super(code, { message });
+  // `cause` holds the detail that the answer must not carry, for the log and the audit
+  constructor(code: MoveRequestCode, message: string, cause?: unknown) {
+    super(code, { message, cause });
   }
 }

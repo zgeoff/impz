@@ -1,11 +1,14 @@
-import type { KyselyPlugin } from 'kysely';
+import type { KyselyPlugin, RootOperationNode } from 'kysely';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
 interface OperationKillerOptions {
-  // the transaction that writes an operation or its steps that the process dies at, counted from 1
+  // the transaction that writes a counted table that the process dies at, counted from 1
   readonly stopAt: number;
   readonly moment: 'before-commit' | 'after-commit';
+
+  // the one table whose writes count, in place of the tables of the durable operations
+  readonly table?: string;
 }
 
 class ProcessStoppedError extends Error {
@@ -16,11 +19,14 @@ class ProcessStoppedError extends Error {
   }
 }
 
-// Stands in for a process that dies at a transaction of the durable operations: the write rolls
-// back, or stays committed, and nothing of that impd runs again. Hand `wrap` to the impd that is to
-// die. An impd that starts after the death gets the plain database.
+const OPERATION_TABLES = ['operations', 'operation_steps'];
+
+// Stands in for a process that dies at a write of the durable operations or the named table: the
+// write rolls back, or stays committed, and nothing of that impd runs again. Hand `wrap` to the
+// impd that is to die. An impd that starts after the death gets the plain database.
 export function buildOperationKiller(options: Readonly<OperationKillerOptions>) {
   const state = { writes: 0, hasStopped: false };
+  const written = options.table === undefined ? OPERATION_TABLES : [options.table];
   const stopped = Promise.withResolvers<void>();
 
   const stop = (): Promise<never> => {
@@ -44,7 +50,7 @@ export function buildOperationKiller(options: Readonly<OperationKillerOptions>) 
 
     try {
       const result = await db.transaction().execute(async (trx) => {
-        const value = await run(trx.withPlugin(buildSpy(touched)));
+        const value = await run(trx.withPlugin(buildSpy(touched, written)));
 
         if (touched.hasWritten) {
           state.writes += 1;
@@ -76,7 +82,7 @@ export function buildOperationKiller(options: Readonly<OperationKillerOptions>) 
     // resolves when the process has died
     stopped: stopped.promise,
 
-    // how many transactions that write an operation or its steps have committed or died so far
+    // how many transactions that write a counted table have committed or died so far
     countWrites: () => state.writes,
     wrap: (db: ImpDatabase): ImpDatabase => {
       if (state.hasStopped) {
@@ -107,18 +113,70 @@ interface TouchedWrites {
 
 const WRITE_KINDS = new Set(['InsertQueryNode', 'UpdateQueryNode', 'DeleteQueryNode']);
 
-const OPERATION_TABLE = /"(?:operations|operation_steps)"/u;
-
-function buildSpy(touched: TouchedWrites): KyselyPlugin {
+function buildSpy(touched: TouchedWrites, written: readonly string[]): KyselyPlugin {
   return {
     transformQuery: (args) => {
-      const isOperationWrite =
-        WRITE_KINDS.has(args.node.kind) && OPERATION_TABLE.test(JSON.stringify(args.node));
+      const isCountedWrite =
+        WRITE_KINDS.has(args.node.kind) &&
+        collectWrittenTables(args.node).some((name) => written.includes(name));
 
-      touched.hasWritten ||= isOperationWrite;
+      touched.hasWritten ||= isCountedWrite;
 
       return args.node;
     },
     transformResult: (args) => Promise.resolve(args.result),
   };
+}
+
+// The names of the tables that a write statement targets: the table it inserts into, updates or
+// deletes from, without its schema. A name that sits in its values or conditions, or that an alias
+// gives a table, is not a target.
+function collectWrittenTables(node: RootOperationNode): readonly string[] {
+  return collectTargetNames(pickTarget(node));
+}
+
+function collectTargetNames(node: unknown): readonly string[] {
+  if (Array.isArray(node)) {
+    return node.flatMap((item: unknown) => collectTargetNames(item));
+  }
+
+  if (!isRecord(node)) {
+    return [];
+  }
+
+  const record = node;
+
+  if (record['kind'] === 'AliasNode') {
+    return collectTargetNames(record['node']);
+  }
+
+  if (record['kind'] === 'SchemableIdentifierNode') {
+    return collectTargetNames(record['identifier']);
+  }
+
+  if (record['kind'] === 'IdentifierNode' && typeof record['name'] === 'string') {
+    return [record['name']];
+  }
+
+  return Object.values(record).flatMap((value) => collectTargetNames(value));
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === 'object' && value !== null;
+}
+
+function pickTarget(node: RootOperationNode): unknown {
+  if (node.kind === 'InsertQueryNode') {
+    return node.into;
+  }
+
+  if (node.kind === 'UpdateQueryNode') {
+    return node.table;
+  }
+
+  if (node.kind === 'DeleteQueryNode') {
+    return node.from;
+  }
+
+  return undefined;
 }

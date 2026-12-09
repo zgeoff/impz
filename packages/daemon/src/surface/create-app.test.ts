@@ -13,18 +13,28 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
+import { MOVE_TICKET_PREFIX, buildTicketHeader } from '../imp-ops/moves/build-ticket-header';
+import { readPeerResponse } from '../imp-ops/moves/read-peer-response';
+import { signPeerRequest } from '../imp-ops/moves/sign-peer-request';
 import type { ImpService } from '../imps/imps/imp-service';
 import { createImage } from '../platform/db/create-image';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
+import { listMoveTickets } from '../platform/db/read-move-ticket';
 import { buildSessionValue } from '../platform/http/session-cookie';
 import { ROOT_TOKEN_ID } from '../platform/principal/constants';
+import { mintOpaqueToken } from '../platform/secrets/mint-opaque-token';
+import { buildMockTrustedIssuerRecord } from '../test-utils/identity/build-mock-trusted-issuer-record';
+import { createStubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
+import type { StubPeerHost } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
 import { createBuilderImage } from '../test-utils/imps/create-builder-image';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloudflare-api';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { claimPeerListener } from '../test-utils/surface/claim-peer-listener';
+import type { PeerListener } from '../test-utils/surface/claim-peer-listener';
 import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
@@ -40,6 +50,15 @@ interface SetupOptions {
   readonly host?: Partial<HostResources>;
   readonly createStorage?: (dataDir: string) => StorageBackend;
   readonly openBuilderExec?: ImpService['openBuilderExec'];
+
+  // a listener for peer calls, on an address that impd takes them from
+  readonly listener?: PeerListener;
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+interface SignedCall {
+  readonly request: Request;
+  readonly response: Response;
 }
 
 async function setupTest(options: SetupOptions) {
@@ -61,8 +80,8 @@ async function setupTest(options: SetupOptions) {
   const taintPath = join(taintDir, 'tainted');
 
   const harness = await startTestImpd(stack, {
-    env: readImpEnv(),
-    rootToken: 'root-token',
+    env: { ...readImpEnv(), ...options.listener?.env, ...options.env },
+    rootToken: options.listener?.rootToken ?? 'root-token',
     frozenClockMs: Date.UTC(2026, 0, 1),
     cgroups: options.cgroups,
     ...(options.createStorage !== undefined && { createStorage: options.createStorage }),
@@ -71,6 +90,7 @@ async function setupTest(options: SetupOptions) {
         agent: { openBuilderExec: options.openBuilderExec },
       }),
       ...(options.host !== undefined && { host: options.host }),
+      ...(options.listener !== undefined && { apiHostname: options.listener.address }),
     },
     kernelFiles: {
       taintPath,
@@ -80,7 +100,65 @@ async function setupTest(options: SetupOptions) {
     },
   });
 
-  return Object.assign(harness, { taintPath, port: new URL(harness.url).port });
+  const own = await harness.client.hosts.readKey();
+
+  // a call that a peer signs for a path of this host's peer URL, sent to that URL
+  const sendSigned = async (
+    listener: Readonly<PeerListener>,
+    by: Readonly<StubPeerHost>,
+    path: string,
+    call: Readonly<{ headers?: Record<string, string>; body?: unknown }> = {},
+  ): Promise<SignedCall> => {
+    const url = `${listener.url}${path}`;
+
+    const bytes =
+      call.body === undefined ? undefined : new TextEncoder().encode(JSON.stringify(call.body));
+
+    const headers = signPeerRequest(
+      { issuer: by.issuer, sign: by.signer.sign, now: harness.now },
+      {
+        url,
+        headers: {
+          ...(bytes !== undefined && { 'content-type': 'application/json' }),
+          ...call.headers,
+        },
+        bytes,
+      },
+    );
+
+    const init = { method: 'POST', headers, body: bytes ?? null };
+
+    const response = await listener.send(new Request(url, init));
+
+    return { request: new Request(url, init), response };
+  };
+
+  const ownRecord = buildMockTrustedIssuerRecord({ issuer: own.issuer, keys: [own.key] });
+
+  // the answer, with its body read, once this host's signature on it checks for the request
+  const readSignedAnswer = (call: Readonly<SignedCall>): Promise<Response> =>
+    readPeerResponse(
+      {
+        readIssuer: (issuer) => {
+          const found = issuer === own.issuer ? ownRecord : null;
+
+          return Promise.resolve(found);
+        },
+      },
+      {
+        path: new URL(call.request.url).pathname,
+        issuer: own.issuer,
+        request: { method: 'POST', targetUri: call.request.url, headers: call.request.headers },
+        response: call.response,
+      },
+    );
+
+  return Object.assign(harness, {
+    taintPath,
+    port: new URL(harness.url).port,
+    sendSigned,
+    readSignedAnswer,
+  });
 }
 
 test('it serves system.info from config and the database', async () => {
@@ -165,6 +243,248 @@ test('it serves system.info from config and the database', async () => {
     ksm: null,
   });
 });
+
+test('it hands the open call to the move handler', async () => {
+  const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+  const response = await fetch(`${ctx.url}/move/open`, { method: 'POST' });
+
+  expect({ status: response.status, body: await response.json() }).toStrictEqual({
+    status: 403,
+    body: expect.objectContaining({ error: 'moves come only over the tailnet' }),
+  });
+});
+
+test.each(['accept', 'abort', 'ask', 'done'])(
+  'it hands the send call %s to the move handler',
+  async (call) => {
+    const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
+    const response = await fetch(`${ctx.url}/move/send/${call}`, { method: 'POST' });
+
+    expect({ status: response.status, body: await response.json() }).toStrictEqual({
+      status: 403,
+      body: expect.objectContaining({ error: 'moves come only over the tailnet' }),
+    });
+  },
+);
+
+test('it mints a set ticket for an open call that a trusted host signs from an allowed address, and signs the answer', async () => {
+  const listener = claimPeerListener();
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    listener,
+    env: { IMP_MOVE_SETS: 'true' },
+  });
+
+  const sender = await createStubPeerHost();
+
+  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+
+  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
+    body: { name: 'web', project: null, bytes: 4096 },
+  });
+
+  const answer = await ctx.readSignedAnswer(sent);
+
+  expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
+    status: 200,
+    body: { ticket: expect.any(String), firstReadByMs: ctx.now() + 30 * 60 * 1000 },
+  });
+});
+
+test('it refuses with a signed answer an open call that a trusted host signs while the setting is off', async () => {
+  const listener = claimPeerListener();
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    listener,
+    env: { IMP_MOVE_SETS: 'false' },
+  });
+
+  const sender = await createStubPeerHost();
+
+  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+
+  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
+    body: { name: 'web', project: null, bytes: 4096 },
+  });
+
+  const answer = await ctx.readSignedAnswer(sent);
+  const tickets = await listMoveTickets(ctx.db);
+
+  expect({ status: answer.status, body: await answer.json(), tickets }).toStrictEqual({
+    status: 412,
+    body: {
+      defined: false,
+      code: 'PRECONDITION_FAILED',
+      message: 'this host does not take moves over sets',
+      error: 'this host does not take moves over sets',
+    },
+    tickets: [],
+  });
+});
+
+test('it refuses an open call that a host it does not trust signs from an allowed address', async () => {
+  const listener = claimPeerListener();
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    listener,
+    env: { IMP_MOVE_SETS: 'true' },
+  });
+
+  const stranger = await createStubPeerHost();
+
+  const sent = await ctx.sendSigned(listener, stranger, '/move/open', {
+    body: { name: 'web', project: null, bytes: 4096 },
+  });
+
+  const tickets = await listMoveTickets(ctx.db);
+
+  expect({
+    status: sent.response.status,
+    body: await sent.response.json(),
+    tickets,
+  }).toStrictEqual({
+    status: 401,
+    body: {
+      defined: false,
+      code: 'UNAUTHORIZED',
+      message: 'no trusted key signed this request',
+      error: 'no trusted key signed this request',
+    },
+    tickets: [],
+  });
+});
+
+test('it refuses with a signed answer a second copy of an open call it answered', async () => {
+  const listener = claimPeerListener();
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    listener,
+    env: { IMP_MOVE_SETS: 'true' },
+  });
+
+  const sender = await createStubPeerHost();
+
+  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+
+  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
+    body: { name: 'web', project: null, bytes: 4096 },
+  });
+
+  const replayed = await listener.send(sent.request);
+  const answer = await ctx.readSignedAnswer({ request: sent.request, response: replayed });
+  const tickets = await listMoveTickets(ctx.db);
+
+  expect({
+    first: sent.response.status,
+    status: answer.status,
+    body: await answer.json(),
+    tickets: tickets.length,
+  }).toStrictEqual({
+    first: 200,
+    status: 401,
+    body: {
+      defined: false,
+      code: 'UNAUTHORIZED',
+      message: 'this request cannot be used',
+      error: 'this request cannot be used',
+    },
+    tickets: 1,
+  });
+});
+
+test('it refuses an open call for a name in use with a signed answer that names no imp', async () => {
+  const listener = claimPeerListener();
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    listener,
+    env: { IMP_MOVE_SETS: 'true' },
+  });
+
+  const sender = await createStubPeerHost();
+
+  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'web', image: 'ubuntu' });
+
+  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
+    body: { name: 'web', project: null, bytes: 4096 },
+  });
+
+  const answer = await ctx.readSignedAnswer(sent);
+
+  expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
+    status: 409,
+    body: {
+      defined: false,
+      code: 'CONFLICT',
+      message: 'the name of this move is in use on this host',
+      error: 'the name of this move is in use on this host',
+    },
+  });
+});
+
+test('it refuses an open call this host has no room for with a signed answer that gives no byte count', async () => {
+  const listener = claimPeerListener();
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    listener,
+    env: { IMP_MOVE_SETS: 'true' },
+  });
+
+  const sender = await createStubPeerHost();
+
+  await ctx.client.hosts.trust({ name: 'sender', key: sender.key });
+
+  const sent = await ctx.sendSigned(listener, sender, '/move/open', {
+    body: { name: 'web', project: null, bytes: 1_000_000_000_000_000 },
+  });
+
+  const answer = await ctx.readSignedAnswer(sent);
+
+  expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
+    status: 507,
+    body: {
+      defined: false,
+      code: 'DISK_FULL',
+      message: 'this host has no room for this move',
+      error: 'this host has no room for this move',
+    },
+  });
+});
+
+test.each(['accept', 'abort', 'ask', 'done'])(
+  'it answers the send call %s that a trusted host signs from an allowed address with its handler’s signed answer',
+  async (call) => {
+    const listener = claimPeerListener();
+
+    const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups, listener });
+    const receiver = await createStubPeerHost();
+
+    await ctx.client.hosts.trust({ name: 'receiver', key: receiver.key });
+
+    const sent = await ctx.sendSigned(listener, receiver, `/move/send/${call}`, {
+      headers: buildTicketHeader(mintOpaqueToken(MOVE_TICKET_PREFIX).text),
+    });
+
+    const answer = await ctx.readSignedAnswer(sent);
+
+    expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
+      status: 401,
+      body: {
+        defined: false,
+        code: 'UNAUTHORIZED',
+        message: 'unknown move ticket',
+        error: 'unknown move ticket',
+      },
+    });
+  },
+);
 
 test('it reports the RAM kept for priority imps less what an awake priority imp uses', async () => {
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');

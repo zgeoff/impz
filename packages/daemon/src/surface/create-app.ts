@@ -277,6 +277,15 @@ export function createApp(deps: AppDeps) {
       return deps.moves.respond(context.request, peer);
     })
 
+    // the receiver's calls on the ticket that this host holds as the sender: accept, abort, ask,
+    // done; `:step` matches one path segment, so `/move/:step` never reaches them
+    .post('/move/send/:call', { parse: 'none' }, (context) => {
+      context.server?.timeout(context.request, 0);
+      const peer = context.server?.requestIP(context.request)?.address ?? null;
+
+      return deps.moves.respond(context.request, peer);
+    })
+
     // a peer's signed read of the set that this host sent it, answered by the same handler
     .get('/move/set/index', { parse: 'none' }, (context) => {
       context.server?.timeout(context.request, 0);

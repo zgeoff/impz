@@ -58,6 +58,9 @@ const COLUMN_OVERRIDES = {
   'move_sends.step': new GenericExpressionNode('Generated', [new IdentifierNode('MoveSendStep')]),
   'move_send_outcomes.outcome': new IdentifierNode('SendOutcome'),
   'move_send_tickets.phase': new IdentifierNode('SendPhase'),
+  'move_tickets.kind': new GenericExpressionNode('Generated', [
+    new UnionExpressionNode([new LiteralNode('stream'), new LiteralNode('set')]),
+  ]),
   'tokens.scope': new IdentifierNode('Scope'),
 };
 

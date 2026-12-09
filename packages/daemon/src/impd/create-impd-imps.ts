@@ -15,6 +15,8 @@ import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
 import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admission';
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
+import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
+import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
@@ -102,6 +104,9 @@ export interface GovernedImps {
 
   // the moves, which hold the signer that a read of a peer needs, attach to it once they are built
   readonly peerRepositories: PeerRepositoryLink;
+
+  // the sender's start of a move over a set, which the moves attach their parts to once built
+  readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
 }
 
 export function createImpdImps(
@@ -222,6 +227,24 @@ export function createImpdImps(
     connectPeer: peerRepositories.connect,
   });
 
+  const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };
+
+  const moveStart = createSetMoveStart({
+    db: deps.db,
+    artifacts,
+    sets: artifactSets,
+    readParts: () => {
+      invariant(moveStartHolder.parts, 'a move started before the moves were built');
+
+      return moveStartHolder.parts;
+    },
+    findRunner: () => {
+      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
+
+      return operationsHolder.runner;
+    },
+  });
+
   // the steps of a wake ask the imp service, which is built from the runtime
   const wakeHolder: { dependencies: WakeDependencies | null } = { dependencies: null };
 
@@ -261,7 +284,12 @@ export function createImpdImps(
           db: deps.db,
           now,
           storageGate: parts.storage.storageGate,
-          definitions: [...definitions, artifactCreate.definition, ...artifactSets.definitions],
+          definitions: [
+            ...definitions,
+            artifactCreate.definition,
+            ...artifactSets.definitions,
+            moveStart.definition,
+          ],
         });
 
         operationsHolder.runner = created;
@@ -471,6 +499,12 @@ export function createImpdImps(
     memory,
     identity,
     peerRepositories,
+    moveStart: {
+      ...moveStart,
+      attach: (attached) => {
+        moveStartHolder.parts = attached;
+      },
+    },
   };
 }
 

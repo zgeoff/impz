@@ -43,7 +43,9 @@ interface SendToPeerOptions {
   readonly method?: 'GET' | 'POST';
   readonly peer: string;
   readonly path: string;
-  readonly ticket: string;
+
+  // the ticket that a call on a minted move presents; a call that opens one has none
+  readonly ticket?: string;
 
   // the issuer of the host that answers; an answer signed by any other is a failure
   readonly issuer: string;
@@ -77,7 +79,10 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
   const sentHeaders = signPeerRequest(deps.signer, {
     method,
     url,
-    headers: { ...extraHeaders, ...buildTicketHeader(options.ticket) },
+    headers: {
+      ...extraHeaders,
+      ...(options.ticket !== undefined && buildTicketHeader(options.ticket)),
+    },
     bytes,
   });
 

@@ -75,10 +75,44 @@ export function claimMoveTicketStream(
       .set({ stream_used_at: at })
       .where('id', '=', id)
       .where('stream_used_at', 'is', null)
+      .where('kind', '=', 'stream')
       .executeTakeFirst();
 
     return marked.numUpdatedRows > 0n;
   });
+}
+
+// The set tickets that still hold a read or a place: not past the first-read deadline, or read
+// already. `issuer` narrows the count to one sender.
+export async function countLiveSetTickets(
+  db: ImpQueries,
+  now: number,
+  issuer: string | null,
+): Promise<number> {
+  const base = db
+    .selectFrom('move_tickets')
+    .select((eb) => eb.fn.countAll<number>().as('count'))
+    .where('kind', '=', 'set')
+    .where((eb) => eb.or([eb('stream_by', '>', now), eb('stream_used_at', 'is not', null)]));
+
+  const row = await (
+    issuer === null ? base : base.where('peer_issuer', '=', issuer)
+  ).executeTakeFirstOrThrow();
+
+  return row.count;
+}
+
+// Removes the set tickets that no read began before their first-read deadline; the number it
+// removed. A stream ticket past its window stays, so a late stream still hears that it expired.
+export async function removeExpiredMoveTickets(db: ImpQueries, now: number): Promise<number> {
+  const removed = await db
+    .deleteFrom('move_tickets')
+    .where('kind', '=', 'set')
+    .where('stream_used_at', 'is', null)
+    .where('stream_by', '<', now)
+    .executeTakeFirst();
+
+  return Number(removed.numDeletedRows);
 }
 
 export async function removeMoveTickets(

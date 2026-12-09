@@ -292,11 +292,12 @@ export function formatTokens(tokens: readonly WithOptionalGrantable<Token>[]): s
 
 export function formatTrustedHosts(hosts: readonly TrustedHost[]): string {
   return formatTable(
-    ['NAME', 'ISSUER', 'THUMBPRINT', 'TRUSTED'],
+    ['NAME', 'ISSUER', 'THUMBPRINT', 'URL', 'TRUSTED'],
     hosts.map((host) => [
       host.name,
       host.issuer,
       host.thumbprints.join(','),
+      host.url ?? '-',
       host.createdAt.toISOString(),
     ]),
   );

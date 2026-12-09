@@ -10,6 +10,7 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { createImp, updateImpMove } from '../src/platform/db/list-imps';
 import { buildMockNewImp } from '../src/test-utils/imps/build-mock-new-imp';
+import { pickPrivateAddress } from '../src/test-utils/surface/pick-private-address';
 import { PEER_BENCH_MESSAGES } from './peer-bench-messages';
 import { readBenchEnv } from './read-bench-env';
 import { readJsonLines } from './read-json-lines';
@@ -98,30 +99,3 @@ process.stdout.write(
 await stdin.readNext();
 
 process.stdout.write(`${JSON.stringify({ peakRssMiB: readPeakRssMiB() })}\n`);
-
-// a private IPv4 address of this host, one on the loopback device first, so that a request from
-// this host to it comes from the same address
-function pickPrivateAddress(interfaces: ReturnType<typeof networkInterfaces>): string {
-  const addresses = Object.values(interfaces)
-    .flatMap((entries) => entries ?? [])
-    .filter((entry) => entry.family === 'IPv4' && isPrivate(entry.address))
-    .toSorted((first, second) => Number(second.internal) - Number(first.internal));
-
-  const picked = addresses[0]?.address;
-
-  if (picked === undefined) {
-    throw new Error('this host has no private IPv4 address for the sender to listen on');
-  }
-
-  return picked;
-}
-
-function isPrivate(candidate: string): boolean {
-  const [first = 0, second = 0] = candidate.split('.').map(Number);
-
-  return (
-    first === 10 ||
-    (first === 172 && second >= 16 && second <= 31) ||
-    (first === 192 && second === 168)
-  );
-}

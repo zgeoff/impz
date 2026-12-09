@@ -537,6 +537,26 @@ test('#host trust prints the issuer and thumbprint before the call, with --json 
   ]);
 });
 
+test('#host trust --url stores the URL and #host trusted prints it', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+  const env = { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const trust = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-', '--url', 'http://100.64.0.7:7070'],
+    env,
+    stdin: JSON.stringify(key),
+  });
+
+  const trusted = await runCLIInProcess({ args: ['host', 'trusted'], env });
+
+  expect({ code: trust.code, trusted: trusted.stdout }).toStrictEqual({
+    code: 0,
+    trusted: expect.stringContaining('http://100.64.0.7:7070'),
+  });
+});
+
 test('#host trust is a usage error without --key', async () => {
   const ctx = await setupTest();
 
@@ -613,6 +633,7 @@ test('#host trusted prints the rows, and the rows as JSON with --json', async ()
         kind: 'host',
         keys: [key],
         thumbprints: rows[0]?.thumbprints,
+        url: null,
         createdAt: rows[0]?.createdAt.toISOString(),
       },
     ],

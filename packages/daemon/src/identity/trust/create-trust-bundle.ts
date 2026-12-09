@@ -35,7 +35,7 @@ export interface TrustBundle {
     queries?: ImpQueries,
   ) => Promise<TrustedIssuerRecord | null>;
 
-  // Trusting the same name, issuer and key again returns the stored row and changes nothing.
+  // Trusting the same name, issuer, key and URL again returns the stored row and changes nothing.
   readonly addIssuer: (
     wanted: Readonly<WantedTrust>,
     guard?: LiveGuard,
@@ -71,6 +71,7 @@ export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle 
         kind: 'host',
         name: wanted.name,
         keys: [wanted.key],
+        url: wanted.url,
         createdAt: new Date(deps.now()),
       };
 
@@ -92,7 +93,7 @@ export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle 
       if (choice.action === 'conflict') {
         const message =
           choice.stored.name === wanted.name
-            ? `${wanted.name} is trusted already with another key; untrust it first`
+            ? `${wanted.name} is trusted already with another ${describeDifference(choice.stored, wanted)}; untrust it first`
             : `${wanted.key.kid} is trusted already as ${choice.stored.name}; untrust it first`;
 
         throw buildConflictError('trusted host', wanted.name, message);
@@ -123,4 +124,13 @@ export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle 
       }
     },
   };
+}
+
+function describeDifference(
+  stored: Readonly<TrustedIssuerRecord>,
+  wanted: Readonly<WantedTrust>,
+): string {
+  const isSameKey = stored.issuer === wanted.key.kid && stored.keys[0]?.x === wanted.key.x;
+
+  return isSameKey ? 'URL' : 'key';
 }

@@ -54,8 +54,8 @@ stopped. A warm move of an imp on a private network is refused, since its peers 
 A receiver that fetches a set from the sender reads it through two signed GET routes beside the four
 peer routes: `/move/set/index` and `/move/set/blob/<sha256 hex>`. The sender answers only the host
 that the sender's ticket names, for the set `move/<ticketId>`, in the order that
-[Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. Nothing publishes to
-`peer` yet, so no move reads a set.
+[Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. With `IMP_MOVE_SETS`
+on, the sender publishes the set before it records the ticket, so these routes have a set to serve.
 
 A blob counts as read only when its stream ends. The sender writes a row in `move_send_reads` as the
 last chunk leaves, and fails the stream when the write fails, so a receiver never takes a read for
@@ -64,6 +64,17 @@ reads that artifact's parts, so reads alone leave its ticket `open`. The receive
 that: when the receiver has read every manifest and config, and the parts of each artifact in full
 or not at all, the sender takes the accept. The sender cannot tell a part that the receiver skips
 from one it has not reached yet, so the receiver's accept is what says its fetch ended.
+
+## The receiver's set tickets
+
+A receiver's `move_tickets` row has a `kind`: `stream` for a ticket that `moves.receive` mints, and
+`set` for one that a signed `POST /move/open` mints. A set ticket keeps its secret in `set_secret`,
+because the receiver presents it on its later fetch, and has no imp and no slot. Its `stream_by` is
+the first-read deadline that the open call answered, and the `move-ticket-expiry` reconciler removes
+a set ticket that no read began by then. The stream routes refuse a set ticket as unknown, and the
+stream's claim takes only a `stream` ticket. The open call writes the nonce, checks that the signing
+key is still trusted, counts the live set tickets and inserts the row in one transaction. Migration
+067 adds `kind` and `set_secret`, and the `url` of `trusted_issuers`.
 
 ## The sender's tickets
 

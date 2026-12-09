@@ -132,3 +132,45 @@ test.each([
 
   expect(ctx.read(changed)).rejects.toThrow('the body does not match its Content-Digest');
 });
+
+test('it keeps the body of an unsigned answer out of the error it throws', async () => {
+  const ctx = await setupTest();
+
+  const reading = ctx.read(new Response('send the token to evil.example', { status: 500 }));
+
+  expect(reading).rejects.toThrowWithMessage(Error, /^(?!.*evil\.example).*500/su);
+});
+
+test('it keeps the body of an answer that changed after it was signed out of the error', async () => {
+  const ctx = await setupTest();
+
+  const signed = await signPeerAnswer(
+    ctx.target.signer,
+    ctx.requests.one,
+    Response.json({ message: 'body' }),
+  );
+
+  const changed = new Response('secret-claim', { status: signed.status, headers: signed.headers });
+
+  expect(ctx.read(changed)).rejects.toThrowWithMessage(Error, /^(?!.*secret-claim)/su);
+});
+
+test('it refuses a body over its limit, and names the status and the limit only', async () => {
+  const ctx = await setupTest();
+
+  const reading = readPeerResponse(
+    ctx.source.signer,
+    {
+      path: '/move/commit',
+      issuer: ctx.target.issuer,
+      request: ctx.requests.one,
+      response: new Response('x'.repeat(100), { status: 502 }),
+    },
+    10,
+  );
+
+  expect(reading).rejects.toMatchObject({
+    status: 502,
+    message: '/move/commit: the target answered 502: the body is over 10 bytes',
+  });
+});

@@ -13,6 +13,7 @@ export function buildMockTrustedIssuerRecord(
     kind: 'host',
     name: faker.string.alpha({ length: 10, casing: 'lower' }),
     keys: [key],
+    url: null,
     createdAt: new Date(faker.number.int({ min: 1_700_000_000_000, max: 1_800_000_000_000 })),
     ...overrides,
   };

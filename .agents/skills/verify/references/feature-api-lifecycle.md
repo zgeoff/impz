@@ -49,8 +49,9 @@ bun verify imps list
   and returns `data.grants` of that one grant, `data.listed` of `["wv-api"]` and no other imp,
   `data.outside` of `"NOT_FOUND"` for `wv-grant-out`, and `data.deleted: true`.
 - `try-host-trust` returns `data.issuer` of `host:` and 32 hex digits, a `data.thumbprint`,
-  `data.listed` of `["wv-peer"]`, `data.refused` of `"CONFLICT"` for a second key under that name,
-  and `data.remaining` of `[]`.
+  `data.listed` of `["wv-peer"]`, `data.url` of `"http://100.64.0.99:7070"`, `data.refused` of
+  `"CONFLICT"` for a second key under that name, `data.refusedUrl` of `"CONFLICT"` for the same key
+  under another URL, and `data.remaining` of `[]`.
 - `images list` holds the image `tiny`, and every image has `arch: "x86_64"` or `arch: "arm64"`.
 - `system guest-arch` returns `data.guestArch` of `"x86_64"` or `"arm64"`, the same as the `arch` of
   `tiny`.

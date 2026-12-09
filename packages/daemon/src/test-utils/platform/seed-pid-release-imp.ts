@@ -17,6 +17,8 @@ export async function seedPidReleaseImp(
   await sql`ALTER TABLE broker_audit DROP COLUMN imp_project`.execute(db);
   await sql`ALTER TABLE tokens DROP COLUMN grants`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN peer_issuer`.execute(db);
+  await sql`ALTER TABLE move_tickets DROP COLUMN set_secret`.execute(db);
+  await sql`ALTER TABLE move_tickets DROP COLUMN kind`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN project`.execute(db);
   await sql`ALTER TABLE move_sends DROP COLUMN peer_issuer`.execute(db);
   await sql`ALTER TABLE secrets DROP COLUMN github_app`.execute(db);

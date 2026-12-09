@@ -154,6 +154,7 @@ export {
 } from './schemas/move-status-schema';
 
 export { movePeerContract } from './contract/move-peer-contract';
+export { moveOpenContract } from './contract/move-open-contract';
 
 export {
   MoveCommitReplySchema,
@@ -162,7 +163,15 @@ export {
   SystemDriveSchema,
 } from './schemas/move-offer-schema';
 
-export type { MoveCommitReply, MoveOffer, MoveOfferReply } from './schemas/move-offer-schema';
+export { MoveOpenReplySchema, MoveOpenSchema } from './schemas/move-offer-schema';
+
+export type {
+  MoveCommitReply,
+  MoveOffer,
+  MoveOfferReply,
+  MoveOpen,
+  MoveOpenReply,
+} from './schemas/move-offer-schema';
 
 export type {
   MovePlan,
@@ -289,7 +298,7 @@ export type {
 } from './schemas/oauth-client-schema';
 
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
-export { HostKeySchema, TrustedHostNameSchema } from './schemas/host-key-schema';
+export { HostKeySchema, HostUrlSchema, TrustedHostNameSchema } from './schemas/host-key-schema';
 export type { HostKey, TrustedHost } from './schemas/host-key-schema';
 export { readHostKeyThumbprint } from './rules/read-host-key-thumbprint';
 export { hasScope } from './rules/has-scope';

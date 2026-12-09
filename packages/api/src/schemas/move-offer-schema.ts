@@ -1,4 +1,6 @@
 import * as z from 'zod';
+import { NameSchema } from './name-schema';
+import { ProjectNameSchema } from './project-name-schema';
 
 export const SystemDriveSchema = z.string().regex(/^[\da-f]{64}$/v);
 
@@ -31,3 +33,21 @@ export const MoveCommitReplySchema = z.object({
 });
 
 export type MoveCommitReply = z.infer<typeof MoveCommitReplySchema>;
+
+// What a sender asks of a receiver to open a move over a set: the imp's name, the project it sits
+// in, and the bytes its disk holds.
+export const MoveOpenSchema = z.object({
+  name: NameSchema,
+  project: ProjectNameSchema.nullable(),
+  bytes: z.int().nonnegative(),
+});
+
+export type MoveOpen = z.infer<typeof MoveOpenSchema>;
+
+// The ticket that the receiver minted, and when it drops the ticket unless it has read the set
+export const MoveOpenReplySchema = z.object({
+  ticket: z.string(),
+  firstReadByMs: z.int().nonnegative(),
+});
+
+export type MoveOpenReply = z.infer<typeof MoveOpenReplySchema>;

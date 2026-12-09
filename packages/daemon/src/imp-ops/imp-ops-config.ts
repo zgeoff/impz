@@ -4,6 +4,10 @@ import type { BackupConfig } from './backup/backup-config';
 interface MovesConfig {
   readonly peerUrl: string | null;
   readonly testCidr: string | null;
+
+  // whether this host takes a move that a sender opens with a signed call, and sends its own
+  // moves as artifact sets
+  readonly sets: boolean;
 }
 
 export interface ImpOpsConfig extends IdentityConfig {

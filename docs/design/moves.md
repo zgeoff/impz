@@ -2,6 +2,8 @@
 
 - **Status:** draft
 
+Read this before you build, change or review how an imp moves between hosts.
+
 A move sends an imp from one host to another. The sender publishes the imp as a set of
 [artifacts](./artifacts.md) to its own store, and the receiver fetches it over signed requests.
 While the `peer` repository is behind its setting, the move stream carries the same files in place
@@ -15,9 +17,12 @@ host at any time, and at least one host keeps its files until the other has comm
 sequenceDiagram
   participant S as sender
   participant R as receiver
-  S->>S: stop imp, state sending, publish set
+  S->>S: stop imp, state sending
+  S->>R: open (signed), for a move over a set
+  R-->>S: answer: a ticket
+  S->>S: capture disk, publish set
   R->>S: fetch set, or the move stream (signed)
-  R->>R: write imp as arriving
+  R->>R: write imp as receiving
   R->>S: accept (signed)
   S->>S: record moved
   S-->>R: answer: moved (signed)
@@ -46,18 +51,22 @@ type SenderOutcome = {
   readonly atMs: number;
 };
 
-// The peer calls. Each is an RFC 9421 signed request that decide() checks as a `move` target.
-type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
+// The peer calls. Each is an RFC 9421 signed request. decide() checks every call but `open`, which
+// the receiver checks itself, as "Opening a move over a set" says.
+type MoveCall = 'open' | 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 ```
 
 ### Phases
 
-| Phase       | The receiver has                          | Calls it may make        |
-| ----------- | ----------------------------------------- | ------------------------ |
-| `open`      | a ticket and a reserved slot              | `fetch`, `abort`         |
-| `fetched`   | every artifact, and the imp as `arriving` | `accept`, `abort`, `ask` |
-| `accepted`  | sent its accept                           | `ask`                    |
-| `committed` | a runnable imp                            | `ask`, `done`            |
+| Phase       | The receiver has                                   | Calls it may make        |
+| ----------- | -------------------------------------------------- | ------------------------ |
+| `open`      | a ticket, and a reserved slot for a warm move only | `fetch`, `abort`         |
+| `fetched`   | every artifact, and the imp as `receiving`         | `accept`, `abort`, `ask` |
+| `accepted`  | sent its accept                                    | `ask`                    |
+| `committed` | a runnable imp                                     | `ask`, `done`            |
+
+The `open` call comes before any ticket exists, so the table has no row for it: the receiver checks
+that a trusted host signed it, and mints the ticket in answer.
 
 On the sender, `decide()` passes only the calls in the table's row for the sender's phase of the
 ticket. For a ticket whose outcome is `aborted`, it passes only `ask`. The receiver makes the
@@ -67,11 +76,33 @@ before it decides an `accept`: when they make a whole fetch, an `open` ticket co
 The sender keeps its record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`,
 which [the storage doc](../architecture/storage/moves.md#the-senders-tickets) describes.
 
+### Opening a move over a set
+
+With `IMP_MOVE_SETS` on, the sender opens the move, where a stream move starts at the receiver. The
+sender's start stops the imp, marks it `sending`, and calls `POST /move/open` on the receiver, a
+signed call with no ticket that carries the imp's name, its project and the size of its disk. The
+receiver answers a set ticket and the time by which its first read must begin, 30 minutes after the
+call. The sender captures the disk as a `move-disk` artifact, publishes it as the set
+`move/<ticketId>` to its `peer` repository, and records its own ticket last. The ticket is the
+sender's record from then on: no undo of the start touches the imp or the set once it exists.
+
+The receiver holds the ticket's secret, so it can present it when it fetches the set. A set ticket
+reserves no slot, because only a warm move needs one. The receiver learns that the set is ready by
+reading the sender's set index until it finds it.
+
+The sender starts the move only when it can record its ticket at least 10 minutes before the
+receiver's first-read deadline. A start that fails, or is cut short by a restart, before the ticket
+exists undoes every step, after the artifact and set operations of the start have ended: the imp
+stops and is no longer `sending`, and no set or artifact stays held. The receiver's ticket for it
+expires unread.
+
 ## Constraints
 
 - The sender stops the imp and sets it to `sending` before it publishes. An imp in `sending` doesn't
   run.
-- The receiver writes the imp's row as `arriving` and doesn't run it until `committed`.
+- The receiver holds at most 8 open set tickets for one sender and 32 in all, and refuses more with
+  an answer that names no imp and no byte count.
+- The receiver writes the imp's row as `receiving` and doesn't run it until `committed`.
 - The sender writes exactly one `SenderOutcome` per ticket. An `accept` writes `moved` unless the
   ticket already has `aborted`, and an `abort` writes `aborted` unless the ticket already has
   `moved`. Each call that the phase table passes answers with the outcome on record. A call that the

@@ -402,12 +402,12 @@ async function startImpdParts(
     {
       storage: stored,
       imps,
-      artifacts: governed.artifacts,
       broker,
       egress,
       audit: services.audit,
       readIdentity: () => governed.identity,
       trust: access.trust,
+      governed,
     },
     {
       readTailnetIp: async () => {
@@ -506,7 +506,7 @@ async function startImpdParts(
       operations,
       retention,
       artifactSealer: governed.artifactSealer,
-      sendExpirer: moves.sendExpirer,
+      moveExpirers: [moves.sendExpirer, moves.ticketExpirer],
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });

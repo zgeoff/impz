@@ -1,12 +1,13 @@
 import { expect, mock, test } from 'bun:test';
 import { buildContentDigest } from '../../identity/trust/build-content-digest';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
-import { buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
+import { MOVE_TICKET_HEADER, buildTicketHeader } from '../../imp-ops/moves/build-ticket-header';
 import { createSendTickets } from '../../imp-ops/moves/create-send-tickets';
 import { MOVE_PART_HEADER } from '../../imp-ops/moves/move-header';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { readPeerResponse } from '../../imp-ops/moves/read-peer-response';
+import { requireMoveTicket } from '../../imp-ops/moves/require-move-ticket';
 import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import type { AuditedCall } from '../../platform/audit/api-audit';
 import { readImpById } from '../../platform/db/list-imps';
@@ -97,6 +98,9 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     receive: mock<MovePeerCalls['receive']>(() => Promise.resolve({ kind: 'part', part: 0 })),
     commit: mock<MovePeerCalls['commit']>(() => Promise.resolve({ isCommitted: true })),
     abort: mock<MovePeerCalls['abort']>(() => Promise.resolve({ isCommitted: false })),
+    open: mock<MovePeerCalls['open']>(() =>
+      Promise.resolve({ ticket: 'id.secret', firstReadByMs: NOW_MS + 1_800_000 }),
+    ),
     ...overrides,
   };
 
@@ -337,6 +341,136 @@ test.each([
   expect(ctx.calls.commit).not.toHaveBeenCalled();
 });
 
+test('it hands a signed open call to the receiver with the caller, the nonce and the input', async () => {
+  const ctx = await setupTest();
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 200,
+    body: { ticket: 'id.secret', firstReadByMs: ctx.nowMs + 1_800_000 },
+  });
+
+  expect(ctx.calls.open).toHaveBeenCalledExactlyOnceWith(
+    { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
+    { nonce: expect.any(String), createdAtMs: expect.any(Number) },
+    { name: 'web', project: null, bytes: 4096 },
+  );
+});
+
+test('it refuses an open call whose body changed after it was signed, and claims no nonce', async () => {
+  const ctx = await setupTest();
+
+  const signed = ctx.buildRequest({
+    step: 'open',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+  });
+
+  const altered = new Request(signed.url, {
+    method: 'POST',
+    headers: signed.headers,
+    body: JSON.stringify({ name: 'web', project: null, bytes: 1 }),
+  });
+
+  const response = await ctx.respond(altered);
+  const nonces = await ctx.countNonces();
+
+  expect({ status: response.status, nonces }).toStrictEqual({
+    status: 400,
+    nonces: [{ count: 0 }],
+  });
+
+  expect(ctx.calls.open).not.toHaveBeenCalled();
+});
+
+test('it answers a refusal of an open call as the receiver worded it', async () => {
+  const ctx = await setupTest({
+    open: mock<MovePeerCalls['open']>(() =>
+      Promise.reject(
+        new MoveRequestError('CONFLICT', 'the name of this move is in use on this host'),
+      ),
+    ),
+  });
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 409,
+    body: expect.objectContaining({
+      code: 'CONFLICT',
+      error: 'the name of this move is in use on this host',
+    }),
+  });
+});
+
+test('it keeps the text of an unplanned failure out of the answer to an open call', async () => {
+  const ctx = await setupTest({
+    open: mock<MovePeerCalls['open']>(() =>
+      Promise.reject(new Error('cannot write /var/lib/imp/secret-file')),
+    ),
+  });
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const text = await response.text();
+
+  expect({ status: response.status, hasPath: text.includes('/var/lib/imp') }).toStrictEqual({
+    status: 500,
+    hasPath: false,
+  });
+});
+
+test('it refuses an open call that a key it does not trust signed, and opens no ticket', async () => {
+  const ctx = await setupTest();
+  const stranger = await createStubPeerHost([]);
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      by: stranger,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const nonces = await ctx.countNonces();
+
+  expect({
+    status: response.status,
+    signed: response.headers.get('signature'),
+    nonces,
+  }).toStrictEqual({
+    status: 401,
+    signed: null,
+    nonces: [{ count: 0 }],
+  });
+
+  expect(ctx.calls.open).not.toHaveBeenCalled();
+});
+
 test('it refuses a part with a changed part number, and writes no nonce', async () => {
   const ctx = await setupTest();
 
@@ -382,6 +516,75 @@ test('it refuses a signature that leaves out a header the request carries', asyn
     message: `the signature does not cover ${MOVE_PART_HEADER}`,
   });
 });
+
+test.each(['commit', 'open', 'send/done'])(
+  'it refuses a call to %s whose ticket header the signature does not cover, and writes no nonce',
+  async (step) => {
+    const ctx = await setupTest();
+
+    const url = `${ctx.targetUrl}/move/${step}`;
+
+    const signed = signPeerRequest(
+      { issuer: ctx.source.issuer, sign: ctx.source.signer.sign, now: () => ctx.nowMs },
+      { url, headers: {} },
+    );
+
+    const headers = new Headers({ ...signed, ...buildTicketHeader('ticket-id.ticket-secret') });
+
+    const response = await ctx.respond(new Request(url, { method: 'POST', headers }));
+    const body: unknown = await response.json();
+    const rows = await ctx.countNonces();
+
+    expect(response.status).toBe(401);
+    expect(body).toMatchObject({ message: `the signature does not cover ${MOVE_TICKET_HEADER}` });
+    expect(rows).toStrictEqual([{ count: 0 }]);
+    expect(ctx.calls.requireTicket).not.toHaveBeenCalled();
+  },
+);
+
+test('it refuses a signed call to a step of a stream that carries no ticket, and writes no nonce', async () => {
+  const database = await createTestDatabase();
+
+  const ctx = await setupTest({
+    requireTicket: (request) => requireMoveTicket(database.db, request),
+  });
+
+  const url = `${ctx.targetUrl}/move/commit`;
+
+  const headers = signPeerRequest(
+    { issuer: ctx.source.issuer, sign: ctx.source.signer.sign, now: () => ctx.nowMs },
+    { url, headers: {} },
+  );
+
+  const response = await ctx.respond(new Request(url, { method: 'POST', headers }));
+  const body: unknown = await response.json();
+  const rows = await ctx.countNonces();
+
+  expect(response.status).toBe(401);
+  expect(body).toMatchObject({ message: 'no move ticket in the Imp-Move-Ticket header' });
+  expect(rows).toStrictEqual([{ count: 0 }]);
+  expect(ctx.calls.commit).not.toHaveBeenCalled();
+});
+
+test.each([
+  { path: '/move/set/index', method: 'GET' },
+  { path: '/move/send/done', method: 'POST' },
+] as const)(
+  'it refuses a signed $method of $path that carries no ticket, and writes no nonce',
+  async (row) => {
+    const peer = await createSetPeer();
+
+    await peer.publishSleep();
+
+    const answer = await peer.respond(peer.buildRequest(row.path, { method: row.method }));
+    const body: unknown = await answer.json();
+    const nonces = await peer.countNonces();
+
+    expect(answer.status).toBe(401);
+    expect(body).toMatchObject({ message: 'no move ticket in the Imp-Move-Ticket header' });
+    expect(nonces).toStrictEqual([{ count: 0 }]);
+  },
+);
 
 test.each([
   { row: '60 s old', offsetMs: -60_000, status: 200 },

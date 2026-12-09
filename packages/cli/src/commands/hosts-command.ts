@@ -134,6 +134,11 @@ const trustCommand = defineCommand({
       description: "the host's key document from impz host key: a file, or - for stdin",
       required: true,
     },
+    url: {
+      type: 'string',
+      description:
+        "where a move to this host goes: its impd's tailnet address, such as http://100.64.0.7:7070",
+    },
     json: jsonArg,
   },
   run: (ctx) =>
@@ -157,7 +162,11 @@ const trustCommand = defineCommand({
         ].join('\n'),
       );
 
-      const trusted = await client.hosts.trust({ name, key });
+      const trusted = await client.hosts.trust({
+        name,
+        key,
+        ...(ctx.values.url !== undefined && { url: ctx.values.url }),
+      });
 
       const shown = ctx.values.json === true ? formatJson(trusted) : formatTrustedHosts([trusted]);
 

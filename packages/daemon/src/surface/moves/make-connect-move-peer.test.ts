@@ -48,6 +48,7 @@ async function setupTest() {
     receive: mock<MovePeerCalls['receive']>(),
     commit: mock<MovePeerCalls['commit']>(),
     abort: mock<MovePeerCalls['abort']>(),
+    open: mock<MovePeerCalls['open']>(),
   };
 
   const sendTickets = createSendTickets({

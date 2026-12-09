@@ -119,6 +119,7 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       receive: () => Promise.reject(new Error('unused')),
       commit: () => Promise.reject(new Error('unused')),
       abort: () => Promise.reject(new Error('unused')),
+      open: () => Promise.reject(new Error('unused')),
     },
     sends: tickets.calls,
     sets: {

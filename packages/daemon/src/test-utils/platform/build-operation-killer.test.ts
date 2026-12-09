@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
 import { defineOperation, queueOperation, readOpenOperations } from '@impz/durable';
+import { sql } from 'kysely';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from './build-operation-killer';
 import { createTestDatabase } from './create-test-database';
 
-async function setupTest(moment: 'before-commit' | 'after-commit') {
+async function setupTest(moment: 'before-commit' | 'after-commit', table?: string) {
   const database = await createTestDatabase();
 
   const tidy = defineOperation<{ readonly room: string }, ImpTransaction>({
@@ -13,15 +14,20 @@ async function setupTest(moment: 'before-commit' | 'after-commit') {
     steps: { sweep: { onRestart: 'rerun', run: () => Promise.resolve(undefined) } },
   });
 
-  const killer = buildOperationKiller({ stopAt: 1, moment });
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment,
+    ...(table !== undefined && { table }),
+  });
+
   const wrapped = killer.wrap(database.db);
 
   return {
     killer,
-    queueTidy: () =>
+    queueTidy: (room = 'hall') =>
       wrapped.transaction().execute((trx) =>
         queueOperation(trx, tidy, {
-          params: { room: 'hall' },
+          params: { room },
           now: 1_800_000_000_000,
           principal: 'owner',
           targetId: null,
@@ -29,6 +35,38 @@ async function setupTest(moment: 'before-commit' | 'after-commit') {
           retryKey: null,
         }),
       ),
+    updateAliased: () =>
+      wrapped.transaction().execute(async (trx) => {
+        await sql`create table widgets (id text not null)`.execute(trx);
+
+        await trx
+          .$extendTables<{ widgets: { id: string } }>()
+          .updateTable('widgets as set_indexes')
+          .set({ id: 'a' })
+          .execute();
+      }),
+    updateSchemaWidgets: () =>
+      wrapped.transaction().execute(async (trx) => {
+        await sql`create table widgets (digest text not null)`.execute(trx);
+        await sql`attach database ':memory:' as set_indexes`.execute(trx);
+        await sql`create table set_indexes.widgets (digest text not null)`.execute(trx);
+
+        await trx
+          .$extendTables<{ 'set_indexes.widgets': { digest: string } }>()
+          .updateTable('set_indexes.widgets')
+          .set({ digest: 'a' })
+          .execute();
+      }),
+    updateMainWidgets: () =>
+      wrapped.transaction().execute(async (trx) => {
+        await sql`create table widgets (digest text not null)`.execute(trx);
+
+        await trx
+          .$extendTables<{ 'main.widgets': { digest: string } }>()
+          .updateTable('main.widgets')
+          .set({ digest: 'a' })
+          .execute();
+      }),
     readOpen: () => readOpenOperations(database.db),
     wrapAgain: () => killer.wrap(database.db) === database.db,
   };
@@ -75,3 +113,75 @@ test('it counts the transactions that write an operation', async () => {
 
   expect(ctx.killer.countWrites()).toBe(1);
 });
+
+test('it counts no write of an operation, and lets it commit, when it names another table', async () => {
+  const ctx = await setupTest('before-commit', 'set_indexes');
+
+  await ctx.queueTidy();
+
+  const open = await ctx.readOpen();
+
+  expect({
+    open: open.map((operation) => operation.kind),
+    writes: ctx.killer.countWrites(),
+  }).toStrictEqual({ open: ['room.tidy'], writes: 0 });
+});
+
+test('it counts no write to another table when a value of that write is the name of the table', async () => {
+  const ctx = await setupTest('before-commit', 'operations_log');
+
+  await ctx.queueTidy('operations_log');
+
+  const open = await ctx.readOpen();
+
+  expect({
+    open: open.map((operation) => operation.kind),
+    writes: ctx.killer.countWrites(),
+  }).toStrictEqual({ open: ['room.tidy'], writes: 0 });
+});
+
+test('it counts a write to the table it names', async () => {
+  const ctx = await setupTest('before-commit', 'operations');
+
+  void ctx.queueTidy();
+
+  await ctx.killer.stopped;
+
+  expect(ctx.killer.countWrites()).toBe(1);
+});
+
+test('it counts no write to another table when an alias gives that table the name it names', async () => {
+  const ctx = await setupTest('before-commit', 'set_indexes');
+
+  await ctx.updateAliased();
+
+  expect(ctx.killer.countWrites()).toBe(0);
+});
+
+test.each([
+  { table: 'set_indexes', writes: 0 },
+  { table: 'widgets', writes: 1 },
+])(
+  'it counts $writes writes for the table $table when a write targets set_indexes.widgets',
+  async (row) => {
+    const ctx = await setupTest('before-commit', row.table);
+
+    await Promise.race([ctx.updateSchemaWidgets(), ctx.killer.stopped]);
+
+    expect(ctx.killer.countWrites()).toBe(row.writes);
+  },
+);
+
+test.each([
+  { table: 'main', writes: 0 },
+  { table: 'widgets', writes: 1 },
+])(
+  'it counts $writes writes for the table $table when a write targets main.widgets',
+  async (row) => {
+    const ctx = await setupTest('before-commit', row.table);
+
+    await Promise.race([ctx.updateMainWidgets(), ctx.killer.stopped]);
+
+    expect(ctx.killer.countWrites()).toBe(row.writes);
+  },
+);

@@ -37,16 +37,21 @@ them on stderr too. The thumbprint (RFC 7638, SHA-256) covers the key and not th
 the issuer as well. The CLI never fetches a key from a peer, so `host trust` sends no saved token to
 another host.
 
-| Command                               | What it does                                                             |
-| ------------------------------------- | ------------------------------------------------------------------------ |
-| `impz host key`                       | Prints this host's key document; `--json` adds the issuer and thumbprint |
-| `impz host trust <name> --key <file>` | Trusts the key in the file, or in stdin for `-`, under `<name>`          |
-| `impz host untrust <name>`            | Removes the host                                                         |
-| `impz host trusted`                   | Lists each trusted host with the thumbprint of its key                   |
+| Command                                             | What it does                                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `impz host key`                                     | Prints this host's key document; `--json` adds the issuer and thumbprint                                      |
+| `impz host trust <name> --key <file> [--url <url>]` | Trusts the key in the file, or in stdin for `-`, under `<name>`, with the URL that a move to the host goes to |
+| `impz host untrust <name>`                          | Removes the host                                                                                              |
+| `impz host trusted`                                 | Lists each trusted host with the thumbprint of its key and its URL                                            |
 
 - A name is 1 to 63 characters of lowercase letters, digits, `.`, `_` and `-`.
-- Trusting the same name and key again changes nothing. A name that holds another key, or an issuer
-  that another name holds, fails with `CONFLICT`: untrust first. A key rotation is not built yet.
+- Trusting the same name, key and URL again changes nothing. A name that holds another key or
+  another URL, or an issuer that another name holds, fails with `CONFLICT`: untrust first. A key
+  rotation is not built yet.
+- Give `--url` the other host's impd address on the tailnet, such as `http://100.64.0.7:7070`, on
+  each host that sends imps to it as artifact sets ([`IMP_MOVE_SETS`](./configuration.md)). Write a
+  bare http or https origin. impd refuses a move to a URL that is not a literal tailnet address, and
+  to a host trusted with no URL.
 - A host refuses to trust its own key.
 - A key document has exactly `kty`, `crv`, `x`, `alg`, `use` and `kid`. A private `d`, another
   member, another key type, or an `x` that is not the unpadded base64url of 32 bytes is refused.

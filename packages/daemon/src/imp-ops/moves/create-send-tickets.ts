@@ -23,8 +23,8 @@ import { isSameHash, readTicketHeader } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import type { PeerSigner } from './peer-signer';
 import { readSendFetched } from './read-send-fetched';
-import { recordSendTicket } from './record-send-ticket';
-import type { SendTicketInput } from './record-send-ticket';
+import { recordSendTicket, recordSendTicketHash } from './record-send-ticket';
+import type { HashedSendTicketInput, SendTicketInput } from './record-send-ticket';
 import type { CheckedSendTicket, SendAnswer, SetReader } from './types';
 import { withSendTicketTransaction } from './with-send-ticket-transaction';
 import { writeSendRead } from './write-send-read';
@@ -57,6 +57,7 @@ export interface SendCalls {
 export interface SendTickets {
   readonly calls: SendCalls;
   readonly record: (input: Readonly<SendTicketInput>) => Promise<void>;
+  readonly recordHash: (input: Readonly<HashedSendTicketInput>) => Promise<void>;
 
   // the ticket of an imp that nothing has ended: not aborted, and not done
   readonly readImpTicket: (impId: string) => Promise<SendTicketRecord | undefined>;
@@ -298,6 +299,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     },
 
     record: (input) => recordSendTicket(deps, input),
+    recordHash: (input) => recordSendTicketHash(deps, input),
 
     readImpTicket: (impId) => readOpenSendTicket(deps.db, impId),
 
