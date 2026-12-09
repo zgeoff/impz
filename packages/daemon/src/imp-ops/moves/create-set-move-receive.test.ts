@@ -936,7 +936,7 @@ test('it receives a sparse disk whose data fits the room of the host though its 
   });
 });
 
-test('it holds no room beyond the fetched disk when a zfs host clones the imp disk from it', async () => {
+test('it holds the room of the fetched disk once while a zfs host clones the imp disk from it', async () => {
   const targetZfs = buildStubZfsStorage('tank/imp');
   const budget: { read: () => Promise<number> } = { read: () => Promise.resolve(-1) };
   const pendingAtCreate: number[] = [];
@@ -975,9 +975,65 @@ test('it holds no room beyond the fetched disk when a zfs host clones the imp di
 
   expect({ sent, pendingAtCreate }).toStrictEqual({
     sent: { ticketId: expect.any(String), phase: 'committed' },
-    pendingAtCreate: [0],
+    pendingAtCreate: [1024 * 1024],
   });
 });
+
+// The release delay of a zfs host is 20 s on impd's own timer, which never fires within the test,
+// so each charge the move leaves behind stays pending. The free space drops by the move's data
+// once the fetch stages it, as a zfs host's does once the write commits.
+test.each([
+  ['its fetch', 1.5],
+  ['its creation', 2.5],
+])(
+  'it moves an imp to a zfs host with room for its data once, where %s once refused',
+  async (_step, freeDataTimes) => {
+    const MIB = 1024 * 1024;
+    const RESERVE_BYTES = 1024 ** 3;
+    const targetZfs = buildStubZfsStorage('tank/b');
+    const usage: { drop: () => void } = { drop: () => {} };
+
+    const ctx = await setupTest({
+      target: {
+        env: { IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/b', IMP_DISK_RESERVE_GIB: '1' },
+        createStorage: (dataDir) => {
+          const storage = targetZfs.createStorage(dataDir);
+
+          return {
+            ...storage,
+            writeArtifactTree: async (key, write) => {
+              const writtenBytes = await storage.writeArtifactTree(key, write);
+
+              usage.drop();
+
+              return writtenBytes;
+            },
+          };
+        },
+      },
+    });
+
+    await createUbuntuImage(ctx.source);
+    await createZfsUbuntuImage(ctx.target);
+
+    await ctx.createStopped('dev');
+
+    ctx.target.diskUsage.availableBytes = RESERVE_BYTES + freeDataTimes * MIB;
+
+    // the stand-in disk holds a few bytes, and the sender counts the 1 MiB block that holds them
+    usage.drop = () => {
+      ctx.target.diskUsage.availableBytes -= MIB;
+    };
+
+    const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+    const moved = await readImpByName(ctx.target.db, 'dev');
+
+    expect({ sent, moveState: moved?.moveState }).toStrictEqual({
+      sent: { ticketId: expect.any(String), phase: 'committed' },
+      moveState: null,
+    });
+  },
+);
 
 test('it moves an imp between two zfs hosts, and the target holds its disk where a zfs imp keeps it', async () => {
   const sourceZfs = buildStubZfsStorage('tank/a');

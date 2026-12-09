@@ -74,6 +74,10 @@ interface ArtifactSetsStack extends ArtifactSets {
 export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSetsStack {
   const failures = new Map<string, Error>();
 
+  // The fetches whose caller holds their room. Kept in memory and never in the params, so a fetch
+  // that a restart reruns, whose caller's hold is gone, holds its own room.
+  const heldRooms = new Set<string>();
+
   const local = createLocalPeerRepository({ db: deps.db, now: deps.now });
 
   const requireRegistry = (): ArtifactRepository => {
@@ -131,6 +135,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     artifacts: deps.findArtifacts,
     now: deps.now,
     diskBudget: deps.diskBudget,
+    isRoomHeld: (requestId) => heldRooms.has(requestId),
     resolveRepository: resolveFetchRepository,
     rememberFailure,
   });
@@ -200,14 +205,22 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         throw new ArtifactSetError('HOLD_REFUSED', `${String(request.holder)} is not a holder`);
       }
 
+      const requestId = Bun.randomUUIDv7();
+
+      if (request.isRoomHeld === true) {
+        heldRooms.add(requestId);
+      }
+
       const result = await runToEnd(fetch, {
-        requestId: Bun.randomUUIDv7(),
+        requestId,
         name: request.name,
         repository: request.repository,
         holder: request.holder,
         tags: request.tags,
         maxBytes: request.maxBytes ?? null,
         roomBytes: request.roomBytes ?? null,
+      }).finally(() => {
+        heldRooms.delete(requestId);
       });
 
       const fetched = FetchResultSchema.parse(result);

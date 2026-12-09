@@ -32,7 +32,6 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
-import { pickSetMoveRoom } from './pick-set-move-room';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireSetHeader } from './require-set-header';
@@ -73,7 +72,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
   const logger = getImpdLogger('move');
   const roomHolds: { current: RoomHolds | null } = { current: null };
 
-  // the room for each staged imp's disk, held from its fetch to its creation
+  // the room of each move's data, held from its fetch through its imp's creation
   const readRoomHolds = (): RoomHolds => {
     roomHolds.current ??= createRoomHolds(deps.readParts().diskBudget);
 
@@ -291,7 +290,10 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             await ctx.writeUndo({});
 
-            const room = pickSetMoveRoom(parts.storage.kind, row.bytes);
+            // One room, of the disk's data, holds the move from here to the imp's creation, which
+            // clones the staged disk and shares its blocks. No step in between checks against it,
+            // so the hold's own data never refuses the move.
+            await readRoomHolds().reserve(row.id, row.bytes);
 
             const fetched = await deps.sets.fetchSet({
               name: `move/${row.id}`,
@@ -306,12 +308,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
               // the set declares the disk's length, which a sparse disk's data stays far under
               maxBytes: row.disk_bytes ?? row.bytes,
-              roomBytes: room.fetchBytes,
+              roomBytes: row.bytes,
+              isRoomHeld: true,
             });
-
-            // the room for the imp's disk is held from here to its creation, so a writer that
-            // takes the free space between the steps cannot make the creation refuse
-            await readRoomHolds().reserve(row.id, room.createBytes);
 
             return {
               result: {
@@ -390,8 +389,13 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
                 });
             }
 
-            const createStaged = async (): Promise<void> => {
+            const holds = readRoomHolds();
+
+            // A restart lets go of the hold, and the create then checks the room itself: the
+            // ledger holds nothing of this move any more.
+            const createStaged = async (isRoomHeld: boolean): Promise<void> => {
               await parts.imps.createImp({
+                isRoomHeld,
                 id: header.imp.id,
                 name: header.imp.name,
                 image: await parts.images.resolveImage(checked.imageName),
@@ -439,19 +443,10 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               });
             };
 
-            const holds = readRoomHolds();
-
-            if (holds.isHeld(row.id)) {
-              try {
-                await createStaged();
-              } finally {
-                holds.release(row.id);
-              }
-            } else {
-              await parts.diskBudget.withRoom(
-                pickSetMoveRoom(parts.storage.kind, row.bytes).createBytes,
-                createStaged,
-              );
+            try {
+              await createStaged(holds.isHeld(row.id));
+            } finally {
+              holds.release(row.id);
             }
 
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());

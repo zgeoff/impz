@@ -1,7 +1,7 @@
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 
 export interface RoomHolds {
-  // keeps room for an imp's disk from now until `release`, replacing any room held for the key
+  // keeps room from now until `release`, replacing any room held for the key
   readonly reserve: (key: string, bytes: number) => Promise<void>;
 
   // true while room is held for the key

@@ -81,12 +81,18 @@ record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
 With `IMP_MOVE_SETS` on, the sender opens the move, where a stream move starts at the receiver. The
 sender's start stops the imp, marks it `sending`, and calls `POST /move/open` on the receiver, a
 signed call with no ticket that carries the imp's name, its project, the bytes of data its disk
-holds, and the length of its disk. The receiver needs room for that data as a stream move does:
-twice the data on XFS, and the data alone on ZFS. It never asks room for a sparse disk's full
-length. The receiver answers a set ticket and the time by which its first read must begin, 30
-minutes after the call. The sender captures the disk as a `move-disk` artifact, publishes it as the
-set `move/<ticketId>` to its `peer` repository, and records its own ticket last. The ticket is the
-sender's record from then on: no undo of the start touches the imp or the set once it exists.
+holds, and the length of its disk. The receiver answers a set ticket and the time by which its first
+read must begin, 30 minutes after the call. The sender captures the disk as a `move-disk` artifact,
+publishes it as the set `move/<ticketId>` to its `peer` repository, and records its own ticket last.
+The ticket is the sender's record from then on: no undo of the start touches the imp or the set once
+it exists.
+
+The receiver needs room for the disk's data once on either backend, because the imp's disk is a
+clone of the fetched disk that shares its blocks: a reflink on XFS, a ZFS clone on ZFS. It never
+asks room for a sparse disk's full length. The open only checks that room and holds none. The
+receiver holds the room in one hold from its fetch through the imp's creation, and checks nothing
+against that hold, so the move's own data never refuses the move. The fetch refuses a set whose data
+would pass the room.
 
 The receiver holds the ticket's secret, so it can present it when it fetches the set. A set ticket
 reserves no slot, because only a warm move needs one. The receiver learns that the set is ready by

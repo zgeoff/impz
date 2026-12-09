@@ -56,6 +56,7 @@ interface CreateImpInput {
   readonly diskMib?: number | undefined;
 
   readonly prepareDisk?: (impId: string) => Promise<void>;
+  readonly isRoomHeld?: boolean;
 
   // Makes the imp from a running imp's memory and disk instead of a disk copy and a boot, under the
   // new imp's lock. The imp ends asleep, or the call removes it again.
@@ -257,7 +258,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         }
       }
 
-      await context.diskBudget.requireRoom(0);
+      await (input.isRoomHeld === true ? undefined : context.diskBudget.requireRoom(0));
 
       return lock.withNewImp(id, writeRecord, async (imp) => {
         const paths = context.findPaths(imp.id);

@@ -109,6 +109,10 @@ interface FetchRequest {
   // fresh layers declare: a sparse disk declares its length, and its staged file takes its data.
   // The data the fetch writes stays within it: the write that would pass it refuses the fetch.
   readonly roomBytes?: number;
+
+  // The caller holds `roomBytes` for the fetch, so the fetch holds none of its own while this
+  // process runs it. A fetch that a restart reruns holds its own.
+  readonly isRoomHeld?: boolean;
 }
 
 // The artifacts a fetch holds, and the annotations of the index that named them

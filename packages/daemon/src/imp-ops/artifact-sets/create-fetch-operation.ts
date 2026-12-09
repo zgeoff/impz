@@ -93,6 +93,9 @@ interface FetchOperationDeps {
 
   // the staged files are held to this room before the first is written
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+
+  // true while the caller of this request holds its room, so the staging holds none of its own
+  readonly isRoomHeld: (requestId: string) => boolean;
   readonly resolveRepository: (target: FetchRepository) => ArtifactRepository;
   readonly rememberFailure: (requestId: string, error: unknown) => void;
 }
@@ -312,7 +315,7 @@ export function createFetchOperation(
       countWrite: makeRoomCounter(params.name, params.roomBytes),
     };
 
-    await deps.diskBudget.withRoom(roomBytes, async () => {
+    const stageFresh = async (): Promise<void> => {
       for (const item of fresh) {
         const key = toFetchStageKey(operationId, item.id);
 
@@ -320,7 +323,12 @@ export function createFetchOperation(
 
         allocated.set(item.id, stagedBytes);
       }
-    });
+    };
+
+    // a caller that holds the room has checked it, and its hold covers these writes
+    await (deps.isRoomHeld(params.requestId)
+      ? stageFresh()
+      : deps.diskBudget.withRoom(roomBytes, stageFresh));
 
     const planned: StagedStep[] = described.map((item) => ({
       id: item.id,

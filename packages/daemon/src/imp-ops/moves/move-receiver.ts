@@ -121,7 +121,7 @@ export interface MoveReceiverDeps {
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'commitStaged'>;
   readonly storageGate: Pick<StorageGate, 'join'>;
-  readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
+  readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'checkRoom' | 'withRoom'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'lockImpId' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
@@ -515,7 +515,6 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
             db: deps.db,
             imps: deps.imps,
             diskBudget: deps.diskBudget,
-            storageKind: deps.storage.kind,
             signer: deps.signer,
             isEnabled: deps.config.moves.sets,
             now: deps.now,

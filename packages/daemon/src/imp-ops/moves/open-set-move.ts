@@ -10,11 +10,9 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
-import type { StorageBackendKind } from '../../vm/vm-config';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import type { PeerSigner } from './peer-signer';
-import { pickSetMoveRoom } from './pick-set-move-room';
 import { requireSigningKey } from './require-signing-key';
 import type { PeerCaller } from './types';
 
@@ -28,8 +26,7 @@ const SET_TICKETS_PER_HOST = 32;
 export interface OpenSetMoveDeps {
   readonly db: ImpDatabase;
   readonly imps: Pick<Imps, 'requireFreeName'>;
-  readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
-  readonly storageKind: StorageBackendKind;
+  readonly diskBudget: Pick<DiskBudget, 'checkRoom'>;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly isEnabled: boolean;
   readonly now: () => number;
@@ -56,10 +53,11 @@ export async function openSetMove(
 
   await requireFreeName(deps, call.input);
 
+  // The fetch stages the disk's data once, and the imp's disk is a clone of the staged file on
+  // either backend, which shares its blocks, so the move needs room for its data once. The check
+  // holds nothing: the receive holds that room from its fetch through the imp's creation.
   try {
-    await deps.diskBudget.requireRoom(
-      pickSetMoveRoom(deps.storageKind, call.input.bytes).totalBytes,
-    );
+    await deps.diskBudget.checkRoom(call.input.bytes);
   } catch (error) {
     throw refuse('room', getErrorMessage(error), error);
   }

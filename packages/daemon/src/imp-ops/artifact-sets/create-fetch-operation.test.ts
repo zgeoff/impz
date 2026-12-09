@@ -317,6 +317,49 @@ test('it holds the room it was given while it stages a sparse disk whose data fi
   });
 });
 
+test('it holds no room of its own while its caller holds the room it was given', async () => {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+  const asked: number[] = [];
+
+  const source = await createTestArtifactSets(options);
+
+  const target = await createTestArtifactSets({
+    ...options,
+    diskBudget: {
+      withRoom: (bytes, task) => {
+        asked.push(bytes);
+
+        return task();
+      },
+    },
+  });
+
+  const image = await source.createImage('imp-a', `${'a'.repeat(4096)}${'\0'.repeat(65_536)}`);
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const fetched = await target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+    roomBytes: 4096,
+    isRoomHeld: true,
+  });
+
+  expect({ asked, ids: fetched.artifacts.map((artifact) => artifact.id) }).toStrictEqual({
+    asked: [],
+    ids: [image.id],
+  });
+});
+
 test('it refuses a fetch whose data passes the room it was given, and removes what it staged', async () => {
   const memory = createMemoryArtifactRepository();
   const options = { repositories: { registry: memory.repository } };

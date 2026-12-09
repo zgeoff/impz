@@ -26,8 +26,7 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
   const deps: OpenSetMoveDeps = {
     db: database.db,
     imps: { requireFreeName: () => {} },
-    diskBudget: { requireRoom: () => Promise.resolve() },
-    storageKind: 'xfs',
+    diskBudget: { checkRoom: () => Promise.resolve() },
     signer: {
       readIssuer: (issuer) =>
         Promise.resolve(trusted.find((record) => record.issuer === issuer) ?? null),
@@ -102,7 +101,7 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
 test('it admits a sparse disk whose data fits the room though its length twice over does not', async () => {
   const ctx = await setupTest({
     diskBudget: {
-      requireRoom: (bytes) =>
+      checkRoom: (bytes) =>
         bytes > 1_000_000 ? Promise.reject(new Error('no room')) : Promise.resolve(),
     },
   });
@@ -116,30 +115,23 @@ test('it admits a sparse disk whose data fits the room though its length twice o
   ]);
 });
 
-test.each([
-  ['xfs', 8192],
-  ['zfs', 4096],
-] as const)(
-  'it asks for the room that a %s stream move holds for the same data',
-  async (kind, wanted) => {
-    const asked: number[] = [];
+test('it checks room for the data once, since the imp disk clones the fetched disk', async () => {
+  const asked: number[] = [];
 
-    const ctx = await setupTest({
-      storageKind: kind,
-      diskBudget: {
-        requireRoom: (bytes) => {
-          asked.push(bytes);
+  const ctx = await setupTest({
+    diskBudget: {
+      checkRoom: (bytes) => {
+        asked.push(bytes);
 
-          return Promise.resolve();
-        },
+        return Promise.resolve();
       },
-    });
+    },
+  });
 
-    await ctx.open({ bytes: 4096, diskBytes: 1024 ** 3 });
+  await ctx.open({ bytes: 4096, diskBytes: 1024 ** 3 });
 
-    expect(asked).toStrictEqual([wanted]);
-  },
-);
+  expect(asked).toStrictEqual([4096]);
+});
 
 test('it refuses with a fixed text when the setting is off, and writes nothing', async () => {
   const ctx = await setupTest({ isEnabled: false });
@@ -211,7 +203,7 @@ test.each([
     cause: 'no room',
     overrides: {
       diskBudget: {
-        requireRoom: () =>
+        checkRoom: () =>
           Promise.reject(
             new ImpdError('DISK_FULL', { message: 'needs 8192 bytes, 100 left on /data' }),
           ),
