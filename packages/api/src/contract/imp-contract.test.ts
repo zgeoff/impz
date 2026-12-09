@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { ProcedureContract } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { collectLenientInputs } from './collect-lenient-inputs';
 import { findOnlySchema } from './find-only-schema';
 import { impContract } from './imp-contract';
 import { IMP_ERRORS } from './imp-errors';
@@ -72,4 +73,8 @@ test('it takes a token update that only clears the image ref prefix', () => {
   invariant(schema instanceof z.ZodType);
 
   expect(schema.safeParse(input).data).toStrictEqual(input);
+});
+
+test('it refuses an unknown key in every object of every procedure input', () => {
+  expect(collectLenientInputs(impContract)).toStrictEqual([]);
 });

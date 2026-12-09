@@ -11,7 +11,9 @@ const ProjectEntrySchema = z.union([ProjectNameSchema, z.literal('-')]);
 // `projects` matches only imps with no project.
 export const SelectorSchema = z.strictObject({
   projects: z.array(ProjectEntrySchema).readonly().optional(),
-  owners: z.array(PrincipalIdSchema).readonly().optional(),
+
+  // strict like the selector, so no key of an owner is dropped unread
+  owners: z.array(PrincipalIdSchema.strict()).readonly().optional(),
 
   // each pair must be on the imp
   labels: LabelsSchema.optional(),

@@ -5,7 +5,9 @@ import {
   MoveStateSchema,
   MoveStatusSchema,
   MoveTicketSchema,
+  WarmHostInputSchema,
   WarmHostSchema,
+  WarmMoveInputSchema,
   WarmMoveSchema,
 } from './move-status-schema';
 
@@ -366,4 +368,51 @@ test.each([
   { label: 'an uppercase host name', input: { name: 'example', to: 'Cobalt' } },
 ])('#MoveSendInputSchema rejects $label', (row) => {
   expect(MoveSendInputSchema.safeParse(row.input).success).toBe(false);
+});
+
+const warmMove = {
+  slot: 0,
+  egressMode: 'open',
+  snapshot: {
+    firecrackerVersion: '1',
+    snapshotVersion: '1',
+    hostKernel: '6',
+    cpuModel: null,
+    cpuFlags: null,
+    ipv6Prefix: null,
+  },
+  host: { dataDir: '/d', storage: 'xfs', subnet: 's', brokerPort: 1, dns: [] },
+};
+
+test('#WarmMoveInputSchema accepts a move that defines every key', () => {
+  expect(WarmMoveInputSchema.safeParse(warmMove).success).toBe(true);
+});
+
+test.each([
+  { label: 'the move', input: { ...warmMove, extra: 1 } },
+  { label: 'its snapshot', input: { ...warmMove, snapshot: { ...warmMove.snapshot, extra: 1 } } },
+  { label: 'its host', input: { ...warmMove, host: { ...warmMove.host, extra: 1 } } },
+])('#WarmMoveInputSchema refuses a key of $label that it does not define', (row) => {
+  expect(WarmMoveInputSchema.safeParse(row.input).success).toBe(false);
+  expect(WarmMoveSchema.safeParse(row.input).success).toBe(true);
+});
+
+test('#WarmHostInputSchema refuses a key that it does not define', () => {
+  const host = {
+    firecrackerVersion: '1',
+    snapshotVersion: '1',
+    hostKernel: '6',
+    cpuModel: 'm',
+    cpuFlags: 'f',
+    dataDir: '/d',
+    storage: 'xfs',
+    subnet: 's',
+    slotCount: 1,
+    brokerPort: 1,
+    dns: [],
+    extra: 1,
+  };
+
+  expect(WarmHostInputSchema.safeParse(host).success).toBe(false);
+  expect(WarmHostSchema.safeParse(host).success).toBe(true);
 });

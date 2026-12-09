@@ -5,6 +5,7 @@ test('it renders a procedure under its RPC path as JSON Schema', () => {
   expect(buildProtocolSchema().procedures['imps.destroy']).toMatchInlineSnapshot(`
     {
       "input": {
+        "additionalProperties": false,
         "properties": {
           "id": {
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",

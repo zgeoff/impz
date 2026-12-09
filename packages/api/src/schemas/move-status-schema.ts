@@ -10,7 +10,7 @@ export type MoveState = z.infer<typeof MoveStateSchema>;
 // move's bytes elsewhere.
 const PeerUrlSchema = z.url({ protocol: /^https?$/u });
 
-export const WarmHostSchema = z.object({
+const WarmHostShape = {
   firecrackerVersion: z.string(),
   snapshotVersion: z.string(),
   hostKernel: z.string(),
@@ -22,29 +22,48 @@ export const WarmHostSchema = z.object({
   slotCount: z.int().positive(),
   brokerPort: z.int().positive(),
   dns: z.array(z.string()).readonly(),
-});
+};
+
+// A move header, which an older or newer impd writes, reads the lenient schemas; a procedure's input
+// reads the strict ones, built from the same shapes.
+export const WarmHostSchema = z.object(WarmHostShape);
+export const WarmHostInputSchema = z.strictObject(WarmHostShape);
 
 export type WarmHost = z.infer<typeof WarmHostSchema>;
 
-export const WarmMoveSchema = z.object({
+const WarmMoveSnapshotShape = {
+  firecrackerVersion: z.string(),
+  snapshotVersion: z.string(),
+  hostKernel: z.string(),
+
+  cpuModel: z.string().nullable(),
+  cpuFlags: z.string().nullable(),
+  ipv6Prefix: z.string().nullable(),
+};
+
+const WARM_MOVE_HOST_KEYS = {
+  dataDir: true,
+  storage: true,
+  subnet: true,
+  brokerPort: true,
+  dns: true,
+} as const;
+
+const WarmMoveShape = {
   slot: z.int().nonnegative(),
   egressMode: z.string(),
-  snapshot: z.object({
-    firecrackerVersion: z.string(),
-    snapshotVersion: z.string(),
-    hostKernel: z.string(),
+};
 
-    cpuModel: z.string().nullable(),
-    cpuFlags: z.string().nullable(),
-    ipv6Prefix: z.string().nullable(),
-  }),
-  host: WarmHostSchema.pick({
-    dataDir: true,
-    storage: true,
-    subnet: true,
-    brokerPort: true,
-    dns: true,
-  }),
+export const WarmMoveSchema = z.object({
+  ...WarmMoveShape,
+  snapshot: z.object(WarmMoveSnapshotShape),
+  host: WarmHostSchema.pick(WARM_MOVE_HOST_KEYS),
+});
+
+export const WarmMoveInputSchema = z.strictObject({
+  ...WarmMoveShape,
+  snapshot: z.strictObject(WarmMoveSnapshotShape),
+  host: WarmHostInputSchema.pick(WARM_MOVE_HOST_KEYS),
 });
 
 export type WarmMove = z.infer<typeof WarmMoveSchema>;
@@ -61,7 +80,7 @@ export type MovePlan = z.infer<typeof MovePlanSchema>;
 export const MoveIssuerSchema = HostKeySchema.shape.kid;
 
 // A move that the sender drives to a target that minted a ticket for it
-const MoveSendStreamInputSchema = z.object({
+const MoveSendStreamInputSchema = z.strictObject({
   name: ImpRefSchema,
   to: PeerUrlSchema,
   ticket: z.string(),
@@ -73,7 +92,7 @@ const MoveSendStreamInputSchema = z.object({
 // A move over a set: `to` is the issuer of a host that this one trusts, or the name it was trusted
 // under, and the call opens the move on it, sends the set, and answers once the target has
 // committed
-const MoveSendSetInputSchema = z.object({
+const MoveSendSetInputSchema = z.strictObject({
   name: ImpRefSchema,
   to: z.union([MoveIssuerSchema, TrustedHostNameSchema]),
 });
@@ -90,7 +109,7 @@ export const MoveSetSentSchema = z.object({
 
 export type MoveSetSent = z.infer<typeof MoveSetSentSchema>;
 
-export const MoveResumeInputSchema = z.object({
+export const MoveResumeInputSchema = z.strictObject({
   name: ImpRefSchema,
   ticket: z.string().optional(),
 

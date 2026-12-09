@@ -19,7 +19,7 @@ export const hostsContract = {
   // one imp, and not read the host, can still check that its host trusts the other host of a move.
   checkTrust: base
     .meta(ACCESS.readAny)
-    .input(z.object({ issuer: HostKeySchema.shape.kid, thumbprint: ThumbprintSchema }))
+    .input(z.strictObject({ issuer: HostKeySchema.shape.kid, thumbprint: ThumbprintSchema }))
     .output(z.object({ trust: z.enum(['trusted', 'unknown', 'other-key']) })),
 
   list: base.meta(ACCESS.readHost).output(z.array(TrustedHostSchema)),
@@ -29,12 +29,16 @@ export const hostsContract = {
   trust: base
     .meta(ACCESS.manageHost)
     .input(
-      z.object({ name: TrustedHostNameSchema, key: HostKeySchema, url: HostUrlSchema.optional() }),
+      z.strictObject({
+        name: TrustedHostNameSchema,
+        key: HostKeySchema,
+        url: HostUrlSchema.optional(),
+      }),
     )
     .output(TrustedHostSchema),
 
   untrust: base
     .meta(ACCESS.manageHost)
-    .input(z.object({ name: TrustedHostNameSchema }))
+    .input(z.strictObject({ name: TrustedHostNameSchema }))
     .output(EmptySchema),
 };

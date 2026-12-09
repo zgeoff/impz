@@ -20,9 +20,9 @@ import {
   IdentityStageKeyInputSchema,
   IdentityTrustDocumentSchema,
 } from '../schemas/identity-trust-document-schema';
+import { ImageAddInputSchema } from '../schemas/image-add-input-schema';
 import { ImageBuildRunSchema } from '../schemas/image-build-run-schema';
 import { ImageOpEventSchema } from '../schemas/image-op-event-schema';
-import { ImageRefSchema } from '../schemas/image-ref-schema';
 import { ImageSchema } from '../schemas/image-schema';
 import { EventCursorSchema, EventPageSchema, ImpEventSchema } from '../schemas/imp-event-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
@@ -37,8 +37,9 @@ import {
   MoveSetSentSchema,
   MoveStatusSchema,
   MoveTicketSchema,
+  WarmHostInputSchema,
   WarmHostSchema,
-  WarmMoveSchema,
+  WarmMoveInputSchema,
 } from '../schemas/move-status-schema';
 import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
@@ -55,7 +56,7 @@ import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { SecretAddSchema } from '../schemas/secret-add-schema';
 import {
   AuditEntrySchema,
-  GrantFilterSchema,
+  GrantFilterInputSchema,
   GrantSchema,
   RefusedRequestSchema,
   SecretAddedSchema,
@@ -87,18 +88,13 @@ import { impsContract } from './imps-contract';
 import { tokensContract } from './tokens-contract';
 
 // A lease labelled `hold` never blocks a sleep, so it would hold nothing.
-const LeaseInputSchema = z.object({
+const LeaseInputSchema = z.strictObject({
   name: ImpRefSchema,
   label: LeaseLabelSchema.refine((label) => label !== 'hold', 'hold is the label imps.hold writes'),
   ttlSeconds: LeaseTtlSchema,
 });
 
-const ImageAddInputSchema = z.union([
-  z.object({ ref: ImageRefSchema, name: NameSchema.optional() }),
-  z.object({ imp: ImpRefSchema, name: NameSchema }),
-]);
-
-const ImageBuildInputSchema = z.object({
+const ImageBuildInputSchema = z.strictObject({
   // Absolute, so docker build cannot read it as a flag.
   contextDir: z.string().startsWith('/'),
   name: NameSchema,
@@ -110,10 +106,10 @@ const ImageBuildInputSchema = z.object({
 // An upload names its image and Dockerfile when it sends the context.
 const ImageBuildStreamInputSchema = z.union([
   ImageBuildInputSchema,
-  z.object({ upload: z.string().min(1), logs: z.boolean().optional() }),
+  z.strictObject({ upload: z.string().min(1), logs: z.boolean().optional() }),
 ]);
 
-export const CheckpointCreateInputSchema = z.object({
+export const CheckpointCreateInputSchema = z.strictObject({
   name: ImpRefSchema,
   label: z.string().min(1).max(64).optional(),
 });
@@ -128,12 +124,12 @@ export const callerContract = {
 
     release: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: ImpRefSchema, label: LeaseLabelSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, label: LeaseLabelSchema }))
       .output(z.object({ released: z.boolean() })),
 
     list: base
       .meta(accessMeta({ access: { scope: 'exec', on: 'any', audit: false } }))
-      .input(z.object({ name: ImpRefSchema.optional(), label: LeaseLabelSchema.optional() }))
+      .input(z.strictObject({ name: ImpRefSchema.optional(), label: LeaseLabelSchema.optional() }))
       .output(z.array(LeaseSchema)),
   },
 
@@ -143,13 +139,13 @@ export const callerContract = {
     prepare: base
       .meta(ACCESS.manageImpNoGrantable)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema,
           stop: z.boolean().optional(),
 
           force: z.boolean().optional(),
           targetStorage: z.enum(['xfs', 'zfs']).optional(),
-          target: WarmHostSchema.optional(),
+          target: WarmHostInputSchema.optional(),
         }),
       )
       .output(MovePlanSchema),
@@ -159,7 +155,7 @@ export const callerContract = {
     receive: base
       .meta(ACCESS.manageHost)
       .input(
-        z.object({
+        z.strictObject({
           name: NameSchema,
 
           // the sending host's issuer, whose requests the ticket takes; needed with `signedMoves`
@@ -168,7 +164,7 @@ export const callerContract = {
           // the project the imp sits in on the source; a name is free per project
           project: ProjectNameSchema.nullable().optional(),
           bytes: z.int().nonnegative(),
-          warm: WarmMoveSchema.optional(),
+          warm: WarmMoveInputSchema.optional(),
         }),
       )
       .output(MoveTicketSchema),
@@ -180,13 +176,13 @@ export const callerContract = {
 
     status: base
       .meta(ACCESS.readImp)
-      .input(z.object({ name: ImpRefSchema }))
+      .input(z.strictObject({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
 
     // the ID or reference of the imp that waits for its commit
     reissue: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ name: ImpRefSchema, from: MoveIssuerSchema.optional() }))
+      .input(z.strictObject({ name: ImpRefSchema, from: MoveIssuerSchema.optional() }))
       .output(MoveTicketSchema),
 
     resume: base
@@ -196,7 +192,7 @@ export const callerContract = {
 
     abort: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: ImpRefSchema }))
+      .input(z.strictObject({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
   },
 
@@ -207,24 +203,24 @@ export const callerContract = {
 
     restore: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(ImpSchema),
 
     delete: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
 
     // A pin keeps a checkpoint after its imp is destroyed. A caller scoped to some imps drops only
     // its own pin, and only while the imp lives.
     pin: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
 
     unpin: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
 
     // `list` keeps the public checkpoint shape; this adds what a pin and a seal show
@@ -238,7 +234,7 @@ export const callerContract = {
 
     unpinKept: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ checkpoint: CheckpointRefSchema }))
+      .input(z.strictObject({ checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
   },
 
@@ -251,7 +247,7 @@ export const callerContract = {
     restore: base
       .meta(ACCESS.manageHost)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema.optional(),
           all: z.boolean().optional(),
           at: z.date().optional(),
@@ -265,7 +261,7 @@ export const callerContract = {
 
     check: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ subset: BackupCheckSubsetSchema.optional() }))
+      .input(z.strictObject({ subset: BackupCheckSubsetSchema.optional() }))
       .output(EmptySchema),
   },
 
@@ -301,11 +297,13 @@ export const callerContract = {
       .meta(ACCESS.manageHost)
 
       // create: true fails with CONFLICT when the alias exists
-      .input(z.object({ alias: NameSchema, image: NameSchema, create: z.boolean().optional() }))
+      .input(
+        z.strictObject({ alias: NameSchema, image: NameSchema, create: z.boolean().optional() }),
+      )
       .output(ImageSchema),
     unalias: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ alias: NameSchema }))
+      .input(z.strictObject({ alias: NameSchema }))
       .output(EmptySchema),
   },
 
@@ -323,7 +321,7 @@ export const callerContract = {
 
     kill: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: ImpRefSchema, session: SessionNameSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, session: SessionNameSchema }))
       .output(EmptySchema),
 
     // a session's output can hold anything its program printed: reading or
@@ -352,7 +350,7 @@ export const callerContract = {
     add: base
       .meta(ACCESS.execImp)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema,
           service: ServiceDefSchema,
           replace: z.boolean().optional(),
@@ -362,18 +360,18 @@ export const callerContract = {
 
     remove: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: ImpRefSchema, service: ServiceNameSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, service: ServiceNameSchema }))
       .output(EmptySchema),
 
     restart: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: ImpRefSchema, service: ServiceNameSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, service: ServiceNameSchema }))
       .output(EmptySchema),
 
     logs: base
       .meta(ACCESS.execImp)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema,
           service: ServiceNameSchema.optional(),
           lines: z.int().min(0).max(SERVICE_LOG_MAX_LINES).optional(),
@@ -387,12 +385,14 @@ export const callerContract = {
   files: {
     write: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: ImpRefSchema, path: FilePathSchema, content: FileContentSchema }))
+      .input(
+        z.strictObject({ name: ImpRefSchema, path: FilePathSchema, content: FileContentSchema }),
+      )
       .output(z.object({ path: z.string() })),
 
     remove: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: ImpRefSchema, path: FilePathSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, path: FilePathSchema }))
       .output(z.object({ removed: z.boolean() })),
   },
 
@@ -405,12 +405,12 @@ export const callerContract = {
 
     refresh: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ name: SecretNameSchema }))
+      .input(z.strictObject({ name: SecretNameSchema }))
       .output(SecretSchema),
 
     delete: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ name: SecretNameSchema }))
+      .input(z.strictObject({ name: SecretNameSchema }))
       .output(EmptySchema),
   },
 
@@ -424,14 +424,14 @@ export const callerContract = {
 
     join: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ network: NameSchema, name: ImpRefSchema }))
+      .input(z.strictObject({ network: NameSchema, name: ImpRefSchema }))
       .output(NetworkJoinSchema),
 
     warnings: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(z.string())),
 
     leave: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ network: NameSchema, name: ImpRefSchema }))
+      .input(z.strictObject({ network: NameSchema, name: ImpRefSchema }))
       .output(NetworkSchema),
   },
 
@@ -439,12 +439,12 @@ export const callerContract = {
     add: base
       .meta(ACCESS.manageGrant)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema,
           secret: SecretNameSchema,
 
           // null clears the grant's filter; left out keeps it
-          filter: GrantFilterSchema.nullable().optional(),
+          filter: GrantFilterInputSchema.nullable().optional(),
 
           // fails with CONFLICT when the secret's generation differs
           generation: z.string().optional(),
@@ -454,7 +454,7 @@ export const callerContract = {
 
     delete: base
       .meta(ACCESS.manageGrant)
-      .input(z.object({ name: ImpRefSchema, secret: SecretNameSchema }))
+      .input(z.strictObject({ name: ImpRefSchema, secret: SecretNameSchema }))
       .output(EmptySchema),
 
     list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SecretNameSchema)),
@@ -466,7 +466,7 @@ export const callerContract = {
     list: base
       .meta(ACCESS.readAny)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema.optional(),
           limit: z.int().min(1).max(1000).optional(),
         }),
@@ -476,7 +476,7 @@ export const callerContract = {
     refused: base
       .meta(ACCESS.readAny)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema.optional(),
           limit: z.int().min(1).max(1000).optional(),
         }),
@@ -486,7 +486,7 @@ export const callerContract = {
     calls: base
       .meta(ACCESS.readAny)
       .input(
-        z.object({
+        z.strictObject({
           name: ImpRefSchema.optional(),
           limit: z.int().min(1).max(1000).optional(),
         }),
@@ -514,7 +514,7 @@ export const callerContract = {
     gc: base
       .meta(ACCESS.manageHost)
       .input(
-        z.object({
+        z.strictObject({
           dryRun: z.boolean().optional(),
           orphans: z.boolean().optional(),
 
@@ -527,7 +527,7 @@ export const callerContract = {
     // the copy holds every imp, token hash and grant
     copyDatabase: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ name: NameSchema.optional() }))
+      .input(z.strictObject({ name: NameSchema.optional() }))
       .output(DatabaseCopySchema),
   },
 
@@ -547,18 +547,20 @@ export const callerContract = {
 
       add: base
         .meta(ACCESS.manageHost)
-        .input(z.object({ name: NameSchema, redirectUris: RedirectUrisSchema }))
+        .input(z.strictObject({ name: NameSchema, redirectUris: RedirectUrisSchema }))
         .output(OAuthClientSchema),
 
       // client: a client ID, or a name that only one client holds
       update: base
         .meta(ACCESS.manageHost)
-        .input(z.object({ client: OAuthClientReferenceSchema, redirectUris: RedirectUrisSchema }))
+        .input(
+          z.strictObject({ client: OAuthClientReferenceSchema, redirectUris: RedirectUrisSchema }),
+        )
         .output(OAuthClientSchema),
 
       delete: base
         .meta(ACCESS.manageHost)
-        .input(z.object({ client: OAuthClientReferenceSchema }))
+        .input(z.strictObject({ client: OAuthClientReferenceSchema }))
         .output(EmptySchema),
     },
 
@@ -567,7 +569,7 @@ export const callerContract = {
 
       delete: base
         .meta(ACCESS.manageHost)
-        .input(z.object({ id: z.string().min(1).max(64) }))
+        .input(z.strictObject({ id: z.string().min(1).max(64) }))
         .output(EmptySchema),
     },
 
@@ -579,7 +581,7 @@ export const callerContract = {
 
       delete: base
         .meta(ACCESS.manageHost)
-        .input(z.object({ id: z.string().min(1).max(512) }))
+        .input(z.strictObject({ id: z.string().min(1).max(512) }))
         .output(EmptySchema),
 
       // every passkey, and each sign-in in progress

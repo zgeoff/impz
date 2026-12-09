@@ -15,7 +15,7 @@ const MAX_TOKEN_GRANTS = 32;
 // A token is made with grants, or with the scope and imp patterns that it had before grants, and
 // never with both.
 export const NewTokenSchema = z
-  .object({
+  .strictObject({
     name: NameSchema,
     grants: z.array(NewTokenGrantSchema).min(1).max(MAX_TOKEN_GRANTS).optional(),
     scope: ScopeSchema.optional(),

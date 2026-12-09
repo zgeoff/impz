@@ -9,4 +9,6 @@ export const AccessGrantSchema = z.object({
   on: z.union([z.literal('all'), z.literal('self'), SelectorSchema]),
 });
 
+export const AccessGrantInputSchema = AccessGrantSchema.strict();
+
 export type AccessGrant = z.infer<typeof AccessGrantSchema>;

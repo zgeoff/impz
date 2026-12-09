@@ -33,12 +33,12 @@ export const SessionLogSchema = z
 
 export type SessionLog = z.infer<typeof SessionLogSchema>;
 
-export const SessionLogListInputSchema = z.object({
+export const SessionLogListInputSchema = z.strictObject({
   name: ImpRefSchema,
   session: SessionNameSchema.optional(),
 });
 
-export const SessionLogReadInputSchema = z.object({
+export const SessionLogReadInputSchema = z.strictObject({
   name: ImpRefSchema,
   session: SessionNameSchema,
   executionGeneration: ExecutionGenerationSchema,
@@ -59,7 +59,7 @@ export const SessionLogReadSchema = z
 export type SessionLogRead = z.infer<typeof SessionLogReadSchema>;
 
 export const SessionLogDeleteInputSchema = z
-  .object({
+  .strictObject({
     name: ImpRefSchema,
     session: SessionNameSchema.optional(),
     executionGeneration: ExecutionGenerationSchema.optional(),

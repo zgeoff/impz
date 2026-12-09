@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import {
   EgressAllowEntrySchema,
   EgressModeSchema,
+  EgressPolicyInputSchema,
   EgressPolicySchema,
 } from './egress-policy-schema';
 
@@ -110,4 +111,16 @@ test('#EgressModeSchema rejects an unknown mode', () => {
   const result = EgressModeSchema.safeParse('closed');
 
   expect(result.error?.issues).toPartiallyContain({ path: [], code: 'invalid_value' });
+});
+
+test('#EgressPolicyInputSchema refuses a key that it does not define', () => {
+  expect(EgressPolicyInputSchema.safeParse({ mode: 'open', extra: 1 }).success).toBe(false);
+});
+
+test('#EgressPolicyInputSchema keeps the allow-list check of its policy', () => {
+  expect(EgressPolicyInputSchema.safeParse({ mode: 'open', allow: ['a.com'] }).success).toBe(false);
+});
+
+test('#EgressPolicySchema keeps a key that it does not define', () => {
+  expect(EgressPolicySchema.safeParse({ mode: 'open', extra: 1 }).success).toBe(true);
 });

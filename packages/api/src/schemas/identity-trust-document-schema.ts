@@ -33,7 +33,7 @@ export const IdentityTrustDocumentSchema = z.object({
 
 export type IdentityTrustDocument = z.infer<typeof IdentityTrustDocumentSchema>;
 
-export const IdentityStageKeyInputSchema = z.object({ at: z.date() });
+export const IdentityStageKeyInputSchema = z.strictObject({ at: z.date() });
 
 // A token lives 55 seconds, and a service allows 5 seconds of clock
 // difference, so a service accepts a token for 60 seconds after its `iat` at

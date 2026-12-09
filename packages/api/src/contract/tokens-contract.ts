@@ -30,7 +30,7 @@ export const tokensContract = {
     .meta(ACCESS.manageHost)
     .input(
       z
-        .object({
+        .strictObject({
           name: NameSchema,
           grantable: GrantableUpdateSchema.optional(),
 
@@ -50,12 +50,12 @@ export const tokensContract = {
 
   addKey: base
     .meta(ACCESS.manageHost)
-    .input(z.object({ name: NameSchema, key: SshPublicKeySchema }))
+    .input(z.strictObject({ name: NameSchema, key: SshPublicKeySchema }))
     .output(SshKeySchema),
 
   removeKey: base
     .meta(ACCESS.manageHost)
-    .input(z.object({ name: NameSchema, fingerprint: z.string() }))
+    .input(z.strictObject({ name: NameSchema, fingerprint: z.string() }))
     .output(EmptySchema),
 
   whoami: base.meta(ACCESS.readAny).output(IdentitySchema),

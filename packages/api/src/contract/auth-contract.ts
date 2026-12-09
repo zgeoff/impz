@@ -7,7 +7,7 @@ export const authContract = {
   login: base
     .meta(ACCESS.noSession)
     .errors({ UNAUTHORIZED: { message: 'The token authenticates nobody' } })
-    .input(z.object({ token: z.string() }))
+    .input(z.strictObject({ token: z.string() }))
     .output(EmptySchema),
 
   logout: base.meta(ACCESS.noSession).output(EmptySchema),
