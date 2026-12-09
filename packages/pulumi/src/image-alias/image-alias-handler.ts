@@ -8,7 +8,7 @@ import type { ResourceHandler, ResourceState } from '../types';
 import { UNKNOWN, splitUnknown } from '../values';
 import type { Props } from '../values';
 
-const ImageAliasInputsSchema = z.object({ alias: NameSchema, image: NameSchema });
+const ImageAliasInputsSchema = z.strictObject({ alias: NameSchema, image: NameSchema });
 
 export const imageAliasHandler: ResourceHandler = {
   check: buildSchemaCheck(ImageAliasInputsSchema),
