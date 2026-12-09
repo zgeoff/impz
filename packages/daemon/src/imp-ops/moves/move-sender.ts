@@ -109,7 +109,7 @@ export interface MoveSenderDeps {
   readonly ranges: PeerRanges;
 
   // the sender's tickets, which hold the imps that they name apart from the stream path
-  readonly tickets: Pick<SendTickets, 'readImpTicket' | 'abortTicket'>;
+  readonly tickets: Pick<SendTickets, 'readImpTicket' | 'readStatusTicket' | 'abortTicket'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
   readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
@@ -324,7 +324,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
     const [row, ticket] = await Promise.all([
       readMoveSend(deps.db, imp.id),
-      deps.tickets.readImpTicket(imp.id),
+      deps.tickets.readStatusTicket(imp.id),
     ]);
 
     const last = finished.get(imp.id);

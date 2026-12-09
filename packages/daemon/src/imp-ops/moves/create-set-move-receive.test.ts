@@ -703,3 +703,57 @@ test('it commits the imp once when impd restarts as the received imp is settled'
   expect(left).toBeUndefined();
   expect(ctx.commits).toStrictEqual(['dev']);
 });
+
+test('it reports the ticket of a move that the sender aborted in the status of its imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept') {
+      await ctx.sourceApp.client.moves.abort({ name: 'dev' });
+    }
+
+    return forward();
+  });
+
+  await ctx.createStopped('dev');
+
+  const answer = await Promise.allSettled([
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ]);
+
+  const status = await ctx.sourceApp.client.moves.status({ name: 'dev' });
+
+  expect({ answer: answer[0]?.status, set: status.set, state: status.state }).toStrictEqual({
+    answer: 'rejected',
+    set: { ticketId: expect.any(String), phase: 'fetched', outcome: 'aborted' },
+    state: null,
+  });
+});
+
+test('it reports the phase of a move over a set in the status of its imp while the sender waits for the accept', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const seen: { status: Awaited<ReturnType<typeof ctx.sourceApp.client.moves.status>> | null } = {
+    status: null,
+  };
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept') {
+      seen.status = await ctx.sourceApp.client.moves.status({ name: 'dev' });
+    }
+
+    return forward();
+  });
+
+  await ctx.createStopped('dev');
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  expect({ set: seen.status?.set, state: seen.status?.state }).toStrictEqual({
+    set: { ticketId: expect.any(String), phase: 'fetched', outcome: null },
+    state: 'sending',
+  });
+});

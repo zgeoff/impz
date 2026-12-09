@@ -33,6 +33,19 @@ export function readOpenSendTicket(
     .executeTakeFirst();
 }
 
+// The newest ticket of an imp, whatever its outcome, so a status can show how an aborted move ended
+export function readLatestSendTicket(
+  db: ImpQueries,
+  impId: string,
+): Promise<SendTicketRecord | undefined> {
+  return selectTickets(db)
+    .where('move_send_tickets.imp_id', '=', impId)
+    .orderBy('move_send_tickets.issued_at', 'desc')
+    .orderBy('move_send_tickets.id', 'desc')
+    .limit(1)
+    .executeTakeFirst();
+}
+
 // the tickets past their expiry that have no outcome yet
 export function listExpiredSendTickets(db: ImpQueries, nowMs: number): Promise<SendTicketRecord[]> {
   return selectTickets(db)

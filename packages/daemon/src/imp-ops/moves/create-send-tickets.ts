@@ -7,6 +7,7 @@ import {
   listExpiredSendTickets,
   listUnfinishedSendDones,
   listUnreadSendTickets,
+  readLatestSendTicket,
   readOpenSendTicket,
   readSendTicket,
 } from '../../platform/db/read-send-ticket';
@@ -63,6 +64,9 @@ export interface SendTickets {
 
   // the ticket of an imp that nothing has ended: not aborted, and not done
   readonly readImpTicket: (impId: string) => Promise<SendTicketRecord | undefined>;
+
+  // the newest ticket of an imp, aborted ones included, which a status reports
+  readonly readStatusTicket: (impId: string) => Promise<SendTicketRecord | undefined>;
 
   // writes `aborted` for the ticket unless it has `moved`, and answers with the outcome on record
   readonly abortTicket: (ticket: SendTicketRecord, bound: SendWriteBound) => Promise<SendAnswer>;
@@ -316,6 +320,7 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
     recordHash: (input) => recordSendTicketHash(deps, input),
 
     readImpTicket: (impId) => readOpenSendTicket(deps.db, impId),
+    readStatusTicket: (impId) => readLatestSendTicket(deps.db, impId),
 
     abortTicket,
 
