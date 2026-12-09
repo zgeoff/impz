@@ -1,7 +1,48 @@
-import { expect, test } from 'bun:test';
-import { ORPCError } from '@impz/client';
+import { expect, onTestFinished, test } from 'bun:test';
+import { ORPCError, createImpClient } from '@impz/client';
 import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { formatError, formatUnauthorized } from './run-action';
+
+async function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { rootToken: 'root-token' });
+
+  return {
+    client: createImpClient({
+      url: 'http://impd.test',
+      token: 'root-token',
+      fetch: (request) => harness.impd.api.app.handle(request),
+    }),
+  };
+}
+
+test('#formatError names the field that a real call sent and impd does not define', async () => {
+  const ctx = await setupTest();
+
+  const input = { name: 'dev', scopes: { kind: 'github-app' } };
+
+  const error = await ctx.client.imps.get(input).catch((error_: unknown) => error_);
+
+  expect(formatError(error)).toBe(
+    'BAD_REQUEST: Input validation failed (Unrecognized key: "scopes")',
+  );
+});
+
+test('#formatError names the field that a real call sent to a union input and impd does not define', async () => {
+  const ctx = await setupTest();
+
+  const input = { ref: 'alpine', extra: true };
+
+  const error = await ctx.client.images.add(input).catch((error_: unknown) => error_);
+
+  expect(formatError(error)).toBe(
+    'BAD_REQUEST: Input validation failed (Unrecognized key: "extra")',
+  );
+});
 
 test('#formatError lists the validation issues of a BAD_REQUEST', () => {
   const error = new ORPCError('BAD_REQUEST', {

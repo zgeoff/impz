@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { ProcedureContract } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { collectLenientInputs } from '../test-utils/collect-lenient-inputs';
 import { findOnlySchema } from './find-only-schema';
 import { impContract } from './imp-contract';
 import { IMP_ERRORS } from './imp-errors';
@@ -65,6 +66,21 @@ test('it refuses a token update that changes nothing', () => {
   });
 });
 
+test('it refuses a token update whose generations hold a __proto__ key', () => {
+  const schema = findOnlySchema(impContract.tokens.update['~orpc'].inputSchemas, 'tokens.update');
+
+  const input: unknown = JSON.parse(
+    '{"name":"sample","imageRefPrefix":null,"generations":{"__proto__":"fixture"}}',
+  );
+
+  invariant(schema instanceof z.ZodType);
+
+  expect(schema.safeParse(input).error?.issues).toPartiallyContain({
+    path: ['generations'],
+    message: 'a generations key may not be __proto__',
+  });
+});
+
 test('it takes a token update that only clears the image ref prefix', () => {
   const schema = findOnlySchema(impContract.tokens.update['~orpc'].inputSchemas, 'tokens.update');
   const input = { name: 'ci', imageRefPrefix: null };
@@ -72,4 +88,8 @@ test('it takes a token update that only clears the image ref prefix', () => {
   invariant(schema instanceof z.ZodType);
 
   expect(schema.safeParse(input).data).toStrictEqual(input);
+});
+
+test('it refuses an unknown key in every object of every procedure input', () => {
+  expect(collectLenientInputs(impContract)).toStrictEqual([]);
 });

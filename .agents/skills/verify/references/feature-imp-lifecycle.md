@@ -16,6 +16,8 @@ and destroys it. An imp can sit in a project with labels, and every change shows
 - events: `impz events` prints one JSON line per change, each with its kind and reason, such as an
   `ImpChanged` to `sleeping` with reason `slept`. `bun verify up` runs it for the whole run.
 - destroy: `impz rm` removes the imp, and it leaves `impz ls`.
+- unknown fields: impd refuses a call with a field its procedure doesn't define, and names the
+  field.
 
 ## How a user reaches it
 
@@ -41,6 +43,7 @@ bun verify imp-events --name wv-life
   `bun verify action sleep-imp-by-id --name wv-life2`.
 - Type `impz set wv-shop/wv-life --label tier=api`, and see the new label in `imps get`. Type
   `impz info`, and see the host's count of imps.
+- Run `bun verify action try-unknown-field`, and see the refusal code and the field it names.
 - End with `impz rm` on each imp you made, and read `imp-events` for its removal.
 
 ## Gotchas

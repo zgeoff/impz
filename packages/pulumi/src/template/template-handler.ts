@@ -9,7 +9,7 @@ import type { ResourceHandler, ResourceState } from '../types';
 import { UNKNOWN, splitUnknown } from '../values';
 import type { Props } from '../values';
 
-const TemplateInputsSchema = z.object({
+const TemplateInputsSchema = z.strictObject({
   name: NameSchema,
   imp: NameSchema,
   triggers: z.array(z.string()).optional(),
@@ -82,7 +82,7 @@ async function readTemplate(
   }
 
   // impd keeps no record of a template's triggers, so the state's triggers stay
-  const prior = TemplateInputsSchema.partial().parse(props);
+  const prior = TemplateInputsSchema.partial().strip().parse(props);
 
   const inputs: Props = {
     name: found.name,

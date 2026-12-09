@@ -8,7 +8,7 @@ import type { ResourceHandler, ResourceState } from '../types';
 import { UNKNOWN, splitUnknown } from '../values';
 import type { Props } from '../values';
 
-const NetworkMemberInputsSchema = z.object({ network: NameSchema, imp: NameSchema });
+const NetworkMemberInputsSchema = z.strictObject({ network: NameSchema, imp: NameSchema });
 
 export const networkMemberHandler: ResourceHandler = {
   check: buildSchemaCheck(NetworkMemberInputsSchema),

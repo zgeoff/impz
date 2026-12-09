@@ -17,7 +17,7 @@ export const SERVICE_LOG_MAX_LINES = 100_000;
 export const ServiceRestartSchema = z.enum(['always', 'on-failure', 'never']);
 const EnvEntrySchema = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*=/u, 'must be KEY=VALUE');
 
-export const ServiceDefSchema = z.object({
+export const ServiceDefSchema = z.strictObject({
   name: ServiceNameSchema,
   argv: z.array(z.string().min(1)).min(1).max(256).readonly(),
   env: z.array(EnvEntrySchema).max(256).readonly().optional(),

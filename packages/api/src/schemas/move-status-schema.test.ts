@@ -5,7 +5,9 @@ import {
   MoveStateSchema,
   MoveStatusSchema,
   MoveTicketSchema,
+  WarmHostInputSchema,
   WarmHostSchema,
+  WarmMoveInputSchema,
   WarmMoveSchema,
 } from './move-status-schema';
 
@@ -366,4 +368,66 @@ test.each([
   { label: 'an uppercase host name', input: { name: 'example', to: 'Cobalt' } },
 ])('#MoveSendInputSchema rejects $label', (row) => {
   expect(MoveSendInputSchema.safeParse(row.input).success).toBe(false);
+});
+
+function setupTest() {
+  const move = {
+    slot: 0,
+    egressMode: 'open',
+    snapshot: {
+      firecrackerVersion: '1',
+      snapshotVersion: '1',
+      hostKernel: '6',
+      cpuModel: null,
+      cpuFlags: null,
+      ipv6Prefix: null,
+    },
+    host: { dataDir: '/d', storage: 'xfs', subnet: 's', brokerPort: 1, dns: [] },
+  };
+
+  return {
+    move,
+    withExtra: {
+      move: { ...move, extra: 1 },
+      snapshot: { ...move, snapshot: { ...move.snapshot, extra: 1 } },
+      host: { ...move, host: { ...move.host, extra: 1 } },
+    },
+  };
+}
+
+test('#WarmMoveInputSchema accepts a move that defines every key', () => {
+  const ctx = setupTest();
+
+  expect(WarmMoveInputSchema.safeParse(ctx.move).success).toBe(true);
+});
+
+test.each([
+  { label: 'the move', key: 'move' as const },
+  { label: 'its snapshot', key: 'snapshot' as const },
+  { label: 'its host', key: 'host' as const },
+])('#WarmMoveInputSchema refuses a key of $label that it does not define', (row) => {
+  const ctx = setupTest();
+
+  expect(WarmMoveInputSchema.safeParse(ctx.withExtra[row.key]).success).toBe(false);
+  expect(WarmMoveSchema.safeParse(ctx.withExtra[row.key]).success).toBe(true);
+});
+
+test('#WarmHostInputSchema refuses a key that it does not define', () => {
+  const host = {
+    firecrackerVersion: '1',
+    snapshotVersion: '1',
+    hostKernel: '6',
+    cpuModel: 'm',
+    cpuFlags: 'f',
+    dataDir: '/d',
+    storage: 'xfs',
+    subnet: 's',
+    slotCount: 1,
+    brokerPort: 1,
+    dns: [],
+    extra: 1,
+  };
+
+  expect(WarmHostInputSchema.safeParse(host).success).toBe(false);
+  expect(WarmHostSchema.safeParse(host).success).toBe(true);
 });

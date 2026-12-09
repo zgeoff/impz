@@ -664,3 +664,39 @@ test('#events.stream passes on an event whose reason this client does not know',
     imp: { name: 'dev' },
   });
 });
+
+test('#createImpClient fails a call that sends a field the procedure does not define, and names it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.startImpd();
+
+  const input = { name: 'dev', scopes: { kind: 'github-app' } };
+
+  const [outcome] = await Promise.allSettled([ctx.client.imps.get(input)]);
+
+  expect(outcome).toMatchObject({
+    status: 'rejected',
+    reason: {
+      code: 'BAD_REQUEST',
+      data: { issues: [{ code: 'unrecognized_keys', keys: ['scopes'], path: [] }] },
+    },
+  });
+});
+
+test('#createImpClient fails a call that sends a field that an object inside its input does not define', async () => {
+  const ctx = await setupTest();
+
+  await ctx.startImpd();
+
+  const input = { name: 'dev', policy: { mode: 'open' as const, permissions: 'read' } };
+
+  const [outcome] = await Promise.allSettled([ctx.client.imps.setPolicy(input)]);
+
+  expect(outcome).toMatchObject({
+    status: 'rejected',
+    reason: {
+      code: 'BAD_REQUEST',
+      data: { issues: [{ code: 'unrecognized_keys', keys: ['permissions'], path: ['policy'] }] },
+    },
+  });
+});

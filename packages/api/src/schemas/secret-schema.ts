@@ -96,6 +96,9 @@ export const BrokerRuleSchema = z.object({
   identity: z.literal(true).optional(),
 });
 
+// The lenient schemas read a stored secret, and the strict ones a procedure's input.
+export const BrokerRuleInputSchema = BrokerRuleSchema.strict();
+
 export type BrokerRule = z.infer<typeof BrokerRuleSchema>;
 
 export const SecretPresetSchema = z.enum(['github', 'anthropic', 'npm']);
@@ -120,6 +123,8 @@ export const OAuthConfigSchema = z.object(
   },
 );
 
+export const OAuthConfigInputSchema = OAuthConfigSchema.strict();
+
 export type OAuthConfig = z.infer<typeof OAuthConfigSchema>;
 
 export const GithubAppConfigSchema = z.object(
@@ -132,6 +137,8 @@ export const GithubAppConfigSchema = z.object(
       issue.input === undefined ? 'needs a client id and an installation id' : undefined,
   },
 );
+
+export const GithubAppConfigInputSchema = GithubAppConfigSchema.strict();
 
 export type GithubAppConfig = z.infer<typeof GithubAppConfigSchema>;
 
@@ -236,6 +243,10 @@ export const GrantFilterSchema = z
     (filter) => filter.methods !== undefined || filter.paths !== undefined,
     'must name methods, paths or both',
   );
+
+// The lenient filter reads a stored one, which a newer impd may have written; a procedure input
+// refuses a key that it doesn't define.
+export const GrantFilterInputSchema = GrantFilterSchema.strict();
 
 export type GrantFilter = z.infer<typeof GrantFilterSchema>;
 

@@ -1,5 +1,9 @@
-import { MissingFeatureError, ORPCError, readErrorStatus } from '@impz/client';
-import * as z from 'zod';
+import {
+  MissingFeatureError,
+  ORPCError,
+  formatValidationIssues,
+  readErrorStatus,
+} from '@impz/client';
 import { loadCliConfig } from '../config/cli-config';
 import type { CliConfig } from '../config/cli-config';
 import { createImpClient } from '../config/create-imp-client';
@@ -8,11 +12,6 @@ import type { ImpzExtension } from './build-impz-plugin';
 
 const TOKEN_HINT =
   'unauthorized: set IMP_TOKEN to the token from <IMP_DATA_DIR>/token, or run impz login <url>';
-
-// what oRPC puts in a BAD_REQUEST's data when the input fails its schema
-const PathKeySchema = z.union([z.string(), z.number(), z.object({ key: z.unknown() })]);
-const IssueSchema = z.object({ message: z.string(), path: z.array(PathKeySchema).optional() });
-const ValidationDataSchema = z.object({ issues: z.array(IssueSchema) });
 
 export async function runAction(
   impz: ImpzExtension,
@@ -42,9 +41,9 @@ export function formatError(error: unknown, config: CliConfig | null = null): st
     }
 
     const code = String(error.code);
-    const data: unknown = error.data;
+    const issues = code === 'BAD_REQUEST' ? formatValidationIssues(error.data) : '';
 
-    return `${code}: ${error.message}${formatIssues(code, data)}`;
+    return `${code}: ${error.message}${issues}`;
   }
 
   if (error instanceof MissingFeatureError) {
@@ -56,26 +55,6 @@ export function formatError(error: unknown, config: CliConfig | null = null): st
   }
 
   return String(error);
-}
-
-// impd puts the details of codes other than BAD_REQUEST in the message, such
-// as RAM_BUDGET_EXCEEDED's numbers
-function formatIssues(code: string, data: unknown): string {
-  const validation = code === 'BAD_REQUEST' ? ValidationDataSchema.safeParse(data) : null;
-
-  if (validation?.success !== true) {
-    return '';
-  }
-
-  const issues = validation.data.issues.map((issue) => {
-    const path = (issue.path ?? [])
-      .map((key) => (typeof key === 'object' ? String(key.key) : String(key)))
-      .join('.');
-
-    return path === '' ? issue.message : `${path}: ${issue.message}`;
-  });
-
-  return ` (${issues.join('; ')})`;
 }
 
 export function formatUnauthorized(config: CliConfig | null): string {

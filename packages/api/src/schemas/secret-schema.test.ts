@@ -2,9 +2,14 @@ import { expect, test } from 'bun:test';
 import {
   AuditEntrySchema,
   BrokerHostSchema,
+  BrokerRuleInputSchema,
   BrokerRuleSchema,
+  GithubAppConfigInputSchema,
+  GithubAppConfigSchema,
+  GrantFilterInputSchema,
   GrantFilterSchema,
   GrantSchema,
+  OAuthConfigInputSchema,
   OAuthConfigSchema,
   RefusedRequestSchema,
   SecretAddedSchema,
@@ -806,4 +811,39 @@ test('#BrokerRuleSchema rejects the header imp-identity, which the broker sets i
     path: ['header'],
     message: 'must not be imp-identity, which the broker sets to name the imp',
   });
+});
+
+test.each([
+  [
+    'a broker rule',
+    BrokerRuleSchema,
+    BrokerRuleInputSchema,
+    { host: 'api.example.com', header: 'authorization', scheme: 'bearer' },
+  ],
+  [
+    'an oauth config',
+    OAuthConfigSchema,
+    OAuthConfigInputSchema,
+    { tokenUrl: 'https://example.com/token', clientId: 'abc' },
+  ],
+  [
+    'a github app config',
+    GithubAppConfigSchema,
+    GithubAppConfigInputSchema,
+    { clientId: 'abc', installationId: '1' },
+  ],
+  ['a grant filter', GrantFilterSchema, GrantFilterInputSchema, { methods: ['GET'] }],
+])(
+  'it refuses a key of %s that its input does not define, and keeps it in the stored one',
+  (_name, stored, input, value) => {
+    const withExtra = { ...value, extra: 1 };
+
+    expect(input.safeParse(value).success).toBe(true);
+    expect(input.safeParse(withExtra).success).toBe(false);
+    expect(stored.safeParse(withExtra).success).toBe(true);
+  },
+);
+
+test('#GrantFilterInputSchema keeps the check that a filter names methods or paths', () => {
+  expect(GrantFilterInputSchema.safeParse({}).success).toBe(false);
 });

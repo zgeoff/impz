@@ -29,6 +29,8 @@ export const EgressPolicySchema = z
     path: ['allow'],
   });
 
+export const EgressPolicyInputSchema = EgressPolicySchema.strict();
+
 export type EgressPolicy = z.infer<typeof EgressPolicySchema>;
 
 function isHostEntry(entry: string): boolean {

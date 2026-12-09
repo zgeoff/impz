@@ -4,7 +4,7 @@ import { ProjectNameSchema } from './project-name-schema';
 
 export const SystemDriveSchema = z.string().regex(/^[\da-f]{64}$/v);
 
-export const MoveOfferSchema = z.object({
+export const MoveOfferSchema = z.strictObject({
   imageDigest: z.string(),
   receivedImageDigest: z.string().nullable().default(null),
   systemDrive: SystemDriveSchema.optional(),
@@ -37,7 +37,7 @@ export type MoveCommitReply = z.infer<typeof MoveCommitReplySchema>;
 // What a sender asks of a receiver to open a move over a set: the imp's name, the project it sits
 // in, the bytes of data the move transfers, and the length of the disk, which a sparse disk holds
 // far less than.
-export const MoveOpenSchema = z.object({
+export const MoveOpenSchema = z.strictObject({
   name: NameSchema,
   project: ProjectNameSchema.nullable(),
   bytes: z.int().nonnegative(),

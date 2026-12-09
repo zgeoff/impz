@@ -192,6 +192,7 @@ export {
   BrokerRuleSchema,
   GithubAppConfigSchema,
   GithubAppKeySchema,
+  GrantFilterInputSchema,
   GrantFilterSchema,
   IDENTITY_HEADER,
   METHOD_OVERRIDE_HEADERS,

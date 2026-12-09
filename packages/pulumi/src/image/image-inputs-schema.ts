@@ -10,7 +10,7 @@ const BuildSourceSchema = z.strictObject({
   }),
 });
 
-export const ImageInputsSchema = z.object({
+export const ImageInputsSchema = z.strictObject({
   name: NameSchema,
   source: z.union([RefSourceSchema, BuildSourceSchema]),
   pinned: z.boolean().optional(),

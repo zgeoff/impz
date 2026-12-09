@@ -135,7 +135,7 @@ export const ImpEventSchema = z.discriminatedUnion('ev', [
 
 export type ImpEvent = z.infer<typeof ImpEventSchema>;
 
-export const EventCursorSchema = z.object({
+export const EventCursorSchema = z.strictObject({
   after: SeqSchema.optional(),
   logId: z.string().optional(),
 });
