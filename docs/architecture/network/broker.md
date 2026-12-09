@@ -74,16 +74,17 @@ only on a host that has a secret of the same name. impd sends a filtered grant s
 others, so an impd that predates filters drops it instead of granting the whole host.
 
 An OAuth secret holds a refresh token. impd exchanges it on the host for an access token before the
-current one expires, so the guest holds only the placeholder. A GitHub App secret holds the App's
-private key and a permission set instead of a refresh token. When a request needs a token, the
-terminator asks the installation token cache, which signs a short-lived JSON Web Token (JWT) with
-the key and trades it with GitHub for an installation token with the secret's permissions. The cache
-keeps one token for each imp, secret generation and scope in memory only, mints a new one when less
-than 10 minutes remain, shares one mint between requests that arrive together, and remembers a
-failed mint for 30 seconds. impd never writes an installation token to disk: the secret's value file
-holds the key and the outcome of the last mint. The terminator checks the grant's path filter before
-it asks for a token, and reads the grant again after a mint, so a grant that changed during the mint
-sends no request.
+current one expires, so the guest holds only the placeholder.
+
+A GitHub App secret holds the App's private key and a permission set instead of a refresh token.
+When a request needs a token, the terminator asks the installation token cache, which signs a
+short-lived JSON Web Token (JWT) with the key and trades it with GitHub for an installation token
+with the secret's permissions. The cache keeps one token for each imp, secret generation and scope
+in memory only, mints a new one shortly before the old one expires, shares one mint between requests
+that arrive together, and briefly remembers a failed mint. impd never writes an installation token
+to disk: the secret's value file holds the key and the outcome of the last mint. The terminator
+checks the grant's path filter before it asks for a token, and reads the grant again after a mint,
+so a grant that changed during the mint sends no request.
 
 A secret may also set an upstream for a host with no public name, such as a service on the owner's
 machine. The guest then uses a made-up host name, and only the broker resolves it.
