@@ -790,3 +790,29 @@ test('it refuses a move to a host name that no trust holds, and leaves the imp a
 
   expect(kept).toMatchObject({ state: 'stopped', moveState: null });
 });
+
+test('it finishes a move that began before the receiver turned the setting off', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const parked = ctx.parkFirst('accept');
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await parked;
+
+  await ctx.target.restartImpd(undefined, { env: { IMP_MOVE_SETS: 'false' } });
+
+  const sent = await sending;
+  const moved = await readImpById(ctx.target.db, created.id);
+  const tickets = await listMoveTickets(ctx.target.db);
+
+  expect({ sent, moved: moved?.moveState, tickets }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    moved: null,
+    tickets: [],
+  });
+});
