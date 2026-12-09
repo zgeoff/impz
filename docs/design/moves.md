@@ -99,9 +99,9 @@ expires unread.
 ### Receiving a move over a set
 
 The sender's index of the set carries the imp's header in the annotation `dev.impz.move.header`: its
-name, project, ID, settings, boots and the byte length of its disk. A header for a sleeping imp is
-refused, because a set carries no memory. The receiver runs one durable operation per set ticket,
-`move-receive`, with these steps:
+name, project, ID, settings, grants by secret name, boots and the byte length of its disk. A header
+for a sleeping imp is refused, because a set carries no memory. The receiver runs one durable
+operation per set ticket, `move-receive`, with these steps:
 
 1. Claim: read the sender's index until it appears, then mark the ticket claimed, so the expiry
    leaves it alone. The step fails once the ticket's first-read time has passed.
