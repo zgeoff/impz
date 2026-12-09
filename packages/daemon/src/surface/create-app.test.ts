@@ -289,7 +289,11 @@ test('it mints a set ticket for an open call that a trusted host signs from an a
 
   expect({ status: answer.status, body: await answer.json() }).toStrictEqual({
     status: 200,
-    body: { ticket: expect.any(String), firstReadByMs: ctx.now() + 30 * 60 * 1000 },
+    body: {
+      ticket: expect.any(String),
+      firstReadByMs: ctx.now() + 30 * 60 * 1000,
+      needsSystemDrive: false,
+    },
   });
 });
 
