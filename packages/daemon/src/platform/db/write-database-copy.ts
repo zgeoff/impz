@@ -1,5 +1,15 @@
 import { Database } from 'bun:sqlite';
-import { chmodSync, closeSync, mkdirSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { removeLogID } from '@impz/durable';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
@@ -38,6 +48,22 @@ const PARTIAL_SUFFIX = '.partial';
 export function removePartialCopy(path: string): void {
   for (const sidecar of COPY_SIDECARS) {
     rmSync(`${path}${PARTIAL_SUFFIX}${sidecar}`, { force: true });
+  }
+}
+
+// Removes each copy that a crash cut short in the database copies folder: the folder is kept, and
+// a partial copy there still holds the ticket secrets that the scrub had not cleared.
+export function removePartialDatabaseCopies(dataDir: string): void {
+  const directory = join(dataDir, 'db-copies');
+
+  if (!existsSync(directory)) {
+    return;
+  }
+
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name.includes(PARTIAL_SUFFIX)) {
+      rmSync(join(directory, entry.name), { force: true });
+    }
   }
 }
 

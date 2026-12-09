@@ -402,6 +402,22 @@ test('it removes the staging of a fetch and of a create that left no operation, 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
 });
 
+test('it removes the half-scrubbed database copies that a crash left, and keeps the finished ones', async () => {
+  const ctx = await setupTest();
+
+  const directory = join(ctx.dataDir, 'db-copies');
+
+  await mkdir(directory, { recursive: true });
+
+  for (const name of ['backup.sqlite', 'backup.sqlite.partial', 'backup.sqlite.partial-wal']) {
+    await writeFile(join(directory, name), 'bytes');
+  }
+
+  await ctx.restartImpd();
+
+  expect(readdirSync(directory)).toStrictEqual(['backup.sqlite']);
+});
+
 test('it leaves no process exit listener behind once it stops', async () => {
   const exitListeners = process.listenerCount('beforeExit');
 

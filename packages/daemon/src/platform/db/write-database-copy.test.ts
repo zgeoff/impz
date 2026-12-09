@@ -24,7 +24,11 @@ import { openDatabase } from './open-database';
 import { writeMoveTicket } from './read-move-ticket';
 import { readNames } from './read-names';
 import { MIGRATIONS } from './run-migrations';
-import { writeConsistentCopy, writeDatabaseCopy } from './write-database-copy';
+import {
+  removePartialDatabaseCopies,
+  writeConsistentCopy,
+  writeDatabaseCopy,
+} from './write-database-copy';
 
 // impd keeps its database in WAL mode, so a copy taken while writes run must
 // read past the log
@@ -386,6 +390,36 @@ test('#writeConsistentCopy gives the copy a log ID of its own', async () => {
   const liveLogID = await ctx.db.log.readLogID();
 
   expect(copyLogID).not.toBe(liveLogID);
+});
+
+test('#removePartialDatabaseCopies removes the partial copies and their sidecars, and keeps the finished copy', () => {
+  const prefix = formatRunPrefix(readRunOwner());
+  const dataDir = mkdtempSync(join(tmpdir(), `${prefix}impd-db-copy-`));
+
+  onTestFinished(() => {
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  mkdirSync(join(dataDir, 'db-copies'));
+
+  for (const name of ['a.sqlite', 'a.sqlite.partial', 'a.sqlite.partial-journal']) {
+    writeFileSync(join(dataDir, 'db-copies', name), 'bytes');
+  }
+
+  removePartialDatabaseCopies(dataDir);
+
+  expect(readdirSync(join(dataDir, 'db-copies'))).toStrictEqual(['a.sqlite']);
+});
+
+test('#removePartialDatabaseCopies does nothing when the folder does not exist', () => {
+  const prefix = formatRunPrefix(readRunOwner());
+  const dataDir = mkdtempSync(join(tmpdir(), `${prefix}impd-db-copy-`));
+
+  onTestFinished(() => {
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  expect(() => removePartialDatabaseCopies(dataDir)).not.toThrow();
 });
 
 test('#writeConsistentCopy gives each restore of one copy a log ID of its own', async () => {
