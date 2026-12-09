@@ -40,7 +40,7 @@ test('it moves a running imp over a set with one call, and boots it on the targe
     '--memory',
     '256',
     '--disk',
-    '1g',
+    '4g',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
@@ -81,7 +81,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
     '--memory',
     '256',
     '--disk',
-    '1g',
+    '4g',
     '--project',
     'mvs',
     '--label',
@@ -126,7 +126,7 @@ test('it moves a stopped imp over a set, with the file written before it stopped
     '--memory',
     '256',
     '--disk',
-    '1g',
+    '4g',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
