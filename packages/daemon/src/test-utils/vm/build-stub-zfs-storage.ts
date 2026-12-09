@@ -37,11 +37,6 @@ export function buildStubZfsStorage(
 
     return {
       ...backend,
-      createImpDisk: async (impId, source) => {
-        await backend.createImpDisk(impId, source);
-
-        writeDisk(impId);
-      },
 
       // a real clone carries the disk's file into the artifact, which the fake's clone leaves empty
       captureArtifactDisk: async (key, impId) => {

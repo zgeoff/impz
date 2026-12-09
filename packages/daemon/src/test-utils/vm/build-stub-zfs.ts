@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CommandResult } from '../../platform/process/run-command';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
@@ -91,6 +91,16 @@ export function buildStubZfs(options: FakeZfsOptions) {
     rmSync(stash, { recursive: true, force: true });
   };
 
+  // A snapshot keeps the files its dataset held, and a clone starts with them, so the fake copies
+  // them into the snapshot's stash and from there into the clone's.
+  const readFilesDir = (name: string): string => {
+    const mounted = [...mounts.entries()].find(
+      ([directory, dataset]) => dataset === name && directory !== options.rootDir,
+    );
+
+    return mounted?.[0] ?? buildStashDir(name);
+  };
+
   datasets.set(options.root, { origin: null, txg: 0 });
   mounts.set(options.rootDir, options.root);
 
@@ -154,6 +164,8 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
     snapshots.set(name, { txg: state.txg++, deferDestroy: false, guid: Bun.randomUUIDv7() });
 
+    copyFiles(readFilesDir(dataset), buildStashDir(name));
+
     return buildSuccess();
   };
 
@@ -175,6 +187,8 @@ export function buildStubZfs(options: FakeZfsOptions) {
     }
 
     datasets.set(target, { origin, txg: state.txg++, properties });
+
+    copyFiles(buildStashDir(origin), buildStashDir(target));
 
     return buildSuccess();
   };
@@ -634,6 +648,12 @@ function getParent(name: string): string {
 
 function buildSuccess(stdout = ''): CommandResult {
   return { exitCode: 0, stdout, stderr: '' };
+}
+
+function copyFiles(from: string, to: string): void {
+  if (existsSync(from)) {
+    cpSync(from, to, { recursive: true });
+  }
 }
 
 function formatCreation(txg: number): string {

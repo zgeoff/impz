@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { existsSync } from 'node:fs';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -21,12 +22,14 @@ type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Resp
 // `calls` names each call that the receiver makes to the sender, in order: a read of the set, as
 // `index` or `blob`, or the name of one of the sender's routes. A test may set `onCall` to change
 // what a call meets.
-async function setupTest(options: Readonly<{ target?: TestImpdOptions }> = {}) {
+async function setupTest(
+  options: Readonly<{ source?: TestImpdOptions; target?: TestImpdOptions }> = {},
+) {
   const calls: string[] = [];
   const behaviour: { onCall: CallHook | null } = { onCall: null };
 
   const hosts = await setupMoveHosts({
-    source: { env: { IMP_MOVE_SETS: 'true' } },
+    source: { ...options.source, env: { ...options.source?.env, IMP_MOVE_SETS: 'true' } },
     target: { ...options.target, env: { ...options.target?.env, IMP_MOVE_SETS: 'true' } },
     moveTimeoutMs: 30_000,
     receiverHook: (request, forward) => {
@@ -974,6 +977,28 @@ test('it holds no room beyond the fetched disk when a zfs host clones the imp di
     sent: { ticketId: expect.any(String), phase: 'committed' },
     pendingAtCreate: [0],
   });
+});
+
+test('it moves an imp between two zfs hosts, and the target holds its disk where a zfs imp keeps it', async () => {
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  const ctx = await setupTest({
+    source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+    target: { createStorage: (dataDir) => targetZfs.createStorage(dataDir) },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  const created = await ctx.createStopped('dev');
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  const disk = ctx.target.storage.resolveImpPaths(created.id).disk;
+
+  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect(disk).toEndWith('/rootfs.ext4');
+  expect(existsSync(disk)).toBeTrue();
 });
 
 test('it holds the room of the received disk from the fetch until the imp is created', async () => {
