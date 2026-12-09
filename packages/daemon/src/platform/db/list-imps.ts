@@ -21,6 +21,7 @@ import { toImpRecord } from './to-imp-record';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
+import { writeTicketsCommitted } from './write-tickets-committed';
 
 export interface CpuSettings {
   readonly limit: number | null;
@@ -346,6 +347,12 @@ export function updateImpCommitted(
       requireTransition(received.state, 'sleeping', 'commit a warm move', 'warm move');
     }
 
+    const staged = await trx
+      .selectFrom('imps')
+      .select('move_ticket_id')
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+
     const updated = await trx
       .updateTable('imps')
       .set({
@@ -357,11 +364,7 @@ export function updateImpCommitted(
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    await trx
-      .updateTable('move_tickets')
-      .set({ committed_at: committedAt })
-      .where('imp_id', '=', id)
-      .execute();
+    await writeTicketsCommitted(trx, { impId: id, ticketId: staged.move_ticket_id, committedAt });
 
     const committed = await appendImpChange(trx, at, toImpRecord(updated), { reason: 'updated' });
 

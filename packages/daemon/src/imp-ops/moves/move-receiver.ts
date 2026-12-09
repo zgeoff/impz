@@ -394,13 +394,6 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         throw new MoveRequestError('CONFLICT', 'nothing to commit: the received copy is gone');
       }
 
-      if (imp.moveTicketId !== row.id) {
-        throw new MoveRequestError(
-          'CONFLICT',
-          "nothing to commit: the staged copy is another ticket's",
-        );
-      }
-
       if (row.commit_until !== null && deps.now() > row.commit_until) {
         throw new MoveRequestError('GONE', 'the commit window ended; reissue the ticket');
       }
