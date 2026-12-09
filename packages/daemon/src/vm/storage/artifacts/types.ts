@@ -16,7 +16,7 @@ export type ArtifactKind =
   | 'move-disk'
   | 'system-drive';
 
-export type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
+export type PartName = 'disk' | 'vmstate' | 'mem';
 
 export type ArtifactHolder =
   | `imp:${string}`

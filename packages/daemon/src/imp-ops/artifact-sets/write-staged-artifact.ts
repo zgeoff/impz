@@ -12,7 +12,7 @@ interface StagedItem {
   readonly id: string;
   readonly config: {
     readonly kind: ArtifactKind;
-    readonly parts: readonly ('disk' | 'config' | 'vmstate' | 'mem')[];
+    readonly parts: readonly ('disk' | 'vmstate' | 'mem')[];
   };
   readonly layers: readonly {
     readonly mediaType: string;

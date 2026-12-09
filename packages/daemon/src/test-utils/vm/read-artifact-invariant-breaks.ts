@@ -5,7 +5,7 @@ import { collectArtifactLeftovers } from '../../vm/storage/collect-artifact-left
 import { readLiveStorage } from '../../vm/storage/read-live-storage';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
-const PartsSchema = z.array(z.enum(['disk', 'config', 'vmstate', 'mem']));
+const PartsSchema = z.array(z.enum(['disk', 'vmstate', 'mem']));
 
 // What a crash and a restart must never leave: a `ready` artifact that a tag or a holder names
 // with a declared part missing, or, after one sweep that takes orphans, a folder or dataset that no row and no

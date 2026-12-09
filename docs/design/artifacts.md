@@ -86,7 +86,7 @@ type ArtifactKind =
   | 'boot-template'
   | 'move-disk'
   | 'system-drive';
-type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
+type PartName = 'disk' | 'vmstate' | 'mem';
 
 interface Artifact {
   readonly id: string; // a UUIDv7 with the kind's prefix, unique across hosts; migrated IDs carry over
