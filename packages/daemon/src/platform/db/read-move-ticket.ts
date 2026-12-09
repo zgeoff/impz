@@ -154,6 +154,40 @@ export async function removeExpiredMoveTickets(db: ImpQueries, now: number): Pro
   return Number(removed.numDeletedRows);
 }
 
+// The ticket and each ticket that it was reissued from, newest first: the tickets of one move
+export async function listReissueChain(db: ImpQueries, id: string): Promise<string[]> {
+  const chain: string[] = [];
+  const next: { id: string | null } = { id };
+
+  while (next.id !== null && !chain.includes(next.id)) {
+    const row = await db
+      .selectFrom('move_tickets')
+      .select(['id', 'reissued_from'])
+      .where('id', '=', next.id)
+      .executeTakeFirst();
+
+    if (row === undefined) {
+      break;
+    }
+
+    chain.push(row.id);
+
+    next.id = row.reissued_from;
+  }
+
+  return chain;
+}
+
+// removes the ticket and each ticket that it was reissued from
+export async function removeMoveTicketChain(db: ImpQueries, id: string): Promise<void> {
+  const chain = await listReissueChain(db, id);
+
+  await db
+    .deleteFrom('move_tickets')
+    .where('id', 'in', [id, ...chain])
+    .execute();
+}
+
 export async function removeMoveTickets(
   db: ImpQueries,
   id: string,

@@ -1,11 +1,13 @@
 import type { MoveTicket, WarmHost, WarmMove } from '@impz/api';
 import { formatHostLabel, formatImpRef, parseImpRef } from '@impz/api';
 import type { Imps } from '../../imps/imps/imp-service';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
 import {
   createMoveTicketInFreeSlot,
+  readMoveTicket,
   readStagedMoveTicket,
   writeMoveTicket,
 } from '../../platform/db/read-move-ticket';
@@ -95,6 +97,7 @@ export function createTicketIssuer(deps: TicketIssuerDeps): TicketIssuer {
         slot: fields.slot ?? null,
         peer_issuer: fields.peer_issuer ?? null,
         project: fields.project ?? null,
+        reissued_from: fields.reissued_from ?? null,
       },
       options.guard,
     );
@@ -206,6 +209,19 @@ export function createTicketIssuer(deps: TicketIssuerDeps): TicketIssuer {
     });
   };
 
+  // The ticket whose receipt a reissue carries on: the one that the staged imp's row records, so a
+  // receipt that an earlier move of the same imp ID left never takes the copy. An imp that records
+  // no ticket, from before tickets were recorded on it, takes the ticket that names it.
+  const readOwnTicket = async (imp: ImpRecord): Promise<MoveTicketRow | undefined> => {
+    if (imp.moveTicketId === null) {
+      return readStagedMoveTicket(deps.db, imp.id);
+    }
+
+    const owner = await readMoveTicket(deps.db, imp.moveTicketId);
+
+    return owner?.receipt === null ? undefined : owner;
+  };
+
   const reissueTicket: TicketIssuer['reissueTicket'] = async (reference, from, guard) => {
     const sender = await requireTrustedSender(from);
 
@@ -225,8 +241,7 @@ export function createTicketIssuer(deps: TicketIssuerDeps): TicketIssuer {
     // The ticket is read and written under the imp's lock, so an abort or a commit cannot land
     // between the read and the write.
     return deps.imps.lockImpId(found.id, async (imp) => {
-      const staged =
-        imp?.moveState === 'receiving' ? await readStagedMoveTicket(deps.db, imp.id) : undefined;
+      const staged = imp?.moveState === 'receiving' ? await readOwnTicket(imp) : undefined;
 
       if (imp === undefined || staged === undefined) {
         throw notFound();
@@ -249,6 +264,7 @@ export function createTicketIssuer(deps: TicketIssuerDeps): TicketIssuer {
           slot: staged.slot,
           peer_issuer: sender,
           project: staged.project,
+          reissued_from: staged.id,
         },
         {
           ...(guard !== undefined && { guard }),

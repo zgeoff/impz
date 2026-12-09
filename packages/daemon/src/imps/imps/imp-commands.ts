@@ -9,6 +9,7 @@ import {
   readCheckpointDetails,
 } from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
+import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
@@ -122,8 +123,7 @@ export interface ImpCommands {
 
   readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
 
-  // Destroys the imp only if, under its lock, it is still a move's staged copy of the ticket given;
-  // a commit that landed first, or another ticket's copy with the same ID, stays.
+  // Destroys the imp only if, under its lock, it is still the staged copy of the ticket given
   readonly destroyStagedImp: (id: string, moveTicketId: string | null) => Promise<void>;
   readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
@@ -494,7 +494,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       await lock.withImpId(
         id,
         async (imp) => {
-          if (imp?.moveState === 'receiving' && imp.moveTicketId === moveTicketId) {
+          if (isStagedFor(imp, moveTicketId)) {
             await removeLockedImp(imp);
           }
         },

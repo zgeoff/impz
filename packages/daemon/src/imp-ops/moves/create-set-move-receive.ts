@@ -2,6 +2,7 @@ import { defineOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner, ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
+import { isStagedFor } from '../../platform/db/is-staged-for';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -473,7 +474,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           // only a bug stages another ticket's copy under this ticket's imp ID, so the step fails
           // here instead of retrying a commit or a drop that can never succeed
           invariant(
-            received?.moveState !== 'receiving' || received.moveTicketId === row.id,
+            received?.moveState !== 'receiving' || isStagedFor(received, row.id),
             `the received imp of ticket ${row.id} is the staged copy of another ticket`,
           );
 

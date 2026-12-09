@@ -20,6 +20,7 @@ import {
   claimMoveTicketStream,
   listMoveTickets,
   readMoveTicket,
+  removeMoveTicketChain,
   removeMoveTickets,
   updateMoveTicket,
 } from '../../platform/db/read-move-ticket';
@@ -414,16 +415,21 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
     sessions.get(checked.row.id)?.pipe.fail(new Error('the source aborted the move'));
 
-    // The ticket that owns the staged copy also removes the tickets it was reissued from, which
-    // name the same copy; any other ticket removes only its own row.
-    const removeTickets = async (ownedImpId: string | null) => {
+    // The ticket removes its own row and the tickets it was reissued from. A staged copy that
+    // records no ticket, from before tickets were recorded on it, takes every ticket that names it.
+    const removeTickets = async (imp: ImpRecord | undefined) => {
       // the lock may have been long to take, so the key is checked again before the removal
       await requireSigningKey(deps.signer, deps.db, caller);
-      await removeMoveTickets(deps.db, checked.row.id, ownedImpId);
+
+      const isUnrecorded = imp?.moveState === 'receiving' && imp.moveTicketId === null;
+
+      await (isUnrecorded
+        ? removeMoveTickets(deps.db, checked.row.id, imp.id)
+        : removeMoveTicketChain(deps.db, checked.row.id));
     };
 
     if (impId === null) {
-      await removeTickets(null);
+      await removeTickets(undefined);
 
       return { isCommitted: false };
     }
@@ -434,9 +440,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       const found = row === undefined ? 'none' : readSettled(row, imp);
 
       if (found !== 'committed') {
-        const ownedImpId = imp?.moveTicketId === checked.row.id ? impId : null;
-
-        await removeTickets(ownedImpId);
+        await removeTickets(imp);
       }
 
       return found;

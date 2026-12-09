@@ -1,3 +1,4 @@
+import { isStagedFor } from '../../platform/db/is-staged-for';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 
@@ -8,11 +9,11 @@ export function readSettled(
   row: MoveTicketRow,
   imp: ImpRecord | undefined,
 ): 'committed' | 'staged' | 'none' {
-  const isOwn = imp?.moveTicketId === row.id;
+  const isOwnUnmarked = imp?.moveTicketId === row.id && imp.moveState === null;
 
-  if (row.committed_at !== null || (isOwn && imp?.moveState === null)) {
+  if (row.committed_at !== null || isOwnUnmarked) {
     return 'committed';
   }
 
-  return isOwn && imp?.moveState === 'receiving' ? 'staged' : 'none';
+  return isStagedFor(imp, row.id) ? 'staged' : 'none';
 }

@@ -20,6 +20,7 @@ test('it builds a default move ticket row', () => {
     kind: 'stream',
     set_secret: null,
     disk_bytes: null,
+    reissued_from: null,
   });
 });
 
@@ -59,6 +60,7 @@ test('it applies overrides on top of the defaults', () => {
     kind: 'stream',
     set_secret: null,
     disk_bytes: null,
+    reissued_from: null,
   });
 });
 

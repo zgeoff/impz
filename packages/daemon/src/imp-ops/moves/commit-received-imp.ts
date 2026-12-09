@@ -1,4 +1,5 @@
 import invariant from 'tiny-invariant';
+import { isStagedFor } from '../../platform/db/is-staged-for';
 import { updateImpCommitted } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
@@ -25,7 +26,7 @@ export async function commitReceivedImp(
     }
 
     invariant(
-      imp.moveState !== 'receiving' || imp.moveTicketId === row.id,
+      imp.moveState !== 'receiving' || isStagedFor(imp, row.id),
       `the received imp ${imp.id} is the staged copy of another ticket`,
     );
 

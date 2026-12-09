@@ -288,6 +288,7 @@ export interface MoveTickets {
   peer_issuer: string | null;
   project: string | null;
   receipt: string | null;
+  reissued_from: string | null;
   secret_sha256: string;
   set_secret: string | null;
   slot: number | null;
