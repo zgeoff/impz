@@ -11,7 +11,8 @@ reaches, and the client's scope limits which tools it sees.
   client sees only the read tools. No launch target has a `read` client, so name it in
   `--not-reached`, and see it on prod when your task names prod, as [On prod](prod.md) says.
 - reads: `imp_list`, `imp_image_list` and `imp_event_list` list the imps, images and events in the
-  client's reach. Called with no cursor, `imp_event_list` gives each imp as it is now.
+  client's reach. Called with no cursor, `imp_event_list` gives each imp as it is now, so it lists
+  nothing while no imp in reach exists.
 - scope: the client creates and destroys imps named `wv-mcp-*`. impd answers `NOT_FOUND` for any
   other imp, even one that exists, and leaves it out of every list.
 - files, exec and checkpoints over MCP need a real VM: see

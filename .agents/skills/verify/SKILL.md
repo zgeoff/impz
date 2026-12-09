@@ -85,7 +85,8 @@ These hold for every feature, so keep them here and out of each map.
   it with `bun verify terminal start shell`, then `terminal type` a line, `terminal press enter` and
   `terminal wait` for what the user sees next. `terminal wait` matches one screen row at a time.
 - `terminal press` returns once it sends the key, before the command ends. Before the next command,
-  wait for its output, or for the next prompt with `terminal wait --regex '^\$ *$'`.
+  wait for its output, or for the next prompt with `terminal wait --regex '^\$ *$'`. Start the line
+  with `clear; `, so the wait can't match what an earlier command left on the screen.
 - Start `shell` once per run, and reuse it from map to map. When a map starts `shell` and
   `terminal list` shows it runs already, skip that line: with two sessions running, `terminal type`
   refuses until you pass `--session`.
@@ -98,7 +99,7 @@ These hold for every feature, so keep them here and out of each map.
   run it first to clear one an earlier check left.
 - `mcp call` returns `ok: true` when the tool fails too. Read `data.isError`, and the reason in
   `data.content`. To print one field of a long answer, add `--get`, such as
-  `--get structuredContent.imps`.
+  `--get structuredContent.imps`: the command then prints that value alone, with no envelope.
 - Leave `--expect-data` off every command. It fails on a mismatch and hides what impd did.
 
 <!-- /repo -->
@@ -181,7 +182,7 @@ command but `publish`.
   the last event is missing.
 - `try-token-grants` and `try-host-trust` each drive a whole operator path through the API and
   return what each step answered, so the token's secret and the peer's key never reach a screen.
-- `exec-imp` runs one `sh -c` line in an imp on `local-kvm`, and wakes it.
+- `action exec-imp` runs one `sh -c` line in an imp on `local-kvm`, and wakes it.
 - `checkpoints kept` lists the checkpoints a pin keeps after their imp is gone. Release one with
   `action unpin-kept-checkpoint --checkpoint <id>`, so no pin outlives your check.
 - `publish` uploads the evidence with a token. Check that `CLOUD_FILES_URL` and
