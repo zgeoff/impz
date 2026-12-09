@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { copyFileSync, truncateSync, writeFileSync } from 'node:fs';
+import { copyFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
@@ -17,7 +17,9 @@ import { buildOperationKiller } from '../../test-utils/platform/build-operation-
 import { runSql } from '../../test-utils/platform/run-sql';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { createSetMoveStart } from './create-set-move-start';
@@ -366,6 +368,8 @@ test('it leaves the imp sending and the set published when every undo runs after
     storage: ctx.source.storage,
     artifacts: {
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
+      holdArtifact: () => Promise.reject(new Error('an undo holds nothing')),
+      waitForSeals: () => Promise.reject(new Error('an undo waits for no seal')),
       releaseArtifact: (id) => {
         released.push(id);
 
@@ -794,6 +798,8 @@ test.each([
 
         return Promise.reject(new Error('stop'));
       },
+      holdArtifact: () => Promise.reject(new Error('stop')),
+      waitForSeals: () => Promise.reject(new Error('stop')),
       releaseArtifact: () => Promise.resolve(),
     },
     sets: {
@@ -823,7 +829,16 @@ test.each([
       requirePeerUrl: (url) => url,
       record: () => Promise.reject(new Error('the step records no ticket')),
       grants: { listGrantDetails: () => Promise.resolve([]) },
-      egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
+      egress: {
+        readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }),
+        readAnswers: () => [],
+      },
+      config: ctx.source.config,
+      dataDir: '/data',
+      sleepMemory: { read: () => Promise.resolve(null) },
+      readWarmHost: () => {
+        throw new Error('the step reads no host facts');
+      },
       now: () => 0,
     }),
     findRunner: () => {
@@ -1088,5 +1103,175 @@ test('it leaves the imp stopped with no set and no disk when impd restarts as th
     holders: [],
     disks: [],
     sent: undefined,
+  });
+});
+
+test('it starts a move of a sleeping imp: the imp keeps its memory, the set carries the memory, and the receiver reserves the sender slot', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const started = await ctx.startMove('dev');
+  const imp = await ctx.readImp('dev');
+  const [ticket] = await ctx.readReceived();
+
+  const sleeps = await ctx.source.db
+    .selectFrom('artifacts')
+    .select('id')
+    .where('kind', '=', 'sleep')
+    .execute();
+
+  const stored = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${started.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(stored.index_json));
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  expect({
+    state: imp?.state,
+    moveState: imp?.moveState,
+    slot: ticket?.slot,
+    isWarm: ticket?.warm !== null,
+    headerSlot: header.warm?.move.slot,
+    answers: header.warm?.answers,
+    manifests: index.manifests.length,
+    sleeps: sleeps.length,
+  }).toStrictEqual({
+    state: 'sleeping',
+    moveState: 'sending',
+    slot: created.slot,
+    isWarm: true,
+    headerSlot: created.slot,
+    answers: [],
+    manifests: 2,
+    sleeps: 1,
+  });
+});
+
+test('it carries the system drive in the set when the receiver lacks it, and holds it for the set', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const dev = await ctx.readImp('dev');
+
+  invariant(dev, 'the imp was created');
+
+  const identity = await readSleepMeta(ctx.source.db, dev.id);
+
+  invariant(identity, 'the imp sleeps on memory');
+  rmSync(buildSystemDrivePath(ctx.target.dataDir, identity.systemDrive), { force: true });
+
+  const started = await ctx.startMove('dev');
+
+  const artifacts = await ctx.source.db
+    .selectFrom('artifacts')
+    .select('kind')
+    .where('kind', 'in', ['sleep', 'system-drive'])
+    .orderBy('kind')
+    .execute();
+
+  const holders = await ctx.source.db
+    .selectFrom('artifact_holders as h')
+    .innerJoin('artifacts as a', 'a.id', 'h.artifact_id')
+    .select('a.kind as kind')
+    .where('h.holder', '=', `set:move/${started.ticketId}`)
+    .orderBy('a.kind')
+    .execute();
+
+  expect({ artifacts: artifacts.map((row) => row.kind), holders }).toStrictEqual({
+    artifacts: ['sleep', 'system-drive'],
+    holders: [{ kind: 'move-disk' }, { kind: 'sleep' }, { kind: 'system-drive' }],
+  });
+});
+
+test('it carries no drive when the receiver holds it already', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+  await ctx.startMove('dev');
+
+  const artifacts = await ctx.source.db
+    .selectFrom('artifacts')
+    .select('kind')
+    .where('kind', 'in', ['sleep', 'system-drive'])
+    .orderBy('kind')
+    .execute();
+
+  expect(artifacts.map((row) => row.kind)).toStrictEqual(['sleep']);
+});
+
+test('it passes the receiver’s refusal of a warm move to the caller, and leaves the imp asleep and unmarked', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_MOVE_SETS: 'true', IMP_GUEST_NETNS: 'false' } },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const starting = ctx.startMove('dev');
+
+  expect(starting).rejects.toThrow(/jail and a namespace[\s\S]*impz move --stop moves it cold/u);
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('dev');
+  const sets = await ctx.readSets();
+  const tickets = await ctx.readReceived();
+  const held = await ctx.readHolders();
+
+  expect({ state: imp?.state, moveState: imp?.moveState, sets, tickets, held }).toStrictEqual({
+    state: 'sleeping',
+    moveState: null,
+    sets: [],
+    tickets: [],
+    held: [],
+  });
+});
+
+test('it refuses a sleeping imp that sits on a private network, naming the network, before it marks the imp', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    target: { env: { IMP_MOVE_SETS: 'true', IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.networks.create({ name: 'lan' });
+  await ctx.sourceApp.client.networks.join({ name: 'dev', network: 'lan' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const starting = ctx.startMove('dev');
+
+  expect(starting).rejects.toThrow(
+    /private networks \(lan\)[\s\S]*impz move --stop moves it cold/u,
+  );
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('dev');
+
+  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+    state: 'sleeping',
+    moveState: null,
   });
 });

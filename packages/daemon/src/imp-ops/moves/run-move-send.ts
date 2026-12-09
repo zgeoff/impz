@@ -10,7 +10,6 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveSendStep } from '../../platform/db/read-move-send';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
-import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
@@ -21,6 +20,7 @@ import type { ReadonlyReceiptBody, ReceiptBody } from './build-ticket-header';
 import { readWarmHeader } from './check-warm-move';
 import type { WarmParts } from './check-warm-move';
 import { sendInParts } from './create-part-pipe';
+import { encodeMoveHeader } from './encode-move-header';
 import { MOVE_FRAMES, encodeCommand, encodeFile, encodeJsonFrame } from './move-frames';
 import { MOVE_FINISH_HEADER, MOVE_PART_HEADER } from './move-header';
 import type { MoveHeader } from './move-header';
@@ -251,7 +251,7 @@ async function* encodeStream(
   onData: (bytes: number) => void,
   onFile: (file: SentFile, contentSha256: string | null) => void,
 ): AsyncGenerator<Uint8Array, void, undefined> {
-  yield encodeJsonFrame(MOVE_FRAMES.header, encodeHeader(header));
+  yield encodeJsonFrame(MOVE_FRAMES.header, encodeMoveHeader(header));
 
   for (const part of parts) {
     let bytes = 0;
@@ -280,14 +280,6 @@ async function* encodeStream(
   }
 
   yield encodeJsonFrame(MOVE_FRAMES.end, {});
-}
-
-function encodeHeader(header: Readonly<MoveHeader>): unknown {
-  if (header.warm === null) {
-    return header;
-  }
-
-  return { ...header, warm: { ...header.warm, meta: encodeSnapshotMeta(header.warm.meta) } };
 }
 
 function checkReceiptFiles(

@@ -1,18 +1,23 @@
+import { existsSync } from 'node:fs';
 import { formatHostLabel, formatImpRef } from '@impz/api';
-import type { MoveOpen, MoveOpenReply } from '@impz/api';
+import type { MoveOpen, MoveOpenReply, MoveOpenWarm, WarmHost } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { probeSlotFree } from '../../platform/db/probe-slot-free';
 import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
 import { countLiveSetTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { writePeerNonceIn } from '../../platform/db/write-peer-nonce';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
+import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
+import type { MoveTicketWarm } from './move-ticket-warm';
 import type { PeerSigner } from './peer-signer';
+import { collectWarmMismatches } from './read-warm-host';
 import { requireSigningKey } from './require-signing-key';
 import type { PeerCaller } from './types';
 
@@ -29,6 +34,12 @@ export interface OpenSetMoveDeps {
   readonly diskBudget: Pick<DiskBudget, 'checkRoom'>;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly isEnabled: boolean;
+  readonly dataDir: string;
+  readonly readWarmHost: () => WarmHost;
+
+  // whether this host runs guests in a jail and a namespace, which a guest restored from received
+  // memory needs
+  readonly isMemoryReceivable: boolean;
   readonly now: () => number;
 }
 
@@ -53,11 +64,16 @@ export async function openSetMove(
 
   await requireFreeName(deps, call.input);
 
+  const warm =
+    call.input.warm === undefined ? null : requireWarm(deps, call.input, call.input.warm);
+
+  const driveBytes = warm?.isDriveNeeded === true ? warm.driveBytes : 0;
+
   // The fetch stages the disk's data once, and the imp's disk is a clone of the staged file on
   // either backend, which shares its blocks, so the move needs room for its data once. The check
   // holds nothing: the receive holds that room from its fetch through the imp's creation.
   try {
-    await deps.diskBudget.checkRoom(call.input.bytes);
+    await deps.diskBudget.checkRoom(call.input.bytes + driveBytes);
   } catch (error) {
     throw refuse('room', getErrorMessage(error), error);
   }
@@ -86,13 +102,19 @@ export async function openSetMove(
       return { kind: 'many' as const, mine, all };
     }
 
+    const slot = call.input.warm?.move.slot ?? null;
+
+    if (slot !== null && !(await probeSlotFree(trx, slot, at))) {
+      return { kind: 'slot' as const, slot };
+    }
+
     await writeMoveTicket(trx, {
       id: created.id,
       secret_sha256: hashSecret(created.secret).toString('hex'),
       kind: 'set',
       set_secret: created.secret,
       name: call.input.name,
-      bytes: call.input.bytes,
+      bytes: call.input.bytes + driveBytes,
       disk_bytes: call.input.diskBytes,
       imp_id: null,
       issued_at: at,
@@ -101,7 +123,8 @@ export async function openSetMove(
       receipt: null,
       commit_until: null,
       committed_at: null,
-      slot: null,
+      slot,
+      warm: warm === null ? null : JSON.stringify(warm),
       peer_issuer: call.caller.issuer,
       project: call.input.project,
     });
@@ -111,6 +134,12 @@ export async function openSetMove(
 
   if (outcome.kind === 'nonce') {
     throw refuse('nonce', `the request's nonce was refused: ${outcome.nonce}`);
+  }
+
+  if (outcome.kind === 'slot') {
+    throw refuseWarm(
+      `slot ${String(outcome.slot)}, which ${call.input.name}'s memory needs, is taken here`,
+    );
   }
 
   if (outcome.kind === 'many') {
@@ -125,7 +154,11 @@ export async function openSetMove(
     issuer: call.caller.issuer,
   });
 
-  return { ticket: created.text, firstReadByMs: outcome.firstReadByMs };
+  return {
+    ticket: created.text,
+    firstReadByMs: outcome.firstReadByMs,
+    needsSystemDrive: warm?.isDriveNeeded ?? false,
+  };
 }
 
 const REFUSALS = {
@@ -165,4 +198,45 @@ async function requireFreeName(deps: OpenSetMoveDeps, input: MoveOpen): Promise<
       `${formatImpRef(taken)} holds the host label of ${formatImpRef({ project: input.project, name: input.name })}`,
     );
   }
+}
+
+// The checks of a stream's ticket for a warm move, against this host, and the limits that the
+// ticket then holds the sender to. A refusal names the check that failed and nothing else.
+function requireWarm(deps: OpenSetMoveDeps, input: MoveOpen, warm: MoveOpenWarm): MoveTicketWarm {
+  if (!deps.isMemoryReceivable) {
+    throw refuseWarm(
+      `this host cannot restore ${input.name}'s memory: it runs no guest in a jail and a namespace`,
+    );
+  }
+
+  const mismatches = collectWarmMismatches(warm.move, deps.readWarmHost());
+
+  if (mismatches.length > 0) {
+    throw refuseWarm(`this host cannot load ${input.name}'s memory: ${mismatches.join('; ')}`);
+  }
+
+  if (warm.memDataBytes > warm.memBytes || input.bytes < warm.vmstateBytes + warm.memDataBytes) {
+    throw refuseWarm(`${input.name}'s memory is larger than the move says`);
+  }
+
+  return {
+    vmstateBytes: warm.vmstateBytes,
+    memBytes: warm.memBytes,
+    driveSha256: warm.systemDrive.sha256,
+    driveBytes: warm.systemDrive.bytes,
+    isDriveNeeded: !existsSync(buildSystemDrivePath(deps.dataDir, warm.systemDrive.sha256)),
+  };
+}
+
+// A refusal of a warm move says why, for the caller who moves the imp cold instead. Its data marks
+// it, so the sender passes the words on.
+function refuseWarm(reason: string): MoveRequestError {
+  getImpdLogger('move').warning('refused to open a warm move over a set: {reason}', { reason });
+
+  return new MoveRequestError(
+    'PRECONDITION_FAILED',
+    `${reason}. impz move --stop moves it cold`,
+    new Error(reason),
+    { refusal: 'warm' },
+  );
 }

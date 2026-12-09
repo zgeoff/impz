@@ -85,6 +85,12 @@ export function createImpdMoves(
   const peerDeps = buildPeerDeps(deps, parts.trust);
   const signer = peerDeps.signer;
 
+  const sleepMemory = createSleepMemory({
+    db: deps.db,
+    artifacts: parts.governed.artifacts,
+    storage: deps.storage,
+  });
+
   const service = createMoveService({
     config,
     db: deps.db,
@@ -97,11 +103,7 @@ export function createImpdMoves(
     grants: parts.broker,
     egress: parts.egress,
     artifacts: parts.governed.artifacts,
-    sleepMemory: createSleepMemory({
-      db: deps.db,
-      artifacts: parts.governed.artifacts,
-      storage: deps.storage,
-    }),
+    sleepMemory,
     readIdentity: parts.readIdentity,
     ...hooks,
     ...boundaries,
@@ -139,6 +141,14 @@ export function createImpdMoves(
     grants: parts.broker,
     egress: parts.egress,
     record: service.recordSendTicketHash,
+    config,
+    dataDir: config.dataDir,
+    sleepMemory,
+    readWarmHost: service.readFacts,
+    ...(boundaries.readTapMac !== undefined && { readTapMac: boundaries.readTapMac }),
+    ...(boundaries.readNetnsTapMac !== undefined && {
+      readNetnsTapMac: boundaries.readNetnsTapMac,
+    }),
     now,
   });
 

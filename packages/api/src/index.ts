@@ -164,7 +164,11 @@ export {
   SystemDriveSchema,
 } from './schemas/move-offer-schema';
 
-export { MoveOpenReplySchema, MoveOpenSchema } from './schemas/move-offer-schema';
+export {
+  MoveOpenReplySchema,
+  MoveOpenSchema,
+  MoveOpenWarmSchema,
+} from './schemas/move-offer-schema';
 
 export type {
   MoveCommitReply,
@@ -172,6 +176,7 @@ export type {
   MoveOfferReply,
   MoveOpen,
   MoveOpenReply,
+  MoveOpenWarm,
 } from './schemas/move-offer-schema';
 
 export type {
