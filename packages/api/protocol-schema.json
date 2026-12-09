@@ -21231,14 +21231,7 @@
             ]
           },
           "generations": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
+            "x-unrepresentable": "custom"
           }
         },
         "required": [
