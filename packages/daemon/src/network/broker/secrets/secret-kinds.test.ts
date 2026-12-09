@@ -64,43 +64,20 @@ test('it never refreshes a static secret', () => {
 });
 
 test('it writes a github-app secret’s value file as a pending state with the private key', () => {
-  expect(JSON.parse(SECRET_KINDS['github-app'].formatValueFile('fake-private-key'))).toMatchObject({
-    refreshToken: 'fake-private-key',
-    accessToken: null,
-    status: 'pending',
-  });
-});
-
-test('it sends a github-app secret’s installation token until it expires', () => {
-  const content = JSON.stringify({
-    // oxlint-disable-next-line id-length -- `v` is the OAuth state file's version field
+  expect(JSON.parse(SECRET_KINDS['github-app'].formatValueFile('fake-private-key'))).toStrictEqual({
+    // oxlint-disable-next-line id-length -- `v` is the state file's version field
     v: 1,
-    refreshToken: 'fake-private-key',
-    accessToken: 'ghs_fake',
-    idToken: null,
-    expiresAt: 2000,
-    refreshedAt: 1000,
-    status: 'ready',
+    privateKey: 'fake-private-key',
+    status: 'pending',
+    lastMintAt: null,
     error: null,
   });
-
-  expect(SECRET_KINDS['github-app'].findCredential(content, 1999)).toStrictEqual({
-    value: 'ghs_fake',
-    oauth: { refreshedAt: 1000 },
-  });
-
-  expect(SECRET_KINDS['github-app'].findCredential(content, 2000)).toBeNull();
 });
 
-test('it sends no credential for a github-app secret with no token yet', () => {
-  expect(
-    SECRET_KINDS['github-app'].findCredential(
-      SECRET_KINDS['github-app'].formatValueFile('fake-private-key'),
-      0,
-    ),
-  ).toBeNull();
+test('it sends no credential for a github-app secret from its value file, as impd mints tokens on demand', () => {
+  expect(SECRET_KINDS['github-app'].findCredential()).toBeNull();
 });
 
-test('it refreshes a github-app secret', () => {
-  expect(SECRET_KINDS['github-app'].isRefreshed).toBeTrue();
+test('it leaves a github-app secret to the token cache, not the OAuth refresher', () => {
+  expect(SECRET_KINDS['github-app'].isRefreshed).toBeFalse();
 });

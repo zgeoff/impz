@@ -51,6 +51,7 @@ import {
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { sendWithCA } from '../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
@@ -65,11 +66,13 @@ import type { InstallBundle, TrustedImp } from './guest/guest-trust';
 import type { Identity } from './identity/load-or-create-identity';
 import { loadOrCreateIdentity } from './identity/load-or-create-identity';
 import { createBrokerProxy } from './proxy/create-broker-proxy';
+import { createInstallationTokens } from './secrets/create-installation-tokens';
 import { createSecretStore } from './secrets/create-secret-store';
 import { createOAuthRefresher } from './secrets/oauth-refresher';
 import type { OAuthFetch } from './secrets/post-for-answer';
 import { removeStaleSecretFiles } from './secrets/remove-stale-secret-files';
 import { PLACEHOLDER, listPlaceholderEnv } from './secrets/render-credential';
+import { rewriteGithubAppFiles } from './secrets/rewrite-github-app-files';
 import { createSecretFiles } from './secrets/secret-files';
 import type { SecretFiles } from './secrets/secret-files';
 import { loadOrCreateBrokerCa } from './tls/broker-ca';
@@ -215,6 +218,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         });
 
   await removeStaleSecretFiles(db, files, new Date(now()));
+  await rewriteGithubAppFiles(db, files);
 
   const resolveUpstream = deps.resolveUpstream;
 
@@ -238,6 +242,18 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     timer: deps.timer,
   });
 
+  const tokens = createInstallationTokens({
+    db,
+    files,
+    target: {
+      send: deps.oauthFetch ?? sendWithCA,
+      resolveUpstream,
+      timeoutMs: 30_000,
+    },
+    now,
+    withLock: refresher.withLock,
+  });
+
   const proxy = createBrokerProxy({
     config,
     db,
@@ -251,6 +267,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     reach: deps.reach,
     identity,
     refreshAfterRejection: refresher.refreshAfterRejection,
+    tokens,
     attribution: deps.attribution,
     findLease: deps.findLease,
   });
@@ -271,12 +288,20 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     try {
       const [granted, imps] = await Promise.all([listAllGrantedRules(db), listImps(db)]);
 
+      const liveGrants = new Set(
+        granted.map((entry) => `${entry.impId}\n${entry.secretName}\n${entry.generation}`),
+      );
+
       const live = new Set(granted.map((entry) => `${entry.impId}\n${entry.rule.host}`));
 
       await proxy.prune(
         (key) =>
           live.has(`${key.impId}\n${key.host}`) &&
           deps.findLease({ leaseId: key.leaseId }) !== null,
+      );
+
+      tokens.prune((impId, secretName, generation) =>
+        liveGrants.has(`${impId}\n${secretName}\n${generation}`),
       );
 
       trust.forgetExcept(new Set(imps.map((imp) => imp.id)));
@@ -299,6 +324,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     db,
     files,
     refresher,
+    tokens,
     applyGrants,
     isIdentityOn: identity !== null,
     now,

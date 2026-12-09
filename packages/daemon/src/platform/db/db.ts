@@ -77,6 +77,7 @@ export interface ArtifactTags {
 
 export interface BrokerAudit {
   at: number;
+  detail: string | null;
   duration_ms: number;
   host: string | null;
   id: Generated<number>;

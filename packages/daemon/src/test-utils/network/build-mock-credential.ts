@@ -10,6 +10,7 @@ export function buildMockCredential(overrides: Partial<Credential> = {}): Creden
     identity: false,
     filter: null,
     oauth: null,
+    installation: null,
     ...overrides,
   };
 }

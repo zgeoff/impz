@@ -775,7 +775,7 @@ test('it refuses a refresh of a secret that is not oauth', async () => {
 
   expect(ctx.client.secrets.refresh({ name: 'gh' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
-    message: 'secret gh is not an oauth secret',
+    message: 'secret gh is not an oauth or github-app secret',
   });
 });
 

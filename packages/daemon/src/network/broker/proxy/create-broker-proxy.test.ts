@@ -18,7 +18,7 @@ import {
   removeCheckedGrant,
 } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
-import { listAuditEntries } from '../../../platform/db/write-audit-entry';
+import { listAuditEntries, listRefusedRequests } from '../../../platform/db/write-audit-entry';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -146,6 +146,25 @@ async function setupTest() {
   const proxyPort = harness.config.brokerPort;
   const caFile = join(dataDir, 'broker', 'ca', 'ca.pem');
 
+  // the upstream answers each GitHub App token request from the queue, then with a new token
+  const mints: number[] = [];
+  const mintAnswers: (() => Response)[] = [];
+
+  answers.set('/app/installations/4242/access_tokens', () => {
+    mints.push(mints.length + 1);
+
+    return (
+      mintAnswers.shift()?.() ??
+      Response.json(
+        {
+          token: `ghs_${String(mints.length)}`,
+          expires_at: new Date(clock.nowMs + 3_600_000).toISOString(),
+        },
+        { status: 201 },
+      )
+    );
+  });
+
   return {
     stack,
     db: harness.db,
@@ -159,6 +178,8 @@ async function setupTest() {
     identities,
     tunnelled,
     answers,
+    mints,
+    mintAnswers,
     tunnelAnswers,
     frontGate,
     terminatorGate,
@@ -599,6 +620,7 @@ test('it audits a tunnel the egress policy refuses, with the imp, the host and t
       status: 403,
       durationMs: expect.toBeNumber(),
       reason: 'egress-policy',
+      detail: null,
     },
   ]);
 });
@@ -656,6 +678,7 @@ test('it keeps no credential, header, query or body in the audit row of a refuse
       response_bytes: 0,
       duration_ms: expect.toBeNumber(),
       reason: 'wrong-host',
+      detail: null,
     },
   ]);
 
@@ -1388,6 +1411,7 @@ test('it refuses a method outside the grant’s filter and audits it with the re
       status: 403,
       durationMs: expect.toBeNumber(),
       reason: 'outside-filter',
+      detail: null,
     },
   ]);
 });
@@ -1442,6 +1466,7 @@ test('it refuses a path outside the grant’s filter and audits it with the reas
       status: 403,
       durationMs: expect.toBeNumber(),
       reason: 'outside-filter',
+      detail: null,
     },
   ]);
 });
@@ -1859,7 +1884,7 @@ test('it records no key, JWT or token in the audit of a request sent with a gith
   expect(audit).not.toInclude('Bearer');
 });
 
-test('it sends no credential for a github-app secret whose token expired and could not be minted again', async () => {
+test('it answers 502 with GitHub’s status and message when no token can be minted, and audits the refusal', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -1868,15 +1893,6 @@ test('it sends no credential for a github-app secret whose token expired and cou
     ctx.upstreamsFile,
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
-
-  ctx.answers.set('/app/installations/4242/access_tokens', () =>
-    Response.json(
-      { token: 'ghs_fake', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
-      { status: 201 },
-    ),
-  );
-
-  ctx.answers.set('/v1', () => new Response('from the api'));
 
   await ctx.client.imps.create({ name: 'dev' });
 
@@ -1889,17 +1905,242 @@ test('it sends no credential for a github-app secret whose token expired and cou
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
 
-  ctx.clock.nowMs += 2 * 3_600_000;
+  ctx.mintAnswers.push(() =>
+    Response.json({ message: 'Resource not accessible' }, { status: 422 }),
+  );
+
+  ctx.answers.set('/v1', () => new Response('from the api'));
 
   const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
 
+  const refused = await waitFor(async () => {
+    const found = await listRefusedRequests(ctx.db, null, 10, null);
+
+    expect(found).toHaveLength(1);
+
+    return found;
+  });
+
   expect(result).toStrictEqual({
     code: 0,
-    stdout: 'no credential is granted for api.github.com\n403',
+    stdout:
+      'impd could not get a GitHub token for api.github.com: HTTP 422: Resource not accessible\n502',
     stderr: '',
   });
 
+  expect(refused).toStrictEqual([
+    {
+      at: expect.toBeValidDate(),
+      imp: 'dev',
+      method: 'GET',
+      host: 'api.github.com',
+      path: '/v1',
+      status: 502,
+      durationMs: expect.toBeNumber(),
+      reason: 'mint-failed',
+      detail: 'HTTP 422: Resource not accessible',
+    },
+  ]);
+
   expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([]);
+});
+
+test('it calls GitHub once in 30 seconds for requests that find no token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  ctx.mintAnswers.push(() => Response.json({ message: 'down' }, { status: 503 }));
+  ctx.answers.set('/v1', () => new Response('from the api'));
+
+  const minted = ctx.mints.length;
+
+  const first = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+  const second = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  ctx.clock.nowMs += 31_000;
+
+  const third = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  expect([first.stdout.slice(-3), second.stdout.slice(-3), third.stdout]).toStrictEqual([
+    '502',
+    '502',
+    'from the api200',
+  ]);
+
+  expect(ctx.mints.length - minted).toBe(2);
+});
+
+test('it checks the grant’s filter before a mint, so a request outside it mints nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] },
+  });
+
+  const minted = ctx.mints.length;
+
+  const refused = await ctx.guest.curl('https://api.github.com/repos/a/b/collaborators');
+
+  expect(refused.stdout).toBe(
+    'the grant for api.github.com does not cover GET /repos/a/b/collaborators\n',
+  );
+
+  expect(ctx.mints.length - minted).toBe(0);
+});
+
+test('it sends a request again with a new token after a 401 when it has no body, and only once', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  let calls = 0;
+
+  ctx.answers.set('/v1', () => {
+    calls += 1;
+
+    return calls === 1 ? new Response('refused', { status: 401 }) : new Response('from the api');
+  });
+
+  const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  expect(result).toStrictEqual({ code: 0, stdout: 'from the api200', stderr: '' });
+
+  expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([
+    { method: 'GET', path: '/v1', authorization: 'Bearer ghs_2', bodyBytes: 0 },
+    { method: 'GET', path: '/v1', authorization: 'Bearer ghs_3', bodyBytes: 0 },
+  ]);
+});
+
+test('it gives the guest the 401 for a request with a body, drops the token, and mints a new one for the next request', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  let calls = 0;
+
+  ctx.answers.set('/v1', () => {
+    calls += 1;
+
+    return calls === 1 ? new Response('refused', { status: 401 }) : new Response('from the api');
+  });
+
+  const first = await ctx.guest.curl('https://api.github.com/v1', [
+    '-X',
+    'POST',
+    '--data',
+    'body',
+    '-w',
+    '%{http_code}',
+  ]);
+
+  const second = await ctx.guest.curl('https://api.github.com/v1');
+
+  expect(first.stdout).toBe('refused401');
+  expect(second.stdout).toBe('from the api');
+
+  expect(
+    ctx.seen.filter((entry) => entry.path === '/v1').map((entry) => entry.authorization),
+  ).toStrictEqual(['Bearer ghs_2', 'Bearer ghs_3']);
+});
+
+test('it forces a new mint after a 401 at most once in 5 minutes, and gives the guest the next 401', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  ctx.answers.set('/v1', () => new Response('refused', { status: 401 }));
+
+  const first = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+  const second = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  expect([first.stdout, second.stdout]).toStrictEqual(['refused401', 'refused401']);
+
+  expect(
+    ctx.seen.filter((entry) => entry.path === '/v1').map((entry) => entry.authorization),
+  ).toStrictEqual(['Bearer ghs_2', 'Bearer ghs_3', 'Bearer ghs_3']);
 });
 
 test('it keeps sending the valid access token of a secret that needs a new sign-in', async () => {

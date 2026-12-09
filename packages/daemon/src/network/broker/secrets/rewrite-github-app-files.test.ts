@@ -1,0 +1,139 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { SECRET_PRESETS } from '@impz/api';
+import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
+import { createSecret } from '../../../platform/db/create-checked-grant';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { parseGithubAppFile } from './github-app-file';
+import { formatOAuthState } from './parse-oauth-state';
+import { rewriteGithubAppFiles } from './rewrite-github-app-files';
+import { buildValueFile, createSecretFiles } from './secret-files';
+
+async function setupTest() {
+  const dataDir = await mkdtemp(join(tmpdir(), 'rewrite-github-app-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const testDatabase = await createTestDatabase();
+
+  const files = createSecretFiles(dataDir);
+
+  return {
+    db: testDatabase.db,
+    files,
+    createGithubAppSecret: async (name: string, content: string) => {
+      const valueFile = buildValueFile(name);
+
+      files.write(valueFile, content);
+
+      await createSecret(testDatabase.db, {
+        name,
+        kind: 'github-app',
+        rules: SECRET_PRESETS.github.rules,
+        env: SECRET_PRESETS.github.env,
+        githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+        valueFile,
+      });
+
+      return valueFile;
+    },
+  };
+}
+
+test('it rewrites a value file that holds an installation token as the key and the last outcome, without the token', async () => {
+  const ctx = await setupTest();
+
+  const valueFile = await ctx.createGithubAppSecret(
+    'app',
+    formatOAuthState({
+      // oxlint-disable-next-line id-length -- `v` is the state file's version field
+      v: 1,
+      refreshToken: 'fake-private-key',
+      accessToken: 'ghs_SECRETTOKEN',
+      idToken: null,
+      expiresAt: 2000,
+      refreshedAt: 1000,
+      status: 'ready',
+      error: null,
+    }),
+  );
+
+  await rewriteGithubAppFiles(ctx.db, ctx.files);
+
+  const text = ctx.files.read(valueFile) ?? '';
+
+  expect(text).not.toInclude('ghs_SECRETTOKEN');
+
+  expect(parseGithubAppFile(text)).toStrictEqual({
+    // oxlint-disable-next-line id-length -- `v` is the state file's version field
+    v: 1,
+    privateKey: 'fake-private-key',
+    status: 'ready',
+    lastMintAt: 1000,
+    error: null,
+  });
+});
+
+test('it leaves a value file that is already in the new format as it is', async () => {
+  const ctx = await setupTest();
+
+  const content = JSON.stringify({
+    // oxlint-disable-next-line id-length -- `v` is the state file's version field
+    v: 1,
+    privateKey: 'fake-private-key',
+    status: 'failed',
+    lastMintAt: 5,
+    error: 'HTTP 404 from GitHub',
+  });
+
+  const valueFile = await ctx.createGithubAppSecret('app', content);
+
+  await rewriteGithubAppFiles(ctx.db, ctx.files);
+
+  expect(ctx.files.read(valueFile)).toBe(content);
+});
+
+test('it leaves the value file of an oauth secret alone', async () => {
+  const ctx = await setupTest();
+
+  const valueFile = buildValueFile('codex');
+
+  const content = formatOAuthState({
+    // oxlint-disable-next-line id-length -- `v` is the state file's version field
+    v: 1,
+    refreshToken: 'fake-refresh',
+    accessToken: 'fake-access',
+    idToken: null,
+    expiresAt: 2000,
+    refreshedAt: 1000,
+    status: 'ready',
+    error: null,
+  });
+
+  ctx.files.write(valueFile, content);
+
+  await createSecret(ctx.db, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: { tokenUrl: 'https://auth.example.com/token', clientId: 'c', tokenFormat: 'form' },
+    valueFile,
+  });
+
+  await rewriteGithubAppFiles(ctx.db, ctx.files);
+
+  expect(ctx.files.read(valueFile)).toBe(content);
+});
+
+test('it skips a github-app secret whose value file is missing', async () => {
+  const ctx = await setupTest();
+  const valueFile = await ctx.createGithubAppSecret('app', 'x');
+
+  ctx.files.remove(valueFile);
+
+  await rewriteGithubAppFiles(ctx.db, ctx.files);
+
+  expect(ctx.files.read(valueFile)).toBeNull();
+});

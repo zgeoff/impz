@@ -12,6 +12,7 @@ test('it builds a default credential', () => {
     identity: false,
     filter: null,
     oauth: null,
+    installation: null,
   });
 });
 
@@ -32,5 +33,6 @@ test('it applies overrides on top of the defaults', () => {
     identity: true,
     filter: { methods: ['GET'] },
     oauth: { refreshedAt: 1000 },
+    installation: null,
   });
 });

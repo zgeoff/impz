@@ -1,7 +1,7 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
-import type { EgressMode } from '@impz/api';
+import type { EgressMode, GrantScope } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork } from '../../../host-net/leases/types';
@@ -21,13 +21,15 @@ import { openUpstreamSocket } from '../../../platform/http/open-upstream-socket'
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { NetworkConfig } from '../../network-config';
 import type { Identity } from '../identity/load-or-create-identity';
+import type { InstallationTokenCache } from '../secrets/create-installation-tokens';
 import { renderCredential } from '../secrets/render-credential';
 import type { SecretFiles } from '../secrets/secret-files';
 import { SECRET_KINDS } from '../secrets/secret-kinds';
-import type { Credential } from '../tls/admit-request';
+import type { Credential, CredentialRequest, MintRefusal } from '../tls/admit-request';
 import type { BrokerCa } from '../tls/broker-ca';
 import { createForwarder } from '../tls/create-forwarder';
 import type { ForwardDeps, ResolveUpstream, UpstreamFetch } from '../tls/create-forwarder';
+import { isRequestInFilter } from '../tls/is-request-in-filter';
 import { isWebSocketUpgrade } from '../tls/is-websocket-upgrade';
 import { relayWebSocket } from '../tls/relay-websocket';
 import { createTerminators } from '../tls/terminators';
@@ -70,6 +72,9 @@ interface BrokerProxyDeps {
   readonly identity: Identity | null;
 
   readonly refreshAfterRejection?: ForwardDeps['refreshAfterRejection'] | undefined;
+
+  // mints and keeps the installation tokens of github-app grants
+  readonly tokens: InstallationTokenCache;
 
   // each connection and each audit row belongs to the open lease of its source
   readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
@@ -116,17 +121,25 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     return rules.find((granted) => granted.rule.host === host);
   };
 
-  const readCredential = async (leaseId: string, host: string): Promise<Credential | null> => {
+  const readCredential = async (
+    leaseId: string,
+    host: string,
+    request: Readonly<CredentialRequest>,
+  ): Promise<Credential | MintRefusal | null> => {
     const granted = await readRule(leaseId, host);
 
-    const stored = granted === undefined ? null : files.read(granted.valueFile);
+    if (granted === undefined) {
+      return null;
+    }
 
-    const credential =
-      granted === undefined || stored === null
-        ? null
-        : SECRET_KINDS[granted.kind].findCredential(stored, now());
+    if (granted.githubApp !== null) {
+      return readInstallationCredential({ leaseId, host }, granted, request);
+    }
 
-    if (granted === undefined || credential === null) {
+    const stored = files.read(granted.valueFile);
+    const credential = stored === null ? null : SECRET_KINDS[granted.kind].findCredential(stored);
+
+    if (credential === null) {
       return null;
     }
 
@@ -138,6 +151,68 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       identity: granted.rule.identity === true,
       filter: granted.filter,
       oauth: credential.oauth,
+      installation: null,
+    };
+  };
+
+  const readInstallationCredential = async (
+    source: Readonly<{ leaseId: string; host: string }>,
+    granted: Readonly<GrantedRule>,
+    request: Readonly<CredentialRequest>,
+  ): Promise<Credential | MintRefusal | null> => {
+    const impId = deps.findLease({ leaseId: source.leaseId })?.impId;
+
+    if (impId === undefined || granted.githubApp === null) {
+      return null;
+    }
+
+    const secret = {
+      name: granted.secretName,
+      generation: granted.generation,
+      valueFile: granted.valueFile,
+      githubApp: granted.githubApp,
+    };
+
+    const scope = readGrantScope();
+
+    const base = {
+      secretName: granted.secretName,
+      header: granted.rule.header,
+      upstream: granted.rule.upstream ?? null,
+      identity: granted.rule.identity === true,
+      filter: granted.filter,
+      oauth: null,
+    };
+
+    // the filter refuses this request, so no token is minted for it
+    if (
+      granted.filter !== null &&
+      !isRequestInFilter(granted.filter, request.method, request.path)
+    ) {
+      return { ...base, value: '', installation: null };
+    }
+
+    const minted = await deps.tokens.read(impId, secret, scope);
+
+    if (minted.kind === 'failed') {
+      return { mintFailed: { status: minted.status, message: minted.message } };
+    }
+
+    // the grant may have changed while the mint ran
+    const after = await readRule(source.leaseId, source.host);
+
+    if (after === undefined || !isSameGrant(granted, after)) {
+      return null;
+    }
+
+    return {
+      ...base,
+      value: renderCredential(granted.rule, minted.value),
+      installation: {
+        token: minted.value,
+        reject: (canRetry) =>
+          deps.tokens.reject(impId, secret, scope, { token: minted.value, canRetry }),
+      },
     };
   };
 
@@ -175,8 +250,11 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       const mintIdentityToken = (audience: string): string | null =>
         deps.identity?.mintToken({ id: key.impId, name: key.impName }, audience) ?? null;
 
-      const readLeaseCredential = (_impId: string, host: string): Promise<Credential | null> =>
-        readCredential(key.leaseId, host);
+      const readLeaseCredential = (
+        _impId: string,
+        host: string,
+        request: Readonly<CredentialRequest>,
+      ): Promise<Credential | MintRefusal | null> => readCredential(key.leaseId, host, request);
 
       const forward = createForwarder({
         mintIdentityToken,
@@ -277,4 +355,18 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       await terminators.stop();
     },
   };
+}
+
+// A grant of a github-app secret covers every repo of the installation.
+function readGrantScope(): GrantScope {
+  return { kind: 'github-app', repositories: 'all' };
+}
+
+// A github-app grant covers every repo of the installation, so its scope is the same on both reads.
+function isSameGrant(before: Readonly<GrantedRule>, after: Readonly<GrantedRule>): boolean {
+  return (
+    before.secretName === after.secretName &&
+    before.generation === after.generation &&
+    JSON.stringify(before.filter) === JSON.stringify(after.filter)
+  );
 }

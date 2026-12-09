@@ -5,8 +5,8 @@ import { sendWithCA } from '../../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
 import type { StreamEnd } from '../../../platform/process/tap-stream';
-import { admitRequest } from './admit-request';
-import type { Credential } from './admit-request';
+import { admitRequest, isMintRefusal } from './admit-request';
+import type { AdmitDeps, Credential } from './admit-request';
 import { buildCredentialedHeaders } from './build-credentialed-headers';
 import { buildEndToEndHeaders } from './build-end-to-end-headers';
 import { findIdentityToken } from './find-identity-token';
@@ -35,7 +35,7 @@ export interface ForwardDeps {
   readonly impName: string;
   readonly host: string;
 
-  readonly findCredential: (impId: string, host: string) => Promise<Credential | null>;
+  readonly findCredential: AdmitDeps['findCredential'];
   readonly resolveUpstream: ResolveUpstream;
   readonly recordAudit: (entry: NewAuditEntry) => void;
   readonly fetch?: UpstreamFetch;
@@ -150,6 +150,39 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
 
     const response = await sendWith(credential);
 
+    if (response.status === 401 && credential.installation !== null) {
+      const rejected = credential.installation;
+
+      // a body streamed upstream is consumed, so only a request without one is sent again
+      const canRetry = request.body === null;
+
+      if (!(await rejected.reject(canRetry)) || !canRetry) {
+        return response;
+      }
+
+      const renewed = await deps.findCredential(deps.impId, deps.host, {
+        method: request.method,
+        path: url.pathname,
+      });
+
+      if (
+        renewed === null ||
+        isMintRefusal(renewed) ||
+        renewed.installation === null ||
+        renewed.installation.token === rejected.token ||
+        (renewed.filter !== null &&
+          !isRequestInFilter(renewed.filter, request.method, url.pathname))
+      ) {
+        return response;
+      }
+
+      try {
+        await response.body?.cancel();
+      } catch {}
+
+      return sendWith(renewed);
+    }
+
     if (
       response.status !== 401 ||
       credential.oauth === null ||
@@ -173,10 +206,14 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
       return response;
     }
 
-    const renewed = await deps.findCredential(deps.impId, deps.host);
+    const renewed = await deps.findCredential(deps.impId, deps.host, {
+      method: request.method,
+      path: url.pathname,
+    });
 
     if (
       renewed === null ||
+      isMintRefusal(renewed) ||
       renewed.oauth === null ||
       renewed.oauth.refreshedAt === credential.oauth.refreshedAt ||
       (renewed.filter !== null && !isRequestInFilter(renewed.filter, request.method, url.pathname))
