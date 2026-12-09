@@ -197,12 +197,6 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                   throw buildPublicError(name);
                 }
 
-                if (imp.moveState !== null) {
-                  throw new ImpdError('CONFLICT', {
-                    message: `${name} is already in a move (${imp.moveState})`,
-                  });
-                }
-
                 const send = await readMoveSend(deps.db, imp.id);
                 const isTicketed = await readHasSendTicket(imp.id);
 
