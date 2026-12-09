@@ -22,7 +22,7 @@ interface RestorePlan {
 // boot template's reaches the jail only as read-only files, names the template's own tap and
 // socket, and tracks no dirty pages; it restores only in a namespace.
 export function pickRestorePlan(
-  params: Pick<WakeParams, 'fork' | 'template' | 'hugePages'>,
+  params: Pick<WakeParams, 'fork' | 'template' | 'hugePages' | 'isVsockOverridden'>,
   memory: Readonly<{ vmstate: string; memFile: string }>,
   paths: Pick<ImpVmPaths, 'disk' | 'vsockSocket'>,
   nic: Readonly<{ tap: string; netns: string | null }>,
@@ -50,6 +50,7 @@ export function pickRestorePlan(
     launch: { purpose: 'wake', memory, ...fork.launch },
     load: {
       ...(nic.netns === null ? {} : { tap: nic.tap }),
+      ...(params.isVsockOverridden && { vsockPath: paths.vsockSocket }),
       ...fork.load,
       ...(params.hugePages !== null && { hugePages: params.hugePages }),
     },

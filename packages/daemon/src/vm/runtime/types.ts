@@ -49,6 +49,9 @@ export interface WakeRequest extends VmPlacement {
   // set for the memory of a memory fork, which names the source's disk
   readonly fork?: { readonly sourceDiskPath: string } | null;
 
+  // set for memory that arrived from a peer, which the load points at the imp's own socket
+  readonly isVsockOverridden?: boolean;
+
   // Set for a boot template's restore, whose claim is a template claim: the jail's placeholder
   // drive, and the size of the imp's disk once the caller has made it. It checks no memory
   // identity and no agent version, because the template's key hashes what they cover.
