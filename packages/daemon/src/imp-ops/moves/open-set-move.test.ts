@@ -170,17 +170,22 @@ test.each([
 ])('it refuses $cause with a fixed text that names no imp and no byte count', async (row) => {
   const ctx = await setupTest(row.overrides);
 
-  const opening = ctx.open();
-
-  expect(opening).rejects.toMatchObject(row.refusal);
-
-  await Promise.allSettled([opening]);
-
-  expect(row.refusal.message).not.toMatch(/acme|web|\d/u);
+  const refusal: unknown = await ctx.open().then(
+    () => null,
+    (error: unknown) => error,
+  );
 
   const tickets = await ctx.readTickets();
 
-  expect(tickets).toStrictEqual([]);
+  expect({
+    refusal,
+    text: `${String(refusal)} ${JSON.stringify(refusal)}`,
+    tickets,
+  }).toStrictEqual({
+    refusal: expect.objectContaining(row.refusal),
+    text: expect.not.stringMatching(/acme|web|8192|100/u),
+    tickets: [],
+  });
 });
 
 test('it refuses a ninth open ticket of one sender', async () => {
