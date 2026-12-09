@@ -72,8 +72,16 @@ interface CreateArtifactRequest {
 }
 
 // `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list of
-// an imp's checkpoints shows it.
-type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template' | 'move-disk';
+// an imp's checkpoints shows it. `system-drive` is the guest's system drive that a warm move sends to
+// a host that lacks it: one `disk` part, whose meta holds the drive's SHA-256.
+type ArtifactKind =
+  | 'image'
+  | 'template'
+  | 'checkpoint'
+  | 'sleep'
+  | 'boot-template'
+  | 'move-disk'
+  | 'system-drive';
 type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
 
 interface Artifact {
@@ -255,8 +263,8 @@ interface ArtifactRepository {
 ### Fetch
 
 - A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
-  `checkpoint` or `move-disk`, and `vmstate` and `mem` for a `sleep` or `boot-template`. It refuses
-  a set whose artifact has other parts with `SET_INVALID`.
+  `checkpoint`, `move-disk` or `system-drive`, and `vmstate` and `mem` for a `sleep` or
+  `boot-template`. It refuses a set whose artifact has other parts with `SET_INVALID`.
 - It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
   size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
   no holes.

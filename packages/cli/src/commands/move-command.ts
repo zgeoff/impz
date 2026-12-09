@@ -153,7 +153,7 @@ function readMode(isResume: boolean, isAbort: boolean): MoveRun['mode'] {
 }
 
 // the source's setting picks the one call, whose target refuses it when it takes none; a move that
-// stops the imp first, or carries its memory, still goes the older way
+// stops the imp first still goes the older way
 async function readIsOverSets(run: MoveRun): Promise<boolean> {
   if (run.stop) {
     return false;
@@ -161,8 +161,7 @@ async function readIsOverSets(run: MoveRun): Promise<boolean> {
 
   const imp = await run.from.imps.get({ name: run.name });
 
-  // a sleeping imp carries its memory, which a set does not
-  if (imp.state !== 'running' && imp.state !== 'stopped') {
+  if (imp.state !== 'running' && imp.state !== 'stopped' && imp.state !== 'sleeping') {
     return false;
   }
 
