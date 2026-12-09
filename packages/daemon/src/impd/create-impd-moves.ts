@@ -164,6 +164,13 @@ export function createImpdMoves(
   return {
     ...service,
     ...setSend,
+
+    // The operations of a move over a set wait out the recovery, because their steps need the
+    // parts attached above, and they may wait on a peer for as long as the peer is away.
+    recover: async () => {
+      await service.recover();
+      await parts.governed.operations.runDeferred();
+    },
     respond: handler.respond,
     start: parts.governed.moveStart.start,
   };

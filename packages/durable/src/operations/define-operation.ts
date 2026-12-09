@@ -77,10 +77,15 @@ export interface OperationDefinition<TParams extends JsonValue, TTrx = DurableQu
   readonly kind: string;
   readonly parseParams: (value: unknown) => TParams;
   readonly steps: readonly RunnableStep<TTrx>[];
+
+  // whether a recovery writes the recovery move of an open operation and leaves it unrun, for the
+  // program to start with `runDeferred` once what its steps need exists
+  readonly isRecoveryDeferred: boolean;
 }
 
 interface OperationSpec<TParams extends JsonValue, TTrx> {
   readonly kind: string;
+  readonly isRecoveryDeferred?: boolean;
   readonly parseParams: (value: unknown) => TParams;
   readonly steps: Readonly<Record<string, StepDefinition<TParams, TTrx>>>;
 }
@@ -94,7 +99,12 @@ export function defineOperation<TParams extends JsonValue, TTrx = DurableQueries
 
   invariant(steps.length > 0, `operation ${spec.kind} has no steps`);
 
-  return { kind: spec.kind, parseParams: spec.parseParams, steps };
+  return {
+    kind: spec.kind,
+    parseParams: spec.parseParams,
+    steps,
+    isRecoveryDeferred: spec.isRecoveryDeferred ?? false,
+  };
 }
 
 function toRunnableStep<TParams extends JsonValue, TTrx>(

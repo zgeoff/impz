@@ -185,6 +185,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
   const definition = defineOperation<StartParams, ImpTransaction>({
     kind: MOVE_START_KIND,
+    isRecoveryDeferred: true,
     parseParams: (value) => StartParamsSchema.parse(value),
     steps: {
       // Stops the imp and marks it, before the receiver hears of the move: from here no other

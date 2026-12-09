@@ -168,6 +168,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
   const definition = defineOperation<MoveReceiveParams, ImpTransaction>({
     kind: MOVE_RECEIVE_KIND,
+    isRecoveryDeferred: true,
     parseParams: (value) => MoveReceiveParamsSchema.parse(value),
     steps: {
       // Waits for the sender to publish the set, and marks the ticket read on the first good read

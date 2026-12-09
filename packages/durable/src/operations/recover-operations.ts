@@ -21,6 +21,8 @@ interface RecoveryDeps<TTrx extends DurableTransaction> {
   readonly log: DurableLog;
 }
 
+// Writes the recovery move of each open operation, and runs each one whose definition does not
+// defer its recovery
 export async function recoverOperations<TTrx extends DurableTransaction>(
   deps: RecoveryDeps<TTrx>,
   run: (id: string) => Promise<void>,
@@ -28,7 +30,7 @@ export async function recoverOperations<TTrx extends DurableTransaction>(
   const open = await deps.withTransaction((trx) =>
     trx
       .selectFrom('operations')
-      .select('id')
+      .select(['id', 'kind'])
       .where('state', 'in', ['queued', 'running'])
       .orderBy('created_at')
       .orderBy('id')
@@ -54,7 +56,44 @@ export async function recoverOperations<TTrx extends DurableTransaction>(
     }
   }
 
-  await Promise.all(open.map((row) => run(row.id)));
+  await Promise.all(
+    open
+      .filter((row) => deps.definitions.get(row.kind)?.isRecoveryDeferred !== true)
+      .map((row) => run(row.id)),
+  );
+}
+
+// Starts each open operation whose recovery was deferred, without waiting for any to end
+export async function runDeferredOperations<TTrx extends DurableTransaction>(
+  deps: RecoveryDeps<TTrx>,
+  run: (id: string) => Promise<void>,
+): Promise<void> {
+  const open = await deps.withTransaction((trx) =>
+    trx
+      .selectFrom('operations')
+      .select(['id', 'kind'])
+      .where('state', 'in', ['queued', 'running'])
+      .orderBy('created_at')
+      .orderBy('id')
+      .execute(),
+  );
+
+  const runQuietly = async (id: string): Promise<void> => {
+    try {
+      await run(id);
+    } catch (error) {
+      deps.log.warning('operation {operationId} stopped: {error}', {
+        operationId: id,
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
+  for (const row of open) {
+    if (deps.definitions.get(row.kind)?.isRecoveryDeferred === true) {
+      void runQuietly(row.id);
+    }
+  }
 }
 
 async function resolveMove<TTrx extends DurableTransaction>(

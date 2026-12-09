@@ -17,7 +17,7 @@ import { queueOperation } from './queue-operation';
 import type { OperationInput, QueueOutcome } from './queue-operation';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
-import { recoverOperations } from './recover-operations';
+import { recoverOperations, runDeferredOperations } from './recover-operations';
 import { writeCancelRequest } from './write-cancel-request';
 import { writeFinishedStep } from './write-finished-step';
 import type { FinishedStepProgress } from './write-finished-step';
@@ -50,6 +50,7 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
   readonly run: (id: string) => Promise<void>;
   readonly cancel: (id: string) => Promise<void>;
   readonly recover: () => Promise<void>;
+  readonly runDeferred: () => Promise<void>;
 }
 
 interface ActiveRun {
@@ -569,6 +570,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       active.get(id)?.controller.abort();
     },
     recover: () => recoverOperations({ ...deps, definitions }, run),
+    runDeferred: () => runDeferredOperations({ ...deps, definitions }, run),
   };
 }
 
