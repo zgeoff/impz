@@ -4,14 +4,14 @@ import { startRealTimer } from './start-real-timer';
 export function waitAbortably(durationMs: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
-      reject(signal.reason);
+      reject(readAbortError(signal));
 
       return;
     }
 
     const onAbort = () => {
       cancel();
-      reject(signal.reason);
+      reject(readAbortError(signal));
     };
 
     const cancel = startRealTimer(() => {
@@ -22,4 +22,8 @@ export function waitAbortably(durationMs: number, signal: AbortSignal): Promise<
 
     signal.addEventListener('abort', onAbort, { once: true });
   });
+}
+
+function readAbortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Error('the wait was aborted');
 }
