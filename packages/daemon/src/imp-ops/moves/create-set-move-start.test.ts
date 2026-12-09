@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { copyFileSync } from 'node:fs';
+import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
 import { readImpByName } from '../../platform/db/list-imps';
@@ -427,10 +428,13 @@ test('it refuses a start of the imp while a move start has marked it', async () 
 });
 
 test.each([
-  [401, 'does not take moves over sets (upgrade it), or it does not trust this host'],
+  [
+    401,
+    'refused the call without a signed answer: it does not take moves over sets (upgrade it), or it does not trust this host',
+  ],
   [404, 'does not take moves over sets: upgrade it'],
 ])(
-  'it refuses a start to a peer that answers %i to the open call, and leaves the imp as it was',
+  'it refuses a start to a peer that answers %i to the open call, names the peer, and leaves the imp stopped with no set or disk',
   async (status, message) => {
     const ctx = await setupTest({
       hook: (request, forward) =>
@@ -443,16 +447,87 @@ test.each([
 
     const starting = ctx.startMove('dev');
 
-    expect(starting).rejects.toThrow(message);
+    expect(starting).rejects.toThrow(`${ctx.targetIssuer} ${message}`);
 
     await Promise.allSettled([starting]);
 
     const imp = await ctx.readImp('dev');
     const sets = await ctx.readSets();
+    const disks = await ctx.readSourceDisks();
 
-    expect({ moveState: imp?.moveState, sets }).toStrictEqual({ moveState: null, sets: [] });
+    expect({ state: imp?.state, moveState: imp?.moveState, sets, disks }).toStrictEqual({
+      state: 'stopped',
+      moveState: null,
+      sets: [],
+      disks: [],
+    });
   },
 );
+
+test('it refuses a ticket id that the peer chose and this host uses already, and leaves the imp stopped with no set or disk of its own', async () => {
+  const opened: string[] = [];
+
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      const answer = await forward();
+
+      if (!request.url.endsWith('/move/open')) {
+        return answer;
+      }
+
+      const body: unknown = await answer.clone().json();
+
+      const reply = MoveOpenReplySchema.parse(body);
+
+      opened.push(reply.ticket);
+
+      if (opened.length === 1) {
+        return answer;
+      }
+
+      // the second open answers with the first ticket's id, under a secret of its own
+      const [firstID] = (opened[0] ?? '').split('.');
+
+      return hosts.signAnswer(
+        Response.json({ ...reply, ticket: `${firstID ?? ''}.another-secret` }),
+      );
+    },
+  });
+
+  const first = await ctx.createImp('first');
+  const second = await ctx.createImp('second');
+  const started = await ctx.startMove('first');
+
+  const starting = ctx.startMove('second');
+
+  expect(starting).rejects.toThrow(
+    `${ctx.targetIssuer} chose a ticket id that this host uses already`,
+  );
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('second');
+  const sets = await ctx.readSets();
+  const disks = await ctx.readSourceDisks();
+  const sentFirst = await ctx.readSendTicket(first.id);
+  const sentSecond = await ctx.readSendTicket(second.id);
+
+  expect({
+    state: imp?.state,
+    moveState: imp?.moveState,
+    sets,
+    disks: disks.length,
+    sentFirst: sentFirst?.id,
+    sentSecond,
+  }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
+    sets: [{ name: `move/${started.ticketId}`, holder: `set:move/${started.ticketId}` }],
+    disks: 1,
+    sentFirst: started.ticketId,
+    sentSecond: undefined,
+  });
+});
 
 test('it refuses a start to a host that no longer trusts this one, and leaves it no ticket', async () => {
   const ctx = await setupTest();
