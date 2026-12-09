@@ -123,7 +123,6 @@ export function createImpdMoves(
     ranges: buildPeerRanges(config.moves.testCidr),
     requirePeerUrl: service.requirePeerUrl,
     record: service.recordSendTicketHash,
-    runner: parts.governed.operations,
     now,
   });
 

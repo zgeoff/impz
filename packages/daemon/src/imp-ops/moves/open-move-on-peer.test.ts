@@ -3,7 +3,9 @@ import { buildPeerRanges } from './build-peer-ranges';
 import { openMoveOnPeer } from './open-move-on-peer';
 
 function setupTest() {
-  const fetch = mock(() => Promise.reject(new Error('no request goes out')));
+  const fetch = mock<() => Promise<Response>>(() =>
+    Promise.reject(new Error('no request goes out')),
+  );
 
   return {
     fetch,

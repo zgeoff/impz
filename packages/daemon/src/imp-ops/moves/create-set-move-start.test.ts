@@ -8,6 +8,7 @@ import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createSetMoveStart } from './create-set-move-start';
@@ -31,6 +32,8 @@ async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
       }),
     readImp: (name: string) => readImpByName(hosts.source.db, name),
     readSets: () => runSql(hosts.source.db, 'SELECT name, holder FROM set_indexes'),
+    readHolders: () =>
+      runSql(hosts.source.db, "SELECT holder FROM artifact_holders WHERE holder LIKE 'set:move/%'"),
     readSourceDisks: () =>
       runSql(hosts.source.db, "SELECT id FROM artifacts WHERE kind = 'move-disk'"),
     readSendTicket: (impId: string) => readOpenSendTicket(hosts.source.db, impId),
@@ -230,6 +233,9 @@ test('it leaves the imp sending and the set published when every undo runs after
     },
     readParts: () => {
       throw new Error('an undo needs no part of the composition root');
+    },
+    findRunner: () => {
+      throw new Error('an undo that finds no open operation needs no runner');
     },
   });
 
@@ -483,6 +489,9 @@ test.each([
     readParts: () => {
       throw new Error('the step needs no part of the composition root');
     },
+    findRunner: () => {
+      throw new Error('the step needs no runner');
+    },
   });
 
   const running = moveStart.definition.steps
@@ -505,4 +514,171 @@ test.each([
   await Promise.allSettled([running]);
 
   expect(calls).toStrictEqual(['writeUndo', call]);
+});
+
+test('it leaves the imp stopped with no set and no disk when the publish of the set fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+
+  // the set's index cannot be written
+  await runSql(
+    ctx.source.db,
+    "CREATE TRIGGER refuse_index BEFORE INSERT ON set_indexes BEGIN SELECT RAISE(ABORT, 'no index'); END",
+  );
+
+  const starting = ctx.startMove('dev');
+
+  expect(starting).rejects.toThrow();
+
+  await Promise.allSettled([starting]);
+
+  await runArtifactRetention(ctx.source);
+
+  const imp = await ctx.readImp('dev');
+  const sets = await ctx.readSets();
+  const holders = await ctx.readHolders();
+  const disks = await ctx.readSourceDisks();
+
+  expect({ state: imp?.state, moveState: imp?.moveState, sets, holders, disks }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
+    sets: [],
+    holders: [],
+    disks: [],
+  });
+});
+
+test.each([
+  ['capture of the disk', 'captureArtifactDisk'],
+  ['commit of the disk', 'renameArtifact'],
+  ['publish of the set', 'openPart'],
+] as const)(
+  'it leaves the imp stopped with no set and no disk when impd restarts during the %s',
+  async (_label, parkedCall) => {
+    const parking = { generation: 0, isArmed: false, isParked: false };
+
+    const ctx = await setupTest({
+      source: {
+        createStorage: (dataDir) => {
+          parking.generation += 1;
+
+          const isFirstGeneration = parking.generation === 1;
+
+          const backend = createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          });
+
+          // the first impd hangs in the call, as a crash in it would leave it
+          const park = async (call: string): Promise<void> => {
+            if (!parking.isArmed || call !== parkedCall) {
+              return;
+            }
+
+            if (isFirstGeneration) {
+              parking.isParked = true;
+
+              await new Promise<never>(() => {});
+            }
+          };
+
+          // the next impd's commit is slow, so the move's undo is ready before the commit ends
+          const storage = isFirstGeneration ? backend : buildSlowCommitStorage(backend, 300);
+
+          return {
+            ...backend,
+            captureArtifactDisk: async (key, impId) => {
+              await park('captureArtifactDisk');
+
+              return backend.captureArtifactDisk(key, impId);
+            },
+            renameArtifact: async (from, to) => {
+              await park('renameArtifact');
+
+              return storage.renameArtifact(from, to);
+            },
+            openPart: async (key, part) => {
+              await park('openPart');
+
+              return backend.openPart(key, part);
+            },
+          };
+        },
+      },
+    });
+
+    await ctx.createImp('dev');
+
+    parking.isArmed = true;
+
+    const starting = ctx.startMove('dev');
+
+    void Promise.allSettled([starting]);
+
+    await waitFor(() => {
+      expect(parking.isParked).toBe(true);
+    });
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await runArtifactRetention(ctx.source);
+
+    const imp = await ctx.readImp('dev');
+    const sets = await ctx.readSets();
+    const holders = await ctx.readHolders();
+    const disks = await ctx.readSourceDisks();
+
+    expect({ state: imp?.state, moveState: imp?.moveState, sets, holders, disks }).toStrictEqual({
+      state: 'stopped',
+      moveState: null,
+      sets: [],
+      holders: [],
+      disks: [],
+    });
+  },
+);
+
+test('it leaves the imp stopped with no set and no disk when impd restarts before the ticket is recorded', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.startMove('dev');
+
+  // the state that a crash in the record, before its ticket was written, leaves
+  await runSql(ctx.source.db, 'DELETE FROM move_send_tickets');
+
+  await runSql(
+    ctx.source.db,
+    "UPDATE operation_steps SET state = 'running', ended_at = NULL WHERE name = 'record'",
+  );
+
+  await runSql(
+    ctx.source.db,
+    "UPDATE operations SET state = 'running', ended_at = NULL, current_step = 'record' WHERE kind = 'move-start'",
+  );
+
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  await runArtifactRetention(ctx.source);
+
+  const imp = await ctx.readImp('dev');
+  const sets = await ctx.readSets();
+  const holders = await ctx.readHolders();
+  const disks = await ctx.readSourceDisks();
+  const sent = await ctx.readSendTicket(created.id);
+
+  expect({ moveState: imp?.moveState, sets, holders, disks, sent }).toStrictEqual({
+    moveState: null,
+    sets: [],
+    holders: [],
+    disks: [],
+    sent: undefined,
+  });
 });

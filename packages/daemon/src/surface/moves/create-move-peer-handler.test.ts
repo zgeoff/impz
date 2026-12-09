@@ -442,6 +442,34 @@ test('it keeps the text of an unplanned failure out of the answer to an open cal
   });
 });
 
+test('it refuses an open call that a key it does not trust signed, and opens no ticket', async () => {
+  const ctx = await setupTest();
+  const stranger = await createStubPeerHost([]);
+
+  const response = await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      by: stranger,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    }),
+  );
+
+  const nonces = await ctx.countNonces();
+
+  expect({
+    status: response.status,
+    signed: response.headers.get('signature'),
+    nonces,
+  }).toStrictEqual({
+    status: 401,
+    signed: null,
+    nonces: [{ count: 0 }],
+  });
+
+  expect(ctx.calls.open).not.toHaveBeenCalled();
+});
+
 test('it refuses a part with a changed part number, and writes no nonce', async () => {
   const ctx = await setupTest();
 

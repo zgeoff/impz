@@ -238,6 +238,11 @@ export function createImpdImps(
 
       return moveStartHolder.parts;
     },
+    findRunner: () => {
+      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
+
+      return operationsHolder.runner;
+    },
   });
 
   // the steps of a wake ask the imp service, which is built from the runtime

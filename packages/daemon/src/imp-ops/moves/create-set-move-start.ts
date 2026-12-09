@@ -1,6 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import type { MoveOpenReply } from '@impz/api';
-import { defineOperation, readOperation } from '@impz/durable';
+import { defineOperation, readOperation, readOperationsOfKind } from '@impz/durable';
 import type { OperationDefinition, OperationRunner } from '@impz/durable';
 import * as z from 'zod';
 import type { LockedImp } from '../../imps/imps/imp-lock';
@@ -21,7 +21,9 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
+import { ARTIFACT_CREATE_KIND } from '../../vm/storage/artifacts/constants';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import { ARTIFACT_PUBLISH_KIND } from '../artifact-sets/constants';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
@@ -35,6 +37,7 @@ import type { PeerDeps } from './send-to-peer';
 // A start whose ticket could not be recorded this long before the receiver's first-read deadline
 // is undone: the receiver may be out of time before the sender is ready.
 const RECORD_MARGIN_MS = 10 * 60 * 1000;
+const HolderParamsSchema = z.object({ holder: z.string() });
 
 const StartParamsSchema = z.object({
   requestId: z.string(),
@@ -63,7 +66,6 @@ export interface SetMoveStartParts {
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;
   readonly requirePeerUrl: (url: string) => string;
   readonly record: SendTickets['recordHash'];
-  readonly runner: OperationRunner<ImpTransaction>;
   readonly now: () => number;
 }
 
@@ -72,6 +74,9 @@ interface SetMoveStartDeps {
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'releaseArtifact'>;
   readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
   readonly readParts: () => SetMoveStartParts;
+
+  // the operation runner, which exists before startup recovery runs, and so before the parts
+  readonly findRunner: () => OperationRunner<ImpTransaction>;
 }
 
 interface SetMoveStartRequest {
@@ -121,8 +126,29 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
     return ticket !== undefined;
   };
 
+  // A restart recovers every open operation at once, so an artifact or set operation of this move
+  // can still be writing its hold while the move's own undo runs. The undo waits for them first,
+  // and so releases what they wrote.
+  const settleOperations = async (holder: string): Promise<void> => {
+    const runner = deps.findRunner();
+
+    const created = await readOperationsOfKind(deps.db, ARTIFACT_CREATE_KIND);
+    const published = await readOperationsOfKind(deps.db, ARTIFACT_PUBLISH_KIND);
+
+    for (const operation of [...created, ...published]) {
+      const isOpen = operation.state === 'queued' || operation.state === 'running';
+      const params = HolderParamsSchema.safeParse(operation.params);
+
+      if (isOpen && params.success && params.data.holder === holder) {
+        await Promise.allSettled([runner.run(operation.id)]);
+      }
+    }
+  };
+
   const releaseHeld = async (ticketId: string): Promise<void> => {
     const holder = `set:move/${ticketId}` as const;
+
+    await settleOperations(holder);
 
     await deps.sets.releaseSet(`move/${ticketId}`);
 
@@ -346,6 +372,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           const isTicketed = await readHasSendTicket(ctx.params.impId);
 
           if (progress.ticketId !== undefined && !isTicketed) {
+            await settleOperations(`set:move/${progress.ticketId}`);
+
             await deps.sets.releaseSet(`move/${progress.ticketId}`);
           }
         },
@@ -429,7 +457,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
       const requestId = Bun.randomUUIDv7();
 
       try {
-        const queued = await parts.runner.start(definition, {
+        const queued = await deps.findRunner().start(definition, {
           params: { requestId, impId: imp.id, issuer: request.to },
           principal: 'impd',
           targetId: imp.id,
@@ -437,7 +465,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           retryKey: null,
         });
 
-        await parts.runner.run(queued.operationId);
+        await deps.findRunner().run(queued.operationId);
 
         const operation = await readOperation(deps.db, queued.operationId);
         const progress = await readProgress(queued.operationId);

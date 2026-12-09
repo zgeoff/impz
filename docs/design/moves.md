@@ -15,9 +15,10 @@ host at any time, and at least one host keeps its files until the other has comm
 sequenceDiagram
   participant S as sender
   participant R as receiver
+  S->>S: stop imp, state sending
   S->>R: open (signed), for a move over a set
   R-->>S: answer: a ticket
-  S->>S: stop imp, state sending, publish set
+  S->>S: capture disk, publish set
   R->>S: fetch set, or the move stream (signed)
   R->>R: write imp as receiving
   R->>S: accept (signed)
@@ -48,7 +49,8 @@ type SenderOutcome = {
   readonly atMs: number;
 };
 
-// The peer calls. Each is an RFC 9421 signed request that decide() checks as a `move` target.
+// The peer calls. Each is an RFC 9421 signed request. decide() checks every call but `open`, which
+// the receiver checks itself, as "Opening a move over a set" says.
 type MoveCall = 'open' | 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 ```
 
@@ -88,8 +90,9 @@ reading the sender's set index until it finds it.
 
 The sender starts the move only when it can record its ticket at least 10 minutes before the
 receiver's first-read deadline. A start that fails, or is cut short by a restart, before the ticket
-exists undoes every step: the imp stops and is no longer `sending`, and no set or artifact stays
-held. The receiver's ticket for it expires unread.
+exists undoes every step, after the artifact and set operations of the start have ended: the imp
+stops and is no longer `sending`, and no set or artifact stays held. The receiver's ticket for it
+expires unread.
 
 ## Constraints
 
