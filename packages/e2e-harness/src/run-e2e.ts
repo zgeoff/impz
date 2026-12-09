@@ -205,6 +205,9 @@ export async function runE2E(options: Readonly<RunE2EOptions>): Promise<number> 
 
       const startedAt = new Map<string, Date>();
 
+      // the host B fixtures that a suite started and has not stopped
+      const liveFixtures = new Set<string>();
+
       const runJourneyProcess = async (
         journey: string,
         kept: readonly string[],
@@ -234,6 +237,13 @@ export async function runE2E(options: Readonly<RunE2EOptions>): Promise<number> 
           const tail = await deps.readImpdLogTail(ready.current);
 
           deps.log(`== impd log tail\n${tail}`);
+
+          // a two-host journey's other side, such as the receiver of a move, logs its own reasons
+          for (const fixture of liveFixtures) {
+            const fixtureTail = await deps.readHostBFixture(fixture, run).readLogTail();
+
+            deps.log(`== ${fixture} impd log tail\n${fixtureTail}`);
+          }
         }
 
         return exitCode;
@@ -262,10 +272,18 @@ export async function runE2E(options: Readonly<RunE2EOptions>): Promise<number> 
         rebootOnto: (settings) => deps.rebootInstance(ready.current, settings, run.env),
         reboot: () => deps.rebootInstance(ready.current, {}, run.env),
         fixturesOf: (name) => SUITES.find((suite) => suite.name === name)?.fixtures ?? [],
-        startFixture: (fixture) => deps.readHostBFixture(fixture, run).start(),
+        startFixture: async (fixture) => {
+          liveFixtures.add(fixture);
+
+          await deps.readHostBFixture(fixture, run).start();
+        },
         linkFixture: (fixture) => deps.readHostBFixture(fixture, run).link(),
         resetFixture: (fixture) => deps.readHostBFixture(fixture, run).reset(),
-        stopFixture: (fixture) => deps.readHostBFixture(fixture, run).stop(),
+        stopFixture: async (fixture) => {
+          liveFixtures.delete(fixture);
+
+          await deps.readHostBFixture(fixture, run).stop();
+        },
 
         recreate: async () => {
           ready.current = await deps.recreateInstance(run);

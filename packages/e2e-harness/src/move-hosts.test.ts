@@ -79,6 +79,7 @@ async function setupTest() {
 
       return Promise.resolve();
     },
+    readLogTail: (host) => Promise.resolve(`the log of ${host.container}`),
     log: (line) => {
       steps.push(`log ${line.trim()}`);
     },
@@ -331,6 +332,13 @@ test('#createHostBFixture resets B for the suite’s prefix', async () => {
   await createHostBFixture({ tailnet: 'off' }, 'e2e-mv-', ctx.deps).reset();
 
   expect(ctx.steps).toStrictEqual([`reset ${instance.container}-mv-b e2e-mv-`]);
+});
+
+test('#createHostBFixture reads the log tail of B, not of A', async () => {
+  const ctx = await setupTest();
+  const tail = await createHostBFixture({ tailnet: 'off' }, 'e2e-mv-', ctx.deps).readLogTail();
+
+  expect(tail).toBe(`the log of ${instance.container}-mv-b`);
 });
 
 test('#createHostBFixture stops B and removes its CLI config', async () => {

@@ -10,6 +10,7 @@ import {
   REPO_ROOT,
   createInstance,
   instance,
+  readImpdLogTail,
   readToken,
   runChecked,
   runCommand,
@@ -207,6 +208,9 @@ export interface HostBFixture {
   readonly link: () => Promise<void>;
 
   readonly stop: () => Promise<void>;
+
+  // the last lines of B's impd log, which a failed journey prints beside A's
+  readonly readLogTail: () => Promise<string>;
 }
 
 export interface HostBFixtureDeps {
@@ -242,6 +246,7 @@ export interface HostBFixtureDeps {
   ) => Promise<void>;
 
   readonly removeHost: (host: Readonly<DevInstance>) => Promise<void>;
+  readonly readLogTail: (host: Readonly<DevInstance>) => Promise<string>;
   readonly keep: boolean;
   readonly log: (line: string) => void;
 }
@@ -312,6 +317,7 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
         await removeDataDir(target, env, host.containerCLI);
       }
     },
+    readLogTail: (host) => readImpdLogTail(40, host),
     log: (line) => {
       console.error(line);
     },
@@ -388,6 +394,7 @@ export function createHostBFixture(
 
       rmSync(deps.cliDir, { recursive: true, force: true });
     },
+    readLogTail: () => deps.readLogTail(hostB),
   };
 }
 
