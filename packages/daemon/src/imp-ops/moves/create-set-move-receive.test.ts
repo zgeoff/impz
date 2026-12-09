@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
@@ -6,6 +7,7 @@ import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
 
@@ -14,13 +16,13 @@ type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Resp
 // `calls` names each call that the receiver makes to the sender, in order: a read of the set, as
 // `index` or `blob`, or the name of one of the sender's routes. A test may set `onCall` to change
 // what a call meets.
-async function setupTest() {
+async function setupTest(options: Readonly<{ target?: TestImpdOptions }> = {}) {
   const calls: string[] = [];
   const behaviour: { onCall: CallHook | null } = { onCall: null };
 
   const hosts = await setupMoveHosts({
     source: { env: { IMP_MOVE_SETS: 'true' } },
-    target: { env: { IMP_MOVE_SETS: 'true' } },
+    target: { ...options.target, env: { IMP_MOVE_SETS: 'true' } },
     moveTimeoutMs: 30_000,
     receiverHook: (request, forward) => {
       const path = new URL(request.url).pathname;
@@ -559,5 +561,145 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
 
   expect(kept).toMatchObject({ name: 'dev', moveState: null });
   expect(ctx.readSenderCalls()).toStrictEqual(['accept', 'done', 'done']);
+  expect(ctx.commits).toStrictEqual(['dev']);
+});
+
+test('it asks first after a restart between its accept record and the accept, and accepts again when the ask finds no outcome', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const parked = ctx.parkFirst('accept');
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await parked;
+
+  await ctx.target.restartImpd();
+
+  const sent = await sending;
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect(moved).toMatchObject({ name: 'dev', moveState: null });
+  expect(ctx.readSenderCalls()).toStrictEqual(['accept', 'ask', 'accept', 'done']);
+});
+
+test('it finishes the abort of a refused set when impd restarts as the abort is sent, and drops the copy after the sender aborted', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const parked = ctx.parkFirst('abort');
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = Promise.allSettled([
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ]);
+
+  await parked;
+
+  await ctx.target.restartImpd();
+
+  const settled = await sending;
+
+  const answer = settled[0]?.status === 'fulfilled' ? 'sent' : 'refused';
+
+  await waitFor(async () => {
+    const holds = await ctx.countFetchHolds();
+    const tickets = await listMoveTickets(ctx.target.db);
+
+    expect({ holds, tickets }).toStrictEqual({ holds: 0, tickets: [] });
+  });
+
+  const kept = await readImpById(ctx.source.db, created.id);
+  const targetImp = await readImpByName(ctx.target.db, 'dev');
+
+  expect({ answer, moveState: kept?.moveState, targetImp }).toStrictEqual({
+    answer: 'refused',
+    moveState: null,
+    targetImp: undefined,
+  });
+
+  expect(ctx.readSenderCalls()).toContain('abort');
+});
+
+test('it undoes the move when impd restarts as the imp is created, and the sender keeps its imp', async () => {
+  const killer = buildOperationKiller({ stopAt: 1, moment: 'before-commit', table: 'imps' });
+
+  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = Promise.allSettled([
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ]);
+
+  await killer.stopped;
+
+  await ctx.target.restartImpd();
+
+  const settled = await sending;
+
+  const answer = settled[0]?.status === 'fulfilled' ? 'sent' : 'refused';
+
+  await waitFor(async () => {
+    const holds = await ctx.countFetchHolds();
+    const tickets = await listMoveTickets(ctx.target.db);
+    const targetImp = await readImpByName(ctx.target.db, 'dev');
+
+    expect({ holds, tickets, targetImp }).toStrictEqual({
+      holds: 0,
+      tickets: [],
+      targetImp: undefined,
+    });
+  });
+
+  const kept = await readImpById(ctx.source.db, created.id);
+
+  expect({ answer, moveState: kept?.moveState }).toStrictEqual({
+    answer: 'refused',
+    moveState: null,
+  });
+
+  expect(ctx.readSenderCalls()).not.toContain('accept');
+});
+
+test('it commits the imp once when impd restarts as the received imp is settled', async () => {
+  const killer = buildOperationKiller({ stopAt: 4, moment: 'before-commit', table: 'imps' });
+
+  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  const callsAtCut = ctx.readSenderCalls();
+
+  const atCut = await readImpById(ctx.target.db, created.id);
+
+  await ctx.target.restartImpd();
+
+  const sent = await sending;
+  const moved = await readImpById(ctx.target.db, created.id);
+  const left = await readImpById(ctx.source.db, created.id);
+
+  expect({ callsAtCut, moveStateAtCut: atCut?.moveState }).toStrictEqual({
+    callsAtCut: ['accept'],
+    moveStateAtCut: 'receiving',
+  });
+
+  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect(moved).toMatchObject({ name: 'dev', moveState: null });
+  expect(left).toBeUndefined();
   expect(ctx.commits).toStrictEqual(['dev']);
 });

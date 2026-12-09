@@ -36,14 +36,18 @@ export async function resolveSenderTarget(
 
 // Calls one of the sender's routes for the ticket, with the secret that this host's own record
 // holds. Null when the call cannot be made: the sender is not trusted, or the ticket is gone.
+// `beforeCall` runs once the sender is known to be dialable, just before the request goes out.
 export async function callSender(
   db: ImpDatabase,
   parts: DialParts,
-  ticketId: string,
-  call: SendPeerCall,
+  request: Readonly<{
+    ticketId: string;
+    call: SendPeerCall;
+    beforeCall?: () => Promise<void>;
+  }>,
 ): Promise<SendPeerResult | null> {
-  const row = await readMoveTicket(db, ticketId);
-  const text = await readSetTicketText(db, ticketId);
+  const row = await readMoveTicket(db, request.ticketId);
+  const text = await readSetTicketText(db, request.ticketId);
 
   if (row === undefined || text === undefined) {
     return null;
@@ -55,5 +59,7 @@ export async function callSender(
     return null;
   }
 
-  return callSendPeer(parts.peer, target, call, text);
+  await request.beforeCall?.();
+
+  return callSendPeer(parts.peer, target, request.call, text);
 }

@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SendPeerResult } from './call-send-peer';
 import { pickAskDelay } from './pick-ask-delay';
@@ -14,53 +15,64 @@ interface AskDeps {
   // committed can outlive
   readonly isLapsed: () => boolean;
   readonly imp: string;
+
+  // true while no call may have reached the sender, so the receiver may still give the move up
+  readonly isUndoable: () => boolean;
 }
 
-// Calls the sender until it names the outcome of the move. An unanswered call is followed by an
-// `ask`, and an `ask` that finds no outcome by another `accept`, or `abort` for a wait that began
-// with one. Only a signed "no such ticket" after the ticket's expiry ends it without an answer.
+// Calls the sender until it names the outcome. Only a signed "no such ticket" after the ticket's
+// expiry ends it without one, and a sender that cannot be dialed ends it with an error while
+// the receiver may still give the move up.
 export async function askUntilAnswered(
   deps: Readonly<AskDeps>,
   first: 'accept' | 'ask' | 'abort',
 ): Promise<MovedOutcome> {
   const logger = getImpdLogger('move').with({ imp: deps.imp });
+  const action = first === 'ask' ? 'accept' : first;
   let next = first;
 
   for (let attempt = 0; ; attempt += 1) {
-    const result = await callOrNull(deps, next, logger);
+    const result = await callOrLost(deps, next, logger);
 
-    if (result?.kind === 'answered' && result.outcome !== null) {
-      return result.outcome;
-    }
-
-    if (result?.kind === 'refused' && result.isNoSuchTicket && deps.isLapsed()) {
-      return 'aborted';
-    }
-
-    if (result?.kind === 'refused') {
-      logger.warning('the sender refused the {call} with {status}', {
-        call: next,
-        status: result.status,
+    if (result === null && deps.isUndoable()) {
+      throw new ImpdError('PRECONDITION_FAILED', {
+        message: `the sender of ${deps.imp} is not trusted here any more, so no ${next} was made`,
       });
     }
 
-    if (first === 'abort') {
-      next = next === 'ask' && result?.kind === 'answered' ? 'abort' : 'ask';
-    } else {
-      next = next === 'ask' && result?.kind === 'answered' ? 'accept' : 'ask';
+    const reply = result === null || result === 'lost' ? undefined : result;
+
+    if (reply?.kind === 'answered' && reply.outcome !== null) {
+      return reply.outcome;
     }
+
+    if (reply?.kind === 'refused' && reply.isNoSuchTicket && deps.isLapsed()) {
+      return 'aborted';
+    }
+
+    if (reply?.kind === 'refused') {
+      logger.warning('the sender refused the {call} with {status}', {
+        call: next,
+        status: reply.status,
+      });
+    }
+
+    // a signed reply to an `ask` sends the move's own call again, and a lost one asks again
+    const isRefusedUnknown = reply?.kind === 'refused' && reply.isNoSuchTicket;
+
+    next = next === 'ask' && reply !== undefined && !isRefusedUnknown ? action : 'ask';
 
     await deps.wait(pickAskDelay(attempt));
   }
 }
 
-async function callOrNull(
+async function callOrLost(
   deps: Readonly<AskDeps>,
   call: 'accept' | 'ask' | 'abort',
   logger: Readonly<{
     warning: (message: string, values: Record<string, unknown>) => void;
   }>,
-): Promise<SendPeerResult | null> {
+): Promise<SendPeerResult | null | 'lost'> {
   try {
     return await deps.call(call);
   } catch (error) {
@@ -69,6 +81,6 @@ async function callOrNull(
       error: getErrorMessage(error),
     });
 
-    return null;
+    return 'lost';
   }
 }

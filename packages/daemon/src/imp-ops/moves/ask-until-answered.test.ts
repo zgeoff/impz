@@ -4,7 +4,11 @@ import type { SendPeerResult } from './call-send-peer';
 
 type Reply = SendPeerResult | 'lost';
 
-function setupTest(replies: readonly Reply[], isLapsed = false) {
+function setupTest(
+  replies: readonly (Reply | 'undialable')[],
+  isLapsed = false,
+  isUndoable = false,
+) {
   const calls: string[] = [];
   const waits: number[] = [];
   const queue = [...replies];
@@ -14,6 +18,10 @@ function setupTest(replies: readonly Reply[], isLapsed = false) {
       calls.push(call);
 
       const reply = queue.shift();
+
+      if (reply === 'undialable') {
+        return Promise.resolve(null);
+      }
 
       if (reply === undefined || reply === 'lost') {
         return Promise.reject(new Error('the answer was lost'));
@@ -28,6 +36,7 @@ function setupTest(replies: readonly Reply[], isLapsed = false) {
     },
     isLapsed: () => isLapsed,
     imp: 'dev',
+    isUndoable: () => isUndoable,
   };
 
   return { calls, waits, deps };
@@ -126,4 +135,52 @@ test('it repeats an abort whose answer was lost, and asks between the tries, unt
     outcome: 'aborted',
     calls: ['abort', 'ask', 'abort'],
   });
+});
+
+test('it accepts again when the ask of a resumed wait is refused on a ticket that is not fetched', async () => {
+  const ctx = setupTest([
+    { kind: 'refused', status: 403, isNoSuchTicket: false },
+    { kind: 'answered', outcome: 'moved', phase: 'committed' },
+  ]);
+
+  const outcome = await askUntilAnswered(ctx.deps, 'ask');
+
+  expect({ outcome, calls: ctx.calls }).toStrictEqual({
+    outcome: 'moved',
+    calls: ['ask', 'accept'],
+  });
+});
+
+test('it aborts again when the ask of a wait that began with an abort is refused', async () => {
+  const ctx = setupTest([
+    'lost',
+    { kind: 'refused', status: 403, isNoSuchTicket: false },
+    { kind: 'answered', outcome: 'aborted', phase: 'fetched' },
+  ]);
+
+  const outcome = await askUntilAnswered(ctx.deps, 'abort');
+
+  expect({ outcome, calls: ctx.calls }).toStrictEqual({
+    outcome: 'aborted',
+    calls: ['abort', 'ask', 'abort'],
+  });
+});
+
+test('it refuses with an error when the sender cannot be dialed and no call may have reached it', async () => {
+  const ctx = setupTest(['undialable'], false, true);
+  const asking = askUntilAnswered(ctx.deps, 'accept');
+
+  expect(asking).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  await Promise.allSettled([asking]);
+
+  expect(ctx.calls).toStrictEqual(['accept']);
+});
+
+test('it keeps waiting when the sender cannot be dialed after a call may have reached it', async () => {
+  const ctx = setupTest(['undialable', { kind: 'answered', outcome: 'moved', phase: 'committed' }]);
+
+  const outcome = await askUntilAnswered(ctx.deps, 'ask');
+
+  expect({ outcome, calls: ctx.calls }).toStrictEqual({ outcome: 'moved', calls: ['ask', 'ask'] });
 });

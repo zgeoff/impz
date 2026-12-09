@@ -86,19 +86,56 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
     parts: SetMoveReceiveParts,
     row: MoveTicketRow,
     progress: MoveReceiveProgress,
-    signal: AbortSignal,
+    options: Readonly<{
+      signal: AbortSignal;
+      isMarked: () => boolean;
+      mark: () => Promise<void>;
+    }>,
   ) => ({
-    call: (call: 'accept' | 'ask' | 'abort') => callSender(deps.db, parts, row.id, call),
-    wait: (durationMs: number) => parts.wait(durationMs, signal),
+    call: (call: 'accept' | 'ask' | 'abort') =>
+      callSender(deps.db, parts, { ticketId: row.id, call, beforeCall: options.mark }),
+    wait: (durationMs: number) => parts.wait(durationMs, options.signal),
     isLapsed: () => parts.now() > progress.claimedAtMs + SENDER_TICKET_TTL_MS,
     imp: row.name,
+    isUndoable: () => !options.isMarked(),
   });
+
+  // Checks the header of the fetched set. A refusal sends `abort` and waits for the sender's word
+  // before it ends the step, so no check that follows a refusal drops the copy ahead of it.
+  const requireCheckedHeader = async (
+    parts: SetMoveReceiveParts,
+    row: MoveTicketRow,
+    progress: MoveReceiveProgress,
+    signal: AbortSignal,
+  ) => {
+    try {
+      return await requireSetHeader({ db: deps.db, parts }, row, progress);
+    } catch (error) {
+      if (error instanceof MoveHeaderRefusedError) {
+        logger.with({ imp: row.name }).warning('the set is refused: {reason}', {
+          reason: error.message,
+        });
+
+        // the copy is dropped only on the sender's word that the move is aborted
+        await askUntilAnswered(
+          buildAskDeps(parts, row, progress, {
+            signal,
+            isMarked: () => false,
+            mark: () => Promise.resolve(),
+          }),
+          'abort',
+        );
+      }
+
+      throw error;
+    }
+  };
 
   // tells the sender that the receiver gives up; the answer is a courtesy, since the sender never
   // moves without an accept
   const sendAbort = async (parts: SetMoveReceiveParts, row: MoveTicketRow): Promise<void> => {
     try {
-      const result = await callSender(deps.db, parts, row.id, 'abort');
+      const result = await callSender(deps.db, parts, { ticketId: row.id, call: 'abort' });
 
       logger.with({ imp: row.name }).info('gave up the move; the sender answered {answer}', {
         answer: result === null ? 'nothing' : JSON.stringify(result),
@@ -263,20 +300,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
           const row = await requireRow(ctx.params.ticketId);
 
-          try {
-            await requireSetHeader({ db: deps.db, parts }, row, progress);
-          } catch (error) {
-            if (error instanceof MoveHeaderRefusedError) {
-              logger.with({ imp: row.name }).warning('the set is refused: {reason}', {
-                reason: error.message,
-              });
-
-              // the copy is dropped only on the sender's word that the move is aborted
-              await askUntilAnswered(buildAskDeps(parts, row, progress, ctx.signal), 'abort');
-            }
-
-            throw error;
-          }
+          await requireCheckedHeader(parts, row, progress, ctx.signal);
 
           return { result: progress };
         },
@@ -289,7 +313,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
           const row = await requireRow(ctx.params.ticketId);
-          const checked = await requireSetHeader({ db: deps.db, parts }, row, progress);
+          const checked = await requireCheckedHeader(parts, row, progress, ctx.signal);
 
           const header = checked.header;
           const diskMib = Math.ceil(header.imp.diskBytes / MIB);
@@ -391,15 +415,27 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
 
           const isResumed = ctx.undoRecord !== undefined && ctx.undoRecord !== null;
-
-          await ctx.writeUndo({ sent: true });
+          const marked = { isMarked: isResumed };
 
           const row = await requireRow(ctx.params.ticketId);
 
           const first = isResumed ? 'ask' : 'accept';
 
+          // The record that a call may have reached the sender is written once the sender is known
+          // to be dialable, just before the first call, so a sender this host no longer trusts
+          // still lets the step fail and undo.
           const outcome = await askUntilAnswered(
-            buildAskDeps(parts, row, progress, ctx.signal),
+            buildAskDeps(parts, row, progress, {
+              signal: ctx.signal,
+              isMarked: () => marked.isMarked,
+              mark: async () => {
+                if (!marked.isMarked) {
+                  await ctx.writeUndo({ sent: true });
+
+                  marked.isMarked = true;
+                }
+              },
+            }),
             first,
           );
 
@@ -438,7 +474,10 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
           if (progress.outcome === 'moved') {
             await retry(parts, ctx.signal, async () => {
-              const result = await callSender(deps.db, parts, ctx.params.ticketId, 'done');
+              const result = await callSender(deps.db, parts, {
+                ticketId: ctx.params.ticketId,
+                call: 'done',
+              });
 
               const isRemoved =
                 result?.kind === 'answered' ||
