@@ -88,15 +88,15 @@ test('it opens the ticket for the data of a sparse disk, and records the length 
 
   invariant(imp, 'the imp was created');
 
-  // a hole of a GiB after the disk's few bytes of data
-  truncateSync(ctx.source.storage.resolveImpPaths(imp.id).disk, 1024 ** 3);
+  // a hole of 64 MiB after the disk's few bytes of data
+  truncateSync(ctx.source.storage.resolveImpPaths(imp.id).disk, 64 * 1024 ** 2);
 
   await ctx.startMove('dev');
 
   const [ticket] = await ctx.readReceived();
 
   expect({ bytes: ticket?.bytes, diskBytes: ticket?.disk_bytes }).toStrictEqual({
-    bytes: expect.toBeWithin(1, 64 * 1024 ** 2),
+    bytes: expect.toBeWithin(1, 4 * 1024 ** 2),
     diskBytes: imp.diskBytes,
   });
 });
