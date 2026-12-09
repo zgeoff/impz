@@ -82,8 +82,8 @@ With `IMP_MOVE_SETS` on, the sender opens the move, where a stream move starts a
 sender's start stops the imp, marks it `sending`, and calls `POST /move/open` on the receiver, a
 signed call with no ticket that carries the imp's name, its project, the bytes of data its disk
 holds, and the length of its disk. The receiver needs room for that data as a stream move does:
-twice the data on XFS, and the data alone on ZFS. A sparse disk's length is never what it asks of
-the host. The receiver answers a set ticket and the time by which its first read must begin, 30
+twice the data on XFS, and the data alone on ZFS. It never asks room for a sparse disk's full
+length. The receiver answers a set ticket and the time by which its first read must begin, 30
 minutes after the call. The sender captures the disk as a `move-disk` artifact, publishes it as the
 set `move/<ticketId>` to its `peer` repository, and records its own ticket last. The ticket is the
 sender's record from then on: no undo of the start touches the imp or the set once it exists.
