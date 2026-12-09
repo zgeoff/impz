@@ -7,18 +7,18 @@
 ## Decision
 
 Each `github-app` secret holds the permission set of one role, such as a read role and a build role,
-each with its own copy of the App's private key. A grant of the secret names the repos its tokens
-cover, and never a permission set. To give a step another set of permissions, the owner adds a
-secret.
+each with its own copy of the App's private key. A grant of the secret carries only the list of
+repos its tokens cover, and never a permission set. To give a step another set of permissions, the
+owner adds a secret.
 
 ## Why
 
-- The steps an agent runs need few permission sets, and many repo lists. A recipe picks a role once,
+- The steps an agent runs need few permission sets and many repo lists. A recipe picks a role once,
   and each run picks its repos.
-- A token's right to grant a secret caps the permissions it can hand out, by the secret's name. A
-  permission set on the grant would need a comparison of permission maps wherever a narrower right
-  is checked.
-- impd's API carries no map of GitHub's permission names on every grant, and a caller that grants a
+- A token's right to grant is given per secret name, so it already caps the permissions that token
+  can hand out. A permission set on the grant would need a comparison of permission maps wherever a
+  narrower right is checked.
+- No grant in impd's API carries a map of GitHub's permission names, so a caller that grants a
   secret needs to know nothing about GitHub's permissions.
 
 ## Rejected alternatives

@@ -3,10 +3,10 @@
 - **Decision records:** [0004](../decisions/0004-github-app-roles-are-secrets.md)
 
 An agent's step in an imp gets only the GitHub access it needs: triage reads every repo, and a build
-writes to one. Each `github-app` secret holds one role's permission set, each grant of it names the
-repos it covers, and the broker mints an installation token for that pair on demand. A token covers
-only its repos for git, REST and GraphQL alike, so `gh pr` and `gh issue` work under a narrow grant,
-which a path filter on `/graphql` can't give.
+writes to one. Each `github-app` secret holds one role's permission set, each grant of it carries
+the list of repos it covers, and the broker mints an installation token for that pair on demand. A
+token covers only its repos for git, REST and GraphQL alike, so `gh pr` and `gh issue` work under a
+narrow grant, which a path filter on `/graphql` can't give.
 
 ## Shape
 
@@ -154,9 +154,9 @@ await impd.grants.add({
 - impd serves a cached token only while it has more than 10 minutes left, and otherwise mints a new
   one. When that mint fails, impd keeps serving the old token until it expires.
 - Requests that arrive together for one key share one mint.
-- After a failed mint, with no live token left, impd answers each request for that key with a 502
-  that carries GitHub's status and message for 30 seconds, and calls GitHub for it again only after
-  that.
+- For 30 seconds after a failed mint, with no live token left, impd answers each request for that
+  key with a 502 that carries GitHub's status and message. It calls GitHub for that key again only
+  after the 30 seconds.
 - When the upstream answers 401 to a request without a body, impd drops that token, mints once more
   and sends the request again once. A 401 forces a new mint for one key at most once in 5 minutes;
   inside that window the 401 goes back to the guest.
@@ -182,7 +182,7 @@ await impd.grants.add({
   impd stores nothing and answers with `MINT_FAILED`, so a failed `--replace` leaves the old secret
   as it was.
 - A `--replace` that changes the permission set fails with `binding_changed` unless it also has
-  `--rebind`, as a change of hosts does today.
+  `--rebind`, the same as a change of hosts.
 - `impz secret refresh` of a `github-app` secret mints a test token, records the outcome, and exits
   1 unless the status is `ready`.
 - The OAuth refresher handles only `oauth` secrets.
@@ -195,7 +195,7 @@ await impd.grants.add({
   secret's kind, fails with `BAD_REQUEST` naming both kinds.
 - A repo name holds only letters, digits, `.`, `_` and `-`, up to 100 characters. A name with a `/`
   fails with a message that says to drop the owner.
-- Every grant call sets the scope it sends; a grant again replaces the old scope.
+- Every grant call sets the scope it sends, so granting again replaces the old scope.
 - The path filter, when a grant has one, applies on top of the scope.
 - The migration to 9.0.0 sets `scope` to `'all'` on each existing grant of a `github-app` secret.
 - A fork copies each grant's scope unchanged.
@@ -236,16 +236,16 @@ await impd.grants.add({
   [0004](../decisions/0004-github-app-roles-are-secrets.md)
 - **The scope is a field of its own, a union keyed by the secret's kind.** A grant's shape stays the
   same for every kind of secret, and a later kind adds a member to the union.
-- **A grant of a `github-app` secret always carries a scope.** A forgotten scope fails loudly, and
+- **A grant of a `github-app` secret always carries a scope.** A grant without a scope fails, and
   never keeps or widens an old one.
 - **The broker mints tokens on demand and keeps them in memory.** One stored token per scope would
   need a value file, a lock and a backoff entry per scope in the refresher.
 - **Every procedure input refuses unknown fields.** An older impd then refuses a field that narrows
   a credential, instead of dropping it and granting more.
-- **The work ships in 9.0.0,** so the grant scope, the change to `grants.list`, the change to a
-  `github-app` secret's state in `secrets.list`, the `mint-failed` refusal and the strict inputs
-  break older clients in one release. The `MINT_FAILED` code and the `mint-failed` refusal follow
-  the naming of their own lists.
+- **The work ships in 9.0.0,** so that every change that breaks older clients lands in one release.
+  These are the grant scope, the change to `grants.list`, the change to a `github-app` secret's
+  state in `secrets.list`, the `mint-failed` refusal and the strict inputs. The `MINT_FAILED` code
+  and the `mint-failed` refusal follow the naming of their own lists.
 
 ## Designer's calls and assumptions
 
@@ -253,8 +253,8 @@ await impd.grants.add({
   installation has and adds names over time. A copy of its list in impd would drift.
 - **A failed mint is remembered for 30 seconds per key.** Without it, every request on a failing key
   calls GitHub.
-- **A 401 forces a mint at most once in 5 minutes per key,** the floor the OAuth refresher keeps
-  today. Without it, a guest that keeps hitting an endpoint that answers 401 mints a token per
+- **A 401 forces a mint at most once in 5 minutes per key,** the same floor the OAuth refresher
+  keeps. Without it, a guest that keeps hitting an endpoint that answers 401 mints a token per
   request.
 - **A restore compares permission sets.** A target secret with wider permissions would otherwise
   widen the grant without anyone seeing it.
