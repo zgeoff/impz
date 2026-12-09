@@ -816,3 +816,31 @@ test('it finishes a move that began before the receiver turned the setting off',
     tickets: [],
   });
 });
+
+test('it holds the room of the received disk from the fetch until the imp is created', async () => {
+  const killer = buildOperationKiller({ stopAt: 14, moment: 'after-commit' });
+
+  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  const heldAtCut = await ctx.target.diskBudget.readStatus();
+
+  await ctx.target.restartImpd();
+
+  const sent = await sending;
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect({ pendingBytes: heldAtCut.pendingBytes, phase: sent.phase }).toStrictEqual({
+    pendingBytes: 1024 * 1024,
+    phase: 'committed',
+  });
+
+  expect(moved).toMatchObject({ name: 'dev', moveState: null });
+});
