@@ -129,8 +129,8 @@ function buildSpy(touched: TouchedWrites, written: readonly string[]): KyselyPlu
 }
 
 // The names of the tables that a write statement targets: the table it inserts into, updates or
-// deletes from. A name that sits in its values or conditions, or that an alias gives a table, is not
-// a target.
+// deletes from, without its schema. A name that sits in its values or conditions, or that an alias
+// gives a table, is not a target.
 function collectWrittenTables(node: RootOperationNode): readonly string[] {
   return collectTargetNames(pickTarget(node));
 }
@@ -148,6 +148,10 @@ function collectTargetNames(node: unknown): readonly string[] {
 
   if (record['kind'] === 'AliasNode') {
     return collectTargetNames(record['node']);
+  }
+
+  if (record['kind'] === 'SchemableIdentifierNode') {
+    return collectTargetNames(record['identifier']);
   }
 
   if (record['kind'] === 'IdentifierNode' && typeof record['name'] === 'string') {

@@ -45,6 +45,28 @@ async function setupTest(moment: 'before-commit' | 'after-commit', table?: strin
           .set({ id: 'a' })
           .execute();
       }),
+    updateSchemaWidgets: () =>
+      wrapped.transaction().execute(async (trx) => {
+        await sql`create table widgets (digest text not null)`.execute(trx);
+        await sql`attach database ':memory:' as set_indexes`.execute(trx);
+        await sql`create table set_indexes.widgets (digest text not null)`.execute(trx);
+
+        await trx
+          .withTables<{ 'set_indexes.widgets': { digest: string } }>()
+          .updateTable('set_indexes.widgets')
+          .set({ digest: 'a' })
+          .execute();
+      }),
+    updateMainWidgets: () =>
+      wrapped.transaction().execute(async (trx) => {
+        await sql`create table widgets (digest text not null)`.execute(trx);
+
+        await trx
+          .withTables<{ 'main.widgets': { digest: string } }>()
+          .updateTable('main.widgets')
+          .set({ digest: 'a' })
+          .execute();
+      }),
     readOpen: () => readOpenOperations(database.db),
     wrapAgain: () => killer.wrap(database.db) === database.db,
   };
@@ -135,3 +157,31 @@ test('it counts no write to another table when an alias gives that table the nam
 
   expect(ctx.killer.countWrites()).toBe(0);
 });
+
+test.each([
+  { table: 'set_indexes', writes: 0 },
+  { table: 'widgets', writes: 1 },
+])(
+  'it counts $writes writes for the table $table when a write targets set_indexes.widgets',
+  async (row) => {
+    const ctx = await setupTest('before-commit', row.table);
+
+    await Promise.race([ctx.updateSchemaWidgets(), ctx.killer.stopped]);
+
+    expect(ctx.killer.countWrites()).toBe(row.writes);
+  },
+);
+
+test.each([
+  { table: 'main', writes: 0 },
+  { table: 'widgets', writes: 1 },
+])(
+  'it counts $writes writes for the table $table when a write targets main.widgets',
+  async (row) => {
+    const ctx = await setupTest('before-commit', row.table);
+
+    await Promise.race([ctx.updateMainWidgets(), ctx.killer.stopped]);
+
+    expect(ctx.killer.countWrites()).toBe(row.writes);
+  },
+);
