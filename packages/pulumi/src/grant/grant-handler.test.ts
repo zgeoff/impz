@@ -384,3 +384,16 @@ test('it fails a check of a top-level field the grant does not define', async ()
     { property: 'scope', reason: 'is not an input of this resource' },
   ]);
 });
+
+test('it diffs a grant whose state an older provider saved with a field the grant does not define', async () => {
+  const ctx = await setupTest();
+
+  const diff = await ctx.provider.diff(
+    'worker/relay-key',
+    buildUrn('Grant', 'worker-relay'),
+    { imp: 'worker', secret: 'relay-key', filter: { methods: ['GET'], denyPaths: ['/private'] } },
+    { imp: 'worker', secret: 'relay-key', filter: { methods: ['GET'] } },
+  );
+
+  expect(diff).toStrictEqual({ changes: false, replaces: [], deleteBeforeReplace: true });
+});

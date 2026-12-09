@@ -2,12 +2,13 @@ import type { ResourceDiff } from '../types';
 import { splitUnknown, toSecretRef } from '../values';
 import type { Props } from '../values';
 import { GrantInputsSchema } from './grant-inputs-schema';
+import { GrantStateSchema } from './grant-state-schema';
 
 export function diffGrant(olds: Props, news: Props): ResourceDiff {
   const split = splitUnknown(news);
   const known = split.known;
   const unknownKeys = split.unknownKeys;
-  const old = GrantInputsSchema.parse(olds);
+  const old = GrantStateSchema.parse(olds);
   const next = GrantInputsSchema.partial().parse(known);
   const isKnown = (key: string): boolean => !unknownKeys.has(key);
   const oldSecret = toSecretRef(old.secret);

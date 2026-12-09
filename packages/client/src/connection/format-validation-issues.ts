@@ -1,7 +1,12 @@
 import * as z from 'zod';
 
 // what oRPC puts in a BAD_REQUEST's data when the input fails its schema
-const PathKeySchema = z.union([z.string(), z.number(), z.object({ key: z.unknown() })]);
+const KeySchema = z.union([z.string(), z.number()]);
+const PathKeySchema = z.union([KeySchema, z.object({ key: KeySchema })]);
+
+// a peer impd's answer reaches an operator's error, so keep its text to one short line
+const MAX_ISSUE_CHARS = 200;
+const MAX_ISSUES = 10;
 
 const BranchIssueSchema = z.object({
   code: z.string().optional(),
@@ -25,13 +30,18 @@ export function formatValidationIssues(data: unknown): string {
     return '';
   }
 
-  const issues = validation.data.issues.flatMap(expandUnionIssue).map((issue) => {
-    const path = (issue.path ?? [])
-      .map((key) => (typeof key === 'object' ? String(key.key) : String(key)))
-      .join('.');
+  const issues = validation.data.issues
+    .flatMap((issue) => expandUnionIssue(issue))
+    .slice(0, MAX_ISSUES)
+    .map((issue) => {
+      const path = (issue.path ?? [])
+        .map((key) => (typeof key === 'object' ? String(key.key) : String(key)))
+        .join('.');
 
-    return path === '' ? issue.message : `${path}: ${issue.message}`;
-  });
+      const line = path === '' ? issue.message : `${path}: ${issue.message}`;
+
+      return line.replaceAll(/\p{Cc}+/gu, ' ').slice(0, MAX_ISSUE_CHARS);
+    });
 
   return ` (${issues.join('; ')})`;
 }

@@ -43,3 +43,23 @@ test('it puts the path of a nested union before its member issue', () => {
 test('it gives an empty string for data that holds no issues', () => {
   expect(formatValidationIssues({ reason: 'other' })).toBe('');
 });
+
+test('it keeps a multi-line message to one line', () => {
+  const data = { issues: [{ code: 'custom', message: 'first line\nsecond line', path: [] }] };
+
+  expect(formatValidationIssues(data)).toBe(' (first line second line)');
+});
+
+test('it gives an empty string for a path key it cannot print', () => {
+  const data = {
+    issues: [{ code: 'custom', message: 'refused', path: [{ key: { toString: null } }] }],
+  };
+
+  expect(formatValidationIssues(data)).toBe('');
+});
+
+test('it cuts a long message to 200 characters', () => {
+  const data = { issues: [{ code: 'custom', message: 'x'.repeat(500), path: [] }] };
+
+  expect(formatValidationIssues(data)).toBe(` (${'x'.repeat(200)})`);
+});
