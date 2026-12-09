@@ -107,6 +107,7 @@ interface FetchRequest {
 
   // The most room the fetch holds while it stages its files, which is otherwise the lengths its
   // fresh layers declare: a sparse disk declares its length, and its staged file takes its data.
+  // The data the fetch writes stays within it: the write that would pass it refuses the fetch.
   readonly roomBytes?: number;
 }
 

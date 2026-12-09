@@ -1,5 +1,3 @@
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
 import { isRecord } from '@zgeoff/std';
@@ -12,7 +10,7 @@ import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation
 import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
-import type { ArtifactKind, ArtifactService } from '../../vm/storage/artifacts/types';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -31,6 +29,7 @@ import {
 import { FetchPlanSchema } from './fetch-plan-schema';
 import type { FetchPlan } from './fetch-plan-schema';
 import { isFetchableArtifactID } from './is-fetchable-artifact-id';
+import { makeRoomCounter } from './make-room-counter';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
 import { MAX_BOUNDED_MANIFESTS, requireWithinBounds } from './require-within-bounds';
@@ -38,7 +37,7 @@ import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
 import { toPartMediaType } from './to-part-media-type';
 import type { ArtifactRepository, FetchRepository } from './types';
-import { writeBlobFile } from './write-blob-file';
+import { writeStagedArtifact } from './write-staged-artifact';
 
 const FetchRepositorySchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('registry') }),
@@ -82,20 +81,6 @@ const FetchParamsSchema = z.preprocess((value) => {
 export type FetchParams = z.infer<typeof FetchParamsFieldsSchema>;
 
 type StagedStep = FetchPlan['artifacts'][number];
-
-interface StagedItem {
-  readonly id: string;
-  readonly configDigest: string;
-  readonly config: {
-    readonly kind: ArtifactKind;
-    readonly parts: readonly ('disk' | 'config' | 'vmstate' | 'mem')[];
-  };
-  readonly layers: readonly {
-    readonly mediaType: string;
-    readonly digest: string;
-    readonly size: number;
-  }[];
-}
 
 interface FetchOperationDeps {
   readonly db: ImpDatabase;
@@ -320,9 +305,18 @@ export function createFetchOperation(
     // refuses before the first byte lands when the files would eat into the host's reserve
     const roomBytes = Math.min(params.roomBytes ?? freshBytes, freshBytes);
 
+    // a room the caller names is less than the layers declare, so their data must stay within it
+    const staging = {
+      signal,
+      repository,
+      countWrite: makeRoomCounter(params.name, params.roomBytes),
+    };
+
     await deps.diskBudget.withRoom(roomBytes, async () => {
       for (const item of fresh) {
-        const stagedBytes = await stageArtifact(operationId, item, signal, repository);
+        const key = toFetchStageKey(operationId, item.id);
+
+        const stagedBytes = await writeStagedArtifact(deps.storage, key, item, staging);
 
         allocated.set(item.id, stagedBytes);
       }
@@ -351,43 +345,6 @@ export function createFetchOperation(
     }));
 
     return { artifacts: collectParentsFirst(planned), annotations: parsedIndex.data.annotations };
-  };
-
-  const stageArtifact = async (
-    operationId: string,
-    item: Readonly<StagedItem>,
-    signal: AbortSignal,
-    repository: ArtifactRepository,
-  ): Promise<number> => {
-    const files = collectPartFiles(item.id, item.config.kind, item.config.parts);
-    let allocatedBytes = 0;
-
-    await deps.storage.writeArtifactTree(
-      toFetchStageKey(operationId, item.id),
-      async (directory) => {
-        for (const [at, file] of files.entries()) {
-          const layer = item.layers[at];
-
-          if (layer === undefined) {
-            throw new ArtifactSetError('SET_INVALID', `artifact ${item.id} lacks a layer`);
-          }
-
-          const blob = { mediaType: layer.mediaType, digest: layer.digest, sizeBytes: layer.size };
-
-          const body = await repository.openBlob(blob, signal);
-
-          // a vmstate file is small and dense; the memory and the disk are mostly zeros
-          await writeBlobFile(join(directory, file), blob, body, {
-            signal,
-            isSparse: item.config.parts[at] !== 'vmstate',
-          });
-
-          allocatedBytes += statSync(join(directory, file)).blocks * 512;
-        }
-      },
-    );
-
-    return allocatedBytes;
   };
 
   // The caller holds the database's one writer, so a row that is absent here stays absent until

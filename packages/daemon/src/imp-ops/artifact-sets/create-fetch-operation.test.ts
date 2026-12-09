@@ -275,7 +275,7 @@ test('it refuses a fetch that would eat into the disk reserve before it stages a
   });
 });
 
-test('it holds the room it was given while it stages, in place of the lengths the layers declare', async () => {
+test('it holds the room it was given while it stages a sparse disk whose data fits it, in place of the length the layer declares', async () => {
   const memory = createMemoryArtifactRepository();
   const options = { repositories: { registry: memory.repository } };
   const asked: number[] = [];
@@ -293,7 +293,7 @@ test('it holds the room it was given while it stages, in place of the lengths th
     },
   });
 
-  const image = await source.createImage('imp-a', 'a disk');
+  const image = await source.createImage('imp-a', `${'a'.repeat(4096)}${'\0'.repeat(65_536)}`);
 
   await source.sets.publishSet({
     name: 'set-1',
@@ -303,15 +303,60 @@ test('it holds the room it was given while it stages, in place of the lengths th
     annotations: {},
   });
 
-  await target.sets.fetchSet({
+  const fetched = await target.sets.fetchSet({
     name: 'set-1',
     repository: { kind: 'registry' },
     holder: 'pin:fetched',
     tags: 'keep',
-    roomBytes: 2,
+    roomBytes: 4096,
   });
 
-  expect(asked).toStrictEqual([2]);
+  expect({ asked, ids: fetched.artifacts.map((artifact) => artifact.id) }).toStrictEqual({
+    asked: [4096],
+    ids: [image.id],
+  });
+});
+
+test('it refuses a fetch whose data passes the room it was given, and removes what it staged', async () => {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+
+  const source = await createTestArtifactSets(options);
+
+  const target = await createTestArtifactSets({
+    ...options,
+    diskBudget: { withRoom: (_bytes, task) => task() },
+  });
+
+  const image = await source.createImage(
+    'imp-a',
+    `${'a'.repeat(4096)}${'\0'.repeat(4096)}${'b'.repeat(4096)}`,
+  );
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    holder: 'pin:test',
+    annotations: {},
+  });
+
+  const fetching = target.sets.fetchSet({
+    name: 'set-1',
+    repository: { kind: 'registry' },
+    holder: 'pin:fetched',
+    tags: 'keep',
+    roomBytes: 4096,
+  });
+
+  expect(fetching).rejects.toThrow('more data than the 4096 bytes of room its fetch holds');
+
+  await Promise.allSettled([fetching]);
+
+  expect({ rows: await readArtifacts(target.db), keys: target.readStoredKeys() }).toStrictEqual({
+    rows: [],
+    keys: [],
+  });
 });
 
 test('it commits one row and readable files when two fetches of the same absent ID commit together', async () => {
