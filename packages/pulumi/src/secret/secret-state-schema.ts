@@ -10,5 +10,5 @@ const SecretRefStateSchema = z.object({ name: SecretNameSchema, generation: z.st
 export const SecretStateSchema = SecretInputsSchema.extend({
   value: SecretInputsSchema.shape.value.optional(),
   ref: SecretRefStateSchema,
-  status: z.enum(['ready', 'pending', 'needs_login']).optional(),
+  status: z.enum(['ready', 'pending', 'needs_login', 'failed']).optional(),
 }).strip();

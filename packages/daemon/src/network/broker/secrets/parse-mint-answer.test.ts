@@ -183,7 +183,6 @@ test.each([
     { kind: 'github-app', repositories: ['a'] },
     '{"permissions":{"issues":"write"},"repositories":["a"]}',
   ],
-  ['no empty repositories list', undefined, { kind: 'github-app', repositories: [] }, undefined],
 ] as const)('#buildMintBody sends %s', (_name, permissions, scope, body) => {
   expect(buildMintBody(permissions, scope)).toBe(body);
 });

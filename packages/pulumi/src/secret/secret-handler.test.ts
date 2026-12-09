@@ -826,6 +826,37 @@ test('it sets a github-app secret’s permissions, reads them back, and rebinds 
   expect(findOut(rebound.outs, 'ref')).not.toStrictEqual(findOut(created.outs, 'ref'));
 });
 
+test('it shows no change for a github-app secret with permissions that was read back', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(app.handler);
+  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
+
+  const inputs = buildSecretInputs(key.privateKeyPem, {
+    kind: 'github-app',
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'read', issues: 'write' },
+    },
+  });
+
+  const created = await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
+  const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);
+
+  const diff = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    read.props ?? {},
+    inputs,
+  );
+
+  expect(diff.changes).toBe(false);
+});
+
 test('it reads a github-app secret back with its binding, so a plan shows no change', async () => {
   const ctx = await setupTest();
 

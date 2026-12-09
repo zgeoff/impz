@@ -713,3 +713,32 @@ test('it fails a test mint with a key that cannot sign, without calling GitHub',
   expect(minted).toMatchObject({ kind: 'failed', status: null });
   expect(ctx.endpoint.requests).toStrictEqual([]);
 });
+
+test('it fails a mint for an empty repository list without calling GitHub, which reads it as everything', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
+
+  ctx.issue('ghs_everything');
+
+  const result = await ctx.tokens.read(impId, secret, { kind: 'github-app', repositories: [] });
+
+  expect(result).toMatchObject({ kind: 'failed', status: null });
+  expect(ctx.endpoint.requests).toStrictEqual([]);
+});
+
+test('it fails a test mint for an empty permission set without calling GitHub, which reads it as every permission', async () => {
+  const ctx = await setupTest();
+
+  ctx.issue('ghs_everything');
+
+  const result = await ctx.tokens.test(
+    { clientId: 'Iv1.fakeclient', installationId: '4242', permissions: {} },
+    ctx.key.privateKeyPem,
+  );
+
+  expect(result).toMatchObject({ kind: 'failed', status: null });
+  expect(ctx.endpoint.requests).toStrictEqual([]);
+});

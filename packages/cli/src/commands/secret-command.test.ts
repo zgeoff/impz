@@ -1342,7 +1342,7 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
   });
 
   expect(result.code).toBe(1);
-  expect(result.stderr).toInclude('HTTP 422 from GitHub');
+  expect(result.stderr).toInclude('HTTP 422 from GitHub: permissions: actions is not granted');
 
   const stored = await ctx.client.secrets.list();
 

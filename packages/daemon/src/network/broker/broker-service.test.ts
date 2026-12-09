@@ -620,6 +620,61 @@ test('it gives a granted imp the broker variables once the CA is in its boot', a
   });
 });
 
+test('it lists a github-app secret with the outcome of its last mint after a restart', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_first', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'read' },
+    },
+  });
+
+  app.refuse(404, 'repo secret-project is not accessible');
+
+  await ctx.client.secrets.refresh({ name: 'app' });
+
+  const restarted = await createBroker({
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => restarted.stop());
+
+  const listed = await restarted.listSecrets(() => true);
+
+  expect(listed).toMatchObject([
+    {
+      name: 'app',
+      githubApp: {
+        permissions: { contents: 'read' },
+        status: 'failed',
+        lastMintAt: expect.any(Date),
+        error: 'HTTP 404 from GitHub',
+      },
+    },
+  ]);
+});
+
 test('it rewrites at start a github-app secret’s value file that holds an installation token, without the token', async () => {
   const ctx = await setupTest();
 

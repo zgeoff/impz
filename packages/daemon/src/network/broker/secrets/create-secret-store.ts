@@ -336,7 +336,7 @@ function buildBindingChangedError(name: string) {
 
 function buildMintFailedError(failure: Readonly<MintFailure>) {
   return new ImpdError('MINT_FAILED', {
-    message: `GitHub would not mint a token for this secret: ${failure.error}`,
+    message: `GitHub would not mint a token for this secret: ${failure.error}: ${failure.message}`,
     data: { status: failure.status, message: failure.message },
   });
 }

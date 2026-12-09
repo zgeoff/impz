@@ -18,6 +18,8 @@ export function buildFakeInstallationTokens(answers: readonly (MintedToken | Min
   const reads: FakeRead[] = [];
   const rejections: string[] = [];
   const dropped: string[] = [];
+  const droppedSecrets: string[] = [];
+  const records: { secret: string; outcome: MintedToken | MintFailure }[] = [];
   let next = 0;
 
   const tokens: InstallationTokenCache = {
@@ -39,12 +41,18 @@ export function buildFakeInstallationTokens(answers: readonly (MintedToken | Min
       return Promise.resolve(rejection.canRetry);
     },
     test: () => Promise.resolve(answers[0] ?? buildFakeFailure()),
-    record: () => Promise.resolve(),
-    dropSecret: () => {},
+    record: (secret, outcome) => {
+      records.push({ secret: secret.name, outcome });
+
+      return Promise.resolve();
+    },
+    dropSecret: (name) => {
+      droppedSecrets.push(name);
+    },
     prune: () => {},
   };
 
-  return { tokens, reads, rejections, dropped };
+  return { tokens, reads, rejections, dropped, droppedSecrets, records };
 }
 
 function buildFakeFailure(): MintFailure {

@@ -33,6 +33,15 @@ export async function mintInstallationToken(
   request: Readonly<MintRequest>,
 ): Promise<MintedToken | MintFailure> {
   const config = request.githubApp;
+
+  if (isEmptySelection(config.permissions, request.scope)) {
+    return buildFailure(
+      null,
+      'impd would ask GitHub for an empty list, which GitHub reads as everything',
+      'an empty permission set or repository list',
+    );
+  }
+
   let jwt: string;
 
   try {
@@ -73,4 +82,15 @@ export async function mintInstallationToken(
     { permissions: config.permissions, scope: request.scope },
     nowMs,
   );
+}
+
+// GitHub reads an empty `repositories` list as the whole installation and an empty `permissions`
+// object as every permission, so impd refuses to ask with one.
+function isEmptySelection(
+  permissions: GithubAppConfig['permissions'],
+  scope: Readonly<GrantScope>,
+): boolean {
+  const hasNoPermissions = permissions !== undefined && Object.keys(permissions).length === 0;
+
+  return hasNoPermissions || (scope.repositories !== 'all' && scope.repositories.length === 0);
 }
