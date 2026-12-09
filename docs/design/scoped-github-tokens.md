@@ -35,7 +35,7 @@ type GithubAppConfig = {
   clientId: string;
   installationId: string;
   // left out: every permission the App has. Part of the binding, so a change needs --rebind
-  // (connectors guide, "Rotate or rebind"). 1 to 64 keys matching /^[a-z][a-z_]*$/;
+  // (docs/guides/connectors.md, "Rotate or rebind"). 1 to 64 keys matching /^[a-z][a-z_]*$/;
   // impd keeps no list of GitHub's names.
   permissions?: Record<string, 'read' | 'write' | 'admin'>;
 };
@@ -177,9 +177,12 @@ await impd.grants.add({
 
 **Secrets**
 
-- `secret add` and `secret add --replace` of a `github-app` secret mint a test token with the new
-  key and permissions, with no `repositories` field. When the test mint fails, impd stores nothing
-  and answers with `MINT_FAILED`, so a failed `--replace` leaves the old secret as it was.
+- `secret add` of a `github-app` secret, with or without `--replace`, mints a test token with the
+  key and permission set it would store, with no `repositories` field. When the test mint fails,
+  impd stores nothing and answers with `MINT_FAILED`, so a failed `--replace` leaves the old secret
+  as it was.
+- A `--replace` that changes the permission set fails with `binding_changed` unless it also has
+  `--rebind`, as a change of hosts does today.
 - `impz secret refresh` of a `github-app` secret mints a test token, records the outcome, and exits
   1 unless the status is `ready`.
 - The OAuth refresher handles only `oauth` secrets.
@@ -202,21 +205,24 @@ await impd.grants.add({
 - A move or a backup puts each grant that has a scope in `scopedGrants` only, never in `grants` or
   `filteredGrants`.
 - A restore of a `github-app` grant that has no scope, from a backup or a move made before 9.0.0,
-  restores it with `repositories: 'all'`.
+  restores it with `repositories: 'all'`, which is what the grant covered when it was saved. A call
+  to `grants.add` without a scope still fails.
 - A restore skips a scoped `github-app` grant, and reports it skipped, when the target's secret of
   that name has a permission set other than the source's.
-- impd reads the move header and the backup manifest without refusing fields it doesn't know.
+- impd reads the move header and the backup manifest without refusing fields it doesn't know. They
+  are stored data, not procedure inputs, and a refusal there would fail a whole restore over one
+  grant.
 
 **Clients**
 
 - The CLI and the Pulumi provider carry `permissions` on a `github-app` secret and `scope` on a
   grant. The Pulumi provider treats a change of `permissions` as a binding change, which needs a
   rebind.
-- `system.features` reports `grantScopes: true`, from the first of the work items to land; every one
-  of them ships in 9.0.0. The CLI and the Pulumi provider check it before they send `permissions` or
-  `scope`.
-- The scope union lives in `@impz/api` from the first work item. Until grants carry a scope, the
-  broker reads every `github-app` grant as `repositories: 'all'`.
+- `system.features` reports `grantScopes: true` from the change that adds `permissions`; the
+  permission set, the grant scope and the strict inputs all ship in 9.0.0. The CLI and the Pulumi
+  provider check it before they send `permissions` or `scope`.
+- The scope union is in `@impz/api` from the change that adds `permissions`. Until grants carry a
+  scope, the broker reads every `github-app` grant as `repositories: 'all'`.
 
 **Inputs**
 

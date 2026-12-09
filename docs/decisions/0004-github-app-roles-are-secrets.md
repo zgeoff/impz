@@ -23,13 +23,14 @@ secret.
 
 ## Rejected alternatives
 
-| Option                                        | Why not                                                                                                    |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| a permission set on each grant                | each caller carries GitHub's permission map, and every check of a narrower grant right compares maps       |
-| one GitHub App, or one installation, per role | a role per App can't narrow a token to one repo, and each new role means a new App to register and install |
-| a path filter on each grant                   | a filter can't narrow `/graphql`, which takes every repo's queries on one path                             |
+| Option                                        | Why not                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| a permission set on each grant                | each caller carries GitHub's permission map, and every check of a narrower grant right compares maps          |
+| one GitHub App, or one installation, per role | each new role means an App to register and install on every account, and each grant still needs its repo list |
+| a path filter on each grant                   | a filter can't narrow `/graphql`, which takes every repo's queries on one path                                |
 
 ## Consequences
 
 - Rotating the App's key means a `--replace` of each role's secret.
-- Changing a role's permission set is a rebind, which drops every grant of that secret.
+- Changing a role's permission set is a rebind, which drops every grant of that secret
+  ([rotate or rebind](../guides/connectors.md#rotate-or-rebind)).
