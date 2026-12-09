@@ -140,7 +140,12 @@ interface TokenOutputs extends TokenArgs {
 // a github-app secret's `value` is the App's private key, a PEM
 interface GithubAppBinding {
   kind: 'github-app';
-  githubApp: { clientId: string; installationId: string };
+  // `permissions` left out: every permission the App has. A change of it is a rebind, as a change of hosts is
+  githubApp: {
+    clientId: string;
+    installationId: string;
+    permissions?: Record<string, 'read' | 'write' | 'admin'>;
+  };
 }
 
 interface SecretArgs {
@@ -150,7 +155,7 @@ interface SecretArgs {
 }
 interface SecretOutputs extends SecretArgs {
   ref: { name: string; generation: string };
-  status?: 'ready' | 'pending' | 'needs_login'; // oauth and github-app secrets only; only oauth reaches `needs_login`
+  status?: 'ready' | 'pending' | 'needs_login' | 'failed'; // oauth and github-app secrets only; only oauth reaches `needs_login`, only github-app `failed`
 }
 
 interface GrantArgs {

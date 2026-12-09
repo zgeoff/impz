@@ -19,23 +19,23 @@ impz revoke box gh
 
 ## Secrets and grants
 
-| Command                                                                            | What it does                                                                                                                                                          |
-| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `impz secret add <name> --preset <preset>`                                         | Stores a secret with a [preset's](#kinds-and-presets) hosts. The value comes from stdin or a prompt that does not echo, never from a flag.                            |
-| `impz secret add <name> --kind <kind> --hosts <hosts>`                             | Stores a `static` or `oauth` secret for the hosts you name ([kinds and presets](#kinds-and-presets)).                                                                 |
-| `impz secret add <name> ... --identity`                                            | Also adds a signed `Imp-Identity` header that names the imp ([imp identity](./imp-identity.md)).                                                                      |
-| `impz secret add <name> ... --replace`                                             | Replaces the value of a secret that exists, for a rotation. Other hosts or headers need `--rebind` too ([rotate or rebind](#rotate-or-rebind)).                       |
-| `impz secret add <name> --kind github-app --client-id <id> --installation-id <id>` | Stores a GitHub App's private key, which comes from stdin. impd mints GitHub installation tokens from it ([GitHub App secrets](#github-app-secrets)).                 |
-| `impz secret ls`                                                                   | Lists each secret's kind, state, hosts and imps. It never shows a value.                                                                                              |
-| `impz secret refresh <name>`                                                       | Refreshes an [oauth](#oauth-secrets) secret, or mints a [GitHub App](#github-app-secrets) secret's token, now. It exits 1 unless the secret is `ready` afterwards.    |
-| `impz secret rm <name>`                                                            | Deletes a secret and revokes it from every imp.                                                                                                                       |
-| `impz grant <imp> <secret>`                                                        | Lets the imp use the secret.                                                                                                                                          |
-| `impz grant <imp> <secret> --methods GET --paths '/v1/**'`                         | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                     |
-| `impz revoke <imp> <secret>`                                                       | Takes it away. A request under way finishes, and every later request gets no credential ([after a revoke](#after-a-revoke)).                                          |
-| `impz grants <imp>`                                                                | Lists the secrets granted to the imp.                                                                                                                                 |
-| `impz grants <imp> --filters`                                                      | Lists them with the methods and paths each one covers.                                                                                                                |
-| `impz audit [imp] [--limit n]`                                                     | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)). |
-| `impz audit [imp] --kind refused`                                                  | Lists the requests the broker refused, newest first, each with its reason.                                                                                            |
+| Command                                                                                                           | What it does                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `impz secret add <name> --preset <preset>`                                                                        | Stores a secret with a [preset's](#kinds-and-presets) hosts. The value comes from stdin or a prompt that does not echo, never from a flag.                                                 |
+| `impz secret add <name> --kind <kind> --hosts <hosts>`                                                            | Stores a `static` or `oauth` secret for the hosts you name ([kinds and presets](#kinds-and-presets)).                                                                                      |
+| `impz secret add <name> ... --identity`                                                                           | Also adds a signed `Imp-Identity` header that names the imp ([imp identity](./imp-identity.md)).                                                                                           |
+| `impz secret add <name> ... --replace`                                                                            | Replaces the value of a secret that exists, for a rotation. Other hosts, headers or permissions need `--rebind` too ([rotate or rebind](#rotate-or-rebind)).                               |
+| `impz secret add <name> --kind github-app --client-id <id> --installation-id <id> [--permissions contents=write]` | Stores a GitHub App's private key, which comes from stdin, with the permissions its tokens get. impd mints GitHub installation tokens from it ([GitHub App secrets](#github-app-secrets)). |
+| `impz secret ls`                                                                                                  | Lists each secret's kind, state, permissions, hosts and imps. It never shows a value.                                                                                                      |
+| `impz secret refresh <name>`                                                                                      | Refreshes an [oauth](#oauth-secrets) secret, or mints a [GitHub App](#github-app-secrets) secret's token, now. It exits 1 unless the secret is `ready` afterwards.                         |
+| `impz secret rm <name>`                                                                                           | Deletes a secret and revokes it from every imp.                                                                                                                                            |
+| `impz grant <imp> <secret>`                                                                                       | Lets the imp use the secret.                                                                                                                                                               |
+| `impz grant <imp> <secret> --methods GET --paths '/v1/**'`                                                        | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                                          |
+| `impz revoke <imp> <secret>`                                                                                      | Takes it away. A request under way finishes, and every later request gets no credential ([after a revoke](#after-a-revoke)).                                                               |
+| `impz grants <imp>`                                                                                               | Lists the secrets granted to the imp.                                                                                                                                                      |
+| `impz grants <imp> --filters`                                                                                     | Lists them with the methods and paths each one covers.                                                                                                                                     |
+| `impz audit [imp] [--limit n]`                                                                                    | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)).                      |
+| `impz audit [imp] --kind refused`                                                                                 | Lists the requests the broker refused, newest first, each with its reason.                                                                                                                 |
 
 A secret name is a lowercase letter followed by up to 30 lowercase letters, digits or hyphens, as an
 imp name is. The value of a `static` or `oauth` secret, a preset included, is printable ASCII
@@ -135,8 +135,10 @@ anything.
 
 A secret's binding is its kind and its rules: hosts, headers, schemes, users and upstreams. The
 binding of an [oauth secret](#oauth-secrets) also holds its token URL, client ID and token format,
-and that of a [GitHub App secret](#github-app-secrets) also holds its client ID and installation ID.
-impd compares the rules in host order, so the same rules in another order are the same binding.
+and that of a [GitHub App secret](#github-app-secrets) also holds its client ID, installation ID and
+permissions. impd compares permissions by name and level, so the order you write them in never
+counts as a change. impd compares the rules in host order, so the same rules in another order are
+the same binding.
 
 impd gives each secret a generation, a value that a rebind changes. Each grant records the
 generation of the secret it was made for, and the broker uses a grant only while the two match.
@@ -169,13 +171,13 @@ or without `--rebind`, and against such an impd it fails before it stores anythi
 
 Each value is a file of its own, named `<name>.<random>`, that impd never writes again. The one
 exception is the file of an [oauth](#oauth-secrets) or [GitHub App](#github-app-secrets) secret: it
-holds the refresh token or key and the access token as JSON, and each refresh rewrites that same
-file in place through a temp file, an fsync, a rename and an fsync of the directory, so a crash
-leaves the old state or the new one. The secret's row holds the file's name, and a replace or a
-rebind switches the row to a new one in the transaction that changes the rules. A request reads the
-row and then exactly that file: it gets the old rules with the old value, or the new with the new.
-If the file is gone by then, the request gets no credential (a 403); the broker never falls back to
-another file.
+holds the refresh token or key, and the access token or the outcome of the last mint, as JSON. Each
+refresh of an oauth secret and each mint of a GitHub App secret rewrites that same file in place
+through a temp file, an fsync, a rename and an fsync of the directory, so a crash leaves the old
+state or the new one. The secret's row holds the file's name, and a replace or a rebind switches the
+row to a new one in the transaction that changes the rules. A request reads the row and then exactly
+that file: it gets the old rules with the old value, or the new with the new. If the file is gone by
+then, the request gets no credential (a 403); the broker never falls back to another file.
 
 impd removes the file a replace or a delete displaced once the transaction commits, and only that
 file, so a deleted secret's value does not stay on disk. The transaction also records that file, and
@@ -224,7 +226,8 @@ placeholder would replace it.
   token ([oauth secrets](#oauth-secrets)).
 - A `github-app` secret takes the hosts and headers of the `github` preset, and its value is a
   GitHub App's private key ([GitHub App secrets](#github-app-secrets)). The kind fixes its
-  placeholder variables, `GH_TOKEN` and `GITHUB_TOKEN`, and takes no `--env`.
+  placeholder variables, `GH_TOKEN` and `GITHUB_TOKEN`, and takes no `--env`. It takes
+  `--permissions`.
 
 A preset is a named set of hosts and variables. When you add a secret with a preset, impd expands it
 into a `static` secret, so `impz secret ls` lists that secret as `static`.
@@ -376,8 +379,9 @@ as it does for `--preset github`.
 
 An installation token is the token that GitHub issues for one installation of the App. It expires
 after 1 hour, so a `static` secret that holds one goes stale within the hour. A `github-app` secret
-holds the key instead. impd signs a short-lived JSON Web Token (JWT) with the key, trades the JWT at
-`api.github.com` for an installation token, and mints the next token before the current one expires.
+holds the key instead. When an imp's request needs a token, the broker signs a short-lived JSON Web
+Token (JWT) with the key, trades the JWT at `api.github.com` for an installation token, and keeps
+that token in memory for that imp. impd never writes an installation token to disk.
 
 Find the client ID on the App's settings page on GitHub, and the installation ID at the end of the
 URL of the installation's settings page. Add the key from stdin, then grant the secret:
@@ -388,6 +392,16 @@ impz secret add ci-app --kind github-app --client-id Iv1.0123456789abcdef --inst
 impz grant dev ci-app
 ```
 
+Each secret is one role. To give a step less than the App can do, give the secret a permission set
+with `--permissions`, and add one secret for each set you need, each with its own copy of the key:
+
+```sh
+impz secret add ci-read --kind github-app --client-id Iv1.0123456789abcdef --installation-id 4242 \
+  --permissions contents=read,pull_requests=read,issues=read < app-private-key.pem
+impz secret add ci-build --kind github-app --client-id Iv1.0123456789abcdef --installation-id 4242 \
+  --permissions contents=write,pull_requests=write < app-private-key.pem
+```
+
 To limit the imp to reading one repository, grant the secret with a filter instead. A grant that
 exists takes the new filter ([narrow a grant](#narrow-a-grant)):
 
@@ -395,27 +409,77 @@ exists takes the new filter ([narrow a grant](#narrow-a-grant)):
 impz grant dev ci-app --methods GET --paths '/repos/acme/widgets/**'
 ```
 
-| Flag                | Meaning                                                   |
-| ------------------- | --------------------------------------------------------- |
-| `--client-id`       | The App's client ID, which impd sets as the JWT's issuer. |
-| `--installation-id` | The installation to mint tokens for, digits only.         |
+| Flag                | Meaning                                                                                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--client-id`       | The App's client ID, which impd sets as the JWT's issuer.                                                                                                                                                                        |
+| `--installation-id` | The installation to mint tokens for, digits only.                                                                                                                                                                                |
+| `--permissions`     | The permissions every token of the secret gets, as `name=level` pairs: 1 to 64 names, each a lowercase name such as `pull_requests`, each level `read`, `write` or `admin`. Left out, a token gets every permission the App has. |
+
+impd checks only the shape of a permission set. GitHub knows which permissions the installation has,
+so it refuses a name or a level the installation lacks, and `impz secret add` fails with the status
+and message GitHub gave and stores nothing. A token carries only the permissions of its secret over
+git, REST and GraphQL alike.
 
 The kind fixes the hosts, header and placeholder variables, so `impz secret add` refuses `--hosts`,
 `--header`, `--scheme`, `--user`, `--upstream`, `--identity` and `--env` for it. The value is a
-PEM-encoded private key, piped on stdin. `--replace` rotates the key. To change the client ID or the
-installation ID, add `--replace --rebind`.
+PEM-encoded private key, piped on stdin. `--replace` rotates the key. To change the client ID, the
+installation ID or the permissions, add `--replace --rebind`.
 
-When you add the secret, impd stores it, mints the first token and answers when that ends. If the
-mint fails, impd keeps the secret: `impz secret add` prints `pending` and the reason on stderr, such
-as `HTTP 401` for a key that GitHub refuses.
+### Test mint
 
-impd mints the next token when less than 10 minutes of the current one remain, and keeps each token
-in the secret's value file ([value files](#value-files)), so a restart keeps it. A failed mint keeps
-the current token until it expires. impd retries the mint 1 minute after the first failure, then 2,
-4, 8 and 16 minutes after the next ones, then every 30 minutes. Once the token has expired, the
-broker sends no credential. No failure moves the secret to `needs_login`. Fix the key or the
-installation, then run `impz secret add <name> ... --replace` or `impz secret refresh <name>`.
-`impz secret ls` shows `ready until <time>`, or `pending` with a short reason.
+`impz secret add` of a `github-app` secret, with or without `--replace`, first mints a test token
+with the key and permission set it would store, and asks for every repo. When the mint fails, impd
+stores nothing, so a failed `--replace` leaves the old secret as it was. The call fails with
+`MINT_FAILED`, and `data` holds GitHub's `status`, which is `null` when GitHub answered 5xx or
+nothing, or when impd could not sign with the key, and its `message`. `impz secret refresh <name>`
+runs the same test mint for a secret that exists, records the outcome, and exits 1 unless the secret
+is `ready`.
+
+### Token life
+
+impd mints a token when an imp's first request needs one, and again when less than 10 minutes of the
+token remain. A token belongs to one imp, one secret and one generation, so one imp never uses or
+revokes the token of another. A restart drops every token, and the next request mints a new one.
+
+- Requests that arrive together for one imp and secret share one mint.
+- A failed mint keeps the current token serving until it expires. After a failed mint, impd calls
+  GitHub again for that imp and secret only after 30 seconds, and a request that has no live token
+  until then gets a 502 whose body holds GitHub's status and message.
+- The broker checks the grant's path filter before it asks for a token, so a request outside the
+  filter never causes a mint.
+- impd checks every answer: the permissions in it must equal the secret's, and a mismatch counts as
+  a failed mint whose token impd never uses. GitHub also gives every token read access to metadata,
+  which impd accepts.
+- A token is kept only while the secret's generation and value file are the ones the mint started
+  with and the imp still holds the grant. Removing a grant, a rebind, a `--replace` or a delete of
+  the secret drops its tokens.
+- A 401 from GitHub drops the token that got it. For a request without a body, the broker mints one
+  new token and sends the request again once. For a request with a body, the guest gets the 401 and
+  its next request mints a new token. A 401 forces a new mint for an imp and secret at most once in
+  5 minutes, and inside that time the guest gets the 401 and the token stays.
+
+A failed mint with no token to fall back on is a refused request: `impz audit --kind refused` lists
+it with the reason `mint-failed`, the imp, and GitHub's status and message. The message goes only to
+that row and to the guest's 502, because it can name a repo.
+
+### State
+
+`impz secret ls` shows each `github-app` secret's permissions and a state, from the last mint of any
+imp:
+
+| State     | Meaning                                                                                                     |
+| --------- | ----------------------------------------------------------------------------------------------------------- |
+| `pending` | No mint has run for the secret yet.                                                                         |
+| `ready`   | The last mint worked. `secrets.list` shows when (`lastMintAt`).                                             |
+| `failed`  | The last mint failed. The state names GitHub's status and impd's own words, such as `HTTP 404 from GitHub`. |
+
+The state never holds GitHub's message. The audit row of the refused request names the imp whose
+mint failed. The next mint that works, for any imp, sets the state back to `ready`. The state
+outlasts a restart, because impd keeps it in the secret's value file beside the key
+([value files](#value-files)).
+
+Fix the key, the permissions or the installation, then run `impz secret add <name> ... --replace` or
+`impz secret refresh <name>`.
 
 `impz secret add --kind github-app` fails before it stores anything when impd lacks the kind, which
 `system.info().features.githubAppSecrets` reports. Upgrade impd, then add the secret.
@@ -546,10 +610,12 @@ that checks. A client that sends the `start` itself must check the same.
 
 - impd keeps each value in `<data>/secrets/<name>.<random>`, mode 0600 in a 0700 directory, written
   by a temp file and a rename ([value files](#value-files)). An older impd's file is `<name>`. The
-  value is never in an imp's disk, snapshot or backup. The file of an oauth or GitHub App secret
-  also holds its access token or installation token.
+  value is never in an imp's disk, snapshot or backup. The file of an oauth secret also holds its
+  access token, and that of a GitHub App secret the outcome of its last mint. No file holds an
+  installation token.
 - The database holds each secret's name, kind, hosts and grants, an oauth secret's token URL and
-  client ID, and a GitHub App secret's client ID and installation ID. It never holds a value.
+  client ID, and a GitHub App secret's client ID, installation ID and permissions. It never holds a
+  value.
 - The API, the CLI output, the audit log, events, errors and the logs never show a secret's value, a
   JWT, or a token that impd minted or exchanged from it. A failed `impz secret add` logs the error
   but not the value.
