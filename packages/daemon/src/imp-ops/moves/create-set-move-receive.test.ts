@@ -240,6 +240,48 @@ test('it sends abort for a header it refuses while it still holds the fetched co
   expect(dropped).toBeUndefined();
 });
 
+test('it keeps the fetched copy of a refused set while the abort reply is lost', async () => {
+  const ctx = await setupTest();
+
+  const seen: { heldAtRetry: number | null; isLost: boolean } = {
+    heldAtRetry: null,
+    isLost: false,
+  };
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'abort' && !seen.isLost) {
+      seen.isLost = true;
+
+      return new Response('lost', { status: 502 });
+    }
+
+    if (seen.isLost && seen.heldAtRetry === null) {
+      seen.heldAtRetry = await ctx.countFetchHolds();
+    }
+
+    return forward();
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.moves
+    .send({ name: 'dev', to: ctx.targetIssuer })
+    .catch(() => 'refused');
+
+  await waitFor(async () => {
+    const holds = await ctx.countFetchHolds();
+
+    expect(holds).toBe(0);
+  });
+
+  const kept = await readImpById(ctx.source.db, created.id);
+
+  expect(seen.heldAtRetry).toBeGreaterThan(0);
+  expect(kept?.moveState).toBeNull();
+});
+
 test.each(['index', 'blob'])(
   'it finishes the move when impd restarts at its first read of %s',
   async (parkedCall) => {

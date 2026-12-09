@@ -10,7 +10,7 @@ function setupTest(replies: readonly Reply[], isLapsed = false) {
   const queue = [...replies];
 
   const deps = {
-    call: (call: 'accept' | 'ask') => {
+    call: (call: 'accept' | 'ask' | 'abort') => {
       calls.push(call);
 
       const reply = queue.shift();
@@ -111,4 +111,19 @@ test('it keeps asking after any other refusal, even a lapsed ticket', async () =
   const outcome = await askUntilAnswered(ctx.deps, 'ask');
 
   expect(outcome).toBe('moved');
+});
+
+test('it repeats an abort whose answer was lost, and asks between the tries, until aborted', async () => {
+  const ctx = setupTest([
+    'lost',
+    { kind: 'answered', outcome: null, phase: 'fetched' },
+    { kind: 'answered', outcome: 'aborted', phase: 'fetched' },
+  ]);
+
+  const outcome = await askUntilAnswered(ctx.deps, 'abort');
+
+  expect({ outcome, calls: ctx.calls }).toStrictEqual({
+    outcome: 'aborted',
+    calls: ['abort', 'ask', 'abort'],
+  });
 });

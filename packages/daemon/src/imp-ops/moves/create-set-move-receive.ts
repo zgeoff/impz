@@ -30,7 +30,7 @@ import {
   readMayHaveAccepted,
   readMoveReceiveProgress,
 } from './move-receive-progress';
-import type { MoveReceiveParams } from './move-receive-progress';
+import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireSetHeader } from './require-set-header';
@@ -81,6 +81,18 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
     return row;
   };
+
+  const buildAskDeps = (
+    parts: SetMoveReceiveParts,
+    row: MoveTicketRow,
+    progress: MoveReceiveProgress,
+    signal: AbortSignal,
+  ) => ({
+    call: (call: 'accept' | 'ask' | 'abort') => callSender(deps.db, parts, row.id, call),
+    wait: (durationMs: number) => parts.wait(durationMs, signal),
+    isLapsed: () => parts.now() > progress.claimedAtMs + SENDER_TICKET_TTL_MS,
+    imp: row.name,
+  });
 
   // tells the sender that the receiver gives up; the answer is a courtesy, since the sender never
   // moves without an accept
@@ -259,7 +271,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
                 reason: error.message,
               });
 
-              await sendAbort(parts, row);
+              // the copy is dropped only on the sender's word that the move is aborted
+              await askUntilAnswered(buildAskDeps(parts, row, progress, ctx.signal), 'abort');
             }
 
             throw error;
@@ -386,12 +399,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const first = isResumed ? 'ask' : 'accept';
 
           const outcome = await askUntilAnswered(
-            {
-              call: (call) => callSender(deps.db, parts, row.id, call),
-              wait: (durationMs) => parts.wait(durationMs, ctx.signal),
-              isLapsed: () => parts.now() > progress.claimedAtMs + SENDER_TICKET_TTL_MS,
-              imp: row.name,
-            },
+            buildAskDeps(parts, row, progress, ctx.signal),
             first,
           );
 

@@ -7,7 +7,7 @@ export type MovedOutcome = 'moved' | 'aborted';
 
 interface AskDeps {
   // null when the sender cannot be dialed now, such as a host that is no longer trusted
-  readonly call: (call: 'accept' | 'ask') => Promise<SendPeerResult | null>;
+  readonly call: (call: 'accept' | 'ask' | 'abort') => Promise<SendPeerResult | null>;
   readonly wait: (durationMs: number) => Promise<void>;
 
   // true once the sender's ticket has certainly expired, which only a ticket that this host never
@@ -17,11 +17,11 @@ interface AskDeps {
 }
 
 // Calls the sender until it names the outcome of the move. An unanswered call is followed by an
-// `ask`, and an `ask` that finds no outcome by another `accept`. Only a signed "no such ticket"
-// after the ticket's expiry ends the wait without an answer.
+// `ask`, and an `ask` that finds no outcome by another `accept`, or `abort` for a wait that began
+// with one. Only a signed "no such ticket" after the ticket's expiry ends it without an answer.
 export async function askUntilAnswered(
   deps: Readonly<AskDeps>,
-  first: 'accept' | 'ask',
+  first: 'accept' | 'ask' | 'abort',
 ): Promise<MovedOutcome> {
   const logger = getImpdLogger('move').with({ imp: deps.imp });
   let next = first;
@@ -44,7 +44,11 @@ export async function askUntilAnswered(
       });
     }
 
-    next = next === 'ask' && result?.kind === 'answered' ? 'accept' : 'ask';
+    if (first === 'abort') {
+      next = next === 'ask' && result?.kind === 'answered' ? 'abort' : 'ask';
+    } else {
+      next = next === 'ask' && result?.kind === 'answered' ? 'accept' : 'ask';
+    }
 
     await deps.wait(pickAskDelay(attempt));
   }
@@ -52,7 +56,7 @@ export async function askUntilAnswered(
 
 async function callOrNull(
   deps: Readonly<AskDeps>,
-  call: 'accept' | 'ask',
+  call: 'accept' | 'ask' | 'abort',
   logger: Readonly<{
     warning: (message: string, values: Record<string, unknown>) => void;
   }>,
