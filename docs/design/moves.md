@@ -89,10 +89,9 @@ it exists.
 
 The receiver needs room for the disk's data once on either backend, because the imp's disk is a
 clone of the fetched disk that shares its blocks: a reflink on XFS, a ZFS clone on ZFS. It never
-asks room for a sparse disk's full length. The open only checks that room and holds none. The
-receiver holds the room in one hold from its fetch through the imp's creation, and checks nothing
-against that hold, so the move's own data never refuses the move. The fetch refuses a set whose data
-would pass the room.
+asks room for a sparse disk's full length. The open checks that room and holds none. The receiver
+holds the room once, from its fetch through the imp's creation, so no step fails for room that the
+move itself holds. The fetch refuses a set whose data would pass the room.
 
 The receiver holds the ticket's secret, so it can present it when it fetches the set. A set ticket
 reserves no slot, because only a warm move needs one. The receiver learns that the set is ready by
