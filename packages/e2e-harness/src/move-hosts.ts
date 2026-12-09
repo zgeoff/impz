@@ -203,6 +203,9 @@ export interface HostBFixture {
 
   readonly reset: () => Promise<void>;
 
+  // after A reboots onto the suite's settings, which let it accept B's address
+  readonly link: () => Promise<void>;
+
   readonly stop: () => Promise<void>;
 }
 
@@ -220,11 +223,15 @@ export interface HostBFixtureDeps {
   ) => Promise<void>;
 
   // A and B each trust the other, as a signed move needs
-  // urls is where each host reaches the other, which a move over a set needs; null records none
+  // sourceURL is where B reaches A, which a move over a set needs; null records none. A's record of
+  // B holds no address yet: A takes the move setting only when it reboots onto the suite's settings.
   readonly trustEachOther: (
     hostB: Readonly<DevInstance>,
-    urls: Readonly<{ source: string; target: string }> | null,
+    sourceURL: string | null,
   ) => Promise<void>;
+
+  // A records where it reaches B, which its trust accepts only once A runs on the move setting
+  readonly trustTargetURL: (hostB: Readonly<DevInstance>, targetURL: string) => Promise<void>;
 
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
@@ -274,14 +281,21 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
         HOST_B,
       );
     },
-    trustEachOther: async (hostB, urls) => {
+    trustEachOther: async (hostB, sourceURL) => {
       const clientA = await createInstanceClient(instance);
       const clientB = await createInstanceClient(hostB);
       const keyA = await clientA.hosts.readKey();
       const keyB = await clientB.hosts.readKey();
 
-      await writeHostTrust(clientA, HOST_B, keyB.key, urls?.target);
-      await writeHostTrust(clientB, 'a', keyA.key, urls?.source);
+      await writeHostTrust(clientA, HOST_B, keyB.key);
+      await writeHostTrust(clientB, 'a', keyA.key, sourceURL ?? undefined);
+    },
+    trustTargetURL: async (hostB, targetURL) => {
+      const clientA = await createInstanceClient(instance);
+      const clientB = await createInstanceClient(hostB);
+      const keyB = await clientB.hosts.readKey();
+
+      await writeHostTrust(clientA, HOST_B, keyB.key, targetURL);
     },
     stockImages: (host, images) => createMissingImages(images, host, instance),
     resetHost: async (host, prefix) => {
@@ -324,12 +338,9 @@ export function createHostBFixture(
 
     const network = buildMoveNetwork(readOffset());
     const isOverSets = options.env?.['IMP_MOVE_SETS'] === 'true';
+    const sourceURL = isOverSets ? `http://${network.ipA}:7070` : null;
 
-    const urls = isOverSets
-      ? { source: `http://${network.ipA}:7070`, target: `http://${network.ipB}:7070` }
-      : null;
-
-    await deps.trustEachOther(hostB, urls);
+    await deps.trustEachOther(hostB, sourceURL);
   };
 
   return {
@@ -367,6 +378,11 @@ export function createHostBFixture(
       }
     },
     reset,
+    link: async () => {
+      if (options.env?.['IMP_MOVE_SETS'] === 'true') {
+        await deps.trustTargetURL(hostB, `http://${buildMoveNetwork(readOffset()).ipB}:7070`);
+      }
+    },
     stop: async () => {
       await deps.removeLeftovers();
 

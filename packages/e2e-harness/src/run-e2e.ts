@@ -263,6 +263,7 @@ export async function runE2E(options: Readonly<RunE2EOptions>): Promise<number> 
         reboot: () => deps.rebootInstance(ready.current, {}, run.env),
         fixturesOf: (name) => SUITES.find((suite) => suite.name === name)?.fixtures ?? [],
         startFixture: (fixture) => deps.readHostBFixture(fixture, run).start(),
+        linkFixture: (fixture) => deps.readHostBFixture(fixture, run).link(),
         resetFixture: (fixture) => deps.readHostBFixture(fixture, run).reset(),
         stopFixture: (fixture) => deps.readHostBFixture(fixture, run).stop(),
 

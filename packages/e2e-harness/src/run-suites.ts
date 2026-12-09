@@ -32,6 +32,7 @@ export interface RunSuitesDeps {
   readonly fixturesOf?: (name: string) => readonly string[];
 
   readonly startFixture: (fixture: string) => Promise<void>;
+  readonly linkFixture?: (fixture: string) => Promise<void>;
   readonly resetFixture: (fixture: string) => Promise<void>;
   readonly stopFixture: (fixture: string) => Promise<void>;
   readonly isInterrupted: () => boolean;
@@ -106,6 +107,10 @@ export async function runSuites(deps: Readonly<RunSuitesDeps>): Promise<RunSuite
         isOffRunSettings = true;
 
         isOnSettings = await runRebootOnto(deps, name, ownSettings);
+
+        if (isOnSettings) {
+          isOnSettings = await linkFixtures(deps, name, fixtures);
+        }
 
         if (!isOnSettings || deps.isInterrupted()) {
           isPassed = false;
@@ -279,6 +284,24 @@ async function runRebootOnto(
 
     return false;
   }
+}
+
+async function linkFixtures(
+  deps: Readonly<RunSuitesDeps>,
+  name: string,
+  fixtures: readonly string[],
+): Promise<boolean> {
+  for (const fixture of fixtures) {
+    try {
+      await deps.linkFixture?.(fixture);
+    } catch (error) {
+      deps.log(`    the ${name} suite's ${fixture} could not link: ${readReason(error)}`);
+
+      return false;
+    }
+  }
+
+  return true;
 }
 
 interface JourneyVerdict {

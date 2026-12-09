@@ -171,6 +171,7 @@ test('it gives the Headscale key, never the dev key, to setup, host B and each j
 
   const fixture = {
     start: mock(async () => {}),
+    link: mock(async () => {}),
     reset: mock(async () => {}),
     stop: mock(async () => {}),
   };
