@@ -25,7 +25,6 @@ import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
 import { createRoomHolds } from './create-room-holds';
 import type { RoomHolds } from './create-room-holds';
 import { dropReceivedImp } from './drop-received-imp';
-import { MoveHeaderRefusedError } from './move-header-refused-error';
 import {
   MOVE_RECEIVE_KIND,
   MoveReceiveParamsSchema,
@@ -111,34 +110,29 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
     isUndoable: () => !options.isMarked(),
   });
 
-  // Checks the header of the fetched set. A refusal sends `abort` and waits for the sender's word
-  // before it ends the step, so no check that follows a refusal drops the copy ahead of it.
-  const requireCheckedHeader = async (
+  // Tells the sender that the receiver gives up, and waits for its word that the move is aborted.
+  // The copy is dropped only after it, so a lost reply keeps the copy until the abort is repeated.
+  // A sender that cannot be dialed ends the wait, since no call reached it to wait on.
+  const abortAndWait = async (
     parts: SetMoveReceiveParts,
     row: MoveTicketRow,
     progress: MoveReceiveProgress,
-    signal: AbortSignal,
-  ) => {
+  ): Promise<void> => {
+    const never = new AbortController().signal;
+
     try {
-      return await requireSetHeader({ db: deps.db, parts }, row, progress);
+      await askUntilAnswered(
+        buildAskDeps(parts, row, progress, {
+          signal: never,
+          isMarked: () => false,
+          mark: () => Promise.resolve(),
+        }),
+        'abort',
+      );
     } catch (error) {
-      if (error instanceof MoveHeaderRefusedError) {
-        logger.with({ imp: row.name }).warning('the set is refused: {reason}', {
-          reason: error.message,
-        });
-
-        // the copy is dropped only on the sender's word that the move is aborted
-        await askUntilAnswered(
-          buildAskDeps(parts, row, progress, {
-            signal,
-            isMarked: () => false,
-            mark: () => Promise.resolve(),
-          }),
-          'abort',
-        );
-      }
-
-      throw error;
+      logger.with({ imp: row.name }).warning('the abort could not be confirmed: {error}', {
+        error: getErrorMessage(error),
+      });
     }
   };
 
@@ -307,6 +301,17 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
         undo: async (ctx) => {
           const mayHaveAccepted = await readMayHaveAccepted(deps.db, ctx.operationId);
 
+          if (!mayHaveAccepted) {
+            const row = await readMoveTicket(deps.db, ctx.params.ticketId);
+
+            // the copy stays held until the sender answers that the move is aborted
+            if (row !== undefined) {
+              const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
+
+              await abortAndWait(deps.readParts(), row, progress);
+            }
+          }
+
           readRoomHolds().release(ctx.params.ticketId);
 
           if (!mayHaveAccepted) {
@@ -315,7 +320,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
         },
       },
 
-      // A header that fails a check sends `abort` before the copy is dropped
+      // A header that fails a check fails the step; the fetch's undo then aborts before it drops
       check: {
         onRestart: 'rerun',
         run: async (ctx) => {
@@ -324,7 +329,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
           const row = await requireRow(ctx.params.ticketId);
 
-          await requireCheckedHeader(parts, row, progress, ctx.signal);
+          await requireSetHeader({ db: deps.db, parts }, row, progress);
 
           return { result: progress };
         },
@@ -337,7 +342,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
           const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
           const row = await requireRow(ctx.params.ticketId);
-          const checked = await requireCheckedHeader(parts, row, progress, ctx.signal);
+          const checked = await requireSetHeader({ db: deps.db, parts }, row, progress);
 
           const header = checked.header;
           const diskMib = Math.ceil(header.imp.diskBytes / MIB);

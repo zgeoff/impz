@@ -3,7 +3,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
-import { listMoveTickets } from '../../platform/db/read-move-ticket';
+import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
@@ -602,6 +602,16 @@ test('it finishes the abort of a refused set when impd restarts as the abort is 
 
   await parked;
 
+  const seen: { heldAtAbort: number | null } = { heldAtAbort: null };
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'abort' && seen.heldAtAbort === null) {
+      seen.heldAtAbort = await ctx.countFetchHolds();
+    }
+
+    return forward();
+  });
+
   await ctx.target.restartImpd();
 
   const settled = await sending;
@@ -624,7 +634,61 @@ test('it finishes the abort of a refused set when impd restarts as the abort is 
     targetImp: undefined,
   });
 
-  expect(ctx.readSenderCalls()).toContain('abort');
+  // the first abort was cut by the restart, so a second one is sent while the copy is still held
+  expect(ctx.readSenderCalls().filter((call) => call === 'abort').length).toBeGreaterThan(1);
+  expect(seen.heldAtAbort).toBeGreaterThan(0);
+});
+
+test('it keeps the fetched copy until the sender answers an abort that a restart cut after the imp could not be created', async () => {
+  const killer = buildOperationKiller({ stopAt: 16, moment: 'after-commit' });
+
+  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = Promise.allSettled([
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ]);
+
+  await killer.stopped;
+
+  // the ticket names another imp than the set's header, as a change between the checks would
+  const [ticket] = await listMoveTickets(ctx.target.db);
+
+  await updateMoveTicket(ctx.target.db, ticket?.id ?? '', { name: 'other' });
+
+  const parked = ctx.parkFirst('abort');
+
+  await ctx.target.restartImpd();
+
+  await parked;
+
+  const seen: { heldAtAbort: number | null } = { heldAtAbort: null };
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'abort' && seen.heldAtAbort === null) {
+      seen.heldAtAbort = await ctx.countFetchHolds();
+    }
+
+    return forward();
+  });
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  await waitFor(async () => {
+    const holds = await ctx.countFetchHolds();
+
+    expect(holds).toBe(0);
+  });
+
+  const kept = await readImpById(ctx.source.db, created.id);
+
+  expect(seen.heldAtAbort).toBeGreaterThan(0);
+  expect(kept?.moveState).toBeNull();
 });
 
 test('it undoes the move when impd restarts as the imp is created, and the sender keeps its imp', async () => {
