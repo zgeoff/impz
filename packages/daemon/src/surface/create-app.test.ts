@@ -81,7 +81,7 @@ async function setupTest(options: SetupOptions) {
 
   const harness = await startTestImpd(stack, {
     env: { ...readImpEnv(), ...options.listener?.env, ...options.env },
-    rootToken: 'root-token',
+    rootToken: options.listener?.rootToken ?? 'root-token',
     frozenClockMs: Date.UTC(2026, 0, 1),
     cgroups: options.cgroups,
     ...(options.createStorage !== undefined && { createStorage: options.createStorage }),

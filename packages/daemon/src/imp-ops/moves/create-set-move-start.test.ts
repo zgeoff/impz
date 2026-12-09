@@ -627,6 +627,7 @@ test.each([
     await killer.stopped;
 
     const atCut = await ctx.readSets();
+    const [publishAtCut] = await readOperationsOfKind(ctx.source.db, 'artifact-publish');
 
     await ctx.source.restartImpd();
     await ctx.source.moves.waitForRecovery();
@@ -646,6 +647,7 @@ test.each([
 
     expect({
       atCut: atCut.length,
+      publishStepAtCut: publishAtCut?.currentStep,
       state: imp?.state,
       moveState: imp?.moveState,
       sets,
@@ -653,6 +655,7 @@ test.each([
       disks,
     }).toStrictEqual({
       atCut: setsAtCut,
+      publishStepAtCut: 'index',
       state: 'stopped',
       moveState: null,
       sets: [],

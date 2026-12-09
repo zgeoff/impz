@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { request as sendHttpRequest } from 'node:http';
 import { networkInterfaces } from 'node:os';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -11,6 +12,9 @@ export interface PeerListener {
 
   // the settings that make a test impd listen at the URL and take a peer's call from this host
   readonly env: Readonly<Record<string, string>>;
+
+  // a root token of this listener's own, because the API it serves is reachable off loopback
+  readonly rootToken: string;
 
   // sends a request to the URL over node:http, which the test network refuses to pass on as a fetch
   readonly send: (request: Request) => Promise<Response>;
@@ -31,6 +35,7 @@ export function claimPeerListener(): PeerListener {
       IMP_E2E: '1',
       IMP_MOVE_TEST_CIDR: `${address}/32`,
     },
+    rootToken: randomUUID(),
     send: sendOverHttp,
   };
 }

@@ -50,3 +50,10 @@ test('it hands the settings that make impd listen at the URL and take peers from
     IMP_MOVE_TEST_CIDR: `${listener.address}/32`,
   });
 });
+
+test('it hands each listener a root token of its own', () => {
+  const first = claimPeerListener();
+  const second = claimPeerListener();
+
+  expect(first.rootToken).not.toBe(second.rootToken);
+});
