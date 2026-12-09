@@ -486,7 +486,8 @@ The host key and the trust list:
   since another spelling of the same bytes would give another thumbprint. Any other member, the
   private `d` too, fails the schema.
 - **The table.** `trusted_issuers` holds `issuer` (the primary key), `kind` (`host`; `controller`
-  comes later), `name` (unique), `keys` (a JSON array of JWKs) and `created_at`. It holds no URL.
+  comes later), `name` (unique), `keys` (a JSON array of JWKs) and `created_at`, and `url`, which
+  stays empty until `hosts.trust` gets one.
 - **One key per issuer for now.** Trusting the same name, issuer and key again changes nothing. A
   name or an issuer already stored with anything different fails with `CONFLICT`: untrust first.
   impd refuses to trust itself with `BAD_REQUEST`.
@@ -507,10 +508,10 @@ The host key and the trust list:
 - **A peer call is signed by one trusted key.** The four peer routes, `offer`, `receive` (the
   stream's parts and finish), `commit` and `abort`, and the `open` call of a move over a set, take
   only a request that a key of a `trusted_issuers` row signed, with the issuer as the `keyid`. The
-  signature must cover the method, the target URI, and `Content-Digest`, the `Imp-Move-Ticket`
-  header, `X-Imp-Move-Part` and `X-Imp-Move-Finish` when the request carries them. A request that
-  fails here gets an unsigned answer and writes no nonce, so a host that is not trusted cannot fill
-  the nonce table.
+  signature must cover the method, the target URI, and `Content-Digest`, and each of the
+  `Imp-Move-Ticket`, `X-Imp-Move-Part` and `X-Imp-Move-Finish` headers that the request carries. The
+  `open` call carries no ticket. A request that fails here gets an unsigned answer and writes no
+  nonce, so a host that is not trusted cannot fill the nonce table.
 - **A sender serves its set over two more signed routes.** `GET /move/set/index` and
   `GET /move/set/blob/<sha256 hex>` answer the host that the sender's ticket names, for the set
   `move/<ticketId>`, under the same signature, ticket and nonce checks as the four routes, and

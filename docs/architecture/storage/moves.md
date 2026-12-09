@@ -54,8 +54,8 @@ stopped. A warm move of an imp on a private network is refused, since its peers 
 A receiver that fetches a set from the sender reads it through two signed GET routes beside the four
 peer routes: `/move/set/index` and `/move/set/blob/<sha256 hex>`. The sender answers only the host
 that the sender's ticket names, for the set `move/<ticketId>`, in the order that
-[Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. Nothing publishes to
-`peer` yet, so no move reads a set.
+[Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. With `IMP_MOVE_SETS`
+on, the sender publishes the set before it records the ticket, so these routes have a set to serve.
 
 A blob counts as read only when its stream ends. The sender writes a row in `move_send_reads` as the
 last chunk leaves, and fails the stream when the write fails, so a receiver never takes a read for

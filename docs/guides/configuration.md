@@ -6,9 +6,9 @@ in the section for what reads it, set it (on a server, in the env file, or in
 
 impd, the host container scripts, the deploy files, the dev instance and the CLI each read their
 settings from environment variables, and each has a section below. The variables that the deploy
-scripts and the NixOS module set for themselves are in [Not covered here](#not-covered-here). No
-config file sets them. The CLI keeps only its saved hosts and their tokens in files ([CLI](#cli)). A
-server keeps the variables in an env file, `/etc/imp/imp-host.env`
+scripts and the NixOS module set for themselves are in [Not covered here](#not-covered-here). The
+environment alone sets them. The CLI keeps only its saved hosts and their tokens in files
+([CLI](#cli)). A server keeps the variables in an env file, `/etc/imp/imp-host.env`
 ([`deploy/imp-host.env.example`](../../deploy/imp-host.env.example)), which the systemd unit passes
 to the container. The [NixOS module](./nixos.md#the-env-file) writes its env file to tmpfs and
 mounts it into the container instead. An empty variable counts as unset.

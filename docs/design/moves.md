@@ -2,6 +2,8 @@
 
 - **Status:** draft
 
+Read this before you build, change or review how an imp moves between hosts.
+
 A move sends an imp from one host to another. The sender publishes the imp as a set of
 [artifacts](./artifacts.md) to its own store, and the receiver fetches it over signed requests.
 While the `peer` repository is behind its setting, the move stream carries the same files in place
