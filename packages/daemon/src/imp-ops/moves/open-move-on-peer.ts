@@ -1,5 +1,6 @@
 import { MoveOpenReplySchema } from '@impz/api';
 import type { MoveOpen, MoveOpenReply } from '@impz/api';
+import { formatValidationIssues } from '@impz/client';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { PeerRanges } from './build-peer-ranges';
 import { PeerAnswerError } from './peer-answer-error';
@@ -77,12 +78,18 @@ export async function openMoveOnPeer(
   const body = await readJsonBody(response);
 
   if (!response.ok) {
-    const refusal = REFUSALS[readCode(body)];
+    const code = readCode(body);
+    const refusal = REFUSALS[code];
+
+    // a newer sender's field that this receiver does not know comes back as a BAD_REQUEST that
+    // names it
+    const detail =
+      code === 'BAD_REQUEST' ? ` BAD_REQUEST${formatValidationIssues(readData(body))}` : '';
 
     throw new ImpdError('PRECONDITION_FAILED', {
       message:
         refusal === undefined
-          ? `${target.issuer} refused to open the move (${String(response.status)})`
+          ? `${target.issuer} refused to open the move (${String(response.status)}${detail})`
           : `${target.issuer} ${refusal}`,
     });
   }
@@ -96,4 +103,8 @@ function readCode(body: unknown): string {
   }
 
   return '';
+}
+
+function readData(body: unknown): unknown {
+  return typeof body === 'object' && body !== null && 'data' in body ? body.data : undefined;
 }
