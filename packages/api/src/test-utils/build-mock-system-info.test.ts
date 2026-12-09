@@ -50,6 +50,7 @@ test('it builds a default system info', () => {
     features: {
       sessionOffsets: true,
       signedMoves: true,
+      moveSets: true,
       leases: true,
       grantableTokens: true,
       secretRebind: true,
@@ -147,6 +148,7 @@ test('it applies overrides on top of the defaults', () => {
     features: {
       sessionOffsets: true,
       signedMoves: true,
+      moveSets: true,
       leases: true,
       grantableTokens: true,
       secretRebind: true,

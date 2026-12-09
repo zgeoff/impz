@@ -480,8 +480,9 @@ test.each(['accept', 'abort', 'ask', 'done'])(
       body: {
         defined: false,
         code: 'UNAUTHORIZED',
-        message: 'unknown move ticket',
-        error: 'unknown move ticket',
+        message: 'no such move ticket',
+        error: 'no such move ticket',
+        data: { reason: 'no-such-ticket' },
       },
     });
   },

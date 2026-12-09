@@ -612,6 +612,9 @@
               "signedMoves": {
                 "type": "boolean"
               },
+              "moveSets": {
+                "type": "boolean"
+              },
               "projects": {
                 "type": "boolean"
               },
