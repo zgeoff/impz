@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { HostKeySchema } from './host-key-schema';
+import { HostKeySchema, TrustedHostNameSchema } from './host-key-schema';
 import { ImpRefSchema } from './imp-ref-schema';
 
 export const MoveStateSchema = z.enum(['sending', 'moved', 'receiving']);
@@ -70,11 +70,12 @@ const MoveSendStreamInputSchema = z.object({
   peer: MoveIssuerSchema.optional(),
 });
 
-// A move over a set: `to` is the issuer of a host that this one trusts, and the call opens the
-// move on it, sends the set, and answers once the target has committed
+// A move over a set: `to` is the issuer of a host that this one trusts, or the name it was trusted
+// under, and the call opens the move on it, sends the set, and answers once the target has
+// committed
 const MoveSendSetInputSchema = z.object({
   name: ImpRefSchema,
-  to: MoveIssuerSchema,
+  to: z.union([MoveIssuerSchema, TrustedHostNameSchema]),
 });
 
 export const MoveSendInputSchema = z.union([MoveSendStreamInputSchema, MoveSendSetInputSchema]);

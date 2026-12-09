@@ -757,3 +757,36 @@ test('it reports the phase of a move over a set in the status of its imp while t
     state: 'sending',
   });
 });
+
+test('it moves an imp to the host that was trusted under the name the call gives', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: 'target' });
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect({ sent, moved: moved?.name }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    moved: 'dev',
+  });
+});
+
+test('it refuses a move to a host name that no trust holds, and leaves the imp as it was', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: 'nowhere' });
+
+  expect(sending).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  await Promise.allSettled([sending]);
+
+  const kept = await readImpById(ctx.source.db, created.id);
+
+  expect(kept).toMatchObject({ state: 'stopped', moveState: null });
+});

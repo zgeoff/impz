@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   MovePlanSchema,
+  MoveSendInputSchema,
   MoveStateSchema,
   MoveStatusSchema,
   MoveTicketSchema,
@@ -344,4 +345,25 @@ test('#MoveStatusSchema rejects a fractional total byte count', () => {
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['totalBytes'], code: 'invalid_type' });
+});
+
+test.each([
+  { label: 'a host name', input: { name: 'example', to: 'cobalt' } },
+  {
+    label: 'a host issuer',
+    input: { name: 'example', to: 'host:0123456789abcdef0123456789abcdef' },
+  },
+  {
+    label: 'a stream move',
+    input: { name: 'example', to: 'http://100.64.0.2:7070', ticket: 'id.secret' },
+  },
+])('#MoveSendInputSchema accepts $label', (row) => {
+  expect(MoveSendInputSchema.safeParse(row.input).data).toStrictEqual(row.input);
+});
+
+test.each([
+  { label: 'a URL with no ticket', input: { name: 'example', to: 'http://100.64.0.2:7070' } },
+  { label: 'an uppercase host name', input: { name: 'example', to: 'Cobalt' } },
+])('#MoveSendInputSchema rejects $label', (row) => {
+  expect(MoveSendInputSchema.safeParse(row.input).success).toBe(false);
 });

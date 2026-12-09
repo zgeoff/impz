@@ -1,4 +1,5 @@
 import type { MoveSetSent } from '@impz/api';
+import { readTrustedIssuerByName } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { readSendTicket } from '../../platform/db/read-send-ticket';
@@ -17,7 +18,7 @@ interface SetMoveSendDeps {
 const POLL_MS = 250;
 
 export interface SetMoveSend {
-  // Starts a move over a set to a trusted host, and answers when the host has committed and the
+  // Starts a move over a set to a trusted host, named by its issuer or by the name it was trusted under, and answers when the host has committed and the
   // sender's copy is gone. A dropped call leaves the move running, and `moves.status` shows it.
   readonly sendSet: (
     target: ImpTarget,
@@ -37,7 +38,8 @@ export function createSetMoveSend(deps: Readonly<SetMoveSendDeps>): SetMoveSend 
 
       await guard?.();
 
-      const started = await deps.start({ target, to });
+      const issuer = await resolveIssuer(deps.db, to);
+      const started = await deps.start({ target, to: issuer });
 
       for (;;) {
         const ticket = await readSendTicket(deps.db, started.ticketId);
@@ -62,4 +64,21 @@ export function createSetMoveSend(deps: Readonly<SetMoveSendDeps>): SetMoveSend 
       }
     },
   };
+}
+
+// A host key's issuer as it is, and a name as the issuer of the host that was trusted under it
+async function resolveIssuer(db: ImpDatabase, to: string): Promise<string> {
+  if (to.startsWith('host:')) {
+    return to;
+  }
+
+  const host = await readTrustedIssuerByName(db, to);
+
+  if (host === null) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `${to} is not a trusted host here: run impz host trust with its key`,
+    });
+  }
+
+  return host.issuer;
 }
