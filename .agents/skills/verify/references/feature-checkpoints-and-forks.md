@@ -1,0 +1,47 @@
+# checkpoints-and-forks
+
+A user saves an imp's disk as a checkpoint, rolls the imp back to it, and forks new imps from it or
+from the running imp with its memory. A pinned checkpoint outlives its imp until an operator
+releases it. On a real VM.
+
+## Sub-features
+
+- checkpoint: `impz checkpoint <imp> <label>`, or `imp_checkpoint` over MCP. `impz checkpoints`
+  lists them.
+- restore: `impz restore <imp> <label>`, or `imp_restore`, puts the disk back as it was at the
+  checkpoint. Processes started since then are gone.
+- fork from a checkpoint: `impz fork <source> <name> --from <label>`, or `imp_fork` with
+  `checkpoint`, makes an independent imp from the checkpoint's disk.
+- memory fork: `impz fork --memory <source> <name>`, or `imp_fork` with `memory`, copies the running
+  imp with its memory. The fork takes its own name as its hostname, and `impz explain` says it was
+  restored from a memory fork, with a new identity.
+- pin: `impz checkpoint pin <imp> <label>` keeps the checkpoint through the imp's destroy, which
+  `impz explain` says. `checkpoints kept` lists it after, and `unpin-kept-checkpoint` releases it.
+
+## How a user reaches it
+
+- The CLI, in the `shell` terminal program on `local-kvm`.
+- An MCP client, on imps named `wv-mcp-*`.
+
+## How to drive it
+
+```wringer
+bun verify mcp call imp_create --args '{"name":"wv-mcp-cp","image":"tiny"}'
+bun verify mcp call imp_write_file --args '{"name":"wv-mcp-cp","path":"/root/note","content":"before"}'
+bun verify mcp call imp_checkpoint --args '{"name":"wv-mcp-cp","label":"first"}'
+bun verify mcp call imp_write_file --args '{"name":"wv-mcp-cp","path":"/root/note","content":"after"}'
+bun verify mcp call imp_restore --args '{"name":"wv-mcp-cp","checkpoint":"first"}'
+bun verify mcp call imp_read_file --args '{"name":"wv-mcp-cp","path":"/root/note"}'
+```
+
+- Fork from the checkpoint and with `memory`, and read the file in each fork.
+- In `shell`, type `impz fork --memory wv-mcp-cp wv-mcp-live`, then `impz explain wv-mcp-live`.
+- Pin `first` with `impz checkpoint pin wv-mcp-cp first`, destroy `wv-mcp-cp`, and see the
+  checkpoint in `checkpoints kept`. Release it with
+  `bun verify action unpin-kept-checkpoint --checkpoint <id>`, with the ID that lists.
+- End with `imp_destroy` on each fork, so no `wv-mcp-*` imp and no pin is left.
+
+## Gotchas
+
+- An MCP client may not pin. Pin in `shell`, which acts with the root token.
+- `checkpoints kept` lists every kept checkpoint on the run. Find yours by the imp ID it came from.

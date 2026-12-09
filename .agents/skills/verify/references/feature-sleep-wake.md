@@ -1,42 +1,39 @@
 # sleep-wake
 
-Run this journey on the `local-kvm` target. Before it, run `bun verify use --target local-kvm`,
-`bun verify up` and `bun verify doctor`. Only `local-kvm` boots the guest VM that `exec-imp` needs.
-Run the journey to check that a sleeping imp wakes when you run a command in it, and keeps a file
-written before the sleep.
+An idle imp sleeps and holds no RAM. The next request wakes it in about a tenth of a second, with
+its files and running processes as they were. On a real VM.
 
-After the wake, type `impz explain` into `shell`, the terminal program the registry declares: a bash
-shell whose `impz` is this checkout's CLI, signed in to the run's impd.
+## Sub-features
 
-The journey's imp is `wv-sleep`. When a step fails, run the last step, `destroy-imp`, so the next
-run starts with no `wv-sleep`. When the step failed after `terminal start`, run
-`bun verify terminal stop` first. `destroy-imp` exits 0 when the imp is already gone, so you may
-also run it before `create-imp` to clear a leftover.
+- sleep: `impz sleep` puts the imp to sleep by hand, and `impz ls` shows it `sleeping` with no RAM.
+  impd also sleeps an imp after its idle timeout.
+- wake: an exec, a request to the imp's URL or `impz wake` wakes it, and `impz ls` shows it
+  `running`.
+- what survives: a file written before the sleep, and a process started before it, with the same
+  PID.
+- explain: `impz explain <imp>` shows how its last boot went, such as `restored from memory` after a
+  wake.
+- hold: `impz hold <imp> <time>` keeps it awake for a while. Not covered by this map.
 
-## Journey
+## How a user reaches it
 
-```bash
-bun verify use --feature sleep-wake
+- The CLI, in the `shell` terminal program on `local-kvm`.
+
+## How to drive it
+
+```wringer
 bun verify action create-imp --name wv-sleep
-bun verify action exec-imp --name wv-sleep --command 'echo kept > /root/note'
+bun verify action exec-imp --name wv-sleep --command 'echo kept > /root/note; sleep 600 & echo $!'
 bun verify action sleep-imp --name wv-sleep
-bun verify imps list
-bun verify action exec-imp --name wv-sleep --command 'cat /root/note'
-bun verify imps list
-bun verify terminal start shell
-bun verify terminal type --text 'impz explain wv-sleep'
-bun verify terminal press enter
-bun verify terminal wait --regex '^last boot +restored from memory'
-bun verify terminal stop
-bun verify action destroy-imp --name wv-sleep
+bun verify imps get --name wv-sleep
+bun verify action exec-imp --name wv-sleep --command 'cat /root/note; pgrep sleep'
+bun verify imps get --name wv-sleep
 ```
 
-## End state
+- See the PID the first exec printed come back from `pgrep` after the wake.
+- Then type `impz explain wv-sleep` in `shell`, and see how the last boot went.
+- End with `bun verify action destroy-imp --name wv-sleep`.
 
-- The first `exec-imp` returns `data.exitCode: 0`.
-- `sleep-imp` returns `data.state: "sleeping"`, and the first `imps list` holds `wv-sleep` with
-  state `sleeping`.
-- The second `exec-imp` returns `data.exitCode: 0` and `data.stdout: "kept\n"`.
-- The second `imps list` holds `wv-sleep` with state `running`: the command woke it.
-- The `terminal wait` passes: `impz explain wv-sleep` says the last boot restored from memory.
-- `destroy-imp` returns `data.existed: true`.
+## Gotchas
+
+- Any exec wakes the imp, so read its state with `imps get` before you run one.

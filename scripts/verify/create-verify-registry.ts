@@ -24,7 +24,6 @@ import {
 import { createImp } from './create-imp.ts';
 import { createProjectImp } from './create-project-imp.ts';
 import { createServiceClient } from './create-service-client.ts';
-import { featurePaths, ignoredPaths } from './feature-paths.ts';
 import { listImages } from './list-images.ts';
 import { listImps } from './list-imps.ts';
 import { listKeptCheckpoints } from './list-kept-checkpoints.ts';
@@ -305,7 +304,7 @@ export function createVerifyRegistry(): Wringer {
     .command({
       path: ['imp-events'],
       summary:
-        'Check that `impz events` printed, since `use` marked the stream, the imp added, running, asleep and removed, in order',
+        'List the events of the imp that `impz events` printed since `use` marked the stream, in order',
       effect: 'read',
       args: nameInput,
       data: eventsData,
@@ -355,45 +354,78 @@ export function createVerifyRegistry(): Wringer {
     })
     .feature(
       {
-        name: 'api-lifecycle',
+        name: 'imp-lifecycle',
         summary:
-          'Create, list, sleep and destroy an imp through the API, follow `impz events`, and use a grants token',
-        paths: featurePaths['api-lifecycle'],
+          'Create, list, sleep, wake, stop and destroy an imp, in a project with labels, and follow it in `impz events`',
+        area: 'Imps',
       },
       {
-        name: 'mcp-scope',
-        summary: 'As a service client, create an imp in its scope and be refused one outside it',
-        paths: featurePaths['mcp-scope'],
+        name: 'images-and-templates',
+        summary: 'List the images and the guest architecture, and make a template from an imp',
+        area: 'Imps',
       },
       {
-        name: 'mcp-reads',
-        summary: 'As a service client on the public MCP route, list the imps, images and events',
-        paths: featurePaths['mcp-reads'],
-      },
-      {
-        name: 'cli-create-exec',
+        name: 'dashboard',
         summary:
-          'Create an imp with `impz new` and run `uname -a` in it with `impz exec`, on a real VM',
-        paths: featurePaths['cli-create-exec'],
+          "Manage imps in the browser at /ui/ (can't be driven: no browser driver, and no run builds the dashboard)",
+        area: 'Imps',
+      },
+      {
+        name: 'moves-and-backups',
+        summary:
+          "Move an imp to another host, and back imps up off the host (can't be driven: a run starts one host and sets no backup repository)",
+        area: 'Imps',
+      },
+      {
+        name: 'tokens-and-grants',
+        summary: 'Make a token whose grants limit the imps it sees, and delete it',
+        area: 'Access',
+      },
+      {
+        name: 'host-trust',
+        summary: "Read this host's key, and trust and untrust another host's key",
+        area: 'Access',
+      },
+      {
+        name: 'secrets-and-broker',
+        summary:
+          'Store a secret on the host and grant it to an imp, whose requests the broker signs, on a real VM',
+        area: 'Access',
+      },
+      {
+        name: 'mcp-service-client',
+        summary:
+          'As a service client on the public MCP route, list the tools, read and create imps in its scope, and be refused the rest',
+        area: 'MCP',
+      },
+      {
+        name: 'exec-and-files',
+        summary:
+          'Run commands in an imp, copy files in and out, and keep services running, on a real VM',
+        area: 'Inside an imp',
       },
       {
         name: 'sleep-wake',
-        summary:
-          'Write a file in an imp, sleep it, wake it with an exec, read the file back, and explain the boot, on a real VM',
-        paths: featurePaths['sleep-wake'],
+        summary: 'Sleep an imp and wake it with its files and processes as they were, on a real VM',
+        area: 'Inside an imp',
       },
       {
-        name: 'checkpoint-restore-fork',
+        name: 'network-policy',
         summary:
-          'Checkpoint an imp over MCP, change a file, restore, fork the checkpoint, then pin it and release it after the imp is gone, on a real VM',
-        paths: featurePaths['checkpoint-restore-fork'],
+          'Set what an imp may reach, and see the guest reach it or be refused, on a real VM',
+        area: 'Inside an imp',
+      },
+      {
+        name: 'checkpoints-and-forks',
+        summary:
+          'Checkpoint an imp, roll it back, fork it from a checkpoint or with its memory, and keep a pinned checkpoint after the imp, on a real VM',
+        area: 'Checkpoints and forks',
       },
     )
     .hook(
       'upload',
       createHostUploader({ urlEnv: 'CLOUD_FILES_URL', tokenEnv: 'CLOUD_FILES_TOKEN' }),
     )
-    .ignore(...ignoredPaths)
     .build();
 }
 
