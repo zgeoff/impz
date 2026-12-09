@@ -4,6 +4,9 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
+import { listTakenSlots } from '../../platform/db/list-taken-slots';
+import { removeTrustedIssuer } from '../../platform/db/list-trusted-issuers';
+import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
 import { updateImpMoveTicket } from '../../platform/db/update-imp-move-ticket';
@@ -18,8 +21,10 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
+import { MOVE_RECEIVE_KIND } from './move-receive-progress';
 import { parseSetHeader } from './parse-set-header';
 
 type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Response>;
@@ -1337,5 +1342,168 @@ test('it commits a received sleeping imp once, with its memory, when impd restar
     state: 'sleeping',
     isTrustPending: true,
     hasMemory: true,
+  });
+});
+
+test.each(['claim', 'fetch', 'check', 'create', 'accept', 'settle'])(
+  'it finishes a warm move with the memory, link and identity of the imp when impd restarts as its %s step ends',
+  async (step) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: 'before-commit',
+      step: { kind: MOVE_RECEIVE_KIND, name: step },
+    });
+
+    const ctx = await setupTest({
+      isShared: true,
+      target: {
+        env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+        wrapDatabase: killer.wrap,
+      },
+    });
+
+    await ctx.stockImages();
+
+    const created = await ctx.createSleeping('dev');
+    const sentMeta = await readSleepMeta(ctx.source.db, created.id);
+
+    const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+    await killer.stopped;
+
+    await ctx.target.restartImpd();
+
+    const sent = await sending;
+    const moved = await readImpById(ctx.target.db, created.id);
+    const receivedMeta = await readSleepMeta(ctx.target.db, created.id);
+    const link = await readGuestLink(ctx.target.db, created.id);
+
+    const identity = readVmIdentity(ctx.target.storage.resolveImpPaths(created.id));
+
+    expect({ sent, moved, receivedMeta, link, identity }).toStrictEqual({
+      sent: { ticketId: expect.any(String), phase: 'committed' },
+      moved: expect.objectContaining({
+        state: 'sleeping',
+        isTrustPending: true,
+        moveState: null,
+        slot: created.slot,
+      }),
+      receivedMeta: sentMeta,
+      link: expect.any(Object),
+      identity: expect.any(Object),
+    });
+  },
+);
+
+test('it writes the link, identity and memory of a warm move again when impd restarts after its create step made the imp', async () => {
+  const killer = buildOperationKiller({ stopAt: 3, moment: 'after-commit', table: 'imps' });
+
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+      wrapDatabase: killer.wrap,
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createSleeping('dev');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  const staged = await readImpById(ctx.target.db, created.id);
+
+  const atCut = {
+    state: staged?.state,
+    link: await readGuestLink(ctx.target.db, created.id),
+    memory: await readSleepMeta(ctx.target.db, created.id),
+  };
+
+  await ctx.target.restartImpd();
+
+  const sent = await sending;
+  const link = await readGuestLink(ctx.target.db, created.id);
+  const memory = await readSleepMeta(ctx.target.db, created.id);
+
+  const identity = readVmIdentity(ctx.target.storage.resolveImpPaths(created.id));
+
+  expect(atCut).toStrictEqual({ state: 'stopped', link: null, memory: null });
+
+  expect({ sent, link, memory, identity }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    link: expect.any(Object),
+    memory: expect.any(Object),
+    identity: expect.any(Object),
+  });
+});
+
+test('it removes the link, identity, memory and slot of a warm move that fails before its accept', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    step: { kind: MOVE_RECEIVE_KIND, name: 'create' },
+  });
+
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+      wrapDatabase: killer.wrap,
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createSleeping('dev');
+
+  void Promise.allSettled([ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer })]);
+
+  await killer.stopped;
+
+  const paths = ctx.target.storage.resolveImpPaths(created.id);
+
+  const atCut = {
+    link: await readGuestLink(ctx.target.db, created.id),
+    memory: await readSleepMeta(ctx.target.db, created.id),
+    identity: readVmIdentity(paths),
+    slots: await listTakenSlots(ctx.target.db, ctx.target.now()),
+  };
+
+  // the accept then finds no sender it may call, so the move fails before any call reaches it
+  await removeTrustedIssuer(ctx.target.db, 'source');
+
+  await ctx.target.restartImpd();
+
+  await waitFor(async () => {
+    const tickets = await listMoveTickets(ctx.target.db);
+    const holds = await ctx.countFetchHolds();
+
+    expect({ tickets, holds }).toStrictEqual({ tickets: [], holds: 0 });
+  });
+
+  const after = {
+    imp: await readImpById(ctx.target.db, created.id),
+    link: await readGuestLink(ctx.target.db, created.id),
+    memory: await readSleepMeta(ctx.target.db, created.id),
+    identity: readVmIdentity(paths),
+    slots: await listTakenSlots(ctx.target.db, ctx.target.now()),
+  };
+
+  expect(atCut).toStrictEqual({
+    link: expect.any(Object),
+    memory: expect.any(Object),
+    identity: expect.any(Object),
+    slots: new Set([created.slot]),
+  });
+
+  expect(after).toStrictEqual({
+    imp: undefined,
+    link: null,
+    memory: null,
+    identity: null,
+    slots: new Set(),
   });
 });
