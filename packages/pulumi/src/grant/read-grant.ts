@@ -4,7 +4,7 @@ import { readIfPresent } from '../impd/read-if-present';
 import type { ResourceState } from '../types';
 import { toSecretRef, writeSecretRef } from '../values';
 import type { Props } from '../values';
-import { GrantInputsSchema } from './grant-inputs-schema';
+import { GrantStateSchema } from './grant-state-schema';
 import { parseGrantID } from './parse-grant-id';
 
 export async function readGrant(
@@ -29,7 +29,7 @@ export async function readGrant(
   }
 
   // impd keeps no generation for a grant, so the state's reference stays
-  const prior = GrantInputsSchema.partial().parse(props);
+  const prior = GrantStateSchema.partial().parse(props);
   const priorSecret = prior.secret === undefined ? null : toSecretRef(prior.secret);
 
   // only a grant that state holds no reference for needs impd's current generation, as after an

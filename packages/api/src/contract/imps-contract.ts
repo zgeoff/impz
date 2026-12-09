@@ -2,7 +2,7 @@ import * as z from 'zod';
 import { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
 import { CpuLimitSchema } from '../schemas/cpu-limit-schema';
 import { CpuWeightSchema } from '../schemas/cpu-weight-schema';
-import { EgressPolicySchema } from '../schemas/egress-policy-schema';
+import { EgressPolicyInputSchema, EgressPolicySchema } from '../schemas/egress-policy-schema';
 import { EmptySchema } from '../schemas/empty-schema';
 import { ExposeInputSchema, ExposeResultSchema } from '../schemas/exposure-schema';
 import { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
@@ -19,21 +19,21 @@ import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base } from './contract-base';
 
-const ForceInputSchema = z.object({ name: ImpRefSchema, force: z.boolean().optional() });
+const ForceInputSchema = z.strictObject({ name: ImpRefSchema, force: z.boolean().optional() });
 
 export const impsContract = {
   create: base.meta(ACCESS.manageImp).input(ImpCreateInputSchema).output(ImpSchema),
 
   list: base
     .meta(ACCESS.readAny)
-    .input(z.object({ builders: z.boolean().optional() }).optional())
+    .input(z.strictObject({ builders: z.boolean().optional() }).optional())
     .output(z.array(ImpSchema)),
 
   get: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(ImpSchema),
 
   destroy: base
     .meta(ACCESS.manageImp)
-    .input(z.object({ name: ImpRefSchema, id: ImpIDSchema.optional() }))
+    .input(z.strictObject({ name: ImpRefSchema, id: ImpIDSchema.optional() }))
     .output(EmptySchema),
 
   start: base.meta(ACCESS.execImp).input(ImpRefInputSchema).output(ImpSchema),
@@ -44,18 +44,18 @@ export const impsContract = {
 
   wake: base
     .meta(ACCESS.execImp)
-    .input(z.object({ name: ImpRefSchema, restartError: z.boolean().optional() }))
+    .input(z.strictObject({ name: ImpRefSchema, restartError: z.boolean().optional() }))
     .output(ImpSchema),
 
   hold: base
     .meta(ACCESS.execImp)
-    .input(z.object({ name: ImpRefSchema, seconds: z.int().nonnegative() }))
+    .input(z.strictObject({ name: ImpRefSchema, seconds: z.int().nonnegative() }))
     .output(ImpSchema),
 
   // a bigger disk spends the host's disk budget, as a create does
   resizeDisk: base
     .meta(ACCESS.manageImp)
-    .input(z.object({ name: ImpRefSchema, diskMib: z.int().min(1024) }))
+    .input(z.strictObject({ name: ImpRefSchema, diskMib: z.int().min(1024) }))
     .output(ImpSchema),
 
   url: base
@@ -77,7 +77,7 @@ export const impsContract = {
 
   setPolicy: base
     .meta(ACCESS.manageImp)
-    .input(z.object({ name: ImpRefSchema, policy: EgressPolicySchema }))
+    .input(z.strictObject({ name: ImpRefSchema, policy: EgressPolicyInputSchema }))
     .output(EgressPolicySchema),
 
   // a caller publishes only an imp it may manage, so the grants that reach an
@@ -93,7 +93,7 @@ export const impsContract = {
       }),
     )
     .input(
-      z.object({
+      z.strictObject({
         source: ImpRefSchema,
         name: NameSchema,
 
@@ -114,7 +114,7 @@ export const impsContract = {
   update: base
     .meta(ACCESS.manageImp)
     .input(
-      z.object({
+      z.strictObject({
         name: ImpRefSchema,
         cpuLimit: CpuLimitSchema.nullable().optional(),
         cpuWeight: CpuWeightSchema.optional(),

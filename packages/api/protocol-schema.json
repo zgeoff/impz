@@ -69,7 +69,8 @@
             },
             "required": [
               "mode"
-            ]
+            ],
+            "additionalProperties": false
           },
           "cpuLimit": {
             "anyOf": [
@@ -98,7 +99,8 @@
           "backup": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -667,6 +669,7 @@
             "type": "boolean"
           }
         },
+        "additionalProperties": false,
         "x-optional": true
       },
       "output": {
@@ -1241,7 +1244,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -1816,7 +1820,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -1835,7 +1840,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -2409,7 +2415,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -2983,7 +2990,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -3557,7 +3565,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -4134,7 +4143,8 @@
         "required": [
           "name",
           "seconds"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -4711,7 +4721,8 @@
         "required": [
           "name",
           "diskMib"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -5282,7 +5293,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -5357,7 +5369,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -5422,13 +5435,15 @@
             },
             "required": [
               "mode"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "name",
           "policy"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -5484,7 +5499,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -5537,7 +5553,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -6135,7 +6152,8 @@
         "required": [
           "source",
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -6775,7 +6793,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -7360,7 +7379,8 @@
           "name",
           "label",
           "ttlSeconds"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -7431,7 +7451,8 @@
           "name",
           "label",
           "ttlSeconds"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -7496,7 +7517,8 @@
         "required": [
           "name",
           "label"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -7523,7 +7545,8 @@
             "type": "string",
             "pattern": "^[\\w.:-]{1,64}$"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -7657,12 +7680,14 @@
               "slotCount",
               "brokerPort",
               "dns"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -7794,7 +7819,12 @@
       "stream": false
     },
     "moves.facts": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -7938,7 +7968,8 @@
                   "cpuModel",
                   "cpuFlags",
                   "ipv6Prefix"
-                ]
+                ],
+                "additionalProperties": false
               },
               "host": {
                 "type": "object",
@@ -7975,7 +8006,8 @@
                   "subnet",
                   "brokerPort",
                   "dns"
-                ]
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
@@ -7983,13 +8015,15 @@
               "egressMode",
               "snapshot",
               "host"
-            ]
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
           "name",
           "bytes"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -8044,7 +8078,8 @@
               "name",
               "to",
               "ticket"
-            ]
+            ],
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -8068,7 +8103,8 @@
             "required": [
               "name",
               "to"
-            ]
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -8203,7 +8239,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -8319,7 +8356,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -8366,7 +8404,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -8478,7 +8517,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -8595,7 +8635,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -8640,7 +8681,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -8693,7 +8735,8 @@
         "required": [
           "name",
           "checkpoint"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -9269,7 +9312,8 @@
         "required": [
           "name",
           "checkpoint"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -9293,7 +9337,8 @@
         "required": [
           "name",
           "checkpoint"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -9317,7 +9362,8 @@
         "required": [
           "name",
           "checkpoint"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -9336,7 +9382,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -9386,7 +9433,12 @@
       "stream": false
     },
     "checkpoints.listKept": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -9449,7 +9501,8 @@
         },
         "required": [
           "checkpoint"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -9459,7 +9512,12 @@
       "stream": false
     },
     "backups.run": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -9536,7 +9594,12 @@
       "stream": false
     },
     "backups.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -9647,7 +9710,8 @@
           "merge": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "readOnly": true,
@@ -10321,7 +10385,8 @@
             "type": "string",
             "pattern": "^(?:\\d+\\/\\d+|\\d+(?:\\.\\d+)?%|\\d+[KMGT]?)$"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -10331,7 +10396,12 @@
       "stream": false
     },
     "images.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -10422,7 +10492,8 @@
             },
             "required": [
               "ref"
-            ]
+            ],
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -10438,7 +10509,8 @@
             "required": [
               "imp",
               "name"
-            ]
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -10535,7 +10607,8 @@
         "required": [
           "contextDir",
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -10624,7 +10697,8 @@
             },
             "required": [
               "ref"
-            ]
+            ],
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -10640,7 +10714,8 @@
             "required": [
               "imp",
               "name"
-            ]
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -10808,7 +10883,8 @@
             "required": [
               "contextDir",
               "name"
-            ]
+            ],
+            "additionalProperties": false
           },
           {
             "type": "object",
@@ -10823,7 +10899,8 @@
             },
             "required": [
               "upload"
-            ]
+            ],
+            "additionalProperties": false
           }
         ]
       },
@@ -10966,7 +11043,12 @@
       "stream": true
     },
     "images.builds": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -11035,7 +11117,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11055,7 +11138,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11137,7 +11221,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11227,7 +11312,8 @@
         "required": [
           "alias",
           "image"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11309,7 +11395,8 @@
         },
         "required": [
           "alias"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11328,7 +11415,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11359,7 +11447,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -11492,7 +11581,8 @@
         "required": [
           "name",
           "session"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11515,7 +11605,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -11639,7 +11730,8 @@
           "session",
           "executionGeneration",
           "from"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "readOnly": true,
@@ -11788,7 +11880,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -11816,7 +11909,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -12012,7 +12106,8 @@
             "required": [
               "name",
               "argv"
-            ]
+            ],
+            "additionalProperties": false
           },
           "replace": {
             "type": "boolean"
@@ -12021,7 +12116,8 @@
         "required": [
           "name",
           "service"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -12045,7 +12141,8 @@
         "required": [
           "name",
           "service"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -12069,7 +12166,8 @@
         "required": [
           "name",
           "service"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -12100,7 +12198,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "oneOf": [
@@ -12199,7 +12298,8 @@
           "name",
           "path",
           "content"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -12231,7 +12331,8 @@
         "required": [
           "name",
           "path"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -12299,7 +12400,8 @@
                     "host",
                     "header",
                     "scheme"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               },
               "env": {
@@ -12385,7 +12487,8 @@
                     "host",
                     "header",
                     "scheme"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               },
               "env": {
@@ -12423,7 +12526,8 @@
                 "required": [
                   "tokenUrl",
                   "clientId"
-                ]
+                ],
+                "additionalProperties": false
               },
               "name": {
                 "type": "string",
@@ -12475,7 +12579,8 @@
                 "required": [
                   "clientId",
                   "installationId"
-                ]
+                ],
+                "additionalProperties": false
               },
               "name": {
                 "type": "string",
@@ -12623,7 +12728,8 @@
                     "host",
                     "header",
                     "scheme"
-                  ]
+                  ],
+                  "additionalProperties": false
                 }
               },
               "name": {
@@ -12901,7 +13007,12 @@
       "stream": false
     },
     "secrets.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -13156,7 +13267,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13409,7 +13521,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13419,7 +13532,12 @@
       "stream": false
     },
     "networks.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -13463,7 +13581,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13505,7 +13624,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13529,7 +13649,8 @@
         "required": [
           "network",
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13577,7 +13698,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -13602,7 +13724,8 @@
         "required": [
           "network",
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13670,7 +13793,8 @@
                       "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
                     }
                   }
-                }
+                },
+                "additionalProperties": false
               },
               {
                 "type": "null"
@@ -13684,7 +13808,8 @@
         "required": [
           "name",
           "secret"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13708,7 +13833,8 @@
         "required": [
           "name",
           "secret"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -13727,7 +13853,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -13748,7 +13875,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -13815,7 +13943,8 @@
             "minimum": 1,
             "maximum": 1000
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -13895,7 +14024,8 @@
             "minimum": 1,
             "maximum": 1000
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -13986,7 +14116,8 @@
             "minimum": 1,
             "maximum": 1000
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "array",
@@ -14055,6 +14186,7 @@
             "type": "string"
           }
         },
+        "additionalProperties": false,
         "x-optional": true
       },
       "output": {
@@ -16423,7 +16555,8 @@
             "minimum": 1,
             "maximum": 1000
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -18801,7 +18934,12 @@
       "stream": false
     },
     "system.info": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -19611,7 +19749,12 @@
       "stream": false
     },
     "system.features": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -19764,7 +19907,8 @@
           "removeSecretFiles": {
             "type": "boolean"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "readOnly": true,
@@ -19886,7 +20030,8 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           }
-        }
+        },
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -19926,7 +20071,12 @@
       "stream": false
     },
     "identity.jwks": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -20030,7 +20180,8 @@
         },
         "required": [
           "at"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -20125,7 +20276,12 @@
       "stream": false
     },
     "oauth.clients.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -20181,7 +20337,8 @@
         "required": [
           "name",
           "redirectUris"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -20236,7 +20393,8 @@
         "required": [
           "client",
           "redirectUris"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -20281,7 +20439,8 @@
         },
         "required": [
           "client"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -20291,7 +20450,12 @@
       "stream": false
     },
     "oauth.grants.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -20355,7 +20519,8 @@
         },
         "required": [
           "id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -20365,7 +20530,12 @@
       "stream": false
     },
     "oauth.passkeys.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -20401,7 +20571,12 @@
       "stream": false
     },
     "oauth.passkeys.enroll": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -20435,7 +20610,8 @@
         },
         "required": [
           "id"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -20445,7 +20621,12 @@
       "stream": false
     },
     "oauth.passkeys.reset": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {},
@@ -20454,7 +20635,12 @@
       "stream": false
     },
     "tokens.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -20728,7 +20914,8 @@
                             "required": [
                               "iss",
                               "sub"
-                            ]
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "labels": {
@@ -20751,7 +20938,8 @@
               "required": [
                 "scope",
                 "on"
-              ]
+              ],
+              "additionalProperties": false
             }
           },
           "scope": {
@@ -20798,7 +20986,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21042,19 +21231,13 @@
             ]
           },
           "generations": {
-            "type": "object",
-            "propertyNames": {
-              "type": "string",
-              "pattern": "^[a-z][a-z0-9-]{0,30}$"
-            },
-            "additionalProperties": {
-              "type": "string"
-            }
+            "x-unrepresentable": "custom"
           }
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21267,7 +21450,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21293,7 +21477,8 @@
         "required": [
           "name",
           "key"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21332,7 +21517,8 @@
         "required": [
           "name",
           "fingerprint"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21342,7 +21528,12 @@
       "stream": false
     },
     "tokens.whoami": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -21518,7 +21709,12 @@
       "stream": false
     },
     "hosts.readKey": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {
@@ -21594,7 +21790,8 @@
         "required": [
           "issuer",
           "thumbprint"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21616,7 +21813,12 @@
       "stream": false
     },
     "hosts.list": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "array",
         "items": {
@@ -21764,7 +21966,8 @@
         "required": [
           "name",
           "key"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21867,7 +22070,8 @@
         },
         "required": [
           "name"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21886,7 +22090,8 @@
         },
         "required": [
           "token"
-        ]
+        ],
+        "additionalProperties": false
       },
       "output": {
         "type": "object",
@@ -21896,7 +22101,12 @@
       "stream": false
     },
     "auth.logout": {
-      "input": {},
+      "input": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "x-optional": true
+      },
       "output": {
         "type": "object",
         "properties": {},

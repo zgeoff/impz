@@ -13,7 +13,7 @@ export const BasicUserSchema = z
   .regex(/^[!-9;-~]{1,64}$/u, 'must be 1 to 64 printable characters, without a colon');
 
 export const ExposeInputSchema = z
-  .object({
+  .strictObject({
     name: ImpRefSchema,
 
     auth: PublicAuthSchema.default('token'),

@@ -11,7 +11,7 @@ const BindingSchema = SecretBindingSchema.refine(
   'must be a static, oauth or github-app binding, or a preset such as { preset: "github" }',
 );
 
-export const SecretInputsSchema = z.object({
+export const SecretInputsSchema = z.strictObject({
   name: SecretNameSchema,
 
   // a github-app secret's value is a PEM, which spans lines

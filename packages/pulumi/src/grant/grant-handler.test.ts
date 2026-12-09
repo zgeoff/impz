@@ -352,3 +352,48 @@ test('it reads a grant without listing the secrets when the state holds its refe
     'grants/details',
   ]);
 });
+
+test('it fails a check of a filter key the grant does not define', async () => {
+  const ctx = await setupTest();
+
+  const checked = await ctx.provider.check(
+    buildUrn('Grant', 'worker-relay'),
+    {},
+    {
+      imp: 'worker',
+      secret: 'relay-key',
+      filter: { methods: ['GET'], denyPaths: ['/private'] },
+    },
+  );
+
+  expect(checked.failures).toStrictEqual([
+    { property: 'filter.denyPaths', reason: 'is not an input of this resource' },
+  ]);
+});
+
+test('it fails a check of a top-level field the grant does not define', async () => {
+  const ctx = await setupTest();
+
+  const checked = await ctx.provider.check(
+    buildUrn('Grant', 'worker-relay'),
+    {},
+    { imp: 'worker', secret: 'relay-key', scope: 'manage' },
+  );
+
+  expect(checked.failures).toStrictEqual([
+    { property: 'scope', reason: 'is not an input of this resource' },
+  ]);
+});
+
+test('it diffs a grant whose state an older provider saved with a field the grant does not define', async () => {
+  const ctx = await setupTest();
+
+  const diff = await ctx.provider.diff(
+    'worker/relay-key',
+    buildUrn('Grant', 'worker-relay'),
+    { imp: 'worker', secret: 'relay-key', filter: { methods: ['GET'], denyPaths: ['/private'] } },
+    { imp: 'worker', secret: 'relay-key', filter: { methods: ['GET'] } },
+  );
+
+  expect(diff).toStrictEqual({ changes: false, replaces: [], deleteBeforeReplace: true });
+});

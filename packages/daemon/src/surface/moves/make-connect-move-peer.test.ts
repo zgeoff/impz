@@ -248,6 +248,41 @@ test('it names the status and the message of an error from a target on the contr
   );
 });
 
+test('it names the field that a target on the contract refused in an offer', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
+    '/move/offer': {
+      status: 400,
+      body: {
+        defined: false,
+        code: 'BAD_REQUEST',
+        message: 'Input validation failed',
+        data: {
+          issues: [
+            {
+              code: 'unrecognized_keys',
+              keys: ['scopes'],
+              path: [],
+              message: 'Unrecognized key: "scopes"',
+            },
+          ],
+        },
+        error: 'Input validation failed',
+      },
+    },
+  });
+
+  const peer = ctx.connect(stub.url);
+
+  expect(
+    peer.offer({ imageDigest: 'sha256:abc' }, new AbortController().signal),
+  ).rejects.toThrowWithMessage(
+    Error,
+    'offer: the target answered 400 Input validation failed (Unrecognized key: "scopes")',
+  );
+});
+
 test('it names the status of an error with no body text', async () => {
   const ctx = await setupTest();
 

@@ -1,5 +1,5 @@
 import { MoveCommitReplySchema, movePeerContract } from '@impz/api';
-import { readErrorStatus } from '@impz/client';
+import { formatValidationIssues, readErrorStatus } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import {
   ORPCError,
@@ -180,8 +180,10 @@ function toPeerError(procedure: string, error: unknown): Error {
   }
 
   const status = readErrorStatus(error);
+  const issues = error.code === 'BAD_REQUEST' ? formatValidationIssues(error.data) : '';
 
-  return new Error(`${procedure}: the target answered ${String(status)} ${error.message}`, {
-    cause: error,
-  });
+  return new Error(
+    `${procedure}: the target answered ${String(status)} ${error.message}${issues}`,
+    { cause: error },
+  );
 }

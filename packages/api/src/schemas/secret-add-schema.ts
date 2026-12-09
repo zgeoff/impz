@@ -1,9 +1,9 @@
 import * as z from 'zod';
 import {
-  BrokerRuleSchema,
-  GithubAppConfigSchema,
+  BrokerRuleInputSchema,
+  GithubAppConfigInputSchema,
   GithubAppKeySchema,
-  OAuthConfigSchema,
+  OAuthConfigInputSchema,
   SecretEnvSchema,
   SecretKindSchema,
   SecretNameSchema,
@@ -12,7 +12,7 @@ import {
 } from './secret-schema';
 
 const SecretRulesSchema = z
-  .array(BrokerRuleSchema, {
+  .array(BrokerRuleInputSchema, {
     error: (issue) => (issue.input === undefined ? 'needs at least one host' : undefined),
   })
   .min(1, 'needs at least one host')
@@ -42,12 +42,12 @@ const OAuthBindingSchema = z.strictObject({
     'an oauth secret cannot have an upstream; it is for kind static',
   ),
   env: SecretEnvSchema.optional(),
-  oauth: OAuthConfigSchema,
+  oauth: OAuthConfigInputSchema,
 });
 
 const GithubAppBindingSchema = z.strictObject({
   kind: z.literal('github-app'),
-  githubApp: GithubAppConfigSchema,
+  githubApp: GithubAppConfigInputSchema,
 });
 
 // An impz older than presets names the preset as the kind, and a static

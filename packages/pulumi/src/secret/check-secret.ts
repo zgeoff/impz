@@ -59,7 +59,7 @@ function collectRebindFailures(
   next: z.infer<typeof CheckInputsSchema>,
   unknownKeys: ReadonlySet<string>,
 ): CheckFailure[] {
-  const old = SecretInputsSchema.pick({ binding: true }).safeParse(olds);
+  const old = SecretInputsSchema.pick({ binding: true }).strip().safeParse(olds);
 
   if (!old.success || unknownKeys.has('value') || unknownKeys.has('binding')) {
     return [];

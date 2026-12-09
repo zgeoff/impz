@@ -4,6 +4,7 @@ import { IdentitySchema } from '../schemas/identity-schema';
 import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { NewTokenSchema } from '../schemas/new-token-schema';
+import { NoInputSchema } from '../schemas/no-input-schema';
 import { SecretNameSchema } from '../schemas/secret-schema';
 import {
   GrantableUpdateSchema,
@@ -15,10 +16,20 @@ import {
 import { ACCESS } from './access';
 import { contractBase as base } from './contract-base';
 
-const GenerationsSchema = z.record(SecretNameSchema, z.string());
+// A record parse drops an own `__proto__` key, which would leave out a secret the caller meant to
+// check, so the check runs on the input before the parse.
+const GenerationsSchema = z
+  .custom<Record<string, string>>(
+    (generations) =>
+      typeof generations !== 'object' ||
+      generations === null ||
+      !Object.hasOwn(generations, '__proto__'),
+    'a generations key may not be __proto__',
+  )
+  .pipe(z.record(SecretNameSchema, z.string()));
 
 export const tokensContract = {
-  list: base.meta(ACCESS.manageHost).output(z.array(TokenSchema)),
+  list: base.meta(ACCESS.manageHost).input(NoInputSchema).output(z.array(TokenSchema)),
 
   // This answer holds the token's secret, and no later call returns it.
   create: base
@@ -30,7 +41,7 @@ export const tokensContract = {
     .meta(ACCESS.manageHost)
     .input(
       z
-        .object({
+        .strictObject({
           name: NameSchema,
           grantable: GrantableUpdateSchema.optional(),
 
@@ -50,13 +61,13 @@ export const tokensContract = {
 
   addKey: base
     .meta(ACCESS.manageHost)
-    .input(z.object({ name: NameSchema, key: SshPublicKeySchema }))
+    .input(z.strictObject({ name: NameSchema, key: SshPublicKeySchema }))
     .output(SshKeySchema),
 
   removeKey: base
     .meta(ACCESS.manageHost)
-    .input(z.object({ name: NameSchema, fingerprint: z.string() }))
+    .input(z.strictObject({ name: NameSchema, fingerprint: z.string() }))
     .output(EmptySchema),
 
-  whoami: base.meta(ACCESS.readAny).output(IdentitySchema),
+  whoami: base.meta(ACCESS.readAny).input(NoInputSchema).output(IdentitySchema),
 };

@@ -44,7 +44,7 @@ function buildPreviewOuts(old: ReturnType<typeof SecretStateSchema.parse>, news:
   const split = splitUnknown(news);
   const known = split.known;
   const unknownKeys = split.unknownKeys;
-  const next = SecretInputsSchema.pick({ binding: true }).safeParse(known);
+  const next = SecretInputsSchema.pick({ binding: true }).strip().safeParse(known);
 
   const isRebinding =
     unknownKeys.has('binding') ||

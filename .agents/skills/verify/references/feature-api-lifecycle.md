@@ -6,6 +6,7 @@ through impd's API, and that:
 
 - a token's grants limit what the token sees;
 - a host can trust a peer's key;
+- a call with a field its procedure does not define is refused and names the field;
 - a host with `IMP_MOVE_SETS` off refuses a move over a set;
 - an imp in a project is read by `project/name` and served at its own host label;
 - the image list and the system info name the guest architecture.
@@ -31,6 +32,7 @@ bun verify action create-imp --name wv-grant-out
 bun verify action try-token-grants --covered wv-api --outside wv-grant-out
 bun verify action try-host-trust
 bun verify action try-move-set --name wv-api
+bun verify action try-unknown-field
 bun verify action destroy-imp --name wv-grant-out
 bun verify imps list
 bun verify images list
@@ -60,6 +62,8 @@ bun verify imps list
   under another URL, and `data.remaining` of `[]`.
 - The verify host leaves `IMP_MOVE_SETS` off, so `try-move-set` returns `data.moveSets: false` and
   `data.refused` of `"PRECONDITION_FAILED"` for the move of `wv-api`, which stays `running`.
+- `try-unknown-field` returns `data.refused` of `"BAD_REQUEST"` and `data.keys` of `["scopes"]`:
+  impd refuses a field that a procedure does not define, and names it.
 - `images list` holds the image `tiny`, and every image has `arch: "x86_64"` or `arch: "arm64"`.
 - `system guest-arch` returns `data.guestArch` of `"x86_64"` or `"arm64"`, the same as the `arch` of
   `tiny`.
