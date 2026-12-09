@@ -1,4 +1,4 @@
-import type { KyselyPlugin } from 'kysely';
+import type { KyselyPlugin, RootOperationNode } from 'kysely';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
@@ -19,17 +19,14 @@ class ProcessStoppedError extends Error {
   }
 }
 
-const OPERATION_TABLE = /"(?:operations|operation_steps)"/u;
+const OPERATION_TABLES = ['operations', 'operation_steps'];
 
 // Stands in for a process that dies at a write of the durable operations or the named table: the
 // write rolls back, or stays committed, and nothing of that impd runs again. Hand `wrap` to the
 // impd that is to die. An impd that starts after the death gets the plain database.
 export function buildOperationKiller(options: Readonly<OperationKillerOptions>) {
   const state = { writes: 0, hasStopped: false };
-
-  const written =
-    options.table === undefined ? OPERATION_TABLE : new RegExp(`"${options.table}"`, 'u');
-
+  const written = options.table === undefined ? OPERATION_TABLES : [options.table];
   const stopped = Promise.withResolvers<void>();
 
   const stop = (): Promise<never> => {
@@ -116,11 +113,12 @@ interface TouchedWrites {
 
 const WRITE_KINDS = new Set(['InsertQueryNode', 'UpdateQueryNode', 'DeleteQueryNode']);
 
-function buildSpy(touched: TouchedWrites, written: RegExp): KyselyPlugin {
+function buildSpy(touched: TouchedWrites, written: readonly string[]): KyselyPlugin {
   return {
     transformQuery: (args) => {
       const isCountedWrite =
-        WRITE_KINDS.has(args.node.kind) && written.test(JSON.stringify(args.node));
+        WRITE_KINDS.has(args.node.kind) &&
+        collectWrittenTables(args.node).some((name) => written.includes(name));
 
       touched.hasWritten ||= isCountedWrite;
 
@@ -128,4 +126,30 @@ function buildSpy(touched: TouchedWrites, written: RegExp): KyselyPlugin {
     },
     transformResult: (args) => Promise.resolve(args.result),
   };
+}
+
+// The names of the tables that a write statement targets: the table it inserts into, updates or
+// deletes from, and none of the names that sit in its values or conditions.
+function collectWrittenTables(node: RootOperationNode): readonly string[] {
+  const target = pickTarget(node);
+
+  return [
+    ...JSON.stringify(target).matchAll(/"kind":"IdentifierNode","name":"(?<name>[^"]*)"/gu),
+  ].map((match) => match.groups?.name ?? '');
+}
+
+function pickTarget(node: RootOperationNode): unknown {
+  if (node.kind === 'InsertQueryNode') {
+    return node.into;
+  }
+
+  if (node.kind === 'UpdateQueryNode') {
+    return node.table;
+  }
+
+  if (node.kind === 'DeleteQueryNode') {
+    return node.from;
+  }
+
+  return undefined;
 }

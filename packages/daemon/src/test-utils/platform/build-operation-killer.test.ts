@@ -23,10 +23,10 @@ async function setupTest(moment: 'before-commit' | 'after-commit', table?: strin
 
   return {
     killer,
-    queueTidy: () =>
+    queueTidy: (room = 'hall') =>
       wrapped.transaction().execute((trx) =>
         queueOperation(trx, tidy, {
-          params: { room: 'hall' },
+          params: { room },
           now: 1_800_000_000_000,
           principal: 'owner',
           targetId: null,
@@ -92,4 +92,27 @@ test('it counts no write of an operation, and lets it commit, when it names anot
     open: open.map((operation) => operation.kind),
     writes: ctx.killer.countWrites(),
   }).toStrictEqual({ open: ['room.tidy'], writes: 0 });
+});
+
+test('it counts no write to another table when a value of that write is the name of the table', async () => {
+  const ctx = await setupTest('before-commit', 'operations_log');
+
+  await ctx.queueTidy('operations_log');
+
+  const open = await ctx.readOpen();
+
+  expect({
+    open: open.map((operation) => operation.kind),
+    writes: ctx.killer.countWrites(),
+  }).toStrictEqual({ open: ['room.tidy'], writes: 0 });
+});
+
+test('it counts a write to the table it names', async () => {
+  const ctx = await setupTest('before-commit', 'operations');
+
+  void ctx.queueTidy();
+
+  await ctx.killer.stopped;
+
+  expect(ctx.killer.countWrites()).toBe(1);
 });
