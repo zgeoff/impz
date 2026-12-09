@@ -2,9 +2,10 @@
 
 Run this journey on the `local` target, because its fake VMs are enough. The journey checks that an
 operator can create an imp, list it, put it to sleep and destroy it through impd's API. It checks
-that a token's grants limit what the token sees, that a host can trust a peer's key, that an imp in
-a project is read by `project/name` and served at its own host label, and that the image list and
-the system info name the guest architecture. It runs no command in a guest. Before it, run
+that a token's grants limit what the token sees, that a host can trust a peer's key, that a host
+with `IMP_MOVE_SETS` off refuses a move over a set, that an imp in a project is read by
+`project/name` and served at its own host label, and that the image list and the system info name
+the guest architecture. It runs no command in a guest. Before it, run
 `bun verify use --target local`, `bun verify up` and `bun verify doctor`.
 
 `bun verify up` also starts `impz events`, the CLI's event feed, and records what it prints.

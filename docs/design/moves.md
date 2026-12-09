@@ -21,7 +21,7 @@ sequenceDiagram
   S->>R: open (signed), for a move over a set
   R-->>S: answer: a ticket
   S->>S: capture disk, publish set
-  R->>S: fetch set, or the move stream (signed)
+  R->>S: fetch set (signed); a stream move sends the stream to R instead
   R->>R: write imp as receiving
   R->>S: accept (signed)
   S->>S: record moved
@@ -114,9 +114,8 @@ operation per set ticket, `move-receive`, with these steps:
    header. No grant travels in a move over a set, even one whose secret this host holds, and no
    lease does: the receiver logs the secret names it skipped.
 5. Accept, then ask until the sender answers. A `moved` answer commits the imp, and an `aborted`
-   answer drops it. A signed `401` that names no such ticket, after the sender's 24 h ticket has
-   lapsed, counts as `aborted`.
-6. Tell the sender `done`, and remove the ticket.
+   answer drops it.
+6. After `moved`, tell the sender `done`. After either outcome, remove the ticket.
 
 A restart repeats the steps up to the create. The receiver records that a call may have reached the
 sender just before its first accept, and only once it can dial the sender, so a sender it no longer
@@ -154,12 +153,16 @@ stopped, and the command has no `--stop`; a target that takes no set move refuse
 - The sender keeps its files until a `done` arrives, and after a restart answers `ask` and `done`
   from its record.
 - A ticket expires 24 h after it was issued. At expiry, the sender records `aborted` for a ticket
-  with no outcome yet. `decide()` still passes `ask` and `done` for an expired ticket, so a receiver
-  that restarts late learns the outcome.
+  with no outcome yet. `decide()` still passes `ask` for an expired ticket, and `done` for an
+  expired ticket that moved, so a receiver that restarts late learns the outcome.
 - The sender removes its record of a ticket 7 days after the ticket expires, when the outcome is
   `aborted`, or `moved` with its `done` finished. It never removes a `moved` ticket before its
-  `done` finishes. A `401` says nothing about the ticket's phase, so a receiver that gets one keeps
-  its copy and asks again.
+  `done` finishes.
+- The sender's signed `401` says which of two things went wrong: it holds no ticket with that ID, or
+  the ticket's secret does not match. A receiver that gets the second keeps its copy and asks again.
+  A receiver that gets the first and has not committed drops its copy, but only once the ticket's 24
+  h have passed: the sender never removes a `moved` ticket before its `done`, so a missing ticket
+  past expiry was aborted.
 
 ## Decisions
 
