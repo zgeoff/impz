@@ -36,9 +36,9 @@ metadata:
 
 ## The required checks
 
-- Require `pr / checks`, `breaking-change / breaking-change` and `verify / gate`, in the
-  `required_status_checks` rule of the ruleset. A job of `pr.yml` joins `pr / checks` by going in
-  the `needs` of the `pr` job, with no ruleset entry.
+- Require `pr / checks` and `breaking-change / breaking-change`, in the `required_status_checks`
+  rule of the ruleset. A job of `pr.yml` joins `pr / checks` by going in the `needs` of the `pr`
+  job, with no ruleset entry.
 - Rename a gate and its ruleset entry in the same pull request. Otherwise GitHub waits for a check
   that never reports.
 - Require no job of `main.yml`. Add a slow test as a job of `main.yml` with its `slow-tests` entry,

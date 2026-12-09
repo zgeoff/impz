@@ -260,6 +260,26 @@ test('#imps.list shows a caller whose grant covers dev-* only the imps with no p
   expect(listed.map((imp) => imp.name)).toStrictEqual(['dev-a']);
 });
 
+test('#imps.list shows a token with an exec grant on one name only that imp, and #imps.get answers NOT_FOUND for another', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'dev-a', image: 'base-1' });
+  await ctx.client.imps.create({ name: 'prod-a', image: 'base-1' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'dev',
+    grants: [{ scope: 'exec', on: { names: ['dev-a'] } }],
+  });
+
+  const holder = ctx.buildClient(made.secret);
+
+  const listed = await holder.imps.list();
+
+  expect(listed.map((imp) => imp.name)).toStrictEqual(['dev-a']);
+  expect(holder.imps.get({ name: 'prod-a' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
 test('#imps.create refuses a scoped caller the template of an imp that another imp has since replaced', async () => {
   const ctx = await setupTest();
 

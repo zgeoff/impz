@@ -37,7 +37,6 @@
         "proto/*.ts!",
         "release/*.ts!",
         "render-protocol-schema.ts!",
-        "verify-gate/run-verify-gate.ts!",
         "verify/verify.ts!",
         // the dev CLI that scripts/dev/dev.sh runs
         "dev/run-dev.ts!",
