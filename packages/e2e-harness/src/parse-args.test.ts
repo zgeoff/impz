@@ -43,6 +43,7 @@ test('it runs every suite in run order when no suite is named', () => {
     'socket',
     'podman',
     'moves',
+    'moves-sets',
     'moves-tailnet',
     'tailnet-names',
     'chaos',

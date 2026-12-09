@@ -821,3 +821,53 @@ test('it never commits a start write without the step’s running row wherever t
 
   expect(startStops).not.toBeEmpty();
 });
+
+test('it leaves an open operation of a deferred kind unrun until the caller runs it', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const hung = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', run: 'hang' })],
+    effects,
+  );
+
+  const shelf = {
+    ...buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], effects),
+    isRecoveryDeferred: true,
+  };
+
+  const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toContain('cut');
+  });
+
+  const db = ctx.reopen();
+  const runner = ctx.createRunner(db, [shelf]);
+
+  await runner.recover();
+
+  const waiting = await ctx.readOperation(db, started.operationId);
+
+  const effectsAfterRecovery = [...effects];
+
+  await runner.runDeferred();
+
+  await waitFor(async () => {
+    const finished = await ctx.readOperation(db, started.operationId);
+
+    expect(finished?.state).toBe('succeeded');
+  });
+
+  expect(effectsAfterRecovery).toStrictEqual(['cut']);
+  expect(effects).toStrictEqual(['cut', 'cut']);
+  expect(waiting?.state).toBe('running');
+});

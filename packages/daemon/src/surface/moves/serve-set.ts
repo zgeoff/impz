@@ -17,7 +17,7 @@ interface ServeSetDeps {
 
 // The signed answer to a read of a set's index or of one of its blobs. A blob's answer is signed
 // before its body, from the digest that the route names, and the body streams unread: its end
-// is recorded once the receiver has read it to the last byte.
+// is recorded once the receiver has read it to the last byte, and an index's at its answer.
 export async function serveSet(
   deps: ServeSetDeps,
   route: SetRoute,
@@ -38,6 +38,10 @@ export async function serveSet(
     if (stored === undefined) {
       throw new MoveRequestError('NOT_FOUND', 'this ticket has no set');
     }
+
+    // the index read is a read of the ticket too, so a receiver that pauses before its first blob
+    // is not taken for one that never came
+    await deps.sets.recordRead(reader.ticketId, stored.digest);
 
     // signed from the digest that the publish stored, so a read hashes nothing
     return signPeerStream(

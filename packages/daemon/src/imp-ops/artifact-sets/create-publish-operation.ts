@@ -9,10 +9,11 @@ import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
 import { isArtifactHolder } from '../../vm/storage/artifacts/is-artifact-holder';
+import { parsePartDigests } from '../../vm/storage/artifacts/parse-part-digests';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
-import type { Artifact, ArtifactService } from '../../vm/storage/artifacts/types';
+import type { Artifact, ArtifactService, PartHash } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ArtifactSetError } from './artifact-set-error';
@@ -111,6 +112,33 @@ export function createPublishOperation(
       .orderBy('name')
       .execute();
 
+  // The seal stored each part's hash, and a sealed part never changes, so a publish rereads it
+  // from the row. Hashing a disk again reads its whole logical length, holes included.
+  const readSealedHashes = async (
+    artifact: Artifact,
+    hashParts: () => Promise<PartHash[]>,
+  ): Promise<PartHash[]> => {
+    const row = await deps.db
+      .selectFrom('artifacts')
+      .select('part_digests')
+      .where('id', '=', artifact.id)
+      .executeTakeFirst();
+
+    const stored = parsePartDigests(row?.part_digests ?? null, artifact.parts);
+
+    if (stored === null) {
+      return hashParts();
+    }
+
+    return artifact.parts.map((part) => {
+      const entry = stored.parts[part];
+
+      invariant(entry !== undefined, `the stored hash of part ${part} is missing`);
+
+      return { sha256: entry.digest.replace(/^sha256:/u, ''), sizeBytes: entry.sizeBytes };
+    });
+  };
+
   const uploadArtifact = async (
     repository: ArtifactRepository,
     artifact: Artifact,
@@ -123,7 +151,7 @@ export function createPublishOperation(
       artifact.parts.map((part) => deps.storage.openPart(artifact.storageKey, part)),
     );
 
-    const hashes = await deps.hashParts(paths, signal);
+    const hashes = await readSealedHashes(artifact, () => deps.hashParts(paths, signal));
 
     const built = buildArtifactManifest({
       kind: artifact.kind,

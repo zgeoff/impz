@@ -48,6 +48,7 @@ test('it holds the builder image that impd fetched by digest from its registry',
   expect(images).toContainEqual({
     name: 'imp-builder',
     ref: expect.stringMatching(/@sha256:[0-9a-f]{64}$/v),
+    digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/v),
     source: 'oci',
   });
 });

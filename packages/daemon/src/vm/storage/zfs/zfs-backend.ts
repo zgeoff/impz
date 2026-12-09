@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createStreamRunner } from '../../../platform/process/create-stream-runner';
 import type { StreamRunner } from '../../../platform/process/create-stream-runner';
@@ -40,6 +40,7 @@ const BLOCK_RECORDSIZE = '16K';
 // `zfs set refreservation=none <root>/reserve` frees it.
 const RESERVE_SIZE = '1G';
 const ROOTFS_FILE = 'rootfs.ext4';
+const FETCHED_DISK_FILE = 'disk.ext4';
 
 export interface ZfsBackendDeps {
   readonly dataDir: string;
@@ -359,6 +360,13 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
         await setupMount(target, buildDiskDir(impId));
       });
+
+      // an artifact fetched from a set names its disk `disk.ext4`, and the imp's disk is `rootfs.ext4`
+      const fetched = join(buildDiskDir(impId), FETCHED_DISK_FILE);
+
+      if (existsSync(fetched)) {
+        renameSync(fetched, join(buildDiskDir(impId), ROOTFS_FILE));
+      }
     },
 
     removeImpDisk: async (impId, checkpoints) => {

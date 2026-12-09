@@ -155,3 +155,7 @@ export type MoveHeader = z.infer<typeof MoveHeaderSchema>;
 
 export const MOVE_PART_HEADER = 'x-imp-move-part';
 export const MOVE_FINISH_HEADER = 'x-imp-move-finish';
+
+// The annotation of a set's index that holds the header of the imp it carries, as the JSON that a
+// stream sends in its first frame
+export const MOVE_HEADER_ANNOTATION = 'dev.impz.move.header';

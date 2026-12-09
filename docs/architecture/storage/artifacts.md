@@ -324,10 +324,14 @@ it. Two publishes under one holder share its rows, and neither drops them.
   an image's digest, an ID that starts with `new-` or `fetch-`, which a staged folder carries, and
   the ID `retired`, the folder of the retired checkpoints. It also refuses an artifact whose parts
   differ from the parts of its kind, which the next paragraph lists. It asks the disk budget for
-  room for every part that it will stage, so a fetch that would eat into the host's reserve fails
-  before it writes a byte. It then streams each part of an artifact not stored here into a staged
-  folder, `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they arrive, and refuses the
-  fetch on a mismatch.
+  room for every part that it will stage, or for less when its caller names less, so a fetch that
+  would eat into the host's reserve fails before it writes a byte. A move asks for only the data its
+  disk holds, because the fetch writes a sparse disk's holes as holes. When the caller names the
+  room, the fetch counts the data it writes and refuses the write that would pass that room. A move
+  holds that room itself from the fetch through the imp's creation, so its fetch holds none of its
+  own; a fetch that a restart reruns holds its own. It then streams each part of an artifact not
+  stored here into a staged folder, `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they
+  arrive, and refuses the fetch on a mismatch.
 - `commit` writes the rows, the tags and the holders in one transaction, and, inside that
   transaction, moves each staged folder to the artifact's ID right after it inserts the row. The
   database lets one writer in at a time, so a row that is absent stays absent while the transaction

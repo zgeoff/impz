@@ -8,6 +8,7 @@ import { authenticate } from '../identity/auth/authenticate';
 import { createLogouts } from '../identity/auth/create-logouts';
 import type { Revocations } from '../identity/auth/revocations';
 import type { CallerSources } from '../identity/auth/types';
+import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { MoveService } from '../imp-ops/moves/move-service';
 import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
@@ -24,6 +25,7 @@ import { ERROR_STATUS_MAP } from './error-status-map';
 import { createReadTicketHolder } from './exec/create-read-ticket-holder';
 import { createExecTickets, isCallerLive } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
+import { isLongRpcPath } from './is-long-rpc-path';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import type { PublicMcpTransport } from './oauth/public-listener';
@@ -43,7 +45,7 @@ export interface AppDeps extends Omit<RouterDeps, 'execTickets'> {
   readonly peers: ForwardedPeers;
   readonly isReady: () => boolean;
   readonly buildContexts: BuildContextRoute;
-  readonly moves: MoveService & MovePeerHandler;
+  readonly moves: MoveService & MovePeerHandler & SetMoveSend;
   readonly logRpcFailure?: (failure: unknown) => void;
 }
 
@@ -233,6 +235,10 @@ export function createApp(deps: AppDeps) {
 
     // parse: 'none' leaves the body unread for oRPC.
     .all('/rpc*', { parse: 'none' }, async (context) => {
+      if (isLongRpcPath(new URL(context.request.url).pathname)) {
+        context.server?.timeout(context.request, 0);
+      }
+
       const answered = await sessionCalls.respond(context.request);
 
       if (answered !== null) {

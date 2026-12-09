@@ -51,9 +51,9 @@ stopped. A warm move of an imp on a private network is refused, since its peers 
 
 ## The set reads
 
-A receiver that fetches a set from the sender reads it through two signed GET routes beside the four
-peer routes: `/move/set/index` and `/move/set/blob/<sha256 hex>`. The sender answers only the host
-that the sender's ticket names, for the set `move/<ticketId>`, in the order that
+A receiver fetches a set from the sender through two signed GET routes, `/move/set/index` and
+`/move/set/blob/<sha256 hex>`, beside the stream move's four peer routes. The sender answers only
+the host that the sender's ticket names, for the set `move/<ticketId>`, in the order that
 [Host trust](../../design/identity.md#host-trust) lists, with the `fetch` call. With `IMP_MOVE_SETS`
 on, the sender publishes the set before it records the ticket, so these routes have a set to serve.
 
@@ -69,12 +69,27 @@ from one it has not reached yet, so the receiver's accept is what says its fetch
 
 A receiver's `move_tickets` row has a `kind`: `stream` for a ticket that `moves.receive` mints, and
 `set` for one that a signed `POST /move/open` mints. A set ticket keeps its secret in `set_secret`,
-because the receiver presents it on its later fetch, and has no imp and no slot. Its `stream_by` is
-the first-read deadline that the open call answered, and the `move-ticket-expiry` reconciler removes
-a set ticket that no read began by then. The stream routes refuse a set ticket as unknown, and the
-stream's claim takes only a `stream` ticket. The open call writes the nonce, checks that the signing
-key is still trusted, counts the live set tickets and inserts the row in one transaction. Migration
-067 adds `kind` and `set_secret`, and the `url` of `trusted_issuers`.
+because the receiver presents it on its later fetch, and has no imp and no slot. Its `bytes` is the
+data that the move transfers, which sets the room the open call asks of the host, and its
+`disk_bytes` is the length of the imp's disk, which bounds the set's declared size and the header's
+disk. Its `stream_by` is the first-read deadline that the open call answered, and the
+`move-ticket-expiry` reconciler removes a set ticket that no read began by then. The stream routes
+refuse a set ticket as unknown, and the stream's claim takes only a `stream` ticket. The open call
+writes the nonce, checks that the signing key is still trusted, counts the live set tickets and
+inserts the row in one transaction. Migration 067 adds `kind` and `set_secret`, and the `url` of
+`trusted_issuers`. Migration 068 adds `disk_bytes`.
+
+## The receiver's operation
+
+The receiver runs one durable operation, `move-receive`, for each set ticket, with the ticket's ID
+as its parameter. The step results hold the claim time, the artifact IDs of the fetch and its index
+annotations, and the outcome. The fetch holds its artifacts under `set:move-receive/<ticketId>`
+until the create step takes the disk artifact for the imp and releases the rest. The undo of each
+step before the accept sends `abort`, waits for the sender's `aborted`, and only then removes what
+the step made. A step that may have accepted leaves the staged imp and the ticket for `ask` to
+settle. The reconciler `move-receive` starts an operation for each set ticket that has none, on each
+run. After a restart, impd resumes each open `move-receive` operation in the background once its
+move service is built, so a receiver that waits on its sender never holds up the start of impd.
 
 ## The sender's tickets
 
@@ -209,7 +224,9 @@ each step in the background:
 
 The target settles its side before it serves the API: it removes a staged imp whose stream has no
 receipt, deletes unused tickets past their window, and clears its stream files. A staged imp with a
-receipt stays until the source commits or aborts it.
+receipt stays until the source commits or aborts it. Each staged imp's row records the ticket that
+created it, and a failed or aborted receive removes only its own ticket's copy, so two tickets that
+name one imp ID never remove each other's.
 
 ## Warm moves
 

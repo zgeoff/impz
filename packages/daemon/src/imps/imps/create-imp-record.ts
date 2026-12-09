@@ -40,7 +40,9 @@ interface NewImpInput {
   readonly memoryFork?: (imp: LockedImp) => Promise<void>;
   readonly isBackedUp?: boolean | undefined;
   readonly networkIds?: readonly string[] | undefined;
-  readonly moveState?: 'receiving' | undefined;
+
+  // stages the imp as `receiving` for this move ticket, which alone may remove or commit it
+  readonly moveTicketId?: string | undefined;
   readonly kind?: ImpKind | undefined;
 
   readonly owner?: PrincipalId | null | undefined;
@@ -85,7 +87,10 @@ export async function createImpRecord(
         ...(input.policy !== undefined && { egress: input.policy }),
         ...(input.networkIds !== undefined && { networkIds: input.networkIds }),
         ...(input.diskBytes !== undefined && { diskBytes: input.diskBytes }),
-        ...(input.moveState !== undefined && { moveState: input.moveState }),
+        ...(input.moveTicketId !== undefined && {
+          moveState: 'receiving',
+          moveTicketId: input.moveTicketId,
+        }),
         ...(input.kind !== undefined && { kind: input.kind }),
         ...(input.owner !== undefined && { owner: input.owner }),
         ...(input.project !== undefined && { project: input.project }),

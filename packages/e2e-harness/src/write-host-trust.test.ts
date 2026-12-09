@@ -4,6 +4,7 @@ import { writeHostTrust } from './write-host-trust';
 
 interface Named {
   readonly name: string;
+  readonly url?: string;
 }
 
 function setupTest() {
@@ -15,7 +16,7 @@ function setupTest() {
       hosts: {
         list: () => Promise.resolve(trusted),
         trust: (input: Named) => {
-          calls.push(`trust ${input.name}`);
+          calls.push(`trust ${input.name}${input.url === undefined ? '' : ` at ${input.url}`}`);
 
           return Promise.resolve({});
         },
@@ -57,4 +58,12 @@ test('it replaces the record that holds the same issuer under another name', asy
   await writeHostTrust(ctx.buildClient([{ name: 'old', issuer: key.kid }]), 'b', key);
 
   expect(ctx.calls).toStrictEqual(['untrust old', 'trust b']);
+});
+
+test('it records the address of the host when it has one', async () => {
+  const ctx = setupTest();
+
+  await writeHostTrust(ctx.buildClient([]), 'b', buildMockHostKey(), 'http://10.1.2.3:7070');
+
+  expect(ctx.calls).toStrictEqual(['trust b at http://10.1.2.3:7070']);
 });

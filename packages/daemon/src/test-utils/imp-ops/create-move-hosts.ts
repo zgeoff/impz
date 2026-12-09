@@ -42,8 +42,18 @@ export type FetchHook = (
   hosts: Readonly<MoveHookHosts>,
 ) => Promise<Response>;
 
+// A call that the receiver makes to the sender, such as a read of a set or an `accept`. `forward`
+// hands a request to the sender as the receiver signed it.
+export type ReceiverHook = (
+  request: Request,
+  forward: (request: Request) => Promise<Response>,
+) => Promise<Response>;
+
 export interface MoveHostsOptions {
   readonly hook?: FetchHook;
+
+  // sees each call that the target makes to the source, as `hook` sees each one the other way
+  readonly receiverHook?: ReceiverHook;
   readonly startPeerDeadline?: StartTimer;
   readonly partBytes?: number;
   readonly readTapMac?: (tap: string) => string | null;
@@ -82,13 +92,18 @@ export async function createMoveHosts(
     return back.source.moves.respond(request, TARGET_PEER);
   };
 
+  const receiverHook = options.receiverHook;
+
   const target = await startTestImpd(stack, {
     ...options.target,
     env: { IMP_PEER_URL: TARGET_URL, ...options.target?.env },
     boundaries: {
       ...options.target?.boundaries,
       moves: {
-        fetch: sendToSource,
+        fetch:
+          receiverHook === undefined
+            ? sendToSource
+            : (request) => receiverHook(request, sendToSource),
         ...options.target?.boundaries?.moves,
         onCommitted: (name) => {
           commits.push(name);

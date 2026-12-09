@@ -12,6 +12,21 @@ export function readMoveTicket(db: ImpQueries, id: string): Promise<MoveTicketRo
   return db.selectFrom('move_tickets').selectAll().where('id', '=', id).executeTakeFirst();
 }
 
+// The plaintext `<id>.<secret>` of a set ticket that this host minted, or undefined when the ticket
+// is gone or holds no secret
+export async function readSetTicketText(db: ImpQueries, id: string): Promise<string | undefined> {
+  const row = await db
+    .selectFrom('move_tickets')
+    .select('set_secret')
+    .where('id', '=', id)
+    .where('kind', '=', 'set')
+    .executeTakeFirst();
+
+  const secret = row?.set_secret;
+
+  return secret === undefined || secret === null ? undefined : `${id}.${secret}`;
+}
+
 export function readStagedMoveTicket(
   db: ImpQueries,
   impId: string,
@@ -82,6 +97,30 @@ export function claimMoveTicketStream(
   });
 }
 
+// Marks a set ticket read, so the expirer leaves it, and returns the time of the mark, which an
+// earlier mark keeps. Undefined when the ticket is gone.
+export async function claimMoveTicketSet(
+  db: ImpQueries,
+  id: string,
+  at: number,
+): Promise<number | undefined> {
+  await db
+    .updateTable('move_tickets')
+    .set({ stream_used_at: at })
+    .where('id', '=', id)
+    .where('kind', '=', 'set')
+    .where('stream_used_at', 'is', null)
+    .execute();
+
+  const row = await db
+    .selectFrom('move_tickets')
+    .select('stream_used_at')
+    .where('id', '=', id)
+    .executeTakeFirst();
+
+  return row?.stream_used_at ?? undefined;
+}
+
 // The set tickets that still hold a read or a place: not past the first-read deadline, or read
 // already. `issuer` narrows the count to one sender.
 export async function countLiveSetTickets(
@@ -113,6 +152,40 @@ export async function removeExpiredMoveTickets(db: ImpQueries, now: number): Pro
     .executeTakeFirst();
 
   return Number(removed.numDeletedRows);
+}
+
+// The ticket and each ticket that it was reissued from, newest first: the tickets of one move
+export async function listReissueChain(db: ImpQueries, id: string): Promise<string[]> {
+  const chain: string[] = [];
+  const next: { id: string | null } = { id };
+
+  while (next.id !== null && !chain.includes(next.id)) {
+    const row = await db
+      .selectFrom('move_tickets')
+      .select(['id', 'reissued_from'])
+      .where('id', '=', next.id)
+      .executeTakeFirst();
+
+    if (row === undefined) {
+      break;
+    }
+
+    chain.push(row.id);
+
+    next.id = row.reissued_from;
+  }
+
+  return chain;
+}
+
+// removes the ticket and each ticket that it was reissued from
+export async function removeMoveTicketChain(db: ImpQueries, id: string): Promise<void> {
+  const chain = await listReissueChain(db, id);
+
+  await db
+    .deleteFrom('move_tickets')
+    .where('id', 'in', [id, ...chain])
+    .execute();
 }
 
 export async function removeMoveTickets(

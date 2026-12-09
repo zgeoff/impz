@@ -470,6 +470,40 @@ test('it starts no release timer for a zero-byte hold', async () => {
   expect(startTimer).not.toHaveBeenCalled();
 });
 
+test('#checkRoom leaves nothing pending and starts no release timer after a check that passes', async () => {
+  const startTimer = mock<(fire: () => void, durationMs: number) => () => void>(() => () => {});
+
+  const budget = createDiskBudget({
+    storage: {
+      readUsage: () =>
+        Promise.resolve({ usedBytes: 90 * 1024 ** 3, availableBytes: 10 * 1024 ** 3 }),
+    },
+    reserveBytes: 4 * 1024 ** 3,
+    releaseDelayMs: 20_000,
+    startTimer,
+  });
+
+  await budget.checkRoom(4 * 1024 ** 3);
+
+  const status = await budget.readStatus();
+
+  expect({ pendingBytes: status.pendingBytes, timers: startTimer.mock.calls.length }).toStrictEqual(
+    { pendingBytes: 0, timers: 0 },
+  );
+});
+
+test('#checkRoom refuses room that would leave less than the reserve', () => {
+  const budget = createDiskBudget({
+    storage: {
+      readUsage: () =>
+        Promise.resolve({ usedBytes: 90 * 1024 ** 3, availableBytes: 10 * 1024 ** 3 }),
+    },
+    reserveBytes: 4 * 1024 ** 3,
+  });
+
+  expect(budget.checkRoom(7 * 1024 ** 3)).rejects.toMatchObject({ code: 'DISK_FULL' });
+});
+
 test('it warns once when free space falls below twice the reserve', async () => {
   const logs = captureImpdLogs();
 

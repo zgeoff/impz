@@ -31,6 +31,20 @@ export async function readTrustedIssuer(
   return row === undefined ? null : readRecord(row);
 }
 
+// The host trusted under the name that `impz host trust` was given, or null when none is
+export async function readTrustedIssuerByName(
+  db: ImpQueries,
+  name: string,
+): Promise<TrustedIssuerRecord | null> {
+  const row = await db
+    .selectFrom('trusted_issuers')
+    .selectAll()
+    .where('name', '=', name)
+    .executeTakeFirst();
+
+  return row === undefined ? null : readRecord(row);
+}
+
 export async function listTrustedIssuers(db: ImpQueries): Promise<TrustedIssuerRecord[]> {
   const rows = await selectRows(db);
 

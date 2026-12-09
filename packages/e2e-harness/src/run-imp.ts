@@ -4,6 +4,7 @@ import {
   CheckpointSchema,
   ImageSchema,
   ImpSchema,
+  parseImpRef,
 } from '@impz/api';
 import type { ImpState } from '@impz/api';
 import { createImpClient } from '@impz/client';
@@ -21,6 +22,7 @@ const ApiDiskUsageSchema = ImpSchema.shape.diskUsage.unwrap();
 const ImpRowSchema = ImpSchema.pick({
   id: true,
   name: true,
+  project: true,
   image: true,
   state: true,
   vcpus: true,
@@ -59,7 +61,7 @@ const SystemInfoSchema = ApiSystemInfoSchema.pick({
 });
 
 const CheckpointRowSchema = CheckpointSchema.pick({ id: true, label: true });
-const ImageRowSchema = ImageSchema.pick({ name: true, ref: true, source: true });
+const ImageRowSchema = ImageSchema.pick({ name: true, ref: true, source: true, digest: true });
 
 export type ImpRow = z.infer<typeof ImpRowSchema>;
 
@@ -204,7 +206,18 @@ export async function readImp(
 ): Promise<ImpRow | undefined> {
   const rows = await listImps(target);
 
-  return rows.find((row) => row.name === name);
+  return findImpRow(rows, name);
+}
+
+// The row that a name or a `project/name` ref names. A row's `name` has no project in it.
+export function findImpRow(rows: readonly ImpRow[], ref: string): ImpRow | undefined {
+  const parsed = parseImpRef(ref);
+
+  if (parsed?.kind !== 'name') {
+    return rows.find((row) => row.name === ref);
+  }
+
+  return rows.find((row) => row.name === parsed.name && (row.project ?? null) === parsed.project);
 }
 
 export async function requireImp(name: string, target: DevInstance = instance): Promise<ImpRow> {

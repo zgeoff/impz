@@ -35,11 +35,13 @@ export const MoveCommitReplySchema = z.object({
 export type MoveCommitReply = z.infer<typeof MoveCommitReplySchema>;
 
 // What a sender asks of a receiver to open a move over a set: the imp's name, the project it sits
-// in, and the bytes its disk holds.
+// in, the bytes of data the move transfers, and the length of the disk, which a sparse disk holds
+// far less than.
 export const MoveOpenSchema = z.object({
   name: NameSchema,
   project: ProjectNameSchema.nullable(),
   bytes: z.int().nonnegative(),
+  diskBytes: z.int().positive(),
 });
 
 export type MoveOpen = z.infer<typeof MoveOpenSchema>;

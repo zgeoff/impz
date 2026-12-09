@@ -15,8 +15,11 @@ import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
 import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admission';
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
+import { createSetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
+import type { SetMoveReceive } from '../imp-ops/moves/create-set-move-receive';
 import { createSetMoveStart } from '../imp-ops/moves/create-set-move-start';
 import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
+import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
@@ -107,6 +110,11 @@ export interface GovernedImps {
 
   // the sender's start of a move over a set, which the moves attach their parts to once built
   readonly moveStart: SetMoveStart & { readonly attach: (parts: SetMoveStartParts) => void };
+
+  // the receiver's side of that move, which the moves attach their parts to once built
+  readonly moveReceive: SetMoveReceive & {
+    readonly attach: (parts: SetMoveReceiveParts) => void;
+  };
 }
 
 export function createImpdImps(
@@ -225,12 +233,14 @@ export function createImpdImps(
     findArtifacts: () => artifacts,
     repositories: registry === undefined ? {} : { registry },
     connectPeer: peerRepositories.connect,
+    readPeerCall: peerRepositories.readCall,
   });
 
   const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };
 
   const moveStart = createSetMoveStart({
     db: deps.db,
+    storage: deps.storage,
     artifacts,
     sets: artifactSets,
     readParts: () => {
@@ -242,6 +252,19 @@ export function createImpdImps(
       invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
 
       return operationsHolder.runner;
+    },
+  });
+
+  const moveReceiveHolder: { parts: SetMoveReceiveParts | null } = { parts: null };
+
+  const moveReceive = createSetMoveReceive({
+    db: deps.db,
+    artifacts,
+    sets: artifactSets,
+    readParts: () => {
+      invariant(moveReceiveHolder.parts, 'a move was received before the moves were built');
+
+      return moveReceiveHolder.parts;
     },
   });
 
@@ -289,6 +312,7 @@ export function createImpdImps(
             artifactCreate.definition,
             ...artifactSets.definitions,
             moveStart.definition,
+            moveReceive.definition,
           ],
         });
 
@@ -503,6 +527,12 @@ export function createImpdImps(
       ...moveStart,
       attach: (attached) => {
         moveStartHolder.parts = attached;
+      },
+    },
+    moveReceive: {
+      ...moveReceive,
+      attach: (attached) => {
+        moveReceiveHolder.parts = attached;
       },
     },
   };

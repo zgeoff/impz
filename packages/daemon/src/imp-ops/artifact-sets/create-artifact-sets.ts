@@ -11,11 +11,12 @@ import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { AnnotationsSchema } from './annotations-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { createFetchOperation } from './create-fetch-operation';
 import type { FetchParams } from './create-fetch-operation';
 import { createLocalPeerRepository } from './create-local-peer-repository';
-import type { PeerTarget } from './create-peer-repository';
+import type { PeerCall, PeerTarget } from './create-peer-repository';
 import { createPublishOperation } from './create-publish-operation';
 import type { PublishParams } from './create-publish-operation';
 import { removeSetIndex } from './remove-set-index';
@@ -27,7 +28,10 @@ import type {
   FetchRepository,
 } from './types';
 
-const FetchResultSchema = z.object({ ids: z.array(z.string()) });
+const FetchResultSchema = z.object({
+  ids: z.array(z.string()),
+  annotations: AnnotationsSchema.default({}),
+});
 
 export interface ArtifactSetsDeps {
   readonly db: ImpDatabase;
@@ -53,6 +57,10 @@ export interface ArtifactSetsDeps {
 
   // reads another host's store, for the fetch of a set that a peer sent
   readonly connectPeer: (target: PeerTarget) => ArtifactRepository;
+
+  // the address, the signing issuer and the plaintext ticket of a send that a peer holds, from
+  // this host's own record of it and of its trust
+  readonly readPeerCall: (ticketId: string) => Promise<PeerCall>;
 }
 
 interface ArtifactSetsStack extends ArtifactSets {
@@ -65,6 +73,10 @@ interface ArtifactSetsStack extends ArtifactSets {
 
 export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSetsStack {
   const failures = new Map<string, Error>();
+
+  // The fetches whose caller holds their room. Kept in memory and never in the params, so a fetch
+  // that a restart reruns, whose caller's hold is gone, holds its own room.
+  const heldRooms = new Set<string>();
 
   const local = createLocalPeerRepository({ db: deps.db, now: deps.now });
 
@@ -84,7 +96,22 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
   const resolveFetchRepository = (target: FetchRepository): ArtifactRepository =>
     match(target)
       .with({ kind: 'registry' }, requireRegistry)
-      .with({ kind: 'peer' }, (peer) => deps.connectPeer(peer))
+      .with({ kind: 'peer' }, (peer) =>
+        deps.connectPeer({
+          resolve: async () => {
+            const call = await deps.readPeerCall(peer.ticketId);
+
+            if (call.url !== peer.url || call.issuer !== peer.issuer) {
+              throw new ArtifactSetError(
+                'REPOSITORY_MISSING',
+                `the sender of set ticket ${peer.ticketId} is no longer at the address that the fetch began with`,
+              );
+            }
+
+            return call;
+          },
+        }),
+      )
       .exhaustive();
 
   const rememberFailure = (requestId: string, error: unknown): void => {
@@ -108,6 +135,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     artifacts: deps.findArtifacts,
     now: deps.now,
     diskBudget: deps.diskBudget,
+    isRoomHeld: (requestId) => heldRooms.has(requestId),
     resolveRepository: resolveFetchRepository,
     rememberFailure,
   });
@@ -177,19 +205,32 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         throw new ArtifactSetError('HOLD_REFUSED', `${String(request.holder)} is not a holder`);
       }
 
+      const requestId = Bun.randomUUIDv7();
+
+      if (request.isRoomHeld === true) {
+        heldRooms.add(requestId);
+      }
+
       const result = await runToEnd(fetch, {
-        requestId: Bun.randomUUIDv7(),
+        requestId,
         name: request.name,
         repository: request.repository,
         holder: request.holder,
         tags: request.tags,
+        maxBytes: request.maxBytes ?? null,
+        roomBytes: request.roomBytes ?? null,
+      }).finally(() => {
+        heldRooms.delete(requestId);
       });
 
       const fetched = FetchResultSchema.parse(result);
 
       const artifacts = await Promise.all(fetched.ids.map((id) => readArtifact(deps.db, id)));
 
-      return artifacts.flatMap((artifact) => (artifact === undefined ? [] : [artifact]));
+      return {
+        artifacts: artifacts.flatMap((artifact) => (artifact === undefined ? [] : [artifact])),
+        annotations: fetched.annotations,
+      };
     },
   };
 }

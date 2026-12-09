@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpQueries } from './open-database';
@@ -33,11 +34,49 @@ export function readOpenSendTicket(
     .executeTakeFirst();
 }
 
+// The ticket of an imp that its status shows: one with no outcome first, then the newest issued,
+// then the last recorded, so a live move shows over an aborted one that was issued at the same time
+export function readLatestSendTicket(
+  db: ImpQueries,
+  impId: string,
+): Promise<SendTicketRecord | undefined> {
+  return selectTickets(db)
+    .where('move_send_tickets.imp_id', '=', impId)
+    .orderBy(sql`move_send_outcomes.outcome IS NULL`, 'desc')
+    .orderBy('move_send_tickets.issued_at', 'desc')
+    .orderBy(sql`move_send_tickets.rowid`, 'desc')
+    .limit(1)
+    .executeTakeFirst();
+}
+
 // the tickets past their expiry that have no outcome yet
 export function listExpiredSendTickets(db: ImpQueries, nowMs: number): Promise<SendTicketRecord[]> {
   return selectTickets(db)
     .where('move_send_tickets.expires_at', '<=', nowMs)
     .where('move_send_outcomes.outcome', 'is', null)
+    .execute();
+}
+
+// The tickets with no outcome that the receiver never read, issued before the given time. The
+// receiver's first-read deadline is shorter than the wait that this time stands for, so no such
+// ticket can still be read.
+export function listUnreadSendTickets(
+  db: ImpQueries,
+  issuedBeforeMs: number,
+): Promise<SendTicketRecord[]> {
+  return selectTickets(db)
+    .where('move_send_tickets.issued_at', '<', issuedBeforeMs)
+    .where('move_send_outcomes.outcome', 'is', null)
+    .where((builder) =>
+      builder.not(
+        builder.exists(
+          builder
+            .selectFrom('move_send_reads')
+            .select('move_send_reads.digest')
+            .whereRef('move_send_reads.ticket_id', '=', 'move_send_tickets.id'),
+        ),
+      ),
+    )
     .execute();
 }
 

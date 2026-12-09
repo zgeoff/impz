@@ -139,6 +139,7 @@ test('it records an undo as undo and the step’s name', async () => {
     operationId: 'op-1',
     targetId: null,
     params: { label: 'oak' },
+    signal: new AbortController().signal,
     undoRecord: null,
   });
 
@@ -158,6 +159,7 @@ test('it records the effect of a hung undo, which never returns', () => {
     operationId: 'op-1',
     targetId: null,
     params: { label: 'oak' },
+    signal: new AbortController().signal,
     undoRecord: null,
   });
 
@@ -175,6 +177,7 @@ test('it throws from a failing undo', () => {
     operationId: 'op-1',
     targetId: null,
     params: { label: 'oak' },
+    signal: new AbortController().signal,
     undoRecord: null,
   });
 

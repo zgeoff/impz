@@ -11,7 +11,14 @@ import type { HostBFixtureName } from './move-hosts';
 import { buildRegistryPlan, buildRegistrySettings } from './registry-plan';
 import { buildRouteOrigin } from './run-sign-in';
 
-export type FixtureImage = 'base' | 'e2e-tiny' | 'e2e-bare' | 'e2e-ws' | 'e2e-git' | 'e2e-ra';
+export type FixtureImage =
+  | 'base'
+  | 'e2e-tiny'
+  | 'e2e-bare'
+  | 'e2e-ws'
+  | 'e2e-git'
+  | 'e2e-ra'
+  | 'e2e-busybox';
 
 export interface Suite {
   readonly name: string;
@@ -203,6 +210,20 @@ export const SUITES: readonly Suite[] = [
 
     // 83 s of journeys and 57 s for the base image, which only this lane suite builds
     seconds: 140,
+  },
+
+  // A move over a set: both hosts take the setting, and each trusts the other with its address.
+  {
+    name: 'moves-sets',
+    prefix: 'e2e-mvs-',
+    images: ['e2e-busybox'],
+    journeys: ['moves-sets'],
+    fixtures: ['host-b-sets'],
+    settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
+
+    // its journey makes three moves, each of which captures, publishes and fetches a 4 GiB disk;
+    // the suite took 63 s on the ZFS lane
+    seconds: 65,
   },
   {
     name: 'moves-tailnet',

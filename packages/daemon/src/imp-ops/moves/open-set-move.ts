@@ -26,7 +26,7 @@ const SET_TICKETS_PER_HOST = 32;
 export interface OpenSetMoveDeps {
   readonly db: ImpDatabase;
   readonly imps: Pick<Imps, 'requireFreeName'>;
-  readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
+  readonly diskBudget: Pick<DiskBudget, 'checkRoom'>;
   readonly signer: Pick<PeerSigner, 'readIssuer'>;
   readonly isEnabled: boolean;
   readonly now: () => number;
@@ -53,8 +53,11 @@ export async function openSetMove(
 
   await requireFreeName(deps, call.input);
 
+  // The fetch stages the disk's data once, and the imp's disk is a clone of the staged file on
+  // either backend, which shares its blocks, so the move needs room for its data once. The check
+  // holds nothing: the receive holds that room from its fetch through the imp's creation.
   try {
-    await deps.diskBudget.requireRoom(2 * call.input.bytes);
+    await deps.diskBudget.checkRoom(call.input.bytes);
   } catch (error) {
     throw refuse('room', getErrorMessage(error), error);
   }
@@ -90,6 +93,7 @@ export async function openSetMove(
       set_secret: created.secret,
       name: call.input.name,
       bytes: call.input.bytes,
+      disk_bytes: call.input.diskBytes,
       imp_id: null,
       issued_at: at,
       stream_by: at + SET_FIRST_READ_MS,

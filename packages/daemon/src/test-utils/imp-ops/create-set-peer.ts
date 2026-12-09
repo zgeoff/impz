@@ -1,5 +1,5 @@
 import { createPeerRepository } from '../../imp-ops/artifact-sets/create-peer-repository';
-import type { PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
+import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { SetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { createSetReads } from '../../imp-ops/artifact-sets/create-set-reads';
 import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
@@ -158,13 +158,28 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
       peer,
     );
 
-  const target = await createTestArtifactSets({ connectPeer });
+  // the calls that the receiver would make, by ticket ID
+  const heldCalls = new Map<string, PeerCall>();
 
-  const readTarget = (ticket: string): PeerTarget => ({
-    url: SET_PEER_URL,
-    issuer: senderHost.issuer,
-    ticket,
+  const target = await createTestArtifactSets({
+    connectPeer,
+    readPeerCall: (ticketId) => {
+      const held = heldCalls.get(ticketId);
+
+      return held === undefined
+        ? Promise.reject(new Error(`the receiver holds no ticket ${ticketId}`))
+        : Promise.resolve(held);
+    },
   });
+
+  // the repository of a fetch that reads the set of this ticket, which the receiver then holds
+  const readTarget = (text: string) => {
+    const [ticketId = ''] = text.split('.');
+
+    heldCalls.set(ticketId, { url: SET_PEER_URL, issuer: senderHost.issuer, ticket: text });
+
+    return { url: SET_PEER_URL, issuer: senderHost.issuer, ticketId };
+  };
 
   // marks the source's imp as sending, publishes an empty set for the ticket when no test has
   // published one, and records the ticket that lets the receiver read the set
@@ -304,6 +319,12 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
     respond,
     connectPeer,
     readTarget,
+
+    // the same peer for a repository that is built directly, which reads the ticket as given
+    buildPeerTarget: (text: string): PeerTarget => ({
+      resolve: () =>
+        Promise.resolve({ url: SET_PEER_URL, issuer: senderHost.issuer, ticket: text }),
+    }),
 
     // the sender's open send that holds the ticket, for the receiver's issuer
     openSend,

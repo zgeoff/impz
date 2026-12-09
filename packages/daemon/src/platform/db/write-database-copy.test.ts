@@ -16,13 +16,19 @@ import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
+import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { openDatabase } from './open-database';
+import { writeMoveTicket } from './read-move-ticket';
 import { readNames } from './read-names';
 import { MIGRATIONS } from './run-migrations';
-import { writeConsistentCopy, writeDatabaseCopy } from './write-database-copy';
+import {
+  removePartialDatabaseCopies,
+  writeConsistentCopy,
+  writeDatabaseCopy,
+} from './write-database-copy';
 
 // impd keeps its database in WAL mode, so a copy taken while writes run must
 // read past the log
@@ -278,6 +284,49 @@ test('#writeDatabaseCopy removes the half-written copy of a copy that fails', as
   expect(readdirSync(join(ctx.dataDir, 'db-copies'))).toStrictEqual([]);
 });
 
+test('#writeDatabaseCopy keeps the secret of a set ticket out of the copy, and out of the live database it was taken from', async () => {
+  const ctx = await setupTest();
+
+  const budget = createDiskBudget({
+    storage: {
+      readUsage: () => Promise.resolve({ usedBytes: 1024 ** 3, availableBytes: 10 * 1024 ** 3 }),
+    },
+    reserveBytes: 1024 ** 3,
+  });
+
+  const secret = 'move-ticket-secret-for-a-copy-test';
+
+  await writeMoveTicket(ctx.db, buildMockMoveTicketRow({ kind: 'set', set_secret: secret }));
+
+  const copy = await writeDatabaseCopy(ctx.db, {
+    diskBudget: budget,
+    dataDir: ctx.dataDir,
+    name: 'nightly',
+    now: Date.now,
+  });
+
+  const opened = new Database(copy.path, { readonly: true });
+
+  onTestFinished(() => {
+    opened.close();
+  });
+
+  const inCopy = opened.query('SELECT set_secret FROM move_tickets').all();
+
+  const live = await ctx.db.selectFrom('move_tickets').select('set_secret').execute();
+  const bytes = await Bun.file(copy.path).arrayBuffer();
+
+  expect({
+    inCopy,
+    onDisk: Buffer.from(bytes).includes(secret),
+    live,
+  }).toStrictEqual({
+    inCopy: [{ set_secret: null }],
+    onDisk: false,
+    live: [{ set_secret: secret }],
+  });
+});
+
 test('#writeConsistentCopy writes into an empty file that exists', async () => {
   const ctx = await setupTest();
 
@@ -341,6 +390,38 @@ test('#writeConsistentCopy gives the copy a log ID of its own', async () => {
   const liveLogID = await ctx.db.log.readLogID();
 
   expect(copyLogID).not.toBe(liveLogID);
+});
+
+test('#removePartialDatabaseCopies removes the partial copies and their sidecars, and keeps the finished copy', () => {
+  const prefix = formatRunPrefix(readRunOwner());
+  const dataDir = mkdtempSync(join(tmpdir(), `${prefix}impd-db-copy-`));
+
+  onTestFinished(() => {
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  mkdirSync(join(dataDir, 'db-copies'));
+
+  for (const name of ['a.sqlite', 'a.sqlite.partial', 'a.sqlite.partial-journal']) {
+    writeFileSync(join(dataDir, 'db-copies', name), 'bytes');
+  }
+
+  removePartialDatabaseCopies(dataDir);
+
+  expect(readdirSync(join(dataDir, 'db-copies'))).toStrictEqual(['a.sqlite']);
+});
+
+test('#removePartialDatabaseCopies does nothing when the folder does not exist', () => {
+  const prefix = formatRunPrefix(readRunOwner());
+  const dataDir = mkdtempSync(join(tmpdir(), `${prefix}impd-db-copy-`));
+
+  onTestFinished(() => {
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  expect(() => {
+    removePartialDatabaseCopies(dataDir);
+  }).not.toThrow();
 });
 
 test('#writeConsistentCopy gives each restore of one copy a log ID of its own', async () => {

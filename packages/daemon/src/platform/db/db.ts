@@ -214,6 +214,7 @@ export interface Imps {
   memory_fork_pending: Generated<number>;
   memory_mib: number;
   move_state: MoveState | null;
+  move_ticket_id: string | null;
   name: string;
   next_boot_cause: ColdBootCause | null;
   oops_boot_id: string | null;
@@ -278,6 +279,7 @@ export interface MoveTickets {
   bytes: number;
   commit_until: number | null;
   committed_at: number | null;
+  disk_bytes: number | null;
   id: string;
   imp_id: string | null;
   issued_at: number;
@@ -286,6 +288,7 @@ export interface MoveTickets {
   peer_issuer: string | null;
   project: string | null;
   receipt: string | null;
+  reissued_from: string | null;
   secret_sha256: string;
   set_secret: string | null;
   slot: number | null;

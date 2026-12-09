@@ -21,6 +21,7 @@ import type { NetworkService } from '../../network/networks/network-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseStoredPolicy } from '../../platform/db/read-egress-policy';
 import type { LiveGuard } from '../../platform/db/types';
+import { removePartialCopy } from '../../platform/db/write-database-copy';
 import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
@@ -44,6 +45,7 @@ import { runRestore } from './run-restore';
 import type { RestoreInput } from './run-restore';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const DATABASE_COPY_FILE = 'db.sqlite';
 
 // A prune holds restic's exclusive lock, so it runs once a day; a check reads
 // packs back from the bucket, so it runs once a week and a part at a time.
@@ -122,6 +124,10 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   const freezer = deps.freezer ?? { freeze: sendFreeze, thaw: sendThaw };
   const storage = deps.storage;
   const paths = buildBackupPaths(deps.dataDir);
+
+  // a run that a crash cut short can leave the copy it was scrubbing
+  removePartialCopy(join(paths.directoryPath, DATABASE_COPY_FILE));
+
   const restic = deps.restic ?? createRestic({ config: deps.backup, cacheDir: paths.cache });
   const storageGate = deps.storageGate;
   const diskBudget = deps.diskBudget;
@@ -294,7 +300,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     // A lock a crashed prune left would block the run.
     await restic.unlock();
 
-    const copyPath = join(paths.directoryPath, 'db.sqlite');
+    const copyPath = join(paths.directoryPath, DATABASE_COPY_FILE);
 
     const copy = await readDatabaseCopy(deps.db, copyPath);
 

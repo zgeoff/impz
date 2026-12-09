@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -97,7 +97,7 @@ test('it starts on a kernel module with the zfs_uiomove bug when the bug is allo
   expect(storage.readWarnings()).toStrictEqual([expect.toInclude('module 2.2.2-0ubuntu9 ')]);
 });
 
-test('it writes a disk file where a clone of an image lands', async () => {
+test('it carries the disk file of an image into the clone that an imp disk takes from it', async () => {
   const ctx = await setupTest();
 
   const zfs = buildStubZfsStorage('tank/imp');
@@ -112,7 +112,11 @@ test('it writes a disk file where a clone of an image lands', async () => {
     templateKeys: new Set(),
   });
 
-  await storage.writeArtifactTree('img-ubuntu', () => Promise.resolve());
+  await storage.writeArtifactTree('img-ubuntu', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'image disk');
+
+    return Promise.resolve();
+  });
 
   await storage.createImpDisk('8d3c3b1e-4c1a-4b8e-9f00-000000000001', {
     kind: 'artifact',
@@ -121,7 +125,36 @@ test('it writes a disk file where a clone of an image lands', async () => {
 
   expect(
     readFileSync(storage.resolveImpPaths('8d3c3b1e-4c1a-4b8e-9f00-000000000001').disk, 'utf8'),
-  ).toBe('disk');
+  ).toBe('image disk');
+});
+
+test('it carries an imp disk file into the artifact that captures it', async () => {
+  const ctx = await setupTest();
+
+  const zfs = buildStubZfsStorage('tank/imp');
+  const storage = zfs.createStorage(ctx.dataDir);
+
+  await storage.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await storage.createImpDisk('8d3c3b1e-4c1a-4b8e-9f00-000000000001', { kind: 'empty' });
+
+  writeFileSync(
+    storage.resolveImpPaths('8d3c3b1e-4c1a-4b8e-9f00-000000000001').disk,
+    'the captured disk',
+  );
+
+  await storage.captureArtifactDisk('md-captured', '8d3c3b1e-4c1a-4b8e-9f00-000000000001');
+
+  const part = await storage.openPart('md-captured', 'disk');
+
+  expect(readFileSync(part, 'utf8')).toBe('the captured disk');
 });
 
 test('it keeps the file the backend writes for an empty disk', async () => {

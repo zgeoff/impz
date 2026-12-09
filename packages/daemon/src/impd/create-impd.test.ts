@@ -38,6 +38,7 @@ import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-command';
+import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
 import {
   buildTrustedRecord,
   createStubPeerHost,
@@ -399,6 +400,22 @@ test('it removes the staging of a fetch and of a create that left no operation, 
   await ctx.restartImpd();
 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
+});
+
+test('it removes the half-scrubbed database copies that a crash left, and keeps the finished ones', async () => {
+  const ctx = await setupTest();
+
+  const directory = join(ctx.dataDir, 'db-copies');
+
+  await mkdir(directory, { recursive: true });
+
+  for (const name of ['backup.sqlite', 'backup.sqlite.partial', 'backup.sqlite.partial-wal']) {
+    await writeFile(join(directory, name), 'bytes');
+  }
+
+  await ctx.restartImpd();
+
+  expect(readdirSync(directory)).toStrictEqual(['backup.sqlite']);
 });
 
 test('it leaves no process exit listener behind once it stops', async () => {
@@ -1185,6 +1202,7 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
     connectPeer: () => {
       throw new Error('this definition only queues the operation');
     },
+    readPeerCall: () => Promise.reject(new Error('this definition only queues the operation')),
   }).definitions;
 
   invariant(publish !== undefined);
@@ -1244,9 +1262,13 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
     },
   });
 
-  await writeTrustedIssuer(ctx.db, buildTrustedRecord(sender, 'sender'), () => ({
-    action: 'insert',
-  }));
+  await writeTrustedIssuer(
+    ctx.db,
+    { ...buildTrustedRecord(sender, 'sender'), url: 'http://100.64.0.2:7070' },
+    () => ({
+      action: 'insert',
+    }),
+  );
 
   // only the shape of the operation is read, to queue it; impd's own runner runs it
   const [, fetch] = createArtifactSets({
@@ -1263,9 +1285,15 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
     connectPeer: () => {
       throw new Error('this definition only queues the operation');
     },
+    readPeerCall: () => Promise.reject(new Error('this definition only queues the operation')),
   }).definitions;
 
   invariant(fetch !== undefined);
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ id: 't1', kind: 'set', set_secret: 's', peer_issuer: sender.issuer }),
+  );
 
   await ctx.db.transaction().execute((trx) =>
     queueOperation(trx, fetch, {
@@ -1276,10 +1304,12 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
           kind: 'peer',
           url: 'http://100.64.0.2:7070',
           issuer: sender.issuer,
-          ticket: 't1.s',
+          ticketId: 't1',
         },
         holder: 'pin:test',
         tags: 'drop',
+        maxBytes: null,
+        roomBytes: null,
       },
       principal: 'impd',
       targetId: null,

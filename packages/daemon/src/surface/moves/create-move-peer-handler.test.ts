@@ -348,7 +348,7 @@ test('it hands a signed open call to the receiver with the caller, the nonce and
     ctx.buildRequest({
       step: 'open',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096, diskBytes: 8192 }),
     }),
   );
 
@@ -362,7 +362,7 @@ test('it hands a signed open call to the receiver with the caller, the nonce and
   expect(ctx.calls.open).toHaveBeenCalledExactlyOnceWith(
     { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
     { nonce: expect.any(String), createdAtMs: expect.any(Number) },
-    { name: 'web', project: null, bytes: 4096 },
+    { name: 'web', project: null, bytes: 4096, diskBytes: 8192 },
   );
 });
 
@@ -372,13 +372,13 @@ test('it refuses an open call whose body changed after it was signed, and claims
   const signed = ctx.buildRequest({
     step: 'open',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+    body: JSON.stringify({ name: 'web', project: null, bytes: 4096, diskBytes: 8192 }),
   });
 
   const altered = new Request(signed.url, {
     method: 'POST',
     headers: signed.headers,
-    body: JSON.stringify({ name: 'web', project: null, bytes: 1 }),
+    body: JSON.stringify({ name: 'web', project: null, bytes: 1, diskBytes: 8192 }),
   });
 
   const response = await ctx.respond(altered);
@@ -405,7 +405,7 @@ test('it answers a refusal of an open call as the receiver worded it', async () 
     ctx.buildRequest({
       step: 'open',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096, diskBytes: 8192 }),
     }),
   );
 
@@ -431,7 +431,7 @@ test('it keeps the text of an unplanned failure out of the answer to an open cal
     ctx.buildRequest({
       step: 'open',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096, diskBytes: 8192 }),
     }),
   );
 
@@ -452,7 +452,7 @@ test('it refuses an open call that a key it does not trust signed, and opens no 
       step: 'open',
       by: stranger,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: 'web', project: null, bytes: 4096 }),
+      body: JSON.stringify({ name: 'web', project: null, bytes: 4096, diskBytes: 8192 }),
     }),
   );
 
@@ -1498,7 +1498,7 @@ test.each([
   expect(answer).toMatchObject({ status: 403, body: { code: 'FORBIDDEN' } });
 });
 
-test('it refuses a read of the set once the ticket is fetched', async () => {
+test('it answers a read of the set once the ticket is fetched, for a receiver that died before it saved its fetch', async () => {
   const peer = await createSetPeer();
 
   await peer.publishSleep();
@@ -1508,7 +1508,7 @@ test('it refuses a read of the set once the ticket is fetched', async () => {
 
   const answer = await peer.respond(request);
 
-  expect(answer.status).toBe(403);
+  expect(answer.status).toBe(200);
 });
 
 test.each(['accept', 'abort', 'ask', 'done'])(
@@ -1559,6 +1559,30 @@ test('it refuses a call whose ticket secret is wrong', async () => {
   const answer = await peer.post('abort', { ticket: 't1.wrong' });
 
   expect(answer).toMatchObject({ status: 401, body: { code: 'UNAUTHORIZED' } });
+});
+
+test('it answers a ticket id it holds no ticket for with the no-such-ticket reason in its body', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const answer = await peer.post('ask', { ticket: 'nosuchticket.secret' });
+
+  expect(answer).toMatchObject({
+    status: 401,
+    body: { code: 'UNAUTHORIZED', data: { reason: 'no-such-ticket' } },
+  });
+});
+
+test('it answers a wrong secret for a ticket it holds without the no-such-ticket reason', async () => {
+  const peer = await createSetPeer();
+
+  await peer.publishSleep();
+
+  const answer = await peer.post('ask', { ticket: `${peer.ticket.split('.')[0]}.wrong` });
+
+  expect(answer).toMatchObject({ status: 401, body: { message: 'unknown move ticket' } });
+  expect(answer.body).not.toHaveProperty('data');
 });
 
 test('it refuses a replayed call with a conflict', async () => {

@@ -52,13 +52,13 @@ async function setupTest() {
   };
 }
 
-test('it answers the features with the impd version and every feature on but identity', async () => {
+test('it answers the features with the impd version and every feature on but identity and moves over sets', async () => {
   const ctx = await setupTest();
   const answer = await ctx.client.system.features();
 
   expect(answer).toStrictEqual({
     version: packageJson.version,
-    features: { ...SYSTEM_FEATURES, secretIdentity: false },
+    features: { ...SYSTEM_FEATURES, secretIdentity: false, moveSets: false },
   });
 });
 
@@ -158,7 +158,11 @@ test('it answers the features to a read-only token', async () => {
 
   const answer = await reader.system.features();
 
-  expect(answer.features).toStrictEqual({ ...SYSTEM_FEATURES, secretIdentity: false });
+  expect(answer.features).toStrictEqual({
+    ...SYSTEM_FEATURES,
+    secretIdentity: false,
+    moveSets: false,
+  });
 });
 
 test('it answers a copy with its fields in the order a restore script reads them', async () => {

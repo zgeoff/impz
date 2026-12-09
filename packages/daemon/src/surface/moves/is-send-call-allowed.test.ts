@@ -7,7 +7,7 @@ test.each([
   { phase: 'open', outcome: null, call: 'abort', isAllowed: true },
   { phase: 'open', outcome: null, call: 'ask', isAllowed: false },
   { phase: 'open', outcome: null, call: 'done', isAllowed: false },
-  { phase: 'fetched', outcome: null, call: 'fetch', isAllowed: false },
+  { phase: 'fetched', outcome: null, call: 'fetch', isAllowed: true },
   { phase: 'fetched', outcome: null, call: 'accept', isAllowed: true },
   { phase: 'fetched', outcome: null, call: 'abort', isAllowed: true },
   { phase: 'fetched', outcome: null, call: 'ask', isAllowed: true },

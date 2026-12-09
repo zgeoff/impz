@@ -1,4 +1,5 @@
 import type { Imp, MovePlan, MoveStatus, WarmHost } from '@impz/api';
+import { readFeatures } from '@impz/client';
 import { nameArg } from '../args/name-arg';
 import { toProgressOutput } from '../cli/command-io';
 import { defineCommand } from '../cli/define-command';
@@ -34,6 +35,15 @@ export async function runMove(run: MoveRun): Promise<void> {
   }
 
   const issuers = await requireMutualTrust(run);
+  const isOverSets = await readIsOverSets(run);
+
+  if (isOverSets) {
+    await run.from.moves.send({ name: run.name, to: issuers.target });
+
+    run.print(`${run.name}: moved to ${run.toHost}`);
+
+    return;
+  }
 
   // The target's ticket holds the imp's name and project, which the reference the person typed may
   // not spell.
@@ -140,6 +150,25 @@ function readMode(isResume: boolean, isAbort: boolean): MoveRun['mode'] {
   }
 
   return isAbort ? 'abort' : 'move';
+}
+
+// the source's setting picks the one call, whose target refuses it when it takes none; a move that
+// stops the imp first, or carries its memory, still goes the older way
+async function readIsOverSets(run: MoveRun): Promise<boolean> {
+  if (run.stop) {
+    return false;
+  }
+
+  const imp = await run.from.imps.get({ name: run.name });
+
+  // a sleeping imp carries its memory, which a set does not
+  if (imp.state !== 'running' && imp.state !== 'stopped') {
+    return false;
+  }
+
+  const source = await readFeatures(run.from);
+
+  return source.moveSets === true;
 }
 
 // an older target has no facts to give, and takes cold moves only

@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { HostKeySchema } from './host-key-schema';
+import { HostKeySchema, TrustedHostNameSchema } from './host-key-schema';
 import { ImpRefSchema } from './imp-ref-schema';
 
 export const MoveStateSchema = z.enum(['sending', 'moved', 'receiving']);
@@ -60,7 +60,8 @@ export type MovePlan = z.infer<typeof MovePlanSchema>;
 // A host's issuer, as `hosts.readKey` gives it
 export const MoveIssuerSchema = HostKeySchema.shape.kid;
 
-export const MoveSendInputSchema = z.object({
+// A move that the sender drives to a target that minted a ticket for it
+const MoveSendStreamInputSchema = z.object({
   name: ImpRefSchema,
   to: PeerUrlSchema,
   ticket: z.string(),
@@ -68,6 +69,26 @@ export const MoveSendInputSchema = z.object({
   // the target's issuer, which the ticket names; needed with `signedMoves`
   peer: MoveIssuerSchema.optional(),
 });
+
+// A move over a set: `to` is the issuer of a host that this one trusts, or the name it was trusted
+// under, and the call opens the move on it, sends the set, and answers once the target has
+// committed
+const MoveSendSetInputSchema = z.object({
+  name: ImpRefSchema,
+  to: z.union([MoveIssuerSchema, TrustedHostNameSchema]),
+});
+
+export const MoveSendInputSchema = z.union([MoveSendStreamInputSchema, MoveSendSetInputSchema]);
+
+// the phase of the sender's ticket of a move over a set
+const MoveSetPhaseSchema = z.enum(['open', 'fetched', 'accepted', 'committed']);
+
+export const MoveSetSentSchema = z.object({
+  ticketId: z.string(),
+  phase: z.literal('committed'),
+});
+
+export type MoveSetSent = z.infer<typeof MoveSetSentSchema>;
 
 export const MoveResumeInputSchema = z.object({
   name: ImpRefSchema,
@@ -89,6 +110,13 @@ export const MoveTicketSchema = z.object({
 
 export type MoveTicket = z.infer<typeof MoveTicketSchema>;
 
+// The sender's ticket of a move over a set, with the outcome that it has on record
+const MoveSetStatusSchema = z.object({
+  ticketId: z.string(),
+  phase: MoveSetPhaseSchema,
+  outcome: z.enum(['moved', 'aborted']).nullable(),
+});
+
 export const MoveStatusSchema = z.object({
   state: MoveStateSchema.nullable(),
   peer: z.string().nullable(),
@@ -97,6 +125,9 @@ export const MoveStatusSchema = z.object({
 
   isDone: z.boolean(),
   error: z.string().nullable(),
+
+  // present for a move over a set, which has a ticket on the sender
+  set: MoveSetStatusSchema.nullable().optional(),
 });
 
 export type MoveStatus = z.infer<typeof MoveStatusSchema>;

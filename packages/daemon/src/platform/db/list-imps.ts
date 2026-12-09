@@ -21,6 +21,7 @@ import { toImpRecord } from './to-imp-record';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
+import { writeTicketsCommitted } from './write-tickets-committed';
 
 export interface CpuSettings {
   readonly limit: number | null;
@@ -80,6 +81,9 @@ export interface ImpRecord {
 
   readonly moveState: MoveState | null;
 
+  // the move ticket whose receive created this staged imp; null once it is committed
+  readonly moveTicketId: string | null;
+
   // null for an imp made before owners, or by impd itself
   readonly owner: PrincipalId | null;
   readonly project: string | null;
@@ -114,6 +118,9 @@ export interface NewImp {
   readonly networkIds?: readonly string[];
 
   readonly moveState?: MoveState;
+
+  // the move ticket that stages the imp, written in the insert so no other ticket can claim it
+  readonly moveTicketId?: string;
 
   readonly kind?: ImpKind;
 
@@ -203,6 +210,7 @@ async function writeImpRow(
       }),
       ...(imp.cpu !== undefined && { cpu_limit: imp.cpu.limit, cpu_weight: imp.cpu.weight }),
       ...(imp.moveState !== undefined && { move_state: imp.moveState }),
+      ...(imp.moveTicketId !== undefined && { move_ticket_id: imp.moveTicketId }),
       ...(imp.kind !== undefined && { kind: imp.kind }),
       owner_iss: imp.owner?.iss ?? null,
       owner_sub: imp.owner?.sub ?? null,
@@ -339,21 +347,24 @@ export function updateImpCommitted(
       requireTransition(received.state, 'sleeping', 'commit a warm move', 'warm move');
     }
 
+    const staged = await trx
+      .selectFrom('imps')
+      .select('move_ticket_id')
+      .where('id', '=', id)
+      .executeTakeFirstOrThrow();
+
     const updated = await trx
       .updateTable('imps')
       .set({
         move_state: null,
+        move_ticket_id: null,
         ...(isWarm && { state: 'sleeping', slept_at: committedAt, trust_pending: 1 }),
       })
       .where('id', '=', id)
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    await trx
-      .updateTable('move_tickets')
-      .set({ committed_at: committedAt })
-      .where('imp_id', '=', id)
-      .execute();
+    await writeTicketsCommitted(trx, { impId: id, ticketId: staged.move_ticket_id, committedAt });
 
     const committed = await appendImpChange(trx, at, toImpRecord(updated), { reason: 'updated' });
 

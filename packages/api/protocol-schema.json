@@ -8021,82 +8021,175 @@
     },
     "moves.send": {
       "input": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "to": {
+                "type": "string",
+                "format": "uri"
+              },
+              "ticket": {
+                "type": "string"
+              },
+              "peer": {
+                "type": "string",
+                "pattern": "^host:[0-9a-f]{32}$"
+              }
+            },
+            "required": [
+              "name",
+              "to",
+              "ticket"
+            ]
           },
-          "to": {
-            "type": "string",
-            "format": "uri"
-          },
-          "ticket": {
-            "type": "string"
-          },
-          "peer": {
-            "type": "string",
-            "pattern": "^host:[0-9a-f]{32}$"
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "pattern": "^host:[0-9a-f]{32}$"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "to"
+            ]
           }
-        },
-        "required": [
-          "name",
-          "to",
-          "ticket"
         ]
       },
       "output": {
-        "type": "object",
-        "properties": {
-          "state": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "sending",
-                  "moved",
-                  "receiving"
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "state": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "sending",
+                      "moved",
+                      "receiving"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
-              {
-                "type": "null"
+              "peer": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sentBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "totalBytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "isDone": {
+                "type": "boolean"
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "set": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ticketId": {
+                        "type": "string"
+                      },
+                      "phase": {
+                        "type": "string",
+                        "enum": [
+                          "open",
+                          "fetched",
+                          "accepted",
+                          "committed"
+                        ]
+                      },
+                      "outcome": {
+                        "anyOf": [
+                          {
+                            "type": "string",
+                            "enum": [
+                              "moved",
+                              "aborted"
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      }
+                    },
+                    "required": [
+                      "ticketId",
+                      "phase",
+                      "outcome"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
-            ]
+            },
+            "required": [
+              "state",
+              "peer",
+              "sentBytes",
+              "totalBytes",
+              "isDone",
+              "error"
+            ],
+            "additionalProperties": false
           },
-          "peer": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "sentBytes": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "totalBytes": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "isDone": {
-            "type": "boolean"
-          },
-          "error": {
-            "type": [
-              "string",
-              "null"
-            ]
+          {
+            "type": "object",
+            "properties": {
+              "ticketId": {
+                "type": "string"
+              },
+              "phase": {
+                "type": "string",
+                "const": "committed"
+              }
+            },
+            "required": [
+              "ticketId",
+              "phase"
+            ],
+            "additionalProperties": false
           }
-        },
-        "required": [
-          "state",
-          "peer",
-          "sentBytes",
-          "totalBytes",
-          "isDone",
-          "error"
-        ],
-        "additionalProperties": false
+        ]
       },
       "stream": false
     },
@@ -8153,6 +8246,50 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "set": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticketId": {
+                    "type": "string"
+                  },
+                  "phase": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "fetched",
+                      "accepted",
+                      "committed"
+                    ]
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "moved",
+                          "aborted"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "ticketId",
+                  "phase",
+                  "outcome"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -8273,6 +8410,50 @@
               "string",
               "null"
             ]
+          },
+          "set": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticketId": {
+                    "type": "string"
+                  },
+                  "phase": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "fetched",
+                      "accepted",
+                      "committed"
+                    ]
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "moved",
+                          "aborted"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "ticketId",
+                  "phase",
+                  "outcome"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -8340,6 +8521,50 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "set": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticketId": {
+                    "type": "string"
+                  },
+                  "phase": {
+                    "type": "string",
+                    "enum": [
+                      "open",
+                      "fetched",
+                      "accepted",
+                      "committed"
+                    ]
+                  },
+                  "outcome": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "moved",
+                          "aborted"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "ticketId",
+                  "phase",
+                  "outcome"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         },
@@ -19187,6 +19412,9 @@
               "signedMoves": {
                 "type": "boolean"
               },
+              "moveSets": {
+                "type": "boolean"
+              },
               "projects": {
                 "type": "boolean"
               },
@@ -19490,6 +19718,9 @@
                 "type": "boolean"
               },
               "signedMoves": {
+                "type": "boolean"
+              },
+              "moveSets": {
                 "type": "boolean"
               },
               "projects": {

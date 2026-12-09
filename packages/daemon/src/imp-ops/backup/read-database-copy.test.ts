@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
@@ -8,7 +9,9 @@ import { createCheckedGrant, createSecret } from '../../platform/db/create-check
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
+import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { updateImageAlias } from '../../platform/db/update-image-alias';
+import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -288,5 +291,40 @@ test('it copies the network members by network name', async () => {
   expect(copy.members).toStrictEqual([
     { impId: imp.id, network: 'db' },
     { impId: imp.id, network: 'web' },
+  ]);
+});
+
+test('it keeps no byte of a set ticket secret in the copy, and leaves the live row its secret', async () => {
+  const ctx = await setupTest();
+
+  const secret = 'zq9-the-live-secret-of-a-set-ticket-zq9';
+
+  await writeMoveTicket(ctx.db, buildMockMoveTicketRow({ kind: 'set', set_secret: secret }));
+
+  const path = join(ctx.directoryPath, 'copy.sqlite');
+
+  await readDatabaseCopy(ctx.db, path);
+
+  const bytes = await readFile(path);
+  const live = await ctx.db.selectFrom('move_tickets').select('set_secret').execute();
+
+  expect({ isInCopy: bytes.includes(secret), live }).toStrictEqual({
+    isInCopy: false,
+    live: [{ set_secret: secret }],
+  });
+});
+
+test('it removes the files of a copy that an earlier run left half made', async () => {
+  const ctx = await setupTest();
+
+  const path = join(ctx.directoryPath, 'copy.sqlite');
+
+  await writeFile(`${path}.partial`, 'half a copy');
+  await writeFile(`${path}.partial-journal`, 'half a journal');
+  await readDatabaseCopy(ctx.db, path);
+
+  expect([existsSync(`${path}.partial`), existsSync(`${path}.partial-journal`)]).toStrictEqual([
+    false,
+    false,
   ]);
 });

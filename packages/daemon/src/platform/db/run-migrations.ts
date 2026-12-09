@@ -70,6 +70,9 @@ import { MIGRATION_064_ADD_SET_HOLDERS_AND_MOVE_DISKS } from './migrations/migra
 import { MIGRATION_065_ADD_SET_INDEXES_AND_PART_DIGESTS } from './migrations/migration-065-add-set-indexes-and-part-digests';
 import { MIGRATION_066_ADD_MOVE_SEND_TICKETS } from './migrations/migration-066-add-move-send-tickets';
 import { MIGRATION_067_ADD_HOST_URLS_AND_SET_TICKETS } from './migrations/migration-067-add-host-urls-and-set-tickets';
+import { MIGRATION_068_ADD_SET_TICKET_DISK_BYTES } from './migrations/migration-068-add-set-ticket-disk-bytes';
+import { MIGRATION_069_ADD_IMP_MOVE_TICKET } from './migrations/migration-069-add-imp-move-ticket';
+import { MIGRATION_070_ADD_TICKET_REISSUED_FROM } from './migrations/migration-070-add-ticket-reissued-from';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -141,6 +144,9 @@ export const MIGRATIONS: Record<string, Migration> = {
   '065_add_set_indexes_and_part_digests': MIGRATION_065_ADD_SET_INDEXES_AND_PART_DIGESTS,
   '066_add_move_send_tickets': MIGRATION_066_ADD_MOVE_SEND_TICKETS,
   '067_add_host_urls_and_set_tickets': MIGRATION_067_ADD_HOST_URLS_AND_SET_TICKETS,
+  '068_add_set_ticket_disk_bytes': MIGRATION_068_ADD_SET_TICKET_DISK_BYTES,
+  '069_add_imp_move_ticket': MIGRATION_069_ADD_IMP_MOVE_TICKET,
+  '070_add_ticket_reissued_from': MIGRATION_070_ADD_TICKET_REISSUED_FROM,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

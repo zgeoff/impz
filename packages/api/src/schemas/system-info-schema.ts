@@ -130,6 +130,10 @@ const SystemFeaturesSchema = z.object({
   // take `peer`.
   signedMoves: z.boolean().optional(),
 
+  // An impd with this on takes `moves.send` with `{ name, to }`, where `to` is the issuer of a
+  // trusted host, and moves the imp over a set in one call.
+  moveSets: z.boolean().optional(),
+
   // An impd without this drops `project` and `labels` on `imps.create` and `imps.fork`, and on
   // `imps.update`, unread, so the call makes or changes an imp with no project or labels.
   projects: z.boolean().optional(),

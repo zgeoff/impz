@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { removePartialDatabaseCopies } from '../../platform/db/write-database-copy';
 
 export interface ImpPaths {
   readonly impId: string;
@@ -32,6 +33,9 @@ export function createDataDirs(dataDir: string): void {
 
   // a start of impd runs no image write, so any tar here is one that a crash left
   rmSync(buildImageTarsDir(dataDir), { recursive: true, force: true });
+
+  // a copy that a crash left half scrubbed still holds the ticket secrets
+  removePartialDatabaseCopies(dataDir);
 }
 
 export function buildImpsDir(dataDir: string): string {
