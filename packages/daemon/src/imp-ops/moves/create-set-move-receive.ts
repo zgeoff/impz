@@ -110,29 +110,53 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
     isUndoable: () => !options.isMarked(),
   });
 
-  // Tells the sender that the receiver gives up, and waits for its word that the move is aborted.
-  // The copy is dropped only after it, so a lost reply keeps the copy until the abort is repeated.
-  // A sender that cannot be dialed ends the wait, since no call reached it to wait on.
+  // Waits for the sender's word that the move is aborted: a lost reply keeps the copy until the
+  // abort is repeated. A sender that cannot be dialed ends the wait, since no call reached it, and
+  // the operation's cancel ends it with a throw, so the undo stays to be repeated.
   const abortAndWait = async (
     parts: SetMoveReceiveParts,
     row: MoveTicketRow,
     progress: MoveReceiveProgress,
+    signal: AbortSignal,
   ): Promise<void> => {
-    const never = new AbortController().signal;
-
     try {
       await askUntilAnswered(
         buildAskDeps(parts, row, progress, {
-          signal: never,
+          signal,
           isMarked: () => false,
           mark: () => Promise.resolve(),
         }),
         'abort',
       );
     } catch (error) {
+      if (signal.aborted) {
+        throw error;
+      }
+
       logger.with({ imp: row.name }).warning('the abort could not be confirmed: {error}', {
+        ticket: row.id,
         error: getErrorMessage(error),
       });
+    }
+  };
+
+  // Logs why a step before the outcome failed, which the sender never hears: its abort carries
+  // no reason
+  const logFailure = async <T>(
+    step: string,
+    ticketId: string,
+    run: () => Promise<T>,
+  ): Promise<T> => {
+    try {
+      return await run();
+    } catch (error) {
+      logger.warning('the move over a set {ticket} failed at its {step} step: {error}', {
+        ticket: ticketId,
+        step,
+        error: getErrorMessage(error),
+      });
+
+      throw error;
     }
   };
 
@@ -227,12 +251,13 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       // of its index, so a set that never appears lapses with the ticket.
       claim: {
         onRestart: 'rerun',
-        run: async (ctx) => {
-          const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
-          const claimedAtMs = await waitForSet(deps.readParts(), ctx.params.ticketId, ctx.signal);
+        run: (ctx) =>
+          logFailure('claim', ctx.params.ticketId, async () => {
+            const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
+            const claimedAtMs = await waitForSet(deps.readParts(), ctx.params.ticketId, ctx.signal);
 
-          return { result: { ...progress, claimedAtMs } };
-        },
+            return { result: { ...progress, claimedAtMs } };
+          }),
 
         // the last undo: before an accept the ticket has no more use
         undo: async (ctx) => {
@@ -250,51 +275,52 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
       fetch: {
         onRestart: 'rerun',
-        run: async (ctx) => {
-          const parts = deps.readParts();
+        run: (ctx) =>
+          logFailure('fetch', ctx.params.ticketId, async () => {
+            const parts = deps.readParts();
 
-          const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
-          const row = await requireRow(ctx.params.ticketId);
-          const target = await resolveSenderTarget(parts, row);
+            const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
+            const row = await requireRow(ctx.params.ticketId);
+            const target = await resolveSenderTarget(parts, row);
 
-          if (target === null) {
-            throw new ImpdError('PRECONDITION_FAILED', {
-              message: `${row.peer_issuer ?? 'the sender'} is not a trusted host here any more`,
+            if (target === null) {
+              throw new ImpdError('PRECONDITION_FAILED', {
+                message: `${row.peer_issuer ?? 'the sender'} is not a trusted host here any more`,
+              });
+            }
+
+            await ctx.writeUndo({});
+
+            const room = pickSetMoveRoom(parts.storage.kind, row.bytes);
+
+            const fetched = await deps.sets.fetchSet({
+              name: `move/${row.id}`,
+              repository: {
+                kind: 'peer',
+                url: target.url,
+                issuer: target.issuer,
+                ticketId: row.id,
+              },
+              holder: `set:move-receive/${row.id}`,
+              tags: 'drop',
+
+              // the set declares the disk's length, which a sparse disk's data stays far under
+              maxBytes: row.disk_bytes ?? row.bytes,
+              roomBytes: room.fetchBytes,
             });
-          }
 
-          await ctx.writeUndo({});
+            // the room for the imp's disk is held from here to its creation, so a writer that
+            // takes the free space between the steps cannot make the creation refuse
+            await readRoomHolds().reserve(row.id, room.createBytes);
 
-          const room = pickSetMoveRoom(parts.storage.kind, row.bytes);
-
-          const fetched = await deps.sets.fetchSet({
-            name: `move/${row.id}`,
-            repository: {
-              kind: 'peer',
-              url: target.url,
-              issuer: target.issuer,
-              ticketId: row.id,
-            },
-            holder: `set:move-receive/${row.id}`,
-            tags: 'drop',
-
-            // the set declares the disk's length, which a sparse disk's data stays far under
-            maxBytes: row.disk_bytes ?? row.bytes,
-            roomBytes: room.fetchBytes,
-          });
-
-          // the room for the imp's disk is held from here to its creation, so a writer that takes
-          // the free space between the steps cannot make the creation refuse
-          await readRoomHolds().reserve(row.id, room.createBytes);
-
-          return {
-            result: {
-              ...progress,
-              artifactIds: fetched.artifacts.map((artifact) => artifact.id),
-              annotations: { ...fetched.annotations },
-            },
-          };
-        },
+            return {
+              result: {
+                ...progress,
+                artifactIds: fetched.artifacts.map((artifact) => artifact.id),
+                annotations: { ...fetched.annotations },
+              },
+            };
+          }),
 
         undo: async (ctx) => {
           const mayHaveAccepted = await readMayHaveAccepted(deps.db, ctx.operationId);
@@ -306,7 +332,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             if (row !== undefined) {
               const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
 
-              await abortAndWait(deps.readParts(), row, progress);
+              await abortAndWait(deps.readParts(), row, progress, ctx.signal);
             }
           }
 
@@ -321,118 +347,120 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       // A header that fails a check fails the step; the fetch's undo then aborts before it drops
       check: {
         onRestart: 'rerun',
-        run: async (ctx) => {
-          const parts = deps.readParts();
+        run: (ctx) =>
+          logFailure('check', ctx.params.ticketId, async () => {
+            const parts = deps.readParts();
 
-          const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
-          const row = await requireRow(ctx.params.ticketId);
+            const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
+            const row = await requireRow(ctx.params.ticketId);
 
-          await requireSetHeader({ db: deps.db, parts }, row, progress);
+            await requireSetHeader({ db: deps.db, parts }, row, progress);
 
-          return { result: progress };
-        },
+            return { result: progress };
+          }),
       },
 
       create: {
         onRestart: 'fail',
-        run: async (ctx) => {
-          const parts = deps.readParts();
+        run: (ctx) =>
+          logFailure('create', ctx.params.ticketId, async () => {
+            const parts = deps.readParts();
 
-          const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
-          const row = await requireRow(ctx.params.ticketId);
-          const checked = await requireSetHeader({ db: deps.db, parts }, row, progress);
+            const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
+            const row = await requireRow(ctx.params.ticketId);
+            const checked = await requireSetHeader({ db: deps.db, parts }, row, progress);
 
-          const header = checked.header;
-          const diskMib = Math.ceil(header.imp.diskBytes / MIB);
+            const header = checked.header;
+            const diskMib = Math.ceil(header.imp.diskBytes / MIB);
 
-          await ctx.writeUndo({});
+            await ctx.writeUndo({});
 
-          await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
+            await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
 
-          const skipped = [
-            ...header.imp.grants,
-            ...header.imp.filteredGrants.map((grant) => grant.secret),
-          ];
+            const skipped = [
+              ...header.imp.grants,
+              ...header.imp.filteredGrants.map((grant) => grant.secret),
+            ];
 
-          if (skipped.length > 0) {
-            logger
-              .with({ imp: header.imp.name })
-              .warning('grants do not travel in a move over a set; skipped {grants}', {
-                grants: skipped.join(', '),
-              });
-          }
-
-          const createStaged = async (): Promise<void> => {
-            await parts.imps.createImp({
-              id: header.imp.id,
-              name: header.imp.name,
-              image: await parts.images.resolveImage(checked.imageName),
-              ...(header.imp.clonedDigest !== undefined && {
-                imageDigest: header.imp.clonedDigest,
-              }),
-              vcpus: header.imp.vcpus,
-              memoryMib: header.imp.memoryMib,
-              maxMemoryMib: header.imp.maxMemoryMib,
-              httpPort: header.imp.httpPort,
-              diskMib,
-              policy: resolveImportedPolicy({
-                mode: header.imp.egress.mode,
-                allow: header.imp.egress.allow,
-                onUnknown: (mode) => {
-                  logger
-                    .with({ imp: header.imp.name })
-                    .warning('unknown egress policy {egressPolicy}; imported as none', {
-                      egressPolicy: JSON.stringify(mode),
-                    });
-                },
-              }),
-              cpuLimit: header.imp.cpu.limit,
-              cpuWeight: header.imp.cpu.weight,
-              start: false,
-              moveState: 'receiving',
-              holdArtifactIds: [checked.diskId],
-              ...(header.imp.owner !== undefined && {
-                owner: header.imp.owner,
-              }),
-              ...(header.imp.project !== undefined && {
-                project: header.imp.project,
-              }),
-              ...(header.imp.labels !== undefined && {
-                labels: header.imp.labels,
-              }),
-              isIdentityResetPending: header.imp.isIdentityResetPending,
-              isDiskGrowPending: header.imp.isDiskGrowPending,
-              isBackedUp: header.imp.isBackedUp,
-              prepareDisk: (impId) =>
-                parts.storage.createImpDisk(impId, {
-                  kind: 'artifact',
-                  key: checked.diskKey,
-                }),
-            });
-          };
-
-          const holds = readRoomHolds();
-
-          if (holds.isHeld(row.id)) {
-            try {
-              await createStaged();
-            } finally {
-              holds.release(row.id);
+            if (skipped.length > 0) {
+              logger
+                .with({ imp: header.imp.name })
+                .warning('grants do not travel in a move over a set; skipped {grants}', {
+                  grants: skipped.join(', '),
+                });
             }
-          } else {
-            await parts.diskBudget.withRoom(
-              pickSetMoveRoom(parts.storage.kind, row.bytes).createBytes,
-              createStaged,
-            );
-          }
 
-          await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
+            const createStaged = async (): Promise<void> => {
+              await parts.imps.createImp({
+                id: header.imp.id,
+                name: header.imp.name,
+                image: await parts.images.resolveImage(checked.imageName),
+                ...(header.imp.clonedDigest !== undefined && {
+                  imageDigest: header.imp.clonedDigest,
+                }),
+                vcpus: header.imp.vcpus,
+                memoryMib: header.imp.memoryMib,
+                maxMemoryMib: header.imp.maxMemoryMib,
+                httpPort: header.imp.httpPort,
+                diskMib,
+                policy: resolveImportedPolicy({
+                  mode: header.imp.egress.mode,
+                  allow: header.imp.egress.allow,
+                  onUnknown: (mode) => {
+                    logger
+                      .with({ imp: header.imp.name })
+                      .warning('unknown egress policy {egressPolicy}; imported as none', {
+                        egressPolicy: JSON.stringify(mode),
+                      });
+                  },
+                }),
+                cpuLimit: header.imp.cpu.limit,
+                cpuWeight: header.imp.cpu.weight,
+                start: false,
+                moveState: 'receiving',
+                holdArtifactIds: [checked.diskId],
+                ...(header.imp.owner !== undefined && {
+                  owner: header.imp.owner,
+                }),
+                ...(header.imp.project !== undefined && {
+                  project: header.imp.project,
+                }),
+                ...(header.imp.labels !== undefined && {
+                  labels: header.imp.labels,
+                }),
+                isIdentityResetPending: header.imp.isIdentityResetPending,
+                isDiskGrowPending: header.imp.isDiskGrowPending,
+                isBackedUp: header.imp.isBackedUp,
+                prepareDisk: (impId) =>
+                  parts.storage.createImpDisk(impId, {
+                    kind: 'artifact',
+                    key: checked.diskKey,
+                  }),
+              });
+            };
 
-          // the imp holds the disk's artifact now, so the fetch's holds can go
-          await releaseFetchedSet(deps, row.id);
+            const holds = readRoomHolds();
 
-          return { result: progress };
-        },
+            if (holds.isHeld(row.id)) {
+              try {
+                await createStaged();
+              } finally {
+                holds.release(row.id);
+              }
+            } else {
+              await parts.diskBudget.withRoom(
+                pickSetMoveRoom(parts.storage.kind, row.bytes).createBytes,
+                createStaged,
+              );
+            }
+
+            await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
+
+            // the imp holds the disk's artifact now, so the fetch's holds can go
+            await releaseFetchedSet(deps, row.id);
+
+            return { result: progress };
+          }),
 
         undo: async (ctx) => {
           const mayHaveAccepted = await readMayHaveAccepted(deps.db, ctx.operationId);
@@ -451,38 +479,39 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       // the first call, marks that a call may have reached the sender.
       accept: {
         onRestart: 'rerun',
-        run: async (ctx) => {
-          const parts = deps.readParts();
+        run: (ctx) =>
+          logFailure('accept', ctx.params.ticketId, async () => {
+            const parts = deps.readParts();
 
-          const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
+            const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
 
-          const isResumed = ctx.undoRecord !== undefined && ctx.undoRecord !== null;
-          const marked = { isMarked: isResumed };
+            const isResumed = ctx.undoRecord !== undefined && ctx.undoRecord !== null;
+            const marked = { isMarked: isResumed };
 
-          const row = await requireRow(ctx.params.ticketId);
+            const row = await requireRow(ctx.params.ticketId);
 
-          const first = isResumed ? 'ask' : 'accept';
+            const first = isResumed ? 'ask' : 'accept';
 
-          // The record that a call may have reached the sender is written once the sender is known
-          // to be dialable, just before the first call, so a sender this host no longer trusts
-          // still lets the step fail and undo.
-          const outcome = await askUntilAnswered(
-            buildAskDeps(parts, row, progress, {
-              signal: ctx.signal,
-              isMarked: () => marked.isMarked,
-              mark: async () => {
-                if (!marked.isMarked) {
-                  await ctx.writeUndo({ sent: true });
+            // The record that a call may have reached the sender is written once the sender is known
+            // to be dialable, just before the first call, so a sender this host no longer trusts
+            // still lets the step fail and undo.
+            const outcome = await askUntilAnswered(
+              buildAskDeps(parts, row, progress, {
+                signal: ctx.signal,
+                isMarked: () => marked.isMarked,
+                mark: async () => {
+                  if (!marked.isMarked) {
+                    await ctx.writeUndo({ sent: true });
 
-                  marked.isMarked = true;
-                }
-              },
-            }),
-            first,
-          );
+                    marked.isMarked = true;
+                  }
+                },
+              }),
+              first,
+            );
 
-          return { result: { ...progress, outcome } };
-        },
+            return { result: { ...progress, outcome } };
+          }),
 
         // nothing to undo; the record stops the earlier undos
         undo: () => Promise.resolve(),

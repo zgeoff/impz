@@ -247,6 +247,36 @@ test('it sends abort for a header it refuses while it still holds the fetched co
   expect(dropped).toBeUndefined();
 });
 
+test('it logs the step and the reason of a refused set with its ticket, which the abort does not carry', async () => {
+  const logs = captureImpdLogs();
+
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.createStopped('dev');
+
+  const ticketId = await ctx.sourceApp.client.moves
+    .send({ name: 'dev', to: ctx.targetIssuer })
+    .then(
+      () => 'sent',
+      (error: unknown) => /ticket (?<id>[\w-]+)\)/u.exec(String(error))?.groups?.['id'] ?? 'none',
+    );
+
+  // each host logs on its own, so either line may land after the refused send answers
+  await waitFor(() => {
+    expect(logs).toSatisfyAny(
+      (line: string) =>
+        line.includes(`move over a set ${ticketId} failed at its check step`) &&
+        line.includes('this host has no image sha256:ubuntu'),
+    );
+
+    expect(logs).toSatisfyAny((line: string) =>
+      line.includes(`receiver gave up move ${ticketId};`),
+    );
+  });
+});
+
 test('it keeps the fetched copy of a refused set while the abort reply is lost', async () => {
   const ctx = await setupTest();
 

@@ -121,6 +121,11 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
 
       // an imp that no longer carries its mark has left the move, so the accept cannot move it
       if (imp?.moveState !== 'sending') {
+        getImpdLogger('move').warning(
+          'the receiver accepted move {ticket}, but its imp no longer carries the move mark: aborted',
+          { ticket: ticket.id },
+        );
+
         return writeAborted(trx, nowMs, ticket.id, 'before-expiry');
       }
 
@@ -287,7 +292,17 @@ export function createSendTickets(deps: SendTicketsDeps): SendTickets {
         row: await readSendFetched(deps.db, checked.row),
       }),
       accept,
-      abort: (checked) => abortTicket(checked.row, 'before-expiry'),
+      abort: async (checked) => {
+        const answer = await abortTicket(checked.row, 'before-expiry');
+
+        // the receiver's own log holds its reason, which the call does not carry
+        getImpdLogger('move').info('the receiver gave up move {ticket}; its outcome is {outcome}', {
+          ticket: checked.row.id,
+          outcome: answer.outcome ?? 'none',
+        });
+
+        return answer;
+      },
       ask: (checked) => writeCommitted(checked.row.id, 'any-time'),
       done,
 
