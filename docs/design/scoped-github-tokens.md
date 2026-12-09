@@ -126,7 +126,7 @@ type ScopedGrant = {
 ```ts
 const token = await tokens.read(impId, secret, scope);
 // → { kind: 'token', value: 'ghs_…', expiresAt: new Date('2026-12-10T02:00:00Z') }
-//   or { kind: 'failed', status: 404, error: 'There is at least one repository that does not exist' }
+//   or { kind: 'failed', status: 422, error: 'There is at least one repository that does not exist or is not accessible…' }
 //   a failure reaches the guest as a 502 whose body holds GitHub's status and message
 
 // network/broker. Adapter: GitHub's POST /app/installations/{id}/access_tokens; a fake for tests.
@@ -182,7 +182,7 @@ await impd.grants.add({
 - A mint for `repositories: 'all'` sends no `repositories` field. impd never sends an empty
   `repositories` list.
 - A mint sends the secret's `permissions` when the secret has them, and no `permissions` field
-  otherwise.
+  otherwise. impd never sends an empty `permissions` object, which GitHub reads as every permission.
 - impd never writes an installation token to disk. The value file of a `github-app` secret holds the
   private key and the outcome of the last mint.
 - Every mint for a stored secret writes its outcome to the secret's status. The test mint of a
@@ -288,18 +288,19 @@ await impd.grants.add({
   role sends `generation`.
 - **`grants.list` keeps returning names, and `grants.details` carries the scope.** `grants.details`
   already returns each grant's filter, and the Pulumi provider reads it.
-- **Assumes a token scoped to one repo, with a narrowed permission set, can do only that over git,
-  REST and GraphQL.** GitHub's docs say the token covers only the repositories and permissions it
-  lists. The check of every mint's answer covers a token that comes back wider. The builder checks
-  these through the broker, on private repos of the test installation:
-  - a read role reads two repos with `gh pr list` and `git ls-remote`, and fails to push;
-  - a build role scoped to one repo pushes over HTTPS and runs `gh pr create` and `gh issue create`
-    there;
-  - the build role fails each of those on the second repo, and fails to read it with `gh pr list`
-    and `git ls-remote`.
+- **GitHub narrows a token to its repos and permissions over git, REST and GraphQL.** A check
+  against a test installation with two private repos showed it:
+  - a token with read permissions read both repos over REST, GraphQL, `gh pr list` and
+    `git ls-remote`, and was refused `git push`, `gh pr create` and `gh issue create`;
+  - a token with write permissions, scoped to one repo, did all seven on that repo, and got "not
+    found" for each on the other;
+  - GitHub answered 422 to a permission the installation lacks, to a level above the installation's,
+    and to a repo outside the installation or one that doesn't exist;
+  - GitHub minted a token for the whole installation for an empty `repositories` list, and a token
+    with every permission for an empty `permissions` object.
 
-  The builder runs these checks before the PR that builds the grant scope merges. When any check
-  gives another result, the builder stops and reports to the owner.
+  The builder runs the same checks through the broker before the PR that builds the grant scope
+  merges.
 
 ## Accepted risks
 
@@ -342,9 +343,3 @@ await impd.grants.add({
 - Narrowing which repos a token may grant on.
 - Egress rules for `box` imps, which keep their own method and path rules.
 - Changes to `oauth` secrets beyond leaving the refresher to them.
-
-## Open questions
-
-- **For the owner: which GitHub App and installation the builder runs the scope checks against.**
-  Until then, the builder builds against the fake token endpoint and runs the checks before the PR
-  that needs them merges.
