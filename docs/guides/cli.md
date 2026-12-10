@@ -98,6 +98,9 @@ happened, and whether the saved memory is still on disk. impd reads the last boo
 log, which it prunes after 7 days, so an imp with no boot in the log shows
 `not in impd's event log`. With `--json`, the fallback is as impd sends it.
 
+`impz explain` adds a `move` line with the ticket and the other host when a move over a set holds
+the imp, or when its last move over a set aborted ([hosts](./hosts.md#moves)).
+
 An imp with checkpoints also lists them: each one's label, whether it is pinned, and its digest or
 `sealing`. A `destroying` line says what a destroy deletes (the disk and each unpinned checkpoint)
 and keeps (each pinned checkpoint). `impz checkpoint pin <name> <checkpoint>` pins one, and

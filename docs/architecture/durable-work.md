@@ -125,8 +125,10 @@ undos run.
 
 At startup the program calls the runner's `recover`, which resumes each operation that had not
 ended, queued ones included. impd calls it once at startup, before its reconcile of imps, so an
-operation resumes before the reconcile reads the imps. For a step that was running, the runner
-follows the restart rule of the step:
+operation resumes before the reconcile reads the imps. `recover` logs a warning for each of these
+operations, with its ID, kind and recovery move, so you can tell from the log that the last process
+stopped before the operation ended. For a step that was running, the runner follows the restart rule
+of the step:
 
 | Rule      | Use it for a step that…                                                         | After a restart                                                                                                                                            |
 | --------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |

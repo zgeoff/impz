@@ -2,8 +2,15 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
+import {
+  buildImagePaths,
+  buildMockNewImage,
+  createImage,
+  createMoveHosts,
+  createUbuntuImage,
+} from '@impz/daemon/test-utils';
 import { buildStubCpuCgroups } from '@impz/daemon/test-utils/vm/build-stub-cpu-cgroups';
+import { waitFor } from '@zgeoff/testing';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
@@ -65,7 +72,49 @@ async function setupTest() {
     return templateBox;
   };
 
-  return { box, env, useToken, readImp, startMemoryForkHost, startTemplateHost };
+  // two hosts that move imps over sets; the receiver's accept never reaches the sender when
+  // `isAcceptHeld` is set
+  const startMoveHosts = async (options: Readonly<{ isAcceptHeld: boolean }>) => {
+    const hosts = await createMoveHosts(stack, {
+      source: { env: { IMP_MOVE_SETS: 'true' } },
+      target: { env: { IMP_MOVE_SETS: 'true' } },
+      receiverHook: (request, forward) =>
+        options.isAcceptHeld && new URL(request.url).pathname.endsWith('/accept')
+          ? new Promise<Response>(() => {})
+          : forward(request),
+    });
+
+    await createUbuntuImage(hosts.source);
+    await createUbuntuImage(hosts.target);
+
+    const ubuntu = await hosts.source.images.resolveImage('ubuntu');
+
+    await hosts.source.imps.createImp({ name: 'dev', image: ubuntu, diskMib: 1 });
+    await hosts.source.client.imps.stop({ name: 'dev' });
+
+    return hosts;
+  };
+
+  // the CLI of a test reads the host that a run names
+  const explainOn = (host: Readonly<{ url: string }>) => {
+    writeHostConfig(env, {
+      current: 'box',
+      hosts: { box: { url: host.url, token: 'test-token' } },
+    });
+
+    return runCLIInProcess({ args: ['explain', 'dev'], env });
+  };
+
+  return {
+    box,
+    env,
+    explainOn,
+    useToken,
+    readImp,
+    startMemoryForkHost,
+    startTemplateHost,
+    startMoveHosts,
+  };
 }
 
 test('it shows a new imp’s first boot as cold, not restored', async () => {
@@ -406,4 +455,63 @@ test('it prints --json with restoredFrom template for an imp booted from a templ
     stderr: '',
     code: 0,
   });
+});
+
+test('it shows the ticket, phase and outcome of an imp that a move over a set holds, on the sender', async () => {
+  const ctx = await setupTest();
+  const hosts = await ctx.startMoveHosts({ isAcceptHeld: false });
+
+  const started = await hosts.source.moves.start({
+    target: { kind: 'name', name: 'dev' },
+    to: hosts.targetIssuer,
+  });
+
+  const shown = await ctx.explainOn(hosts.source);
+
+  expect(shown.stdout.split('\n')).toContain(
+    `move        ticket ${started.ticketId}, phase open, outcome pending, to ${hosts.targetIssuer}`,
+  );
+});
+
+test('it shows the ticket of an aborted move over a set as aborted, after the abort clears the mark', async () => {
+  const ctx = await setupTest();
+  const hosts = await ctx.startMoveHosts({ isAcceptHeld: false });
+
+  const started = await hosts.source.moves.start({
+    target: { kind: 'name', name: 'dev' },
+    to: hosts.targetIssuer,
+  });
+
+  await hosts.source.client.moves.abort({ name: 'dev' });
+
+  const shown = await ctx.explainOn(hosts.source);
+
+  expect(shown.stdout.split('\n')).toContain(
+    `move        ticket ${started.ticketId}, phase open, outcome aborted, to ${hosts.targetIssuer}`,
+  );
+});
+
+test('it shows the ticket and sender of the staged imp of a move over a set, on the receiver', async () => {
+  const ctx = await setupTest();
+  const hosts = await ctx.startMoveHosts({ isAcceptHeld: true });
+
+  void Promise.allSettled([
+    hosts.source.client.moves.send({ name: 'dev', to: hosts.targetIssuer }),
+  ]);
+
+  const status = await waitFor(async () => {
+    const read = await hosts.target.client.moves.status({ name: 'dev' });
+
+    if (read.receive === undefined || read.receive === null) {
+      throw new Error('the receiver has not staged the imp');
+    }
+
+    return read;
+  });
+
+  const shown = await ctx.explainOn(hosts.target);
+
+  expect(shown.stdout.split('\n')).toContain(
+    `move        receiving from ${hosts.sourceIssuer} (ticket ${status.receive?.ticketId ?? ''})`,
+  );
 });

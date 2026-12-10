@@ -3,6 +3,7 @@ import { copyFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
@@ -231,6 +232,47 @@ test('it refuses a start to a host that takes no moves over sets, and leaves the
     sets: [],
     disks: [],
     tickets: [],
+  });
+});
+
+test('it answers a send whose receiver refuses the connection with BAD_GATEWAY that names the receiver, and leaves the imp stopped with no set', async () => {
+  const closedPort = claimFreePorts(1).take();
+
+  // the open call dials a loopback port that nothing listens on, as it dials a receiver that died
+  const ctx = await setupTest({
+    source: { env: { IMP_MOVE_SETS: 'true' } },
+    hook: (request, forward) =>
+      new URL(request.url).pathname === '/move/open'
+        ? fetch(`http://127.0.0.1:${String(closedPort)}/move/open`, { method: 'POST' })
+        : forward(),
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  expect(sending).rejects.toMatchObject({
+    code: 'BAD_GATEWAY',
+    message: expect.stringContaining(`the open of the move on ${ctx.targetIssuer} failed`),
+  });
+
+  await Promise.allSettled([sending]);
+
+  await runArtifactRetention(ctx.source);
+
+  const imp = await ctx.readImp('dev');
+  const sets = await ctx.readSets();
+  const disks = await ctx.readSourceDisks();
+  const sent = await ctx.readSendTicket(created.id);
+
+  expect({ state: imp?.state, moveState: imp?.moveState, sets, disks, sent }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
+    sets: [],
+    disks: [],
+    sent: undefined,
   });
 });
 

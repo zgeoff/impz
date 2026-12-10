@@ -488,7 +488,84 @@ test('it leaves the operation unknown and logs when a step’s resolve throws', 
         error: 'the inspection of cut failed',
       },
     },
+    {
+      message: 'operation {operationId} of kind {kind} was open at startup: {move}',
+      properties: { operationId: started.operationId, kind: 'shelf.build', move: 'unknown-step' },
+    },
   ]);
+});
+
+test('it logs each operation that was open when the process stopped, with its recovery move', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const hung = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', run: 'hang' }), buildRecordingStep({ name: 'assemble' })],
+    effects,
+  );
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut' }), buildRecordingStep({ name: 'assemble' })],
+    effects,
+  );
+
+  const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toContain('cut');
+  });
+
+  const db = ctx.reopen();
+
+  await ctx.createRunner(db, [shelf]).recover();
+
+  expect(ctx.warnings).toStrictEqual([
+    {
+      message: 'operation {operationId} of kind {kind} was open at startup: {move}',
+      properties: { operationId: started.operationId, kind: 'shelf.build', move: 'resume' },
+    },
+  ]);
+});
+
+test('it logs nothing at startup when no operation was open', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut' }), buildRecordingStep({ name: 'assemble' })],
+    effects,
+  );
+
+  const runner = ctx.createRunner(ctx.db, [shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(async () => {
+    const operation = await ctx.readOperation(ctx.db, started.operationId);
+
+    expect(operation?.state).toBe('succeeded');
+  });
+
+  await ctx.createRunner(ctx.reopen(), [shelf]).recover();
+
+  expect(ctx.warnings).toStrictEqual([]);
 });
 
 test('it runs the undo again when the process stopped before the undo’s commit', async () => {

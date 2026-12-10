@@ -57,9 +57,9 @@ test('#listZfsSuites gives each ZFS suite its recorded time, which splits the sh
 });
 
 test.each([
-  [1, 2, ['moves', 'moves-sets']],
-  [2, 2, ['backups', 'backups-repo']],
-  [1, 1, ['moves', 'backups', 'backups-repo', 'moves-sets']],
+  [1, 2, ['moves-sets', 'backups-repo']],
+  [2, 2, ['moves', 'backups']],
+  [1, 1, ['moves-sets', 'moves', 'backups', 'backups-repo']],
 ] as const)(
   '#pickZfsShard puts the ZFS suites of shard %p of %p, longest first, in %p',
   (index, count, suites) => {

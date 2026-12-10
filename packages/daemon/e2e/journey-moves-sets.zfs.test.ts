@@ -1,6 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { readImpdLogSince } from '@impz/e2e-harness/instance';
+import { killImpd } from '@impz/e2e-harness/kill-impd';
 import { HOST_B, readMoveHosts } from '@impz/e2e-harness/move-hosts';
 import { registerMoveRemoval } from '@impz/e2e-harness/register-move-removal';
 import {
@@ -10,6 +12,7 @@ import {
   requireImp,
   runImp,
   runImpWith,
+  runShellInImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
@@ -208,4 +211,141 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
   expect(moved.state).toBe('sleeping');
   expect(Number(second)).toBeGreaterThan(Number(first));
   expect(explained).toContain('restored from memory');
+});
+
+test('it finishes a move over a set when impd on the sender is killed once the set is published, with the file intact', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}killa`;
+
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+  await writeGuestFile(name, '/root/kept', 'sender-killed-ok');
+
+  // random data the receiver takes seconds to fetch, so the kill lands before the accept
+  await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
+  await runImp('stop', name);
+
+  // the call ends with the kill, and the receiver carries the move to its commit
+  const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
+
+  await waitFor(
+    `${name} to have a ticket on A`,
+    async () => {
+      const status = await ctx.client.moves.status({ name });
+
+      if (status.set === undefined || status.set === null) {
+        throw new Error('the sender has recorded no ticket');
+      }
+    },
+    { intervalMs: 100 },
+  );
+
+  await killImpd(ctx.hosts.hostA);
+  await moving;
+
+  // An outcome never goes back to unset, so a ticket with none after the restart had none at the
+  // kill: the move was still in flight when impd died.
+  const restarted = await ctx.client.moves.status({ name });
+
+  const moved = await waitFor(`${name} to be on B and gone from A`, async () => {
+    const left = await readImp(name);
+    const row = await readImp(name, ctx.hosts.hostB);
+
+    expect({ left, state: row?.state }).toStrictEqual({ left: undefined, state: 'stopped' });
+
+    return row;
+  });
+
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+
+  const content = await waitFor(`${name} to boot on B`, () =>
+    runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
+  );
+
+  expect(restarted.set?.outcome).toBeNull();
+  expect(moved?.state).toBe('stopped');
+  expect(content).toBe('sender-killed-ok\n');
+});
+
+test('it finishes a move over a set when impd on the receiver is killed while it fetches the set, with the file intact', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}killb`;
+
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+  await writeGuestFile(name, '/root/kept', 'receiver-killed-ok');
+
+  // random data the receiver takes seconds to fetch, so the kill lands inside the fetch
+  await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
+  await runImp('stop', name);
+
+  const sentAt = new Date();
+
+  const moving = ctx.client.moves.send({ name, to: HOST_B });
+
+  // B's held disk space is no signal: on ZFS a hold outlives its release by 20 s, so an earlier
+  // move's hold is still counted, and B logs this line only once this imp's fetch begins
+  await waitFor(
+    `B to fetch the set of ${name}`,
+    async () => {
+      const log = await readImpdLogSince(sentAt, ctx.hosts.hostB);
+
+      if (!log.includes(`imp=${name} fetching set move/`)) {
+        throw new Error(`B has not started the fetch of ${name}`);
+      }
+    },
+    { intervalMs: 100, timeoutMs: 30_000 },
+  );
+
+  const since = new Date();
+
+  await killImpd(ctx.hosts.hostB);
+
+  const sent = await moving;
+
+  // the restarted impd logs each operation that was still open when the old one died
+  const logB = await readImpdLogSince(since, ctx.hosts.hostB);
+  const left = await readImp(name);
+  const row = await requireImp(name, ctx.hosts.hostB);
+
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+
+  const content = await waitFor(`${name} to boot on B`, () =>
+    runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
+  );
+
+  expect({ sent, left, state: row.state }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    left: undefined,
+    state: 'stopped',
+  });
+
+  expect(logB).toContain('of kind move-receive was open at startup');
+  expect(content).toBe('receiver-killed-ok\n');
 });

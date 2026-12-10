@@ -1,6 +1,7 @@
 import { MoveOpenReplySchema } from '@impz/api';
 import type { MoveOpen, MoveOpenReply } from '@impz/api';
 import { formatValidationIssues } from '@impz/client';
+import { getErrorMessage } from '@impz/shared';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { PeerRanges } from './build-peer-ranges';
 import { PeerAnswerError } from './peer-answer-error';
@@ -68,7 +69,12 @@ export async function openMoveOnPeer(
       throw unauthorized;
     }
 
-    throw error;
+    // a receiver that is down, silent or answers unsigned gets the 502 that impd gives any other
+    // failure to reach what it calls
+    throw new ImpdError('BAD_GATEWAY', {
+      message: `the open of the move on ${target.issuer} failed: ${getErrorMessage(error)}`,
+      cause: error,
+    });
   });
 
   if (response.status === 404) {

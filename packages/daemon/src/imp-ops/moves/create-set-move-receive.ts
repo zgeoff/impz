@@ -302,6 +302,10 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             // so the hold's own data never refuses the move.
             await readRoomHolds().reserve(row.id, row.bytes);
 
+            logger.with({ imp: row.name }).info('fetching set move/{ticketId}', {
+              ticketId: row.id,
+            });
+
             const fetched = await deps.sets.fetchSet({
               name: `move/${row.id}`,
               repository: {

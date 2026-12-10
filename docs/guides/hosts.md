@@ -205,13 +205,19 @@ takes in an image and grants. A move goes in four steps:
 4. The source checks the receipt and marks the imp `moved`. It removes the imp's per-imp tailnet
    name, asks the target to commit, then destroys its own copy.
 
-With [`IMP_MOVE_SETS`](./configuration.md) on for both hosts, a stopped or running imp moves as an
-artifact set in one call, with no `--stop`. Each host must trust the other with a URL
+With [`IMP_MOVE_SETS`](./configuration.md) on for both hosts, a running, stopped or sleeping imp
+moves as an artifact set in one call, with no `--stop`; a sleeping imp takes its memory and wakes on
+the target with its processes running. On each host, trust the other with a URL
 (`impz host trust --url`). `impz move` moves the imp over a set when the source reports `moveSets`
-and the command has no `--stop`. A sleeping imp still moves by the steps above. A target with the
-setting off refuses the move. The source aborts a move that the target does not start reading within
-30 minutes. A move over a set keeps no grant and no lease: grant the imp's secrets again on the
-target.
+and the command has no `--stop`. A target with the setting off refuses the move. The source aborts a
+move that the target does not start reading within 30 minutes. A move over a set keeps no grant and
+no lease: grant the imp's secrets again on the target.
+
+`impz explain <name>` shows a move over a set on a `move` line, while the move holds the imp and
+after it aborts. On the source, the line reads
+`ticket <id>, phase <phase>, outcome <moved|aborted|pending>, to <host>`. The outcome stays
+`pending` until the target accepts or the source aborts. On the target, the staged copy's line reads
+`receiving from <host> (ticket <id>)`. Each line names the other host by its issuer.
 
 `impz ls` shows the mark in the NOTE column, and in `--json` as `move`. A marked imp does not start,
 wake, stop, sleep, change or go away: each call by name fails fast with `409 MOVING` and
@@ -327,6 +333,7 @@ URL, and the source's key signs each request that carries it. Its lifetime:
 | Use            | Good for                                                                                |
 | -------------- | --------------------------------------------------------------------------------------- |
 | The stream     | Once. It must start within 10 minutes of the ticket; each part within 60 s of the last. |
+| A set          | The target must start reading the set within 30 minutes of the ticket.                  |
 | The commit     | 24 hours after the receipt. A commit the target made already answers the same.          |
 | A fresh ticket | `impz move --resume` asks the target for one; it is good for the commit only.           |
 
@@ -351,8 +358,9 @@ impz move dev big-box --abort    # big-box drops its copy, and dev stays here
 
 An abort the target answers with its commit finishes the move instead: the target's copy is live, so
 the source's goes. A source impd that restarts undoes a send cut short and retries the commit of one
-the target verified. A target impd that restarts removes a stream cut short and tickets never used.
-A verified copy waits on the target until the source commits or aborts it.
+the target verified. A target impd that restarts removes a stream cut short and stream tickets never
+used. It carries a move over a set on from where it stopped, and drops a set ticket that no read
+began by its deadline. A verified copy waits on the target until the source commits or aborts it.
 
 ### Limits
 

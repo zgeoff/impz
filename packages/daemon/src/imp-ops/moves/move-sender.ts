@@ -18,6 +18,7 @@ import {
   updateMoveSend,
   updateMoveSendStep,
 } from '../../platform/db/read-move-send';
+import { readMoveTicket } from '../../platform/db/read-move-ticket';
 import type { LiveGuard } from '../../platform/db/types';
 import {
   buildInvalidStateError,
@@ -322,14 +323,15 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     const running = tasks.get(imp.id);
     const task = running === undefined ? undefined : { ...running };
 
-    const [row, ticket] = await Promise.all([
+    const [row, ticket, received] = await Promise.all([
       readMoveSend(deps.db, imp.id),
       deps.tickets.readStatusTicket(imp.id),
+      imp.moveTicketId === null ? undefined : readMoveTicket(deps.db, imp.moveTicketId),
     ]);
 
     const last = finished.get(imp.id);
 
-    return buildMoveStatus({ imp, task, row, last, ticket });
+    return buildMoveStatus({ imp, task, row, last, ticket, received });
   };
 
   const writeSendMark = async (
