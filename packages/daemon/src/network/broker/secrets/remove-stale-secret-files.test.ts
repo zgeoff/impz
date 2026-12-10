@@ -15,9 +15,12 @@ import { openDatabase } from '../../../platform/db/open-database';
 import { writeConsistentCopy } from '../../../platform/db/write-database-copy';
 import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
+import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createBroker } from '../broker-service';
 import { resolvePublicUpstream } from '../tls/resolve-public-upstream';
+import { parseGithubAppFile } from './github-app-file';
+import { formatOAuthState } from './parse-oauth-state';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -101,6 +104,55 @@ test('it keeps aside a value no row of an older database names', async () => {
   expect(logs).toStrictEqual([
     `INFO impd.broker kept secret value file ${late.valueFile}, which no database row names, in ${kept}`,
   ]);
+});
+
+test('it keeps aside a github-app value file no row names without its installation token', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  await mkdir(join(ctx.dataDir, 'secrets'), { recursive: true });
+
+  await writeFile(
+    join(ctx.dataDir, 'secrets', 'app.0123'),
+    formatOAuthState({
+      // oxlint-disable-next-line id-length -- `v` is the state file's version field
+      v: 1,
+      refreshToken: key,
+      accessToken: 'ghs_SECRETTOKEN',
+      idToken: null,
+      expiresAt: 2000,
+      refreshedAt: 1000,
+      status: 'ready',
+      error: null,
+    }),
+  );
+
+  const broker = await createBroker({
+    ...createStubGuestNetwork().deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: ctx.reach,
+    now: () => Date.parse('2026-10-04T05:30:00.000Z'),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const text = await readFile(
+    join(ctx.dataDir, 'secrets', '.orphaned', '2026-10-04T05-30-00.000Z', 'app.0123'),
+    'utf8',
+  );
+
+  expect(parseGithubAppFile(text)).toStrictEqual({
+    // oxlint-disable-next-line id-length -- `v` is the state file's version field
+    v: 1,
+    privateKey: key,
+    status: 'ready',
+    lastMintAt: 1000,
+    error: null,
+  });
 });
 
 test('it removes the old file of a delete that stopped before removing it, on the next start', async () => {

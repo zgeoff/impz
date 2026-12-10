@@ -13,9 +13,11 @@ import type { SecretFiles } from './secret-files';
 // is written again as the key and the outcome of the last mint.
 export async function rewriteGithubAppFiles(
   db: ImpDatabase,
-  files: Pick<SecretFiles, 'read' | 'rewrite'>,
+  files: Pick<SecretFiles, 'read' | 'rewrite' | 'list'>,
 ): Promise<void> {
   const listed = await listSecrets(db);
+
+  rewriteUnnamedFiles(files, new Set(listed.map((entry) => entry.secret.valueFile)));
 
   for (const entry of listed) {
     const secret = entry.secret;
@@ -41,6 +43,35 @@ export async function rewriteGithubAppFiles(
         'github-app secret {name}: could not rewrite its value file: {error}',
         { name: secret.name, error: getErrorMessage(error) },
       );
+    }
+  }
+}
+
+// An oauth secret's state parses as an old github-app file too, so a file no row names, such as
+// one kept aside, is taken for a github-app file only when it holds a private key.
+const PRIVATE_KEY = /-----BEGIN [A-Z ]*PRIVATE KEY-----/u;
+
+function rewriteUnnamedFiles(
+  files: Pick<SecretFiles, 'read' | 'rewrite' | 'list'>,
+  named: ReadonlySet<string>,
+): void {
+  for (const file of files.list()) {
+    if (named.has(file)) {
+      continue;
+    }
+
+    try {
+      const text = files.read(file);
+      const rewritten = text === null ? null : parseLegacyGithubAppFile(text);
+
+      if (rewritten !== null && PRIVATE_KEY.test(rewritten.privateKey)) {
+        files.rewrite(file, formatGithubAppFile(rewritten));
+      }
+    } catch (error) {
+      getImpdLogger('broker').warning('could not rewrite the secret value file {file}: {error}', {
+        file,
+        error: getErrorMessage(error),
+      });
     }
   }
 }

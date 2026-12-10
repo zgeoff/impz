@@ -342,6 +342,23 @@ test('it throws when the kept directories cannot be checked', async () => {
   expect(() => files.listKept()).toThrowWithMessage(Error, /ENOTDIR/u);
 });
 
+test('it lists every file, those kept aside included, by a path it reads, and no directory', async () => {
+  const ctx = await setupTest();
+
+  const files = createSecretFiles(ctx.directoryPath);
+
+  files.write('early.01', 'ghp_EARLY');
+  files.keepOrphansExcept(new Set(), new Date('2026-10-04T05:30:00.000Z'));
+  files.write('late.02', 'npm_LATE');
+
+  mkdirSync(join(ctx.directoryPath, 'secrets', 'held'));
+
+  const listed = files.list();
+
+  expect(listed).toStrictEqual(['late.02', '.orphaned/2026-10-04T05-30-00.000Z/early.01']);
+  expect(files.read(listed[1] ?? '')).toBe('ghp_EARLY');
+});
+
 test('it removes a kept directory by name', async () => {
   const ctx = await setupTest();
 

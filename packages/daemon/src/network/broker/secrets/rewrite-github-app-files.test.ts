@@ -1,10 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SECRET_PRESETS } from '@impz/api';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { createSecret } from '../../../platform/db/create-checked-grant';
+import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { parseGithubAppFile } from './github-app-file';
 import { formatOAuthState } from './parse-oauth-state';
@@ -152,6 +153,68 @@ test('it leaves the value file of an oauth secret alone', async () => {
   await rewriteGithubAppFiles(ctx.db, ctx.files);
 
   expect(ctx.files.read(valueFile)).toBe(content);
+});
+
+test('it rewrites a file kept aside that holds a private key and an installation token, without the token', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  ctx.files.write(
+    'app.0123',
+    formatOAuthState({
+      // oxlint-disable-next-line id-length -- `v` is the state file's version field
+      v: 1,
+      refreshToken: key,
+      accessToken: 'ghs_SECRETTOKEN',
+      idToken: null,
+      expiresAt: 2000,
+      refreshedAt: 1000,
+      status: 'ready',
+      error: null,
+    }),
+  );
+
+  const kept = ctx.files.keepOrphansExcept(new Set(), new Date('2026-10-04T05:30:00.000Z'));
+
+  await rewriteGithubAppFiles(ctx.db, ctx.files);
+
+  const text = await readFile(join(kept.directory ?? '', 'app.0123'), 'utf8');
+
+  expect(parseGithubAppFile(text)).toStrictEqual({
+    // oxlint-disable-next-line id-length -- `v` is the state file's version field
+    v: 1,
+    privateKey: key,
+    status: 'ready',
+    lastMintAt: 1000,
+    error: null,
+  });
+});
+
+test.each([
+  [
+    'an oauth secret’s state',
+    formatOAuthState({
+      // oxlint-disable-next-line id-length -- `v` is the state file's version field
+      v: 1,
+      refreshToken: 'fake-refresh',
+      accessToken: 'fake-access',
+      idToken: null,
+      expiresAt: 2000,
+      refreshedAt: 1000,
+      status: 'ready',
+      error: null,
+    }),
+  ],
+  ['text it cannot parse', 'not json'],
+])('it leaves a file no row names that holds %s as it is', async (_kind, content) => {
+  const ctx = await setupTest();
+
+  ctx.files.write('orphan.0123', content);
+
+  await rewriteGithubAppFiles(ctx.db, ctx.files);
+
+  expect(ctx.files.read('orphan.0123')).toBe(content);
 });
 
 test('it skips a github-app secret whose value file is missing', async () => {
