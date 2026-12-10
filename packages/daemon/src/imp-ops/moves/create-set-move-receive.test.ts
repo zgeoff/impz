@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
@@ -2107,7 +2108,7 @@ test('it removes the imp of the sender once when the last reply of its done is l
   expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
-test('it frees the imp when the last reply of the open is lost, and the receiver gives up its ticket', async () => {
+test('it leaves the imp runnable on the sender alone when the last reply of the open is lost, and the receiver drops its ticket at its deadline', async () => {
   const ctx = await setupTest();
 
   await ctx.stockImages();
@@ -2127,16 +2128,52 @@ test('it frees the imp when the last reply of the open is lost, and the receiver
     return response;
   });
 
-  await ctx.sendMove('dev');
+  const sent = await ctx.sendMove('dev');
 
   // the sender recorded no ticket, so the receiver waits for a set until its deadline passes
   ctx.target.advance(2 * 60 * 60 * 1000);
 
   await ctx.waitForAborted(created.id);
 
+  // the receiver's claim polls for the set, and fails at its next poll once the ticket is gone
+  const receives = await waitFor(async () => {
+    const open = await readOpenOperations(ctx.target.db, { kind: MOVE_RECEIVE_KIND });
+
+    expect(open).toStrictEqual([]);
+
+    return open;
+  });
+
+  const starts = await readOperationsOfKind(ctx.source.db, MOVE_START_KIND);
+  const onSource = await readImpById(ctx.source.db, created.id);
+  const onTarget = await readImpByName(ctx.target.db, 'dev');
+  const tickets = await listMoveTickets(ctx.target.db);
+  const holds = await ctx.countFetchHolds();
+  const room = await ctx.target.diskBudget.readStatus();
+
+  // with no send ticket, the sender has no outcome to record
   const outcomes = await ctx.readOutcomes();
 
-  expect(outcomes).toStrictEqual([]);
+  expect({
+    sent: sent.map((settled) => settled.status),
+    starts: starts.map((start) => ({ state: start.state, ending: start.ending })),
+    sender: { state: onSource?.state, mark: onSource?.moveState },
+    receiver: {
+      imp: onTarget,
+      tickets,
+      receives,
+      holds,
+      roomBytes: room.pendingBytes,
+    },
+    outcomes,
+  }).toStrictEqual({
+    sent: ['rejected'],
+    starts: [{ state: 'failed', ending: 'failed' }],
+    sender: { state: 'stopped', mark: null },
+    receiver: { imp: undefined, tickets: [], receives: [], holds: 0, roomBytes: 0 },
+    outcomes: [],
+  });
+
   expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
