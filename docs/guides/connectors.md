@@ -31,9 +31,10 @@ impz revoke box gh
 | `impz secret rm <name>`                                                                                           | Deletes a secret and revokes it from every imp.                                                                                                                                            |
 | `impz grant <imp> <secret>`                                                                                       | Lets the imp use the secret.                                                                                                                                                               |
 | `impz grant <imp> <secret> --methods GET --paths '/v1/**'`                                                        | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                                          |
+| `impz grant <imp> <app-secret> --repos widgets,gadgets`                                                           | Lets the imp use a GitHub App secret for those repos, or for every repo with `--repos all` ([GitHub App secrets](#github-app-secrets)).                                                    |
 | `impz revoke <imp> <secret>`                                                                                      | Takes it away. A request under way finishes, and every later request gets no credential ([after a revoke](#after-a-revoke)).                                                               |
 | `impz grants <imp>`                                                                                               | Lists the secrets granted to the imp.                                                                                                                                                      |
-| `impz grants <imp> --filters`                                                                                     | Lists them with the methods and paths each one covers.                                                                                                                                     |
+| `impz grants <imp> --filters`                                                                                     | Lists them with the methods, paths and repos each one covers.                                                                                                                              |
 | `impz audit [imp] [--limit n]`                                                                                    | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)).                      |
 | `impz audit [imp] --kind refused`                                                                                 | Lists the requests the broker refused, newest first, each with its reason.                                                                                                                 |
 
@@ -122,9 +123,18 @@ the broker never sends it upstream. The refusal is in `impz audit --kind refused
 `outside-filter`. The broker reads the filter with the grant on each request, so a changed filter
 applies from the next request.
 
-A fork copies each grant with its filter, and a move and a backup carry it. A filtered grant travels
-apart from the others, so an impd from before filters drops it on a move or a restore rather than
-grant the whole host.
+A fork copies each grant with its filter and scope, and a move and a backup carry them. A filtered
+grant travels apart from the others, so an impd from before filters drops it on a move or a restore
+rather than grant the whole host. A grant with a scope travels in a list of its own, with the
+binding of its secret, so an impd from before scopes drops it rather than grant the whole
+installation. A restore skips a scoped grant, and prints it as skipped, when the target's secret of
+that name has another client ID, installation ID or permission set. A grant of a `github-app` secret
+that a move or backup from before scopes carries comes back for every repo, which is what it covered
+when it was saved.
+
+Scopes and permission sets need an impd with `features.grantScopes`. An older impd drops `scope` and
+`permissions` unread and grants the whole installation, so `impz grant --repos` and
+`impz secret add --permissions` fail against one before they send anything.
 
 Filters need an impd with `features.grantFilters`. An older impd drops the filter unread and grants
 the whole host, so check `system.info()` before your client sends one. `impz grant` does that check
@@ -389,8 +399,14 @@ URL of the installation's settings page. Add the key from stdin, then grant the 
 ```sh
 impz secret add ci-app --kind github-app --client-id Iv1.0123456789abcdef --installation-id 4242 \
   < app-private-key.pem
-impz grant dev ci-app
+impz grant dev ci-app --repos widgets,gadgets
 ```
+
+A grant of a `github-app` secret names the repos its tokens reach, as bare names in the
+installation's account, such as `widgets`: `--repos widgets,gadgets` for a list of 1 to 500 repos,
+or `--repos all` for every repo of the installation. `impz grant` fails without `--repos`, and a
+secret of another kind takes no `--repos`. A name holds only letters, digits, `.`, `_` and `-`, up
+to 100 characters, so a name with the owner, such as `acme/widgets`, fails: drop the owner.
 
 Each secret is one role. To give a step less than the App can do, give the secret a permission set
 with `--permissions`, and add one secret for each set you need, each with its own copy of the key:
@@ -402,12 +418,16 @@ impz secret add ci-build --kind github-app --client-id Iv1.0123456789abcdef --in
   --permissions contents=write,pull_requests=write < app-private-key.pem
 ```
 
-To limit the imp to reading one repository, grant the secret with a filter instead. A grant that
-exists takes the new filter ([narrow a grant](#narrow-a-grant)):
+A token covers only the repos of its grant, over git, REST and GraphQL alike, so `gh pr` and
+`gh issue` work in an imp whose grant names one repo, and a request for another repo gets "not
+found" from GitHub. Granting again replaces the scope. A path filter on the grant applies on top of
+the scope ([narrow a grant](#narrow-a-grant)):
 
 ```sh
-impz grant dev ci-app --methods GET --paths '/repos/acme/widgets/**'
+impz grant dev ci-app --repos widgets --methods GET --paths '/repos/acme/widgets/**'
 ```
+
+`impz grants dev --filters` shows each grant's repos beside its methods and paths.
 
 | Flag                | Meaning                                                                                                                                                                                                                          |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -447,9 +467,15 @@ revokes the token of another. A restart drops every token, and the next request 
   until then gets a 502 whose body holds GitHub's status and message.
 - The broker checks the grant's path filter before it asks for a token, so a request outside the
   filter never causes a mint.
-- impd checks every answer: the permissions in it must equal the secret's, and a mismatch counts as
-  a failed mint whose token impd never uses. GitHub also gives every token read access to metadata,
-  which impd accepts.
+- A mint for a grant with a list of repos names them in `repositories`, and a mint for `all` names
+  none. impd never sends an empty list, which GitHub reads as the whole installation.
+- impd checks every answer: the permissions in it must equal the secret's, and the repos in it must
+  equal the grant's list. A mismatch counts as a failed mint whose token impd never uses.
+- impd records each repo's GitHub ID from the first mint for a grant's scope, and keeps it with the
+  grant across restarts. A later mint whose answer gives another ID for a name counts as a failed
+  mint, so a repo that was renamed, with its old name given to another repo, stays out of reach
+  through the old grant. Granting again with another scope, or removing the grant, drops the IDs.
+  GitHub also gives every token read access to metadata, which impd accepts.
 - A token is kept only while the secret's generation and value file are the ones the mint started
   with and the imp still holds the grant. Removing a grant, a rebind, a `--replace` or a delete of
   the secret drops its tokens.

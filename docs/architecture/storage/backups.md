@@ -19,13 +19,14 @@ every run, so restic finds each file it read the run before and uploads only the
 changed.
 
 The manifest is everything a restore reads: each imp's settings, its egress policy, the names of the
-secrets granted to it with each grant's filter, the networks it is on, its checkpoints in order, and
-each image with its source. It holds no tokens or secret values, and no slots or addresses, since a
-restore takes new ones. Each run copies the database with `VACUUM INTO`, one consistent read, and
-backs up only what that copy names. The copy stays out of the snapshot unless the owner turns on the
-[database copy](#the-database-copy), so a table added later never reaches a backup by accident. The
-root token, the connector secrets' values, the broker's CA and identity key, impd's host key, the
-TLS account and the restic password never reach a backup, and a test lists a snapshot to check it.
+secrets granted to it with each grant's filter and scope, and for a scoped grant the binding of its
+secret, the networks it is on, its checkpoints in order, and each image with its source. It holds no
+tokens or secret values, and no slots or addresses, since a restore takes new ones. Each run copies
+the database with `VACUUM INTO`, one consistent read, and backs up only what that copy names. The
+copy stays out of the snapshot unless the owner turns on the [database copy](#the-database-copy), so
+a table added later never reaches a backup by accident. The root token, the connector secrets'
+values, the broker's CA and identity key, impd's host key, the TLS account and the restic password
+never reach a backup, and a test lists a snapshot to check it.
 
 ## The database copy
 

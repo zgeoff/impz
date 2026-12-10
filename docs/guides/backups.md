@@ -51,10 +51,12 @@ impz backup restore --all --merge               # add every imp to a host that h
   with `--as`.
 - `--all` refuses a host that has imps, unless you add `--merge`. With `--merge`, the restore checks
   every name first; on a clash, it names the imp and restores nothing.
-- Each grant comes back, with its method and path filter, when a secret of that name exists on this
-  host. `impz backup restore` prints the rest. Secret values are never in a backup: add the secrets
-  first, with `impz secret add`, or restore every imp from a backup with the database copy, which
-  brings the secrets back without their values.
+- Each grant comes back, with its method and path filter and its scope, when a secret of that name
+  exists on this host. A grant of a GitHub App secret comes back only when that secret has the
+  client ID, installation ID and permission set it had at the backup. `impz backup restore` prints
+  the rest. Secret values are never in a backup: add the secrets first, with `impz secret add`, or
+  restore every imp from a backup with the database copy, which brings the secrets back without
+  their values.
 
 ## Whole-host restore
 
