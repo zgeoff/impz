@@ -11,6 +11,7 @@ export function buildMockCredential(overrides: Partial<Credential> = {}): Creden
     filter: null,
     oauth: null,
     installation: null,
+    probeCurrent: () => Promise.resolve(true),
     ...overrides,
   };
 }

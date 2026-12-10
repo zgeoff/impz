@@ -155,7 +155,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
 
       // a body streamed upstream is consumed, so only a request without one is sent again, and a
       // grant that changed since admission gets no new mint
-      const canRetry = request.body === null ? await rejected.probeCurrent() : false;
+      const canRetry = request.body === null ? await credential.probeCurrent() : false;
 
       if (!(await rejected.reject(canRetry)) || !canRetry) {
         return response;
@@ -187,8 +187,8 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
 
       // the grant may have changed during the mint; nothing awaits between this check and the
       // send, so the 401's body is cancelled without waiting
-      const isRejectedCurrent = await rejected.probeCurrent();
-      const isRenewedCurrent = await renewed.installation.probeCurrent();
+      const isRejectedCurrent = await credential.probeCurrent();
+      const isRenewedCurrent = await renewed.probeCurrent();
 
       if (!isRejectedCurrent || !isRenewedCurrent) {
         return response;
@@ -244,11 +244,16 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
       return response;
     }
 
-    // an upstream that hung up mid-body fails the cancel; the 401 is
-    // discarded either way, and the retry goes on
-    try {
-      await response.body?.cancel();
-    } catch {}
+    // the grant may have changed during the refresh; nothing awaits between this check and the
+    // send, so the 401's body is cancelled without waiting
+    const isRefusedCurrent = await credential.probeCurrent();
+    const isRefreshedCurrent = await renewed.probeCurrent();
+
+    if (!isRefusedCurrent || !isRefreshedCurrent) {
+      return response;
+    }
+
+    void removeBody(response);
 
     return sendWith(renewed);
   };

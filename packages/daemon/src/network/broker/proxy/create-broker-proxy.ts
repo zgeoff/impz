@@ -122,6 +122,22 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     return rules.find((granted) => granted.rule.host === host);
   };
 
+  const makeGrantProbe =
+    (
+      source: Readonly<{ leaseId: string; host: string }>,
+      granted: Readonly<GrantedRule>,
+      request: Readonly<CredentialRequest>,
+    ) =>
+    async (): Promise<boolean> => {
+      const current = await readRule(source.leaseId, source.host);
+
+      return (
+        current !== undefined &&
+        isSameGrant(granted, current) &&
+        (current.filter === null || isRequestInFilter(current.filter, request.method, request.path))
+      );
+    };
+
   const readCredential = async (
     leaseId: string,
     host: string,
@@ -153,6 +169,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       filter: granted.filter,
       oauth: credential.oauth,
       installation: null,
+      probeCurrent: makeGrantProbe({ leaseId, host }, granted, request),
     };
   };
 
@@ -183,6 +200,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       identity: granted.rule.identity === true,
       filter: granted.filter,
       oauth: null,
+      probeCurrent: makeGrantProbe(source, granted, request),
     };
 
     // the filter refuses this request, so no token is minted for it
@@ -199,18 +217,10 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       return { mintFailed: { status: minted.status, message: minted.message } };
     }
 
-    const probeCurrent = async (): Promise<boolean> => {
-      const current = await readRule(source.leaseId, source.host);
-
-      return (
-        current !== undefined &&
-        isSameGrant(granted, current) &&
-        (current.filter === null || isRequestInFilter(current.filter, request.method, request.path))
-      );
-    };
-
     // the grant may have changed while the mint ran
-    if (!(await probeCurrent())) {
+    const isCurrent = await base.probeCurrent();
+
+    if (!isCurrent) {
       return null;
     }
 
@@ -221,7 +231,6 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         token: minted.value,
         reject: (canRetry) =>
           deps.tokens.reject(impId, secret, scope, { token: minted.value, canRetry }),
-        probeCurrent,
       },
     };
   };

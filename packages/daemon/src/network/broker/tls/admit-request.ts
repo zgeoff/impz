@@ -21,11 +21,11 @@ export interface Credential {
 
     // forgets the token; with `canRetry`, mints another and answers whether it got one
     readonly reject: (canRetry: boolean) => Promise<boolean>;
-
-    // whether the imp still holds the grant the token was read under, and its filter still covers
-    // the request; mints nothing
-    readonly probeCurrent: () => Promise<boolean>;
   } | null;
+
+  // whether the imp still holds the grant this credential was read under, and its filter still
+  // covers the request; mints and refreshes nothing
+  readonly probeCurrent: () => Promise<boolean>;
 }
 
 // A grant of a github-app secret whose token could not be minted: GitHub's status and message
