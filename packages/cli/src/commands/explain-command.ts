@@ -16,7 +16,10 @@ export const explainCommand = defineCommand({
       const lastBoot = await readLastBoot(client, imp.id);
       const checkpoints = await client.checkpoints.listDetails({ name: imp.id });
 
-      const explanation = buildExplanation(imp, lastBoot, checkpoints);
+      const moveStatus =
+        imp.move === undefined ? undefined : await client.moves.status({ name: imp.id });
+
+      const explanation = buildExplanation(imp, lastBoot, checkpoints, moveStatus);
 
       ctx.extensions.impz.io.print(
         formatOutput(explanation, ctx.values.json, () => formatExplain(explanation)),

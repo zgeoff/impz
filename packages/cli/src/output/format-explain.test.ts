@@ -342,3 +342,41 @@ test.each([
     row.line,
   ]);
 });
+
+test.each([
+  {
+    name: 'a sending imp',
+    move: {
+      kind: 'sending',
+      ticketId: 't1',
+      phase: 'fetched',
+      outcome: 'pending',
+      peer: 'host:b',
+    } as const,
+    line: 'move        ticket t1, phase fetched, outcome pending, to host:b',
+  },
+  {
+    name: 'a receiving imp',
+    move: { kind: 'receiving', ticketId: 't2', peer: 'host:a' } as const,
+    line: 'move        receiving from host:a (ticket t2)',
+  },
+  {
+    name: 'a receiving imp whose sender is no longer on record',
+    move: { kind: 'receiving', ticketId: 't3', peer: null } as const,
+    line: 'move        receiving from an unknown host (ticket t3)',
+  },
+])('#formatExplain shows the move of $name beside its state', (row) => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'stopped',
+    lastBoot: { cause: 'cold' },
+    move: row.move,
+  };
+
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       stopped',
+    row.line,
+    'last boot   cold boot',
+  ]);
+});

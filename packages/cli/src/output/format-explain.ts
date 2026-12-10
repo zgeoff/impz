@@ -1,6 +1,6 @@
 import type { Fallback } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { ExplainedCheckpoint, Explanation } from './build-explanation';
+import type { ExplainedCheckpoint, ExplainedMove, Explanation } from './build-explanation';
 
 const LABEL_WIDTH = 12;
 
@@ -15,6 +15,7 @@ export function formatExplain(explanation: Explanation): string {
       : [['owner', `${explanation.owner.sub} (${explanation.owner.iss})`]]),
     ...formatLabels(explanation.labels ?? {}),
     ['state', explanation.state],
+    ...(explanation.move === undefined ? [] : [['move', formatMove(explanation.move)]]),
     ['last boot', formatCause(explanation.lastBoot)],
     ...(fallback === undefined ? [] : formatFallback(fallback)),
     ...(explanation.nextBootReason === undefined
@@ -32,6 +33,32 @@ function formatLabels(labels: Readonly<Record<string, string>>): string[][] {
     .join(' ');
 
   return text === '' ? [] : [['labels', text]];
+}
+
+function formatMove(move: ExplainedMove): string {
+  return match(move)
+    .with(
+      { kind: 'sending' },
+      (one) =>
+        `ticket ${one.ticketId}, phase ${one.phase}, outcome ${one.outcome}, to ${escapeText(one.peer)}`,
+    )
+    .with(
+      { kind: 'receiving' },
+      (one) =>
+        `receiving from ${one.peer === null ? 'an unknown host' : escapeText(one.peer)} (ticket ${one.ticketId})`,
+    )
+    .exhaustive();
+}
+
+// a free-text value stays on its own line
+function escapeText(value: string): string {
+  return value.replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+
+    return code <= 0xff
+      ? `\\x${code.toString(16).padStart(2, '0')}`
+      : `\\u${code.toString(16).padStart(4, '0')}`;
+  });
 }
 
 function formatCause(boot: Explanation['lastBoot']): string {
@@ -53,17 +80,6 @@ function formatCause(boot: Explanation['lastBoot']): string {
       boot.reason === undefined ? 'cold boot' : `cold boot: ${escapeText(boot.reason)}`,
     )
     .exhaustive();
-}
-
-// a free-text value stays on its own line
-function escapeText(value: string): string {
-  return value.replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (char) => {
-    const code = char.codePointAt(0) ?? 0;
-
-    return code <= 0xff
-      ? `\\x${code.toString(16).padStart(2, '0')}`
-      : `\\u${code.toString(16).padStart(4, '0')}`;
-  });
 }
 
 function formatFallback(fallback: Fallback): string[][] {

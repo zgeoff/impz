@@ -8183,12 +8183,42 @@
                             "type": "null"
                           }
                         ]
+                      },
+                      "peer": {
+                        "type": "string"
                       }
                     },
                     "required": [
                       "ticketId",
                       "phase",
-                      "outcome"
+                      "outcome",
+                      "peer"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "receive": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "ticketId": {
+                        "type": "string"
+                      },
+                      "peer": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "ticketId",
+                      "peer"
                     ],
                     "additionalProperties": false
                   },
@@ -8315,12 +8345,42 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "peer": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "ticketId",
                   "phase",
-                  "outcome"
+                  "outcome",
+                  "peer"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receive": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticketId": {
+                    "type": "string"
+                  },
+                  "peer": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ticketId",
+                  "peer"
                 ],
                 "additionalProperties": false
               },
@@ -8480,12 +8540,42 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "peer": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "ticketId",
                   "phase",
-                  "outcome"
+                  "outcome",
+                  "peer"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receive": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticketId": {
+                    "type": "string"
+                  },
+                  "peer": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ticketId",
+                  "peer"
                 ],
                 "additionalProperties": false
               },
@@ -8593,12 +8683,42 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "peer": {
+                    "type": "string"
                   }
                 },
                 "required": [
                   "ticketId",
                   "phase",
-                  "outcome"
+                  "outcome",
+                  "peer"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receive": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "ticketId": {
+                    "type": "string"
+                  },
+                  "peer": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "ticketId",
+                  "peer"
                 ],
                 "additionalProperties": false
               },

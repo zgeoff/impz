@@ -1,4 +1,4 @@
-import type { CheckpointDetail, Fallback, Imp, PrincipalId } from '@impz/api';
+import type { CheckpointDetail, Fallback, Imp, MoveStatus, PrincipalId } from '@impz/api';
 import type { LastBoot } from './pick-last-boot';
 
 export interface ExplainedCheckpoint {
@@ -9,6 +9,17 @@ export interface ExplainedCheckpoint {
   // null while the checkpoint seals
   readonly digest: string | null;
 }
+
+// The move that holds the imp, from the sender's ticket or the receiver's
+export type ExplainedMove =
+  | Readonly<{
+      kind: 'sending';
+      ticketId: string;
+      phase: string;
+      outcome: 'moved' | 'aborted' | 'pending';
+      peer: string;
+    }>
+  | Readonly<{ kind: 'receiving'; ticketId: string; peer: string | null }>;
 
 export interface Explanation {
   readonly name: string;
@@ -30,13 +41,18 @@ export interface Explanation {
 
   // newest first; left out when the imp has none
   readonly checkpoints?: readonly ExplainedCheckpoint[];
+
+  // left out for an imp that no move over a set holds
+  readonly move?: ExplainedMove;
 }
 
 export function buildExplanation(
   imp: Imp,
   lastBoot: LastBoot,
   checkpoints: readonly CheckpointDetail[] = [],
+  moveStatus: Readonly<MoveStatus> | undefined = undefined,
 ): Explanation {
+  const move = pickMove(moveStatus);
   const { fallback, ...boot } = lastBoot;
 
   return {
@@ -59,5 +75,31 @@ export function buildExplanation(
         digest: checkpoint.digest,
       })),
     }),
+    ...(move !== undefined && { move }),
   };
+}
+
+// A sender's ticket shows while the imp is held by the move, and a receiver's while it is staged
+function pickMove(status: Readonly<MoveStatus> | undefined): ExplainedMove | undefined {
+  if (status?.state === 'receiving' && status.receive !== undefined && status.receive !== null) {
+    return { kind: 'receiving', ticketId: status.receive.ticketId, peer: status.receive.peer };
+  }
+
+  const set = status?.set;
+
+  if (
+    (status?.state === 'sending' || status?.state === 'moved') &&
+    set !== undefined &&
+    set !== null
+  ) {
+    return {
+      kind: 'sending',
+      ticketId: set.ticketId,
+      phase: set.phase,
+      outcome: set.outcome ?? 'pending',
+      peer: set.peer,
+    };
+  }
+
+  return undefined;
 }

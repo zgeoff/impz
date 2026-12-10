@@ -79,3 +79,77 @@ test.each([
 
   expect(explanation.checkpoints).toStrictEqual(row.expected);
 });
+
+test.each([
+  {
+    name: 'a sending imp with no outcome on record as pending',
+    state: 'sending' as const,
+    status: {
+      set: { ticketId: 't1', phase: 'open' as const, outcome: null, peer: 'host:b' },
+    },
+    expected: {
+      kind: 'sending',
+      ticketId: 't1',
+      phase: 'open',
+      outcome: 'pending',
+      peer: 'host:b',
+    },
+  },
+  {
+    name: 'a moved imp with the outcome the sender recorded',
+    state: 'moved' as const,
+    status: {
+      set: {
+        ticketId: 't2',
+        phase: 'accepted' as const,
+        outcome: 'moved' as const,
+        peer: 'host:b',
+      },
+    },
+    expected: {
+      kind: 'sending',
+      ticketId: 't2',
+      phase: 'accepted',
+      outcome: 'moved',
+      peer: 'host:b',
+    },
+  },
+  {
+    name: 'a receiving imp with its ticket and the sender',
+    state: 'receiving' as const,
+    status: { receive: { ticketId: 't3', peer: 'host:a' } },
+    expected: { kind: 'receiving', ticketId: 't3', peer: 'host:a' },
+  },
+  {
+    name: 'a receiving imp whose sender is no longer on record',
+    state: 'receiving' as const,
+    status: { receive: { ticketId: 't4', peer: null } },
+    expected: { kind: 'receiving', ticketId: 't4', peer: null },
+  },
+  {
+    name: 'an imp that the last aborted move left, which has no mark',
+    state: undefined,
+    status: {
+      set: { ticketId: 't5', phase: 'open' as const, outcome: 'aborted' as const, peer: 'host:b' },
+    },
+    expected: undefined,
+  },
+])('#buildExplanation shows the move of $name', (row) => {
+  const imp = buildMockImp({
+    name: 'web',
+    state: 'stopped',
+    ...(row.state !== undefined && { move: row.state }),
+  });
+
+  const explanation = buildExplanation(imp, { cause: 'unknown' }, [], {
+    state: row.state ?? null,
+    peer: null,
+    sentBytes: 0,
+    totalBytes: 0,
+    isDone: false,
+    error: null,
+    ...row.status,
+  });
+
+  expect(explanation.move).toStrictEqual(row.expected);
+});

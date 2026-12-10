@@ -1,5 +1,6 @@
 import type { MoveStatus } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { SendTicketRecord } from '../../platform/db/read-send-ticket';
 
 interface StatusSources {
@@ -25,6 +26,9 @@ interface StatusSources {
 
   // the sender's ticket of a move over a set, which has no `task` or `row`
   readonly ticket: Readonly<SendTicketRecord> | undefined;
+
+  // the receiver's ticket of the imp that this host stages
+  readonly received: Readonly<Pick<MoveTicketRow, 'id' | 'peer_issuer'>> | undefined;
 }
 
 // The status of a move as the running send, the stored row, the last finished send and the
@@ -36,8 +40,13 @@ export function buildMoveStatus(sources: Readonly<StatusSources>): MoveStatus {
         ticketId: sources.ticket.id,
         phase: sources.ticket.phase,
         outcome: sources.ticket.outcome,
+        peer: sources.ticket.peer_issuer,
       },
     }),
+    ...(sources.received !== undefined &&
+      sources.imp.moveState === 'receiving' && {
+        receive: { ticketId: sources.received.id, peer: sources.received.peer_issuer },
+      }),
     state: sources.imp.moveState,
     peer: sources.row?.peer_url ?? null,
     sentBytes: sources.task?.sentBytes ?? 0,

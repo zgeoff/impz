@@ -134,6 +134,17 @@ const MoveSetStatusSchema = z.object({
   ticketId: z.string(),
   phase: MoveSetPhaseSchema,
   outcome: z.enum(['moved', 'aborted']).nullable(),
+
+  // the receiver's issuer
+  peer: z.string(),
+});
+
+// The receiver's ticket of a move over a set, which a staged imp names
+const MoveReceiveStatusSchema = z.object({
+  ticketId: z.string(),
+
+  // the sender's issuer, null once this host no longer records it
+  peer: z.string().nullable(),
 });
 
 export const MoveStatusSchema = z.object({
@@ -147,6 +158,9 @@ export const MoveStatusSchema = z.object({
 
   // present for a move over a set, which has a ticket on the sender
   set: MoveSetStatusSchema.nullable().optional(),
+
+  // present on the receiver of a move over a set, while it holds the staged imp
+  receive: MoveReceiveStatusSchema.nullable().optional(),
 });
 
 export type MoveStatus = z.infer<typeof MoveStatusSchema>;

@@ -969,7 +969,12 @@ test('it reports the ticket of a move that the sender aborted in the status of i
 
   expect({ answer: answer[0]?.status, set: status.set, state: status.state }).toStrictEqual({
     answer: 'rejected',
-    set: { ticketId: expect.any(String), phase: 'fetched', outcome: 'aborted' },
+    set: {
+      ticketId: expect.any(String),
+      phase: 'fetched',
+      outcome: 'aborted',
+      peer: ctx.targetIssuer,
+    },
     state: null,
   });
 });
@@ -995,7 +1000,12 @@ test('it reports the phase of a move over a set in the status of its imp while t
   await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
   expect({ set: seen.status?.set, state: seen.status?.state }).toStrictEqual({
-    set: { ticketId: expect.any(String), phase: 'fetched', outcome: null },
+    set: {
+      ticketId: expect.any(String),
+      phase: 'fetched',
+      outcome: null,
+      peer: ctx.targetIssuer,
+    },
     state: 'sending',
   });
 });
