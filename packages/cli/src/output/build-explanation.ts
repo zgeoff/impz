@@ -17,7 +17,7 @@ export type ExplainedMove =
       ticketId: string;
       phase: string;
       outcome: 'moved' | 'aborted' | 'pending';
-      peer: string;
+      peer: string | null;
     }>
   | Readonly<{ kind: 'receiving'; ticketId: string; peer: string | null }>;
 
@@ -97,7 +97,7 @@ function pickMove(status: Readonly<MoveStatus> | undefined): ExplainedMove | und
       ticketId: set.ticketId,
       phase: set.phase,
       outcome: set.outcome ?? 'pending',
-      peer: set.peer,
+      peer: set.peer ?? null,
     };
   }
 

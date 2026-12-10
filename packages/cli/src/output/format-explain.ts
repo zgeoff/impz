@@ -40,7 +40,7 @@ function formatMove(move: ExplainedMove): string {
     .with(
       { kind: 'sending' },
       (one) =>
-        `ticket ${one.ticketId}, phase ${one.phase}, outcome ${one.outcome}, to ${escapeText(one.peer)}`,
+        `ticket ${one.ticketId}, phase ${one.phase}, outcome ${one.outcome}, to ${one.peer === null ? 'an unknown host' : escapeText(one.peer)}`,
     )
     .with(
       { kind: 'receiving' },

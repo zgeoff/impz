@@ -115,6 +115,18 @@ test.each([
     },
   },
   {
+    name: 'a sending imp whose older sender names no receiver',
+    state: 'sending' as const,
+    status: { set: { ticketId: 't0', phase: 'open' as const, outcome: null } },
+    expected: {
+      kind: 'sending',
+      ticketId: 't0',
+      phase: 'open',
+      outcome: 'pending',
+      peer: null,
+    },
+  },
+  {
     name: 'a receiving imp with its ticket and the sender',
     state: 'receiving' as const,
     status: { receive: { ticketId: 't3', peer: 'host:a' } },

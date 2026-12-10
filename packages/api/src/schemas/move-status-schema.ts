@@ -135,8 +135,8 @@ const MoveSetStatusSchema = z.object({
   phase: MoveSetPhaseSchema,
   outcome: z.enum(['moved', 'aborted']).nullable(),
 
-  // the receiver's issuer
-  peer: z.string(),
+  // the receiver's issuer; an older sender gives none
+  peer: z.string().optional(),
 });
 
 // The receiver's ticket of a move over a set, which a staged imp names

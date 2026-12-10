@@ -8191,8 +8191,7 @@
                     "required": [
                       "ticketId",
                       "phase",
-                      "outcome",
-                      "peer"
+                      "outcome"
                     ],
                     "additionalProperties": false
                   },
@@ -8353,8 +8352,7 @@
                 "required": [
                   "ticketId",
                   "phase",
-                  "outcome",
-                  "peer"
+                  "outcome"
                 ],
                 "additionalProperties": false
               },
@@ -8548,8 +8546,7 @@
                 "required": [
                   "ticketId",
                   "phase",
-                  "outcome",
-                  "peer"
+                  "outcome"
                 ],
                 "additionalProperties": false
               },
@@ -8691,8 +8688,7 @@
                 "required": [
                   "ticketId",
                   "phase",
-                  "outcome",
-                  "peer"
+                  "outcome"
                 ],
                 "additionalProperties": false
               },

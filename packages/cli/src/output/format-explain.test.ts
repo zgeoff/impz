@@ -356,6 +356,17 @@ test.each([
     line: 'move        ticket t1, phase fetched, outcome pending, to host:b',
   },
   {
+    name: 'a sending imp whose sender recorded no receiver',
+    move: {
+      kind: 'sending',
+      ticketId: 't0',
+      phase: 'open',
+      outcome: 'pending',
+      peer: null,
+    } as const,
+    line: 'move        ticket t0, phase open, outcome pending, to an unknown host',
+  },
+  {
     name: 'a receiving imp',
     move: { kind: 'receiving', ticketId: 't2', peer: 'host:a' } as const,
     line: 'move        receiving from host:a (ticket t2)',
