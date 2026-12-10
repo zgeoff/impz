@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { formatImpRef } from '@impz/api';
 import type { MoveState } from '@impz/api';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { network } from '@impz/shared/test-utils/network';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
@@ -47,7 +48,9 @@ import {
 } from '../../test-utils/imp-ops/make-stub-move-stream-rewrite';
 import { makeStubOlderMoveTarget } from '../../test-utils/imp-ops/make-stub-older-move-target';
 import { makeStubSwitchedStorageTarget } from '../../test-utils/imp-ops/make-stub-switched-storage-target';
+import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
+import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -2259,9 +2262,103 @@ test('it carries each grant’s filter to the target', async () => {
   expect(status).toMatchObject({ isDone: true, error: null });
 
   expect(grants).toStrictEqual([
-    { secret: 'gh', filter: { methods: ['GET'], paths: ['/user'] } },
-    { secret: 'npm', filter: null },
+    { secret: 'gh', filter: { methods: ['GET'], paths: ['/user'] }, scope: null },
+    { secret: 'npm', filter: null, scope: null },
   ]);
+});
+
+test('it carries a grant’s scope to a target whose secret has the same binding', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  await ctx.source.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.target.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const status = await ctx.runMove('dev');
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+
+  expect(grants).toStrictEqual([
+    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: ['widgets'] } },
+  ]);
+});
+
+test('it leaves a scoped grant behind, and logs it, when the target’s secret is in another installation', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  await ctx.source.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.target.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '9999' },
+  });
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const lines = captureImpdLogs();
+
+  const status = await ctx.runMove('dev');
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(grants).toStrictEqual([]);
+  expect(lines.join('\n')).toContain('app');
 });
 
 test('it keeps the owed identity reset of a template copy, and its template stays a template', async () => {

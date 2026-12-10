@@ -13,6 +13,7 @@ import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
+import { network as testNetwork } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
@@ -33,6 +34,8 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
 import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
+import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -109,6 +112,46 @@ async function setupTest() {
     backupLogs,
     deps,
     pressure,
+    createScopedApp: async () => {
+      const backups = createBackupService({ ...deps, backup: buildMockBackupConfig() });
+      const app = createStubGithubAppEndpoint();
+
+      testNetwork.use(app.handler);
+
+      for (const token of ['ghs_one', 'ghs_two', 'ghs_three']) {
+        app.issue(token, () => Date.now() + 3_600_000);
+      }
+
+      await host.createTestImage('base');
+
+      writeFileSync(join(host.dataDir, 'images', 'base', 'config.json'), '{}');
+
+      await host.imps.createImp({ name: 'dev' });
+
+      const key = buildMockGithubAppKey().privateKeyPem;
+
+      const addApp = (installationId: string, flags: { replace?: true; rebind?: true } = {}) =>
+        host.broker.addSecret({
+          name: 'app',
+          kind: 'github-app',
+          value: key,
+          githubApp: {
+            clientId: 'Iv1.fakeclient',
+            installationId,
+            permissions: { contents: 'read', issues: 'write' },
+          },
+          ...flags,
+        });
+
+      await addApp('4242');
+
+      await host.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+        filter: { methods: ['GET'] },
+        scope: { kind: 'github-app', repositories: ['widgets'] },
+      });
+
+      return { backups, addApp };
+    },
   });
 }
 
@@ -1999,8 +2042,109 @@ test('#restoreBackup restores a filtered grant with its filter', async () => {
   const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'back' });
 
   expect(grants).toStrictEqual([
-    { secret: 'gh', filter: { methods: ['GET'] } },
-    { secret: 'npm', filter: null },
+    { secret: 'gh', filter: { methods: ['GET'] }, scope: null },
+    { secret: 'npm', filter: null, scope: null },
+  ]);
+});
+
+test('#runBackup records a scoped grant in scopedGrants only, with its secret’s binding', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+  const run = await scoped.backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const [imp] = BackupManifestSchema.parse(JSON.parse(manifestText)).imps;
+
+  expect(imp?.grants).toStrictEqual([]);
+  expect(imp?.filteredGrants).toStrictEqual([]);
+
+  expect(imp?.scopedGrants).toStrictEqual([
+    {
+      secret: 'app',
+      filter: { methods: ['GET'] },
+      scope: { kind: 'github-app', repositories: ['widgets'] },
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'read', issues: 'write' },
+    },
+  ]);
+});
+
+test('#restoreBackup restores a scoped grant with its scope and filter', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+
+  await scoped.backups.runBackup();
+
+  const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+  const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'back' });
+
+  expect(result.skippedGrants).toStrictEqual([]);
+
+  expect(grants).toStrictEqual([
+    {
+      secret: 'app',
+      filter: { methods: ['GET'] },
+      scope: { kind: 'github-app', repositories: ['widgets'] },
+    },
+  ]);
+});
+
+test('#restoreBackup skips a scoped grant, and says so, when the secret is in another installation', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+
+  await scoped.backups.runBackup();
+  await scoped.addApp('9999', { replace: true, rebind: true });
+
+  const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+
+  expect(grants).toStrictEqual([]);
+
+  expect(result.skippedGrants).toStrictEqual([
+    { imp: 'back', secret: 'app', reason: expect.toInclude('installation ID') },
+  ]);
+});
+
+test('#restoreBackup skips a scoped grant when the secret has another permission set', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+
+  await scoped.backups.runBackup();
+
+  await ctx.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'write', issues: 'write' },
+    },
+    replace: true,
+    rebind: true,
+  });
+
+  const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+
+  expect(result.skippedGrants).toHaveLength(1);
+});
+
+test('#addGrant gives a github-app grant restored from before scopes every repo', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    isUnscopedRestore: true,
+  });
+
+  const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(grants).toStrictEqual([
+    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
   ]);
 });
 
@@ -2394,7 +2538,14 @@ test('#restoreBackup grants a restored imp against the secret as it is now', asy
   const isGranted = await ctx.broker.isGranted(back.id, 'api.github.com');
 
   expect(rows).toStrictEqual([
-    { imp_id: back.id, secret_name: 'gh', secret_generation: secret.generation, filter: null },
+    {
+      imp_id: back.id,
+      secret_name: 'gh',
+      secret_generation: secret.generation,
+      filter: null,
+      scope: null,
+      repo_pins: null,
+    },
   ]);
 
   expect(isGranted).toBeTrue();

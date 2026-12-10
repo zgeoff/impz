@@ -277,7 +277,14 @@ test('#runMigrations gives a grant its secret’s generation in the grantable mi
   const grants = await db.selectFrom('grants').selectAll().execute();
 
   expect(grants).toStrictEqual([
-    { imp_id: 'imp', secret_name: 'gh', secret_generation: secret.generation, filter: null },
+    {
+      imp_id: 'imp',
+      secret_name: 'gh',
+      secret_generation: secret.generation,
+      filter: null,
+      scope: null,
+      repo_pins: null,
+    },
   ]);
 });
 
@@ -342,7 +349,14 @@ test('#runMigrations leaves every existing grant on the whole host in the grant 
   const grants = await db.selectFrom('grants').selectAll().execute();
 
   expect(grants).toStrictEqual([
-    { imp_id: 'imp', secret_name: 'gh', secret_generation: 'g1', filter: null },
+    {
+      imp_id: 'imp',
+      secret_name: 'gh',
+      secret_generation: 'g1',
+      filter: null,
+      scope: null,
+      repo_pins: null,
+    },
   ]);
 });
 
@@ -1142,6 +1156,7 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       generation: 'g1',
       githubApp: null,
       filter: null,
+      scope: null,
     },
     {
       secretName: 'gh',
@@ -1152,6 +1167,7 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       generation: 'g1',
       githubApp: null,
       filter: null,
+      scope: null,
     },
     {
       secretName: 'gh',
@@ -1162,6 +1178,7 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       generation: 'g1',
       githubApp: null,
       filter: null,
+      scope: null,
     },
   ]);
 });

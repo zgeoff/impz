@@ -234,6 +234,7 @@ test('it serves system.info from config and the database', async () => {
       eventCursor: true,
       secretGenerations: true,
       githubAppSecrets: true,
+      grantScopes: true,
       memoryForks: true,
       projects: true,
       secretIdentity: false,

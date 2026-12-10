@@ -1,8 +1,9 @@
 import type { GrantNotCopied } from '@impz/api';
-import { listGrants, readClash, readSecret, writeGrant } from './create-checked-grant';
+import { listGrants, readClash, readSecret } from './create-checked-grant';
 import { readTokenGrantable } from './list-token-records';
 import type { GrantableSecret } from './list-token-records';
 import type { ImpDatabase } from './open-database';
+import { writeGrant } from './write-grant';
 
 export interface ForkAuthority {
   readonly tokenId: string | null;
@@ -50,7 +51,10 @@ export function createForkGrants(
       } else if (secret === undefined) {
         notCopied.push({ secret: name, reason: 'no-secret' });
       } else if ((await readClash(trx, toImpId, name, secret.rules)) === null) {
-        await writeGrant(trx, toImpId, secret, grant.filter ?? undefined);
+        await writeGrant(trx, toImpId, secret, {
+          filter: grant.filter ?? undefined,
+          scope: grant.scope,
+        });
       } else {
         notCopied.push({ secret: name, reason: 'clash' });
       }

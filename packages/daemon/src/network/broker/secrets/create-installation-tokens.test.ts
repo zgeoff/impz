@@ -14,8 +14,8 @@ import {
   readSecret,
   removeCheckedGrant,
   upsertSecret,
-  writeGrant,
 } from '../../../platform/db/create-checked-grant';
+import { writeGrant } from '../../../platform/db/write-grant';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { createStubGithubAppEndpoint } from '../../../test-utils/network/create-stub-github-app-endpoint';
@@ -51,21 +51,24 @@ async function setupTest() {
   // runs when a mint has answered and its outcome is about to be recorded
   const hooks: { beforeRecord: (() => Promise<void>) | null } = { beforeRecord: null };
 
-  const tokens = createInstallationTokens({
-    db: harness.db,
-    files,
-    target: {
-      send: fetch,
-      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
-      timeoutMs: 5000,
-    },
-    now: () => clock.nowMs,
-    withLock: async (name, work) => {
-      await hooks.beforeRecord?.();
+  const startTokens = () =>
+    createInstallationTokens({
+      db: harness.db,
+      files,
+      target: {
+        send: fetch,
+        resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+        timeoutMs: 5000,
+      },
+      now: () => clock.nowMs,
+      withLock: async (name, work) => {
+        await hooks.beforeRecord?.();
 
-      return locks.runExclusive(name, work);
-    },
-  });
+        return locks.runExclusive(name, work);
+      },
+    });
+
+  const tokens = startTokens();
 
   const addApp = async (
     name: string,
@@ -136,12 +139,12 @@ async function setupTest() {
     };
   };
 
-  const grant = async (impId: string, name: string): Promise<void> => {
+  const grant = async (impId: string, name: string, scope: GrantScope = all): Promise<void> => {
     const secret = await readSecret(harness.db, name);
 
     invariant(secret);
 
-    await writeGrant(harness.db, impId, secret, undefined);
+    await writeGrant(harness.db, impId, secret, { filter: undefined, scope });
   };
 
   return {
@@ -153,6 +156,9 @@ async function setupTest() {
     endpoint,
     key,
     tokens,
+
+    // a token cache with nothing in memory, as after a restart of impd
+    restart: startTokens,
     hooks,
     addApp,
     addImp,
@@ -244,19 +250,24 @@ test('it sends the scope’s repositories sorted, and mints a token again only f
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app', { contents: 'read' });
 
-  await ctx.grant(impId, 'app');
+  const ba: GrantScope = { kind: 'github-app', repositories: ['b', 'a'] };
+  const gadgets: GrantScope = { kind: 'github-app', repositories: ['c'] };
+
+  await ctx.grant(impId, 'app', ba);
 
   ctx.issue('ghs_ab');
   ctx.issue('ghs_c');
 
-  const ab = await ctx.tokens.read(impId, secret, { kind: 'github-app', repositories: ['b', 'a'] });
+  const ab = await ctx.tokens.read(impId, secret, ba);
 
   const sameList = await ctx.tokens.read(impId, secret, {
     kind: 'github-app',
     repositories: ['a', 'b'],
   });
 
-  const other = await ctx.tokens.read(impId, secret, { kind: 'github-app', repositories: ['c'] });
+  await ctx.grant(impId, 'app', gadgets);
+
+  const other = await ctx.tokens.read(impId, secret, gadgets);
 
   expect([ab, sameList, other]).toMatchObject([
     { value: 'ghs_ab' },
@@ -275,6 +286,8 @@ test('it keeps a list of repositories apart from the whole installation, whateve
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
+  const listed: GrantScope = { kind: 'github-app', repositories: ['all'] };
+
   await ctx.grant(impId, 'app');
 
   ctx.issue('ghs_all');
@@ -282,13 +295,126 @@ test('it keeps a list of repositories apart from the whole installation, whateve
 
   const whole = await ctx.tokens.read(impId, secret, ctx.all);
 
-  const listed = await ctx.tokens.read(impId, secret, {
-    kind: 'github-app',
-    repositories: ['all'],
-  });
+  await ctx.grant(impId, 'app', listed);
+
+  const list = await ctx.tokens.read(impId, secret, listed);
 
   expect(whole).toMatchObject({ value: 'ghs_all' });
-  expect(listed).toMatchObject({ value: 'ghs_listed' });
+  expect(list).toMatchObject({ value: 'ghs_listed' });
+});
+
+test('it keeps no token for a scope that the grant no longer has', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app', { kind: 'github-app', repositories: ['widgets'] });
+
+  ctx.issue('ghs_stale');
+
+  const stale = await ctx.tokens.read(impId, secret, ctx.all);
+
+  expect(stale.kind).toBe('failed');
+});
+
+test('it fails a mint whose repo has another ID than the one the grant first reached, and keeps the pin after a restart', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_first');
+
+  const first = await ctx.tokens.read(impId, secret, scope);
+
+  expect(first).toMatchObject({ kind: 'token', repositories: [{ name: 'widgets', id: 1000 }] });
+
+  // the repo was renamed, and its old name went to another repo
+  ctx.endpoint.giveName('widgets', 2000);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  ctx.issue('ghs_other');
+
+  const restarted = ctx.restart();
+
+  const moved = await restarted.read(impId, secret, scope);
+
+  expect(moved).toMatchObject({
+    kind: 'failed',
+    status: null,
+    error: expect.not.stringContaining('widgets'),
+  });
+});
+
+test('it accepts a repo with the ID that the grant first reached, in any case', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', repositories: ['Widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_first');
+  ctx.issue('ghs_second');
+
+  await ctx.tokens.read(impId, secret, scope);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  const second = await ctx.tokens.read(impId, secret, scope);
+
+  expect(second).toMatchObject({ kind: 'token', value: 'ghs_second' });
+});
+
+test('it pins again after the grant’s scope changes', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_first');
+
+  await ctx.tokens.read(impId, secret, scope);
+  await ctx.grant(impId, 'app', { kind: 'github-app', repositories: ['gadgets'] });
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.endpoint.giveName('widgets', 2000);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  ctx.issue('ghs_second');
+
+  const second = await ctx.tokens.read(impId, secret, scope);
+
+  expect(second).toMatchObject({ kind: 'token', value: 'ghs_second' });
+});
+
+test('it pins no ID for a grant of every repo', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
+
+  ctx.issue('ghs_all');
+
+  await ctx.tokens.read(impId, secret, ctx.all);
+
+  const row = await ctx.db
+    .selectFrom('grants')
+    .select('repo_pins')
+    .where('imp_id', '=', impId)
+    .executeTakeFirstOrThrow();
+
+  expect(row.repo_pins).toBeNull();
 });
 
 test('it mints again for a secret replaced with the same binding, which keeps its generation', async () => {

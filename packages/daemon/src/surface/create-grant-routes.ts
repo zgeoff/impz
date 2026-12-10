@@ -12,7 +12,12 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
         requireResolvedTarget(context.context.imps, 'name', input.name),
         input.secret,
         findGrantAuthority(context.context.principal, input.secret),
-        { filter: input.filter, generation: input.generation, guard: context.context.requireLive },
+        {
+          filter: input.filter,
+          generation: input.generation,
+          scope: input.scope,
+          guard: context.context.requireLive,
+        },
       );
 
       return {};

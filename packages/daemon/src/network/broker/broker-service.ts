@@ -359,6 +359,9 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         authority: authority ?? null,
         filter: options?.filter,
         generation: options?.generation,
+        scope: options?.scope,
+        binding: options?.binding,
+        isUnscopedRestore: options?.isUnscopedRestore,
         guard: options?.guard,
       });
 
@@ -371,6 +374,11 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         .with({ kind: 'no-token' }, () => buildCredentialGoneError())
         .with({ kind: 'generation-changed' }, () => buildGenerationChangedError(secretName))
         .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
+        .with({ kind: 'binding-changed' }, () => buildBindingChangedError(impName, secretName))
+        .with({ kind: 'scope-missing' }, () => buildScopeMissingError(secretName))
+        .with({ kind: 'scope-kind' }, (refused) =>
+          buildScopeKindError(secretName, refused.secretKind, refused.scopeKind),
+        )
         .with({ kind: 'clash' }, (refused) => buildClashError(impName, secretName, refused.clash))
         .exhaustive();
     },
@@ -545,6 +553,26 @@ function buildStaleError(secretName: string) {
     `secret ${secretName} is not one this caller may grant`,
     'not_grantable',
   );
+}
+
+function buildBindingChangedError(impName: string, secretName: string) {
+  return buildConflictError(
+    'grant',
+    `${impName}/${secretName}`,
+    `secret ${secretName} has another client ID, installation ID or permission set than the one the grant was made under`,
+  );
+}
+
+function buildScopeMissingError(secretName: string) {
+  return new ImpdError('BAD_REQUEST', {
+    message: `secret ${secretName} is a github-app secret, so its grant needs a scope: send scope, or pass --repos to impz grant (--repos widgets,gadgets, or --repos all)`,
+  });
+}
+
+function buildScopeKindError(secretName: string, secretKind: string, scopeKind: string) {
+  return new ImpdError('BAD_REQUEST', {
+    message: `scope is for a ${scopeKind} secret, but ${secretName} is a ${secretKind} secret; send a scope of kind ${secretKind}, or none for a secret of a kind that takes no scope`,
+  });
 }
 
 function buildClashError(impName: string, secretName: string, clash: Readonly<GrantClash>) {

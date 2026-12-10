@@ -4,6 +4,7 @@ import type {
   GithubAppConfig,
   Grant,
   GrantFilter,
+  GrantScope,
   OAuthConfig,
   SecretKind,
 } from '@impz/api';
@@ -19,10 +20,14 @@ import {
   parseGithubApp,
   parseKind,
   parseRules,
+  parseScope,
   parseSecretColumns,
 } from './parse-secret-columns';
+import { pickScopeForGrant } from './pick-scope-for-grant';
+import type { GrantBinding, ScopeRefusal } from './pick-scope-for-grant';
 import { requireGrantAllowed } from './require-grant-allowed';
 import type { LiveCheck, LiveGuard } from './types';
+import { writeGrant } from './write-grant';
 
 export type SecretRow = Selectable<DB['secrets']>;
 
@@ -49,6 +54,7 @@ export interface GrantedRule {
   readonly githubApp: GithubAppConfig | null;
 
   readonly filter: GrantFilter | null;
+  readonly scope: GrantScope | null;
 }
 
 export interface GrantClash {
@@ -70,6 +76,15 @@ export interface GrantOptions {
   // refuses the grant when the secret's generation differs
   readonly generation?: string | undefined;
 
+  // the repos a github-app grant covers; granting again replaces them
+  readonly scope?: GrantScope | undefined;
+
+  // refuses a scoped grant when the secret's client ID, installation ID or permission set differs
+  readonly binding?: Readonly<GrantBinding> | undefined;
+
+  // a restore of a grant from before scopes: a github-app secret then gets every repo
+  readonly isUnscopedRestore?: boolean | undefined;
+
   // reads the caller's credential in the grant's transaction
   readonly guard?: LiveGuard | undefined;
 }
@@ -80,6 +95,7 @@ export type GrantOutcome =
   | { readonly kind: 'no-token' }
   | { readonly kind: 'not-grantable' }
   | { readonly kind: 'generation-changed' }
+  | ScopeRefusal
   | { readonly kind: 'clash'; readonly clash: GrantClash };
 
 export type RevokeOutcome =
@@ -275,6 +291,15 @@ export interface CreateCheckedGrantOptions {
   // refuses the grant when the secret's generation differs
   readonly generation?: string | undefined;
 
+  // required for a github-app secret and refused for every other kind
+  readonly scope?: GrantScope | undefined;
+
+  // refuses a scoped grant when the secret's client ID, installation ID or permission set differs
+  readonly binding?: Readonly<GrantBinding> | undefined;
+
+  // a restore of a grant from before scopes: a github-app secret then gets every repo
+  readonly isUnscopedRestore?: boolean | undefined;
+
   // runs first in the transaction; a throw rolls it back
   readonly guard?: LiveGuard | undefined;
 }
@@ -307,13 +332,19 @@ export function createCheckedGrant(
       return { kind: 'no-secret' };
     }
 
+    const picked = pickScopeForGrant(secret, options);
+
+    if (picked.kind !== 'picked') {
+      return picked;
+    }
+
     const clash = await readClash(trx, impId, secret.name, secret.rules);
 
     if (clash !== null) {
       return { kind: 'clash', clash };
     }
 
-    await writeGrant(trx, impId, secret, options.filter);
+    await writeGrant(trx, impId, secret, { filter: options.filter, scope: picked.scope });
 
     return { kind: 'granted' };
   });
@@ -379,12 +410,16 @@ export async function listGrantNames(db: ImpQueries, impId: string): Promise<str
 
 export async function listGrants(db: ImpQueries, impId: string): Promise<Grant[]> {
   const rows = await useLiveGrants(db)
-    .select(['grants.secret_name', 'grants.filter'])
+    .select(['grants.secret_name', 'grants.filter', 'grants.scope'])
     .where('grants.imp_id', '=', impId)
     .orderBy('grants.secret_name')
     .execute();
 
-  return rows.map((row) => ({ secret: row.secret_name, filter: parseFilter(row.filter) }));
+  return rows.map((row) => ({
+    secret: row.secret_name,
+    filter: parseFilter(row.filter),
+    scope: parseScope(row.scope),
+  }));
 }
 
 export async function listValueFiles(db: ImpDatabase): Promise<Set<string>> {
@@ -404,6 +439,7 @@ export async function listGrantedRules(db: ImpQueries, impId: string): Promise<G
       'secrets.generation',
       'secrets.github_app',
       'grants.filter',
+      'grants.scope',
     ])
     .where('grants.imp_id', '=', impId)
     .orderBy('secrets.name')
@@ -419,6 +455,7 @@ export async function listGrantedRules(db: ImpQueries, impId: string): Promise<G
       generation: row.generation,
       githubApp: parseGithubApp(row.github_app),
       filter: parseFilter(row.filter),
+      scope: parseScope(row.scope),
     })),
   );
 }
@@ -513,31 +550,6 @@ async function checkAuthority(
   );
 
   return listed && secret?.generation === authority.generation ? null : 'not-grantable';
-}
-
-export async function writeGrant(
-  db: ImpQueries,
-  impId: string,
-  secret: Readonly<SecretRecord>,
-  filter: GrantFilter | null | undefined,
-): Promise<void> {
-  const stored = filter === undefined || filter === null ? null : JSON.stringify(filter);
-
-  await db
-    .insertInto('grants')
-    .values({
-      imp_id: impId,
-      secret_name: secret.name,
-      secret_generation: secret.generation,
-      filter: stored,
-    })
-    .onConflict((conflict) =>
-      conflict.columns(['imp_id', 'secret_name']).doUpdateSet({
-        secret_generation: secret.generation,
-        ...(filter !== undefined && { filter: stored }),
-      }),
-    )
-    .execute();
 }
 
 function createGeneration(): string {

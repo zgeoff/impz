@@ -16,6 +16,7 @@ import * as z from 'zod';
 import { GuestLinkSchema } from '../../platform/db/guest-link-schema';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
+import { ScopedGrantSchema } from '../imp-import/scoped-grant-schema';
 
 const CpuSchema = z.object({ limit: z.number().positive().nullable(), weight: z.int() }).readonly();
 
@@ -76,6 +77,10 @@ const ImpSchema = z
     // Kept apart from the plain grants, so a target that predates filters
     // drops them rather than grant the whole host.
     filteredGrants: z.array(FilteredGrantSchema).readonly().default([]),
+
+    // A list of its own, so a target that predates scopes drops a scoped grant rather than grant
+    // the whole installation. The reader takes fields it doesn't know, as the header is stored data.
+    scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
     isIdentityResetPending: z.boolean(),
     isDiskGrowPending: z.boolean().default(false),
     isBackedUp: z.boolean().default(true),

@@ -42,6 +42,7 @@ test('it fills the defaults of a cold header from a source before boots, leases,
       egress: { mode: 'open', allow: [] },
       grants: [],
       filteredGrants: [],
+      scopedGrants: [],
       isIdentityResetPending: false,
       isDiskGrowPending: false,
       isBackedUp: true,
@@ -127,6 +128,57 @@ test('it drops an imp field it does not know, as a header from a newer source ho
 
   expect(result.success).toBeTrue();
   expect(result.data?.imp).not.toContainKey('laterField');
+});
+
+test('it reads a scoped grant that holds fields it does not know, which a header from a newer source can hold', () => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 1,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      scopedGrants: [
+        {
+          secret: 'app',
+          filter: null,
+          scope: { kind: 'github-app', repositories: ['widgets'], later: true },
+          clientId: 'Iv1.fake',
+          installationId: '4242',
+          permissions: { contents: 'read' },
+          laterField: 1,
+        },
+      ],
+      isIdentityResetPending: false,
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.data?.imp.scopedGrants).toStrictEqual([
+    {
+      secret: 'app',
+      filter: null,
+      scope: { kind: 'github-app', repositories: ['widgets'] },
+      clientId: 'Iv1.fake',
+      installationId: '4242',
+      permissions: { contents: 'read' },
+    },
+  ]);
 });
 
 test('it reads the dates of a ZFS warm header with boots, leases and checkpoints', () => {
@@ -238,6 +290,7 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       egress: { mode: 'box', allow: ['github.com'] },
       grants: ['gh-token'],
       filteredGrants: [{ secret: 'model', filter: { methods: ['POST'], paths: ['/v1/messages'] } }],
+      scopedGrants: [],
       isIdentityResetPending: true,
       isDiskGrowPending: true,
       isBackedUp: false,

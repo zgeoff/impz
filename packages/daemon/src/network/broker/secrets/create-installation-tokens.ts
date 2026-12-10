@@ -1,6 +1,8 @@
 import type { GithubAppConfig, GrantScope } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { checkRepoPins } from '../../../platform/db/check-repo-pins';
 import { listGrantedRules, readSecret } from '../../../platform/db/create-checked-grant';
+import { isSameGrantScope } from '../../../platform/db/is-same-grant-scope';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { formatGithubAppFile, parseGithubAppFile } from './github-app-file';
@@ -150,6 +152,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
   const probeCurrent = async (
     impId: string,
     secret: Readonly<InstallationSecret>,
+    scope: Readonly<GrantScope>,
   ): Promise<boolean> => {
     const granted = await listGrantedRules(deps.db, impId);
 
@@ -157,7 +160,36 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       (rule) =>
         rule.secretName === secret.name &&
         rule.generation === secret.generation &&
-        rule.valueFile === secret.valueFile,
+        rule.valueFile === secret.valueFile &&
+        isSameGrantScope(rule.scope, scope),
+    );
+  };
+
+  // a token's repos must be the repos the grant first reached
+  const checkPins = async (
+    impId: string,
+    secret: Readonly<InstallationSecret>,
+    scope: Readonly<GrantScope>,
+    result: MintedToken | MintFailure,
+  ): Promise<MintedToken | MintFailure> => {
+    if (result.kind === 'failed' || scope.repositories === 'all') {
+      return result;
+    }
+
+    const pinned = await checkRepoPins(
+      deps.db,
+      { impId, secretName: secret.name, generation: secret.generation, scope },
+      result.repositories ?? [],
+    );
+
+    if (pinned.kind !== 'moved') {
+      return result;
+    }
+
+    return buildFailure(
+      null,
+      `GitHub’s token covers another repo than the one the grant first reached as ${pinned.name}`,
+      'a repo’s ID differs from the one the grant first reached',
     );
   };
 
@@ -183,11 +215,13 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
             scope,
           });
 
+    const checked = await checkPins(impId, secret, scope, result);
+
     // the secret's own outcome is recorded whether or not the imp still holds the grant
-    await record(secret, result);
+    await record(secret, checked);
 
     // last before the token is kept, so a change that landed during the mint is seen
-    if (!(await probeCurrent(impId, secret))) {
+    if (!(await probeCurrent(impId, secret, scope))) {
       return buildFailure(
         null,
         'the secret or its grant changed during the mint',
@@ -195,19 +229,19 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       );
     }
 
-    if (result.kind === 'token') {
-      entry.token = result;
+    if (checked.kind === 'token') {
+      entry.token = checked;
       entry.failure = null;
     } else {
-      entry.failure = { at: deps.now(), result };
+      entry.failure = { at: deps.now(), result: checked };
 
       getImpdLogger('broker').warning(
         'github-app secret {name}: a mint for imp {impId} failed: {error}',
-        { name: secret.name, impId, error: result.error },
+        { name: secret.name, impId, error: checked.error },
       );
     }
 
-    return result;
+    return checked;
   };
 
   const read: InstallationTokens['read'] = async (impId, secret, scope) => {

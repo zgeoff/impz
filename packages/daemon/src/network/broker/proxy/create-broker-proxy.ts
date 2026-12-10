@@ -1,7 +1,7 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
-import type { EgressMode, GrantScope } from '@impz/api';
+import type { EgressMode } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork } from '../../../host-net/leases/types';
@@ -180,7 +180,8 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   ): Promise<Credential | MintRefusal | null> => {
     const impId = deps.findLease({ leaseId: source.leaseId })?.impId;
 
-    if (impId === undefined || granted.githubApp === null) {
+    // a grant of a github-app secret always has a scope
+    if (impId === undefined || granted.githubApp === null || granted.scope === null) {
       return null;
     }
 
@@ -191,7 +192,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       githubApp: granted.githubApp,
     };
 
-    const scope = readGrantScope();
+    const scope = granted.scope;
 
     const base = {
       secretName: granted.secretName,
@@ -374,9 +375,4 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       await terminators.stop();
     },
   };
-}
-
-// A grant of a github-app secret covers every repo of the installation.
-function readGrantScope(): GrantScope {
-  return { kind: 'github-app', repositories: 'all' };
 }
