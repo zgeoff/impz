@@ -1595,6 +1595,7 @@ test.each(
     await killer.stopped;
 
     await ctx.target.restartImpd();
+    await ctx.requireOneOwner('dev');
 
     const sent = await sending;
     const moved = await readImpById(ctx.target.db, created.id);
@@ -1650,6 +1651,7 @@ test.each(
     await killer.stopped;
 
     await ctx.target.restartImpd();
+    await ctx.requireOneOwner('dev');
 
     const sent = await sending;
     const moved = await readImpById(ctx.target.db, created.id);
@@ -1818,6 +1820,7 @@ test.each(
     await killer.stopped;
 
     await ctx.restartSender();
+    await ctx.requireOneOwner('dev');
     await ctx.source.moves.waitForRecovery();
 
     ctx.target.advance(row.deadlineMs);
@@ -1846,6 +1849,7 @@ test('it finishes the move when impd restarts after the outcome of the accept wa
   await killer.stopped;
 
   await ctx.restartSender();
+  await ctx.requireOneOwner('dev');
   await ctx.waitForCommitted(created.id);
 
   const ticket = await ctx.readSendTicket(created.id);
@@ -1884,12 +1888,14 @@ test('it commits the ticket on the ask after a restart that cut the accept, and 
   await accepted.stopped;
 
   await ctx.restartSender();
+  await ctx.requireOneOwner('dev');
 
   await asked.stopped;
 
   const atAsk = await ctx.readSendTicket(created.id);
 
   await ctx.restartSender();
+  await ctx.requireOneOwner('dev');
   await ctx.waitForCommitted(created.id);
 
   const ticket = await ctx.readSendTicket(created.id);
@@ -1924,6 +1930,7 @@ test('it frees the imp and drops the copy when impd restarts after the outcome o
   const atDeath = await readImpById(ctx.source.db, created.id);
 
   await ctx.restartSender();
+  await ctx.requireOneOwner('dev');
   await ctx.waitForAborted(created.id);
 
   const outcomes = await ctx.readOutcomes();
@@ -1980,6 +1987,7 @@ test.each([
   await accepted.stopped;
 
   await ctx.restartSender();
+  await ctx.requireOneOwner('dev');
 
   await done.stopped;
 
@@ -1988,8 +1996,10 @@ test.each([
 
   // the receiver is restarted too, as its wait before it calls the done again takes a minute
   await ctx.restartSender();
+  await ctx.requireOneOwner('dev');
   await ctx.source.moves.waitForRecovery();
   await ctx.target.restartImpd();
+  await ctx.requireOneOwner('dev');
   await ctx.waitForCommitted(created.id);
 
   const ticket = await ctx.readSendTicket(created.id);
