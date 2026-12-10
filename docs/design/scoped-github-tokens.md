@@ -175,12 +175,13 @@ await impd.grants.add({
   started with, and while the imp still holds the grant. After a mint, the terminator reads the
   imp's grant again, and sends the request only when the grant's secret, generation, scope and
   filter are all the ones it read before the mint.
-- A change of a grant's scope, or its removal, drops that imp and secret's cached tokens for every
-  other scope in the grant's own write, before any request reads the new grant.
-- impd checks GitHub's answer to every mint: its `permissions` must equal the secret's set when the
-  secret has one, apart from a `metadata: read` that GitHub adds when the set leaves `metadata` out,
-  and its `repositories` must equal the scope's list when the scope has one. A difference counts as
-  a failed mint, and impd uses no token from that answer.
+- When a grant's scope changes or the grant is removed, impd drops that imp and secret's cached
+  tokens for every other scope in the same write as the grant, before any request reads the new
+  grant.
+- impd checks GitHub's answer to every mint. Its `permissions` must equal the secret's set when the
+  secret has one, apart from a `metadata: read` that GitHub adds when the set leaves `metadata` out.
+  Its `repositories` must equal the scope's list when the scope has one. A difference counts as a
+  failed mint, and impd uses no token from that answer.
 - impd records each repo's GitHub ID from the first mint for a grant's scope. A later mint whose
   answer gives another ID for a name counts as a failed mint, so a repo renamed, with its old name
   given to another repo, is never reached through the old grant.

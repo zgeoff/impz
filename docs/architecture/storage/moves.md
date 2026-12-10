@@ -197,9 +197,9 @@ its leases with the time each has left, and its last cold boots, so a session cl
 move learns that the next boot ended its output
 ([sessions](../guest/sessions.md#generations-boots-and-offsets)). The target ends each lease that
 long after its own clock read the header, so clock skew between the hosts has no effect. The target
-makes a grant only for a secret it has by that name, and for a scoped grant only when that secret
-has the client ID, installation ID and permission set of the source's secret, with the repo IDs the
-source's grant had pinned. It gives the imp a jail uid of its own.
+makes a grant only for a secret it has by that name. It makes a scoped grant only when that secret
+has the client ID, installation ID and permission set of the source's secret, and gives the grant
+the repo IDs the source's grant had pinned. It gives the imp a jail uid of its own.
 
 ## One live copy
 

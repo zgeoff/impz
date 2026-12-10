@@ -85,16 +85,17 @@ current one expires, so the guest holds only the placeholder.
 A GitHub App secret holds the App's private key and a permission set instead of a refresh token.
 When a request needs a token, the terminator asks the installation token cache, which signs a
 short-lived JSON Web Token (JWT) with the key and trades it with GitHub for an installation token
-with the secret's permissions and the grant's repos: a list of names, or none for every repo. The
-cache keeps one token for each imp, secret generation and scope in memory only, mints a new one
-shortly before the old one expires, shares one mint between requests that arrive together, and
-briefly remembers a failed mint. impd never writes an installation token to disk: the secret's value
-file holds the key and the outcome of the last mint. The terminator checks the grant's path filter
-before it asks for a token, and reads the grant again after a mint, so a grant whose secret, scope
-or filter changed during the mint sends no request. impd compares GitHub's answer with the secret's
-permissions and the grant's repos, and pins each repo's GitHub ID from the first mint of a scope, so
-a renamed repo whose old name went to another repo fails the mint. The grant's row keeps the IDs,
-and a new scope or a removed grant drops them.
+with the secret's permissions, for the grant's list of repos, or for every repo when the grant's
+scope is `all`. The cache keeps one token for each imp, secret generation and scope in memory only,
+mints a new one shortly before the old one expires, shares one mint between requests that arrive
+together, and briefly remembers a failed mint. impd never writes an installation token to disk: the
+secret's value file holds the key and the outcome of the last mint. The terminator checks the
+grant's path filter before it asks for a token, and reads the grant again after a mint, so the
+broker sends no request when the grant's secret, scope or filter changed during the mint. impd
+compares GitHub's answer with the secret's permissions and the grant's repos, and pins each repo's
+GitHub ID from the first mint of a scope, so a renamed repo whose old name went to another repo
+fails the mint. impd keeps the IDs in the grant's row, and drops them when the grant gets a new
+scope or is removed.
 
 A secret may also set an upstream for a host with no public name, such as a service on the owner's
 machine. The guest then uses a made-up host name, and only the broker resolves it.
