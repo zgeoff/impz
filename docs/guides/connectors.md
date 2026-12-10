@@ -33,7 +33,7 @@ impz revoke box gh
 | `impz grant <imp> <secret> --methods GET --paths '/v1/**'`                                                        | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                                          |
 | `impz grant <imp> <app-secret> --repos widgets,gadgets`                                                           | Lets the imp use a GitHub App secret for those repos, or for every repo with `--repos all` ([GitHub App secrets](#github-app-secrets)).                                                    |
 | `impz revoke <imp> <secret>`                                                                                      | Takes it away. A request under way finishes, and every later request gets no credential ([after a revoke](#after-a-revoke)).                                                               |
-| `impz grants <imp>`                                                                                               | Lists the secrets granted to the imp.                                                                                                                                                      |
+| `impz grants <imp>`                                                                                               | Lists the secrets granted to the imp, with the repos of each.                                                                                                                              |
 | `impz grants <imp> --filters`                                                                                     | Lists them with the methods, paths and repos each one covers.                                                                                                                              |
 | `impz audit [imp] [--limit n]`                                                                                    | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)).                      |
 | `impz audit [imp] --kind refused`                                                                                 | Lists the requests the broker refused, newest first, each with its reason.                                                                                                                 |
@@ -213,8 +213,9 @@ then run `impz gc --orphans --secret-files`, which deletes the directories and c
 - A checkpoint restore, a sleep and a wake keep the grants the host has now: a grant revoked or
   rebound after the checkpoint stays gone.
 - A backup restore re-creates the grants a backup lists, as fresh host-authorized grants against the
-  current secrets: each one takes the secret's current generation, keeps its filter, and passes the
-  clash check. A grant revoked after the backup is created again, so revoke it again if needed.
+  current secrets: each one takes the secret's current generation, keeps its filter and scope, and
+  passes the clash check. A grant revoked after the backup is created again, so revoke it again if
+  needed.
 - Restoring the whole host database rolls back revocations. impz has no anti-rollback mechanism. The
   values of secrets added after the copy are kept aside at the next start
   ([value files](#value-files)), not deleted.
@@ -458,31 +459,32 @@ is `ready`.
 ### Token life
 
 impd mints a token when an imp's first request needs one, and again when less than 10 minutes of the
-token remain. A token belongs to one imp, one secret and one generation, so one imp never uses or
-revokes the token of another. A restart drops every token, and the next request mints a new one.
+token remain. A token belongs to one imp, one secret generation and one scope, so one imp never uses
+or revokes the token of another. A restart drops every token, and the next request mints a new one.
 
-- Requests that arrive together for one imp and secret share one mint.
+- Requests that arrive together for one imp, secret generation and scope share one mint.
 - A failed mint keeps the current token serving until it expires. After a failed mint, impd calls
-  GitHub again for that imp and secret only after 30 seconds, and a request that has no live token
-  until then gets a 502 whose body holds GitHub's status and message.
+  GitHub again for that imp, secret generation and scope only after 30 seconds, and a request that
+  has no live token until then gets a 502 whose body holds GitHub's status and message.
 - The broker checks the grant's path filter before it asks for a token, so a request outside the
   filter never causes a mint.
 - A mint for a grant with a list of repos names them in `repositories`, and a mint for `all` names
   none. impd never sends an empty list, which GitHub reads as the whole installation.
 - impd checks every answer: the permissions in it must equal the secret's, and the repos in it must
-  equal the grant's list. A mismatch counts as a failed mint whose token impd never uses.
+  equal the grant's list. A mismatch counts as a failed mint whose token impd never uses. GitHub
+  gives every token read access to metadata, so impd accepts `metadata: read` in an answer when the
+  secret's permission set leaves `metadata` out.
 - impd records each repo's GitHub ID from the first mint for a grant's scope, and keeps it with the
   grant across restarts. A later mint whose answer gives another ID for a name counts as a failed
   mint, so a repo that was renamed, with its old name given to another repo, stays out of reach
   through the old grant. Granting again with another scope, or removing the grant, drops the IDs.
-  GitHub also gives every token read access to metadata, which impd accepts.
 - A token is kept only while the secret's generation and value file are the ones the mint started
   with and the imp still holds the grant. Removing a grant, a rebind, a `--replace` or a delete of
   the secret drops its tokens.
 - A 401 from GitHub drops the token that got it. For a request without a body, the broker mints one
   new token and sends the request again once. For a request with a body, the guest gets the 401 and
-  its next request mints a new token. A 401 forces a new mint for an imp and secret at most once in
-  5 minutes, and inside that time the guest gets the 401 and the token stays.
+  its next request mints a new token. The broker mints and sends again after a 401 at most once in 5
+  minutes for one imp, secret generation and scope. Inside that time, the guest gets the 401.
 
 A failed mint with no token to fall back on is a refused request: `impz audit --kind refused` lists
 it with the reason `mint-failed`, the imp, and GitHub's status and message. The message goes only to

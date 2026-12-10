@@ -57,7 +57,8 @@ impz backup restore --all --merge               # add every imp to a host that h
   backup. A grant from an older backup comes back for every repo, with no check of the secret.
   `impz backup restore` prints the rest. Secret values are never in a backup: add the secrets first,
   with `impz secret add`, or restore every imp from a backup with the database copy, which brings
-  the secrets back without their values.
+  the secrets back without their values. For what a restored grant keeps, see
+  [Restores](./connectors.md#restores).
 
 ## Whole-host restore
 
