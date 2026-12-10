@@ -16,8 +16,8 @@ export const explainCommand = defineCommand({
       const lastBoot = await readLastBoot(client, imp.id);
       const checkpoints = await client.checkpoints.listDetails({ name: imp.id });
 
-      const moveStatus =
-        imp.move === undefined ? undefined : await client.moves.status({ name: imp.id });
+      // an aborted move clears the imp's mark, and its ticket still shows
+      const moveStatus = await client.moves.status({ name: imp.id });
 
       const explanation = buildExplanation(imp, lastBoot, checkpoints, moveStatus);
 

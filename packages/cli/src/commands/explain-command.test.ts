@@ -473,6 +473,24 @@ test('it shows the ticket, phase and outcome of an imp that a move over a set ho
   );
 });
 
+test('it shows the ticket of an aborted move over a set as aborted, after the abort clears the mark', async () => {
+  const ctx = await setupTest();
+  const hosts = await ctx.startMoveHosts({ isAcceptHeld: false });
+
+  const started = await hosts.source.moves.start({
+    target: { kind: 'name', name: 'dev' },
+    to: hosts.targetIssuer,
+  });
+
+  await hosts.source.client.moves.abort({ name: 'dev' });
+
+  const shown = await ctx.explainOn(hosts.source);
+
+  expect(shown.stdout.split('\n')).toContain(
+    `move        ticket ${started.ticketId}, phase open, outcome aborted, to ${hosts.targetIssuer}`,
+  );
+});
+
 test('it shows the ticket and sender of the staged imp of a move over a set, on the receiver', async () => {
   const ctx = await setupTest();
   const hosts = await ctx.startMoveHosts({ isAcceptHeld: true });

@@ -213,10 +213,11 @@ setting off refuses the move. The source aborts a move that the target does not 
 30 minutes. A move over a set keeps no grant and no lease: grant the imp's secrets again on the
 target.
 
-While a move over a set holds an imp, `impz explain <name>` shows the move on a `move` line. On the
-source the line reads `ticket <id>, phase <phase>, outcome <moved|aborted|pending>, to <host>`,
-where the outcome is `pending` until the target accepts or the source aborts. On the target, for the
-staged copy, it reads `receiving from <host> (ticket <id>)`. Each host is named by its issuer.
+`impz explain <name>` shows a move over a set on a `move` line, while the move holds the imp and
+after it aborts. On the source, the line reads
+`ticket <id>, phase <phase>, outcome <moved|aborted|pending>, to <host>`. The outcome stays
+`pending` until the target accepts or the source aborts. On the target, the staged copy's line reads
+`receiving from <host> (ticket <id>)`. Each host is named by its issuer.
 
 `impz ls` shows the mark in the NOTE column, and in `--json` as `move`. A marked imp does not start,
 wake, stop, sleep, change or go away: each call by name fails fast with `409 MOVING` and

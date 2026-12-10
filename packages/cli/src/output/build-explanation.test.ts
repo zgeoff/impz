@@ -139,10 +139,29 @@ test.each([
     expected: { kind: 'receiving', ticketId: 't4', peer: null },
   },
   {
-    name: 'an imp that the last aborted move left, which has no mark',
+    name: 'an imp whose last move aborted and cleared its mark, as aborted',
     state: undefined,
     status: {
       set: { ticketId: 't5', phase: 'open' as const, outcome: 'aborted' as const, peer: 'host:b' },
+    },
+    expected: {
+      kind: 'sending',
+      ticketId: 't5',
+      phase: 'open',
+      outcome: 'aborted',
+      peer: 'host:b',
+    },
+  },
+  {
+    name: 'an imp that came back after a finished move, as none',
+    state: undefined,
+    status: {
+      set: {
+        ticketId: 't6',
+        phase: 'accepted' as const,
+        outcome: 'moved' as const,
+        peer: 'host:b',
+      },
     },
     expected: undefined,
   },

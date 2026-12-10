@@ -79,7 +79,9 @@ export function buildExplanation(
   };
 }
 
-// A sender's ticket shows while the imp is held by the move, and a receiver's while it is staged
+// A receiver's ticket shows while the imp is staged. A sender's shows while the move holds the imp,
+// and after it aborts. A `moved` ticket on an imp with no mark belongs to a move that this host has
+// finished, and the imp here came back later.
 function pickMove(status: Readonly<MoveStatus> | undefined): ExplainedMove | undefined {
   if (status?.state === 'receiving' && status.receive !== undefined && status.receive !== null) {
     return { kind: 'receiving', ticketId: status.receive.ticketId, peer: status.receive.peer };
@@ -88,9 +90,9 @@ function pickMove(status: Readonly<MoveStatus> | undefined): ExplainedMove | und
   const set = status?.set;
 
   if (
-    (status?.state === 'sending' || status?.state === 'moved') &&
     set !== undefined &&
-    set !== null
+    set !== null &&
+    (status?.state === 'sending' || status?.state === 'moved' || set.outcome === 'aborted')
   ) {
     return {
       kind: 'sending',
