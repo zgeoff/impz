@@ -441,7 +441,7 @@ test('it grants a github-app secret for the repos of the scope, and reads them b
     },
   ]);
 
-  expect(read.props?.['scope']).toStrictEqual({ kind: 'github-app', repositories: ['widgets'] });
+  expect(read.props).toMatchObject({ scope: { kind: 'github-app', repositories: ['widgets'] } });
 });
 
 test('it updates a grant whose scope changes', async () => {

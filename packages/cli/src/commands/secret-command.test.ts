@@ -1624,7 +1624,9 @@ test('it prints each grant with its filter and scope with --json', async () => {
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  expect({ ...result, stdout: JSON.parse(result.stdout) }).toStrictEqual({
+  const stdout: unknown = JSON.parse(result.stdout);
+
+  expect({ ...result, stdout }).toStrictEqual({
     stdout: [{ secret: 'gh', filter: null, scope: null }],
     stderr: '',
     code: 0,

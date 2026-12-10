@@ -344,11 +344,8 @@ test('it fails a mint whose repo has another ID than the one the grant first rea
 
   const moved = await restarted.read(impId, secret, scope);
 
-  expect(moved).toMatchObject({
-    kind: 'failed',
-    status: null,
-    error: expect.not.stringContaining('widgets'),
-  });
+  expect(moved).toMatchObject({ kind: 'failed', status: null });
+  expect(JSON.stringify(moved)).not.toContain('widgets');
 });
 
 test('it accepts a repo with the ID that the grant first reached, in any case', async () => {
