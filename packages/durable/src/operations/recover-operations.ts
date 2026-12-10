@@ -52,6 +52,13 @@ export async function recoverOperations<TTrx extends DurableTransaction>(
         pickRecoveryMove(operation, restartRules),
       );
 
+      // the one trace of a crash mid-operation that outlives a resumed operation's end
+      deps.log.warning('operation {operationId} of kind {kind} was open at startup: {move}', {
+        operationId: operation.id,
+        kind: operation.kind,
+        move: move.kind,
+      });
+
       await writeRecoveryMove(deps, operation, move);
     }
   }

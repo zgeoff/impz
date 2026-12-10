@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { readImpdLogSince } from '@impz/e2e-harness/instance';
 import { killImpd } from '@impz/e2e-harness/kill-impd';
 import { HOST_B, readMoveHosts } from '@impz/e2e-harness/move-hosts';
 import { registerMoveRemoval } from '@impz/e2e-harness/register-move-removal';
@@ -11,6 +12,7 @@ import {
   requireImp,
   runImp,
   runImpWith,
+  runShellInImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
@@ -231,21 +233,32 @@ test('it finishes a move over a set when impd on the sender is killed once the s
 
   await waitForExec(name);
   await writeGuestFile(name, '/root/kept', 'sender-killed-ok');
+
+  // random data the receiver takes seconds to fetch, so the kill lands before the accept
+  await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
   await runImp('stop', name);
 
   // the call ends with the kill, and the receiver carries the move to its commit
   const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
 
-  await waitFor(`${name} to have a ticket on A`, async () => {
-    const status = await ctx.client.moves.status({ name });
+  await waitFor(
+    `${name} to have a ticket on A`,
+    async () => {
+      const status = await ctx.client.moves.status({ name });
 
-    if (status.set === undefined || status.set === null) {
-      throw new Error('the sender has recorded no ticket');
-    }
-  });
+      if (status.set === undefined || status.set === null) {
+        throw new Error('the sender has recorded no ticket');
+      }
+    },
+    { intervalMs: 100 },
+  );
 
   await killImpd(ctx.hosts.hostA);
   await moving;
+
+  // An outcome never goes back to unset, so a ticket with none after the restart had none at the
+  // kill: the move was still in flight when impd died.
+  const restarted = await ctx.client.moves.status({ name });
 
   const moved = await waitFor(`${name} to be on B and gone from A`, async () => {
     const left = await readImp(name);
@@ -262,11 +275,12 @@ test('it finishes a move over a set when impd on the sender is killed once the s
     runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
   );
 
+  expect(restarted.set?.outcome).toBeNull();
   expect(moved?.state).toBe('stopped');
   expect(content).toBe('sender-killed-ok\n');
 });
 
-test('it finishes a move over a set when impd on the receiver is killed once it has fetched the set, with the file intact', async () => {
+test('it finishes a move over a set when impd on the receiver is killed while it fetches the set, with the file intact', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}killb`;
@@ -286,21 +300,34 @@ test('it finishes a move over a set when impd on the receiver is killed once it 
 
   await waitForExec(name);
   await writeGuestFile(name, '/root/kept', 'receiver-killed-ok');
+
+  // random data the receiver takes seconds to fetch, so the kill lands inside the fetch
+  await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
   await runImp('stop', name);
 
   const moving = ctx.client.moves.send({ name, to: HOST_B });
 
-  await waitFor(`${name} to be staged on B`, async () => {
-    const status = await ctx.clientB.moves.status({ name });
+  // the receiver holds room for the set from the start of its fetch until it creates the imp
+  await waitFor(
+    `B to fetch the set of ${name}`,
+    async () => {
+      const info = await ctx.clientB.system.info();
 
-    if (status.receive === undefined || status.receive === null) {
-      throw new Error('the receiver has staged no imp');
-    }
-  });
+      if (info.storage.pendingBytes === 0) {
+        throw new Error('the receiver holds no room for a fetch');
+      }
+    },
+    { intervalMs: 100 },
+  );
+
+  const since = new Date();
 
   await killImpd(ctx.hosts.hostB);
 
   const sent = await moving;
+
+  // the restarted impd logs each operation that was still open when the old one died
+  const logB = await readImpdLogSince(since, ctx.hosts.hostB);
   const left = await readImp(name);
   const row = await requireImp(name, ctx.hosts.hostB);
 
@@ -316,5 +343,6 @@ test('it finishes a move over a set when impd on the receiver is killed once it 
     state: 'stopped',
   });
 
+  expect(logB).toContain('of kind move-receive was open at startup');
   expect(content).toBe('receiver-killed-ok\n');
 });
