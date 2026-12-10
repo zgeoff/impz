@@ -222,9 +222,9 @@ export const SUITES: readonly Suite[] = [
     settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
 
     // its journey makes three moves of a 4 GiB disk, which took 63 s on the ZFS lane, and a fourth
-    // of a sleeping imp's memory; the two kill journeys add a 4 GiB move each, and a kill and a
-    // restart of impd
-    seconds: 150,
+    // of a sleeping imp's memory; the two kill journeys each write 768 MiB into a 4 GiB disk, move
+    // it, and kill and restart one impd
+    seconds: 180,
   },
   {
     name: 'moves-tailnet',

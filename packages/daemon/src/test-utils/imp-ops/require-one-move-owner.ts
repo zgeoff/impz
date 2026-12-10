@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { readOpenOperations } from '@impz/durable';
 import type { Operation } from '@impz/durable';
 import type { TestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { KyselyPlugin } from 'kysely';
 import { MOVE_RECEIVE_KIND } from '../../imp-ops/moves/move-receive-progress';
 import { MOVE_START_KIND } from '../../imp-ops/moves/move-start-kind';
 import type { ArtifactRow } from '../../platform/db/artifact-row';
@@ -15,6 +16,11 @@ import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
 import { runSql } from '../platform/run-sql';
 
 type MoveHost = Pick<TestImpd, 'db' | 'storage' | 'diskBudget'>;
+
+const PASS_THROUGH: KyselyPlugin = {
+  transformQuery: (args) => args.node,
+  transformResult: (args) => Promise.resolve(args.result),
+};
 
 // Throws, naming each fault, unless the imp runs on at most one host, a host has its files, and no
 // ticket, hold, staged imp, set index or room hold is left that no live operation or ticket owns.
@@ -36,8 +42,13 @@ export async function requireOneMoveOwner(
   for (const entry of hosts) {
     const pendingBefore = await readPendingBytes(entry.host);
 
-    // one transaction reads the rows as one moment of the host, which no write lands inside
-    const snapshot = await entry.host.db.transaction().execute((trx) => readSnapshot(trx));
+    // One transaction reads the rows as one moment of the host. A test's operation killer wraps only
+    // `transaction`, which never answers once it has killed, and `withPlugin` reaches past it.
+    const snapshot = await entry.host.db
+      .withPlugin(PASS_THROUGH)
+      .transaction()
+      .execute((trx) => readSnapshot(trx));
+
     const pendingAfter = await readPendingBytes(entry.host);
     const hasHostFiles = await checkFiles(entry.host, snapshot, name);
 

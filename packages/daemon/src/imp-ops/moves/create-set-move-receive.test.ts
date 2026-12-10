@@ -911,6 +911,7 @@ test.each(['before-commit', 'after-commit'] as const)(
   'it finishes the move when impd restarts as the imp row is written %s',
   async (moment) => {
     const killer = buildOperationKiller({ stopAt: 1, moment, table: 'imps' });
+    const logs = captureImpdLogs();
 
     const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
 
@@ -928,6 +929,11 @@ test.each(['before-commit', 'after-commit'] as const)(
     const moved = await readImpById(ctx.target.db, created.id);
     const left = await readImpById(ctx.source.db, created.id);
 
+    // the end-to-end kill journey reads the same line from the restarted impd's log
+    const recovered = logs.filter((line) =>
+      line.includes('of kind move-receive was open at startup'),
+    );
+
     await waitFor(async () => {
       const holds = await ctx.countFetchHolds();
       const tickets = await listMoveTickets(ctx.target.db);
@@ -938,6 +944,7 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
     expect(moved).toMatchObject({ name: 'dev', state: 'stopped', moveState: null });
     expect(left).toBeUndefined();
+    expect(recovered).toBeArrayOfSize(1);
   },
 );
 
@@ -2095,6 +2102,7 @@ test('it removes the imp of the sender once when the last reply of its done is l
 
   // the receiver calls the done again a minute later, which a restart brings forward
   await ctx.target.restartImpd();
+  await ctx.requireOneOwner('dev');
   await ctx.waitForCommitted(created.id);
 
   const outcomes = await ctx.readOutcomes();
@@ -2205,6 +2213,7 @@ test('it records one outcome when an accept reaches the sender only after the re
   const releaseAccept = await held.promise;
 
   await ctx.target.restartImpd();
+  await ctx.requireOneOwner('dev');
 
   await waitFor(() => {
     expect(ctx.calls).toContain('ask');

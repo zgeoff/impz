@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { readImpByName } from '../../platform/db/list-imps';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import type { DiskRoom } from '../../platform/process/disk-room';
+import { buildOperationKiller } from '../platform/build-operation-killer';
 import { runSql } from '../platform/run-sql';
 import { buildMockMoveTicketRow } from './build-mock-move-ticket-row';
 import { createUbuntuImage, setupMoveHosts } from './create-move-hosts';
@@ -176,6 +177,37 @@ test('#requireOneMoveOwner refuses an operation hold that no open operation name
   expect(ctx.requireOwner()).rejects.toThrow(
     'target keeps the hold operation:gone that nothing names',
   );
+});
+
+test('#requireOneMoveOwner reads a host whose operation killer has already stopped it', async () => {
+  const ctx = await setupTest();
+
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'before-commit',
+    table: 'move_tickets',
+  });
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  const killed = killer.wrap(ctx.source.db);
+
+  // the kill rolls the ticket back, and every later transaction through the killer hangs
+  void killed
+    .transaction()
+    .execute((trx) =>
+      writeMoveTicket(trx, buildMockMoveTicketRow({ id: 'cut', kind: 'set', name: 'dev' })),
+    );
+
+  await killer.stopped;
+
+  const owner = requireOneMoveOwner(
+    { db: killed, storage: ctx.source.storage, diskBudget: ctx.source.diskBudget },
+    ctx.target,
+    'dev',
+  );
+
+  expect(owner).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner passes for an operation hold while its operation runs', async () => {
