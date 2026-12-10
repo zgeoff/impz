@@ -174,8 +174,9 @@ await impd.grants.add({
 - impd keeps a mint's token only when the secret's generation and value file are the ones the mint
   started with, and while the imp still holds the grant. After a mint, the terminator reads the
   imp's grant again, and sends the request only when the grant's secret, generation, scope and
-  filter are all the ones it read before the mint. Removing a grant drops the imp's cached tokens
-  for it.
+  filter are all the ones it read before the mint.
+- A change of a grant's scope, or its removal, drops that imp and secret's cached tokens for every
+  other scope in the grant's own write, before any request reads the new grant.
 - impd checks GitHub's answer to every mint: its `permissions` must equal the secret's set when the
   secret has one, and its `repositories` must equal the scope's list when the scope has one. A
   difference counts as a failed mint, and impd uses no token from that answer.
