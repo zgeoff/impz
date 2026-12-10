@@ -120,14 +120,19 @@ async function setupTest(
       behaviour.onOpen = hook;
     },
 
-    // the receiver's call of that name is answered, and the answer never arrives, once each
+    // The receiver's call of that name is answered, and the answer never arrives, once each. The
+    // nth blob read is `blob:<n>`, counting from 0.
     dropRepliesOnce: (...dropped: readonly string[]) => {
       const pending = new Set(dropped);
+
+      const blobReads = { count: 0 };
 
       behaviour.onCall = async (call, forward) => {
         const response = await forward();
 
-        if (pending.delete(call)) {
+        const named = call === 'blob' ? `blob:${blobReads.count++}` : call;
+
+        if (pending.delete(named)) {
           throw new Error('the reply was lost');
         }
 
@@ -2001,7 +2006,9 @@ test.each([
 
 test.each([
   { lost: 'index', settle: 'waitForCommitted', outcome: 'moved' },
-  { lost: 'blob', settle: 'waitForAborted', outcome: 'aborted' },
+  { lost: 'blob:0', settle: 'waitForAborted', outcome: 'aborted' },
+  { lost: 'blob:1', settle: 'waitForAborted', outcome: 'aborted' },
+  { lost: 'blob:2', settle: 'waitForAborted', outcome: 'aborted' },
   { lost: 'accept', settle: 'waitForCommitted', outcome: 'moved' },
 ] as const)(
   'it ends the move with one outcome, $outcome, when the last reply of its $lost call is lost once',

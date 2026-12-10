@@ -105,3 +105,18 @@ test('#requireOneMoveOwner refuses a hold that no set or ticket names', async ()
     'source keeps the hold set:move/stray that nothing names',
   );
 });
+
+test('#requireOneMoveOwner refuses an operation hold that no open operation names', async () => {
+  const ctx = await setupTest();
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await runSql(
+    ctx.target.db,
+    "INSERT INTO artifact_holders (artifact_id, holder) SELECT id, 'operation:gone' FROM artifacts LIMIT 1",
+  );
+
+  expect(ctx.requireOwner()).rejects.toThrow(
+    'target keeps the hold operation:gone that nothing names',
+  );
+});

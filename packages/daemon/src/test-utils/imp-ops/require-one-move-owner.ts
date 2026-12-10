@@ -5,6 +5,7 @@ import { MOVE_RECEIVE_KIND } from '../../imp-ops/moves/move-receive-progress';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
+import { OPERATION_HOLDER_PREFIX } from '../../vm/storage/artifacts/constants';
 import { runSql } from '../platform/run-sql';
 
 type MoveHost = Pick<TestImpd, 'db' | 'storage' | 'diskBudget'>;
@@ -110,9 +111,12 @@ async function readLeftovers(
 
   const holders = await runSql(
     host.db,
-    "SELECT DISTINCT holder FROM artifact_holders WHERE holder LIKE 'set:move/%' OR holder LIKE 'set:move-receive/%'",
+    "SELECT DISTINCT holder FROM artifact_holders WHERE holder LIKE 'set:move/%' OR holder LIKE 'set:move-receive/%' OR holder LIKE 'operation:%'",
   );
 
+  const open = await readOpenOperations(host.db);
+
+  const liveOperationIds = new Set(open.map((operation) => operation.id));
   const setHolders = new Set(sets.map((row) => readColumn(row, 'holder')));
 
   for (const row of holders) {
@@ -122,7 +126,7 @@ async function readLeftovers(
       ? holder.slice('set:move-receive/'.length)
       : undefined;
 
-    const isNamed = receiveId === undefined ? setHolders.has(holder) : ticketIds.has(receiveId);
+    const isNamed = isHolderNamed(holder, { receiveId, setHolders, ticketIds, liveOperationIds });
 
     if (!isNamed) {
       faults.push(`${label} keeps the hold ${holder} that nothing names`);
@@ -148,4 +152,22 @@ function readColumn(row: unknown, column: string): string {
   return typeof row === 'object' && row !== null && column in row
     ? String(Reflect.get(row, column))
     : '';
+}
+
+function isHolderNamed(
+  holder: string,
+  names: Readonly<{
+    receiveId: string | undefined;
+    setHolders: ReadonlySet<string>;
+    ticketIds: ReadonlySet<string | undefined>;
+    liveOperationIds: ReadonlySet<string>;
+  }>,
+): boolean {
+  if (holder.startsWith(OPERATION_HOLDER_PREFIX)) {
+    return names.liveOperationIds.has(holder.slice(OPERATION_HOLDER_PREFIX.length));
+  }
+
+  return names.receiveId === undefined
+    ? names.setHolders.has(holder)
+    : names.ticketIds.has(names.receiveId);
 }

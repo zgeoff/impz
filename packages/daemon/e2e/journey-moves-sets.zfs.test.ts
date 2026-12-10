@@ -263,7 +263,7 @@ test('it finishes a move over a set when impd on the sender is killed once the s
   );
 
   expect(moved?.state).toBe('stopped');
-  expect(content).toBe('sender-killed-ok');
+  expect(content).toBe('sender-killed-ok\n');
 });
 
 test('it finishes a move over a set when impd on the receiver is killed once it has fetched the set, with the file intact', async () => {
@@ -316,5 +316,5 @@ test('it finishes a move over a set when impd on the receiver is killed once it 
     state: 'stopped',
   });
 
-  expect(content).toBe('receiver-killed-ok');
+  expect(content).toBe('receiver-killed-ok\n');
 });

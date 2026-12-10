@@ -153,11 +153,14 @@ host, and one host still has its files.
 - **The sender's `record`:** the step resolves from the ticket's row. A row that was written makes
   the start succeed, whichever side of the step's own commit the cut fell, and the receiver then
   carries the move to its commit.
-- **The sender's routes:** each route writes in one transaction, so a cut leaves the write or none
-  of it. A reply that a cut or a drop lost is not repeated: the receiver asks, and the ask answers
-  with the outcome on record and takes an `accepted` ticket to `committed`. A repeated `abort` or
-  `done` gets the same answer again. Startup finishes a `done` whose imp removal ran and whose
-  `done_at` did not.
+- **The sender's routes:** `ask` and `abort` each write in one transaction. `accept` writes `moved`
+  with the phase `accepted` in one, and the phase `committed` in a second, so a cut between the two
+  leaves `accepted`, which the receiver's `ask` takes to `committed`. `done` marks its removal in
+  one transaction and, after it removes the imp, writes `done_at` in another. A cut leaves each
+  write or none of it. A reply that a cut or a drop lost is not repeated: the receiver asks, and the
+  ask answers with the outcome on record and takes an `accepted` ticket to `committed`. A repeated
+  `abort` or `done` gets the same answer again. Startup finishes a `done` whose imp removal ran and
+  whose `done_at` did not.
 - **The receiver's operations:** each step of `move-receive` and of its fetch reruns after a
   restart, and the steps before `accept` undo their work when the move is given up. From the
   `accept` on, the receiver asks the sender, and acts only on its answer.
