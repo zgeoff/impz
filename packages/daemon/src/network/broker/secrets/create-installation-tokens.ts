@@ -22,6 +22,11 @@ interface TokenRejection {
   readonly canRetry: boolean;
 }
 
+interface KeptGrant {
+  readonly generation: string;
+  readonly scope: GrantScope | null;
+}
+
 export interface InstallationTokenCache extends InstallationTokens {
   // after a 401: forgets the token and, for a request that can be sent again, reads a new one.
   // Answers whether to send the request again, which is whether a mint was tried. A key forces a
@@ -46,6 +51,15 @@ export interface InstallationTokenCache extends InstallationTokens {
   ) => Promise<void>;
 
   readonly dropSecret: (name: string) => void;
+
+  // forgets every entry of the imp and secret, expired ones too, except those of the grant kept;
+  // null keeps none. A grant write calls it before it commits, so no request reads the new grant
+  // while a token of an old one is cached.
+  readonly dropSuperseded: (
+    impId: string,
+    secretName: string,
+    kept: Readonly<KeptGrant> | null,
+  ) => void;
 
   // forgets each entry that `keep` refuses; an entry of a scope that its grant no longer has goes
   // too, so a grant that returns to an old scope starts with no token of the old one
@@ -339,6 +353,19 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
     dropSecret: (name) => {
       for (const [key, entry] of entries) {
         if (entry.secretName === name) {
+          entries.delete(key);
+        }
+      }
+    },
+
+    dropSuperseded: (impId, secretName, kept) => {
+      for (const [key, entry] of entries) {
+        const isKept =
+          kept !== null &&
+          entry.generation === kept.generation &&
+          isSameGrantScope(kept.scope, entry.scope);
+
+        if (entry.impId === impId && entry.secretName === secretName && !isKept) {
           entries.delete(key);
         }
       }

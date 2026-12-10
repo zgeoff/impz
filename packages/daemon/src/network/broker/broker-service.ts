@@ -367,10 +367,12 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         repoPins: options?.repoPins,
         isUnscopedRestore: options?.isUnscopedRestore,
         guard: options?.guard,
+        onGranted: (written) => {
+          tokens.dropSuperseded(imp.id, secretName, written);
+        },
       });
 
       if (outcome.kind === 'granted') {
-        // a regrant with another scope drops the tokens of the old one before the next request
         await applyGrants();
 
         return;
@@ -402,6 +404,9 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       const outcome = await removeCheckedGrant(db, imp.id, secretName, {
         authority: authority ?? null,
         ...(guard !== undefined && { guard }),
+        onRevoked: () => {
+          tokens.dropSuperseded(imp.id, secretName, null);
+        },
       });
 
       if (outcome.kind !== 'revoked') {

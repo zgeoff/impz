@@ -49,6 +49,7 @@ export function buildFakeInstallationTokens(answers: readonly (MintedToken | Min
     dropSecret: (name) => {
       droppedSecrets.push(name);
     },
+    dropSuperseded: () => {},
     prune: () => {},
   };
 

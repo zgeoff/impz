@@ -524,6 +524,71 @@ test('it hands the scope of each token to the prune', async () => {
   expect(seen).toStrictEqual([widgets]);
 });
 
+test('it forgets the imp’s entries of every scope of a secret but the kept one, expired ones too', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const otherId = await ctx.addImp('other');
+  const secret = await ctx.addApp('app');
+
+  const widgets: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+  const gadgets: GrantScope = { kind: 'github-app', repositories: ['gadgets'] };
+
+  await ctx.grant(impId, 'app', widgets);
+  await ctx.grant(otherId, 'app', widgets);
+
+  ctx.issue('ghs_widgets', 60_000);
+  ctx.issue('ghs_other');
+
+  await ctx.tokens.read(impId, secret, widgets);
+  await ctx.tokens.read(otherId, secret, widgets);
+  await ctx.grant(impId, 'app', gadgets);
+
+  ctx.issue('ghs_gadgets');
+
+  await ctx.tokens.read(impId, secret, gadgets);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  ctx.tokens.dropSuperseded(impId, 'app', { generation: secret.generation, scope: gadgets });
+
+  const seen: [string, GrantScope][] = [];
+
+  ctx.tokens.prune((entryImpId, _secretName, _generation, scope) => {
+    seen.push([entryImpId, scope]);
+
+    return true;
+  });
+
+  expect(seen).toIncludeSameMembers([
+    [otherId, widgets],
+    [impId, gadgets],
+  ]);
+});
+
+test('it forgets every entry of the imp and secret when nothing is kept', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app', ctx.all);
+
+  ctx.issue('ghs_first');
+
+  await ctx.tokens.read(impId, secret, ctx.all);
+
+  ctx.tokens.dropSuperseded(impId, 'app', null);
+
+  const seen: string[] = [];
+
+  ctx.tokens.prune((entryImpId) => {
+    seen.push(entryImpId);
+
+    return true;
+  });
+
+  expect(seen).toStrictEqual([]);
+});
+
 test('it pins no ID for a grant of every repo', async () => {
   const ctx = await setupTest();
   const impId = await ctx.addImp('dev');

@@ -283,6 +283,11 @@ export async function removeFileRemoval(db: ImpDatabase, valueFile: string): Pro
   await db.deleteFrom('secret_file_removals').where('value_file', '=', valueFile).execute();
 }
 
+interface WrittenGrant {
+  readonly generation: string;
+  readonly scope: GrantScope | null;
+}
+
 export interface CreateCheckedGrantOptions {
   readonly impId: string;
   readonly secretName: string;
@@ -308,6 +313,9 @@ export interface CreateCheckedGrantOptions {
 
   // runs first in the transaction; a throw rolls it back
   readonly guard?: LiveGuard | undefined;
+
+  // runs after the write and before the commit, so nothing reads the grant before it returns
+  readonly onGranted?: ((written: Readonly<WrittenGrant>) => void) | undefined;
 }
 
 export function createCheckedGrant(
@@ -356,6 +364,8 @@ export function createCheckedGrant(
       repoPins: options.repoPins,
     });
 
+    options.onGranted?.({ generation: secret.generation, scope: picked.scope });
+
     return { kind: 'granted' };
   });
 }
@@ -376,6 +386,9 @@ export async function createFileRemoval(
 interface RemoveCheckedGrantOptions {
   readonly authority: Readonly<GrantAuthority> | null;
   readonly guard?: LiveGuard;
+
+  // runs after the delete and before the commit, so nothing reads the grant's absence before it
+  readonly onRevoked?: () => void;
 }
 
 export function removeCheckedGrant(
@@ -404,7 +417,13 @@ export function removeCheckedGrant(
       .where('secret_name', '=', secretName)
       .executeTakeFirst();
 
-    return result.numDeletedRows > 0n ? { kind: 'revoked' } : { kind: 'no-grant' };
+    if (result.numDeletedRows === 0n) {
+      return { kind: 'no-grant' };
+    }
+
+    options.onRevoked?.();
+
+    return { kind: 'revoked' };
   });
 }
 

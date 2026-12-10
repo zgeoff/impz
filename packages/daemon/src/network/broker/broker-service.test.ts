@@ -2671,3 +2671,117 @@ test('it drops the refusal count of a lease that is no longer open when it appli
 
   expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
+
+test.each([
+  [
+    'a change of scope',
+    (broker: Awaited<ReturnType<typeof createBroker>>) =>
+      broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+        scope: { kind: 'github-app', repositories: ['gadgets'] },
+      }),
+  ],
+  [
+    'a revoke',
+    (broker: Awaited<ReturnType<typeof createBroker>>) =>
+      broker.removeGrant({ kind: 'name', name: 'dev' }, 'app', null),
+  ],
+])(
+  'it serves no token of a grant’s old scope after %s that overlaps a grant back to it',
+  async (_change, leave) => {
+    const ctx = await setupTest();
+
+    await ctx.createScopedApp();
+
+    const app = createStubGithubAppEndpoint();
+
+    network.use(
+      app.handler,
+      http.get('https://api.github.com/user', (info) =>
+        HttpResponse.text(info.request.headers.get('authorization') ?? 'no credential'),
+      ),
+    );
+
+    app.issue('ghs_first', () => Date.now() + 3_600_000);
+    app.issue('ghs_second', () => Date.now() + 3_600_000);
+
+    const dev = await readImpByName(ctx.db, 'dev');
+
+    invariant(dev);
+
+    const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+    guests.replaceLease(0, dev.id);
+
+    const broker = await createBroker({
+      ...guests.deps,
+      config: ctx.config,
+      db: ctx.db,
+      timer: ctx.tickers.timer,
+      resolveUpstream: resolvePublicUpstream,
+      reach: createReachPolicy({
+        subnet: ctx.config.subnet,
+        deny: [],
+        ipv6: null,
+        now: Date.now,
+        ...buildStubHostRoutes().deps,
+      }),
+    });
+
+    ctx.stack.defer(() => broker.stop());
+
+    const port = await broker.listen(claimFreePorts(1).take());
+    const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
+
+    const readAuthorization = async (): Promise<string> => {
+      const established = Promise.withResolvers<Socket>();
+
+      const tunnel = createConnection(
+        { host: '127.0.0.1', port, localAddress: '127.0.0.2' },
+        () => {
+          tunnel.write('CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n');
+        },
+      );
+
+      ctx.stack.defer(() => {
+        tunnel.destroy();
+      });
+
+      tunnel.once('data', () => {
+        established.resolve(tunnel);
+      });
+
+      const secure = connectTls({
+        socket: await established.promise,
+        servername: 'api.github.com',
+        ca,
+      });
+
+      const chunks: Buffer[] = [];
+      const ended = Promise.withResolvers<void>();
+
+      secure.on('data', (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+
+      secure.once('end', ended.resolve);
+      secure.write('GET /user HTTP/1.1\r\nHost: api.github.com\r\nConnection: close\r\n\r\n');
+
+      await ended.promise;
+
+      return Buffer.concat(chunks).toString().split('\r\n\r\n')[1] ?? '';
+    };
+
+    const widgets = { kind: 'github-app', repositories: ['widgets'] } as const;
+    const target = { kind: 'name', name: 'dev' } as const;
+
+    await broker.addGrant(target, 'app', null, { scope: widgets });
+
+    await readAuthorization();
+
+    await Promise.all([leave(broker), broker.addGrant(target, 'app', null, { scope: widgets })]);
+
+    const authorization = await readAuthorization();
+
+    expect(authorization).toBe('Bearer ghs_second');
+  },
+);
