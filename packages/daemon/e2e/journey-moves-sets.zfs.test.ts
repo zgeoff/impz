@@ -305,19 +305,22 @@ test('it finishes a move over a set when impd on the receiver is killed while it
   await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
   await runImp('stop', name);
 
+  const sentAt = new Date();
+
   const moving = ctx.client.moves.send({ name, to: HOST_B });
 
-  // the receiver holds room for the set from the start of its fetch until it creates the imp
+  // B's held disk space is no signal: on ZFS a hold outlives its release by 20 s, so an earlier
+  // move's hold is still counted, and B logs this line only once this imp's fetch begins
   await waitFor(
     `B to fetch the set of ${name}`,
     async () => {
-      const info = await ctx.clientB.system.info();
+      const log = await readImpdLogSince(sentAt, ctx.hosts.hostB);
 
-      if (info.storage.pendingBytes === 0) {
-        throw new Error('the receiver holds no room for a fetch');
+      if (!log.includes(`imp=${name} fetching set move/`)) {
+        throw new Error(`B has not started the fetch of ${name}`);
       }
     },
-    { intervalMs: 100 },
+    { intervalMs: 100, timeoutMs: 30_000 },
   );
 
   const since = new Date();
