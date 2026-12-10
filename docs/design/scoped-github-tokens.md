@@ -165,10 +165,9 @@ await impd.grants.add({
 - Requests that arrive together for one key share one mint.
 - For 30 seconds after a failed mint, impd calls GitHub for that key again for no request. A request
   that finds no live token in that time gets a 502 that carries GitHub's status and message.
-- A 401 from the upstream forces a new mint for one key at most once in 5 minutes. Outside that
-  window, impd drops the token, whether or not the request had a body, and mints once more. It sends
-  the request again only when the request had no body. Inside the window, impd keeps the token and
-  the 401 goes back to the guest, so an endpoint that always answers 401 costs no mint per request.
+- When the upstream answers 401, impd drops that token, whether or not the request had a body. It
+  mints once more and sends the request again once only when the request had no body. A 401 forces a
+  new mint for one key at most once in 5 minutes; inside that window the 401 goes back to the guest.
 - Before a 401 retry mints and again before it sends, impd checks that the imp's grant is the one
   the request was admitted under and that its filter still allows the request. When the grant
   changed, the guest gets the 401.
