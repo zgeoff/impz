@@ -1,6 +1,6 @@
 import { SecretAddKindSchema, SecretBindingSchema, SecretPresetSchema } from '@impz/api';
 import type { Secret, SecretAddKind, SecretBinding, SecretPreset } from '@impz/api';
-import { requireFeatures } from '@impz/client';
+import { readFeatures, requireFeatures } from '@impz/client';
 import { choice, integer } from 'gunshi/combinators';
 import type * as z from 'zod';
 import { jsonArg, nameArg } from '../args/name-arg';
@@ -11,6 +11,7 @@ import { UsageError } from '../cli/usage-error';
 import {
   formatApiCalls,
   formatAudit,
+  formatGrantScopes,
   formatGrants,
   formatOutput,
   formatRefusedRequests,
@@ -474,6 +475,17 @@ export const grantsCommand = defineCommand({
         const grants = await client.grants.details({ name: ctx.values.name });
 
         ctx.extensions.impz.io.print(formatOutput(grants, ctx.values.json, formatGrants));
+
+        return;
+      }
+
+      // an impd from before scopes shows names alone
+      const features = await readFeatures(client);
+
+      if (features.grantScopes === true) {
+        const grants = await client.grants.details({ name: ctx.values.name });
+
+        ctx.extensions.impz.io.print(formatOutput(grants, ctx.values.json, formatGrantScopes));
 
         return;
       }

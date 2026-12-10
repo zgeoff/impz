@@ -252,6 +252,9 @@ test('it brings back a named token, its secret’s name and the grant from a bac
   });
 
   expect(listed).toStrictEqual({ exitCode: 0, stdout: expect.toInclude(name), stderr: '' });
-  expect(z.array(z.string()).parse(JSON.parse(grants))).toStrictEqual([secret]);
+
+  const grantSchema = z.array(z.object({ secret: z.string() }));
+
+  expect(grantSchema.parse(JSON.parse(grants))).toStrictEqual([{ secret }]);
   expect(secrets).toInclude(secret);
 });

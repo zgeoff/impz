@@ -1536,6 +1536,101 @@ test('it grants a github-app secret for every repo with --repos all', async () =
   ]);
 });
 
+test('it lists each grant with its repos', async () => {
+  const ctx = await setupTest();
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'npm', kind: 'npm', value: 'npm_value' });
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'npm' });
+
+  const result = await runCLIInProcess({
+    args: ['grants', 'dev'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: ['SECRET  REPOS', 'app     widgets,gadgets', 'npm     -', ''].join('\n'),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it lists each grant by name alone on an impd from before grant scopes', async () => {
+  const ctx = await setupTest();
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
+    withoutFeatures: ['grantScopes'],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['grants', 'dev'],
+    env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({ stdout: 'gh\n', stderr: '', code: 0 });
+  expect(older.calls).toStrictEqual(['system/features', 'grants/list']);
+});
+
+test('it prints each grant with its filter and scope with --json', async () => {
+  const ctx = await setupTest();
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const result = await runCLIInProcess({
+    args: ['grants', 'dev', '--json'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect({ ...result, stdout: JSON.parse(result.stdout) }).toStrictEqual({
+    stdout: [{ secret: 'gh', filter: null, scope: null }],
+    stderr: '',
+    code: 0,
+  });
+});
+
 test('it refuses a github-app grant without --repos and says to pass it', async () => {
   const ctx = await setupTest();
 

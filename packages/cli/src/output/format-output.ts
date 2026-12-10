@@ -389,7 +389,10 @@ export function formatRefusedRequests(refused: readonly RefusedRequest[]): strin
   );
 }
 
-export function formatGrants(grants: readonly Grant[]): string {
+// an impd from before grant scopes sends no scope
+type ShownGrant = Omit<Grant, 'scope'> & { readonly scope?: Grant['scope'] | undefined };
+
+export function formatGrants(grants: readonly Readonly<ShownGrant>[]): string {
   return formatTable(
     ['SECRET', 'METHODS', 'PATHS', 'REPOS'],
     grants.map((grant) => [
@@ -398,6 +401,13 @@ export function formatGrants(grants: readonly Grant[]): string {
       grant.filter?.paths?.join(',') ?? '*',
       formatScope(grant.scope),
     ]),
+  );
+}
+
+export function formatGrantScopes(grants: readonly Readonly<ShownGrant>[]): string {
+  return formatTable(
+    ['SECRET', 'REPOS'],
+    grants.map((grant) => [grant.secret, formatScope(grant.scope)]),
   );
 }
 
@@ -528,9 +538,9 @@ function formatGrantList(
     : grants.map((grant) => formatGrantSpelling(grant)).join(' ');
 }
 
-// a dash for a secret that takes no scope
-function formatScope(scope: Grant['scope']): string {
-  if (scope === null) {
+// a dash for a secret that takes no scope, and for a grant whose impd sent none
+function formatScope(scope: ShownGrant['scope']): string {
+  if (scope === null || scope === undefined) {
     return '-';
   }
 
