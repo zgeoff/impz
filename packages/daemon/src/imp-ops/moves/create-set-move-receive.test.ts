@@ -8,6 +8,7 @@ import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import { removeTrustedIssuer } from '../../platform/db/list-trusted-issuers';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
+import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
 import { updateImpMoveTicket } from '../../platform/db/update-imp-move-ticket';
 import {
@@ -15,20 +16,27 @@ import {
   createZfsUbuntuImage,
   setupMoveHosts,
 } from '../../test-utils/imp-ops/create-move-hosts';
+import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-owner';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
+import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
+import { ARTIFACT_FETCH_KIND } from '../artifact-sets/constants';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
+import { MOVE_START_KIND } from './move-start-kind';
 import { parseSetHeader } from './parse-set-header';
 
 type CallHook = (call: string, forward: () => Promise<Response>) => Promise<Response>;
+
+type OperationKiller = ReturnType<typeof buildOperationKiller>;
 
 // `calls` names each call that the receiver makes to the sender, in order: a read of the set, as
 // `index` or `blob`, or the name of one of the sender's routes. A test may set `onCall` to change
@@ -38,16 +46,37 @@ async function setupTest(
     source?: TestImpdOptions;
     target?: TestImpdOptions;
     isShared?: boolean;
+
+    // each kills the sender's impd in turn, as the killer of the next impd that starts
+    killers?: readonly OperationKiller[];
   }> = {},
 ) {
   const calls: string[] = [];
-  const behaviour: { onCall: CallHook | null } = { onCall: null };
+
+  const behaviour: { onCall: CallHook | null; onOpen: CallHook | null } = {
+    onCall: null,
+    onOpen: null,
+  };
+
+  const killers = options.killers ?? [];
+  const chain = buildKillerChain(killers);
+
+  // how many times the sender has restarted, which picks the killer that a call is lost to
+  const sender = { generation: 0 };
 
   const hosts = await setupMoveHosts({
-    source: { ...options.source, env: { ...options.source?.env, IMP_MOVE_SETS: 'true' } },
+    source: {
+      ...options.source,
+      ...(killers.length > 0 && { wrapDatabase: chain.wrap }),
+      env: { ...options.source?.env, IMP_MOVE_SETS: 'true' },
+    },
     target: { ...options.target, env: { ...options.target?.env, IMP_MOVE_SETS: 'true' } },
     ...(options.isShared !== undefined && { isShared: options.isShared }),
     moveTimeoutMs: 30_000,
+    hook: (request, forward) =>
+      behaviour.onOpen === null
+        ? forward()
+        : behaviour.onOpen(new URL(request.url).pathname, () => forward()),
     receiverHook: (request, forward) => {
       const path = new URL(request.url).pathname;
 
@@ -57,9 +86,27 @@ async function setupTest(
 
       calls.push(call);
 
+      // a call that the sender's death cuts ends with an error, as a dropped connection ends it
+      const forwardUntilDeath = (): Promise<Response> => {
+        const killer = killers[sender.generation];
+        const answer = forward(request);
+
+        if (killer === undefined) {
+          return answer;
+        }
+
+        const dies = async (): Promise<never> => {
+          await killer.stopped;
+
+          throw new Error('the sender stopped');
+        };
+
+        return Promise.race([answer, dies()]);
+      };
+
       return behaviour.onCall === null
-        ? forward(request)
-        : behaviour.onCall(call, () => forward(request));
+        ? forwardUntilDeath()
+        : behaviour.onCall(call, forwardUntilDeath);
     },
   });
 
@@ -69,6 +116,68 @@ async function setupTest(
     setOnCall: (hook: CallHook) => {
       behaviour.onCall = hook;
     },
+    setOnOpen: (hook: CallHook) => {
+      behaviour.onOpen = hook;
+    },
+
+    // the receiver's call of that name is answered, and the answer never arrives, once each
+    dropRepliesOnce: (...dropped: readonly string[]) => {
+      const pending = new Set(dropped);
+
+      behaviour.onCall = async (call, forward) => {
+        const response = await forward();
+
+        if (pending.delete(call)) {
+          throw new Error('the reply was lost');
+        }
+
+        return response;
+      };
+    },
+    restartSender: async () => {
+      await hosts.source.restartImpd();
+
+      sender.generation += 1;
+    },
+    sendMove: (name: string) =>
+      Promise.allSettled([hosts.sourceApp.client.moves.send({ name, to: hosts.targetIssuer })]),
+    requireOneOwner: (name: string) => requireOneMoveOwner(hosts.source, hosts.target, name),
+    readOutcomes: () => runSql(hosts.source.db, 'SELECT outcome FROM move_send_outcomes'),
+    readSendTicket: (impId: string) => readLatestSendTicket(hosts.source.db, impId),
+
+    // the sender has no imp, the target runs it, and the receiver has finished with its ticket
+    waitForCommitted: (impId: string) =>
+      waitFor(
+        async () => {
+          const onSource = await readImpById(hosts.source.db, impId);
+          const onTarget = await readImpById(hosts.target.db, impId);
+          const tickets = await listMoveTickets(hosts.target.db);
+
+          expect({ source: onSource, target: onTarget?.moveState, tickets }).toStrictEqual({
+            source: undefined,
+            target: null,
+            tickets: [],
+          });
+        },
+        { timeoutMs: 15_000 },
+      ),
+
+    // the sender runs the imp, and the target has nothing of it
+    waitForAborted: (impId: string) =>
+      waitFor(
+        async () => {
+          const onSource = await readImpById(hosts.source.db, impId);
+          const onTarget = await readImpById(hosts.target.db, impId);
+          const tickets = await listMoveTickets(hosts.target.db);
+
+          expect({ source: onSource?.moveState, target: onTarget, tickets }).toStrictEqual({
+            source: null,
+            target: undefined,
+            tickets: [],
+          });
+        },
+        { timeoutMs: 15_000 },
+      ),
 
     // hangs the first call of that name, as one cut by a crash, and resolves when it did
     parkFirst: (parkedCall: string) => {
@@ -1446,14 +1555,22 @@ test('it refuses a warm move whose system drive does not hash to its sha256, and
   });
 });
 
-test.each(['claim', 'fetch', 'check', 'create', 'accept', 'settle'])(
-  'it finishes a warm move with the memory, link and identity of the imp when impd restarts as its %s step ends',
-  async (step) => {
-    const killer = buildOperationKiller({
-      stopAt: 1,
-      moment: 'before-commit',
-      step: { kind: MOVE_RECEIVE_KIND, name: step },
-    });
+test.each(
+  (
+    [
+      ...['claim', 'fetch', 'check', 'create', 'accept', 'settle', 'done'].map((name) => ({
+        kind: MOVE_RECEIVE_KIND,
+        name,
+      })),
+      ...['stage', 'commit', 'release'].map((name) => ({ kind: ARTIFACT_FETCH_KIND, name })),
+    ] as const
+  ).flatMap((step) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ step, moment })),
+  ),
+)(
+  'it finishes a warm move with the memory, link and identity of the imp when impd restarts at the $moment of its $step.kind $step.name step',
+  async (row) => {
+    const killer = buildOperationKiller({ stopAt: 1, moment: row.moment, step: row.step });
 
     const ctx = await setupTest({
       isShared: true,
@@ -1493,6 +1610,54 @@ test.each(['claim', 'fetch', 'check', 'create', 'accept', 'settle'])(
       link: expect.any(Object),
       identity: expect.any(Object),
     });
+
+    await ctx.waitForCommitted(created.id);
+
+    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  },
+);
+
+test.each(
+  (
+    [
+      ...['claim', 'fetch', 'check', 'create', 'accept', 'settle', 'done'].map((name) => ({
+        kind: MOVE_RECEIVE_KIND,
+        name,
+      })),
+      ...['stage', 'commit', 'release'].map((name) => ({ kind: ARTIFACT_FETCH_KIND, name })),
+    ] as const
+  ).flatMap((step) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ step, moment })),
+  ),
+)(
+  'it finishes a cold move with the disk of the imp when impd restarts at the $moment of its $step.kind $step.name step',
+  async (row) => {
+    const killer = buildOperationKiller({ stopAt: 1, moment: row.moment, step: row.step });
+
+    const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+    await ctx.stockImages();
+
+    const created = await ctx.createStopped('dev');
+
+    const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+    await killer.stopped;
+
+    await ctx.target.restartImpd();
+
+    const sent = await sending;
+    const moved = await readImpById(ctx.target.db, created.id);
+
+    expect({ sent, moved }).toStrictEqual({
+      sent: { ticketId: expect.any(String), phase: 'committed' },
+      moved: expect.objectContaining({ state: 'stopped', moveState: null }),
+    });
+
+    await ctx.waitForCommitted(created.id);
+
+    expect(ctx.commits).toStrictEqual(['dev']);
+    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -1607,4 +1772,405 @@ test('it removes the link, identity, memory and slot of a warm move that fails b
     identity: null,
     slots: new Set(),
   });
+});
+
+test.each(
+  (['createStopped', 'createSleeping'] as const).flatMap((seed) =>
+    (['mark', 'seal', 'open', 'capture', 'publish', 'record'] as const).flatMap((step) =>
+      (['before-commit', 'after-commit'] as const).map((moment) => ({
+        seed,
+        step,
+        moment,
+
+        // A ticket recorded before the cut is the receiver's to carry through. Any other leaves the
+        // receiver waiting for a set that never comes, until its first-read deadline passes.
+        settle: step === 'record' ? ('waitForCommitted' as const) : ('waitForAborted' as const),
+        deadlineMs: step === 'record' ? 0 : 2 * 60 * 60 * 1000,
+      })),
+    ),
+  ),
+)(
+  'it ends the move when impd restarts at the $moment of the sender’s $step step, after $seed',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: row.moment,
+      step: { kind: MOVE_START_KIND, name: row.step },
+    });
+
+    const ctx = await setupTest({
+      isShared: true,
+      target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+      killers: [killer],
+    });
+
+    await ctx.stockImages();
+
+    const created = await ctx[row.seed]('dev');
+
+    void ctx.sendMove('dev');
+
+    await killer.stopped;
+
+    await ctx.restartSender();
+    await ctx.source.moves.waitForRecovery();
+
+    ctx.target.advance(row.deadlineMs);
+
+    await ctx[row.settle](created.id);
+
+    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  },
+);
+
+test('it finishes the move when impd restarts after the outcome of the accept was written, before its reply', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    table: 'move_send_outcomes',
+  });
+
+  const ctx = await setupTest({ killers: [killer] });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  void ctx.sendMove('dev');
+
+  await killer.stopped;
+
+  await ctx.restartSender();
+  await ctx.waitForCommitted(created.id);
+
+  const ticket = await ctx.readSendTicket(created.id);
+  const outcomes = await ctx.readOutcomes();
+
+  expect({ outcomes, outcome: ticket?.outcome, isDone: ticket?.done_at !== null }).toStrictEqual({
+    outcomes: [{ outcome: 'moved' }],
+    outcome: 'moved',
+    isDone: true,
+  });
+
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test('it commits the ticket on the ask after a restart that cut the accept, and again after a restart that cut the ask', async () => {
+  const accepted = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    table: 'move_send_outcomes',
+  });
+
+  const asked = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    table: 'move_send_tickets',
+  });
+
+  const ctx = await setupTest({ killers: [accepted, asked] });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  void ctx.sendMove('dev');
+
+  await accepted.stopped;
+
+  await ctx.restartSender();
+
+  await asked.stopped;
+
+  const atAsk = await ctx.readSendTicket(created.id);
+
+  await ctx.restartSender();
+  await ctx.waitForCommitted(created.id);
+
+  const ticket = await ctx.readSendTicket(created.id);
+
+  expect({
+    phaseAtAsk: atAsk?.phase,
+    phase: ticket?.phase,
+    outcome: ticket?.outcome,
+  }).toStrictEqual({ phaseAtAsk: 'committed', phase: 'committed', outcome: 'moved' });
+
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test('it frees the imp and drops the copy when impd restarts after the outcome of an abort was written, before its reply', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    table: 'move_send_outcomes',
+  });
+
+  const ctx = await setupTest({ killers: [killer] });
+
+  // the target lacks the image, so it refuses the set and aborts
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.createStopped('dev');
+
+  void ctx.sendMove('dev');
+
+  await killer.stopped;
+
+  const atDeath = await readImpById(ctx.source.db, created.id);
+
+  await ctx.restartSender();
+  await ctx.waitForAborted(created.id);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect({ markAtDeath: atDeath?.moveState, outcomes }).toStrictEqual({
+    markAtDeath: null,
+    outcomes: [{ outcome: 'aborted' }],
+  });
+
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test.each([
+  {
+    at: 'the mark of the done',
+    stopAt: 2,
+    moment: 'after-commit',
+    atDeath: { isImpGone: false, isDone: false },
+  },
+  {
+    at: 'the finish of the done',
+    stopAt: 3,
+    moment: 'before-commit',
+    atDeath: { isImpGone: true, isDone: false },
+  },
+  {
+    at: 'the reply to the done',
+    stopAt: 3,
+    moment: 'after-commit',
+    atDeath: { isImpGone: true, isDone: true },
+  },
+] as const)('it removes the imp of the sender once when impd restarts at $at', async (row) => {
+  const accepted = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    table: 'move_send_outcomes',
+  });
+
+  // the first write of the next impd is the ask's, then the done's mark, then its finish
+  const done = buildOperationKiller({
+    stopAt: row.stopAt,
+    moment: row.moment,
+    table: 'move_send_tickets',
+  });
+
+  const ctx = await setupTest({ killers: [accepted, done] });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  void ctx.sendMove('dev');
+
+  await accepted.stopped;
+
+  await ctx.restartSender();
+
+  await done.stopped;
+
+  const impAtDeath = await readImpById(ctx.source.db, created.id);
+  const ticketAtDeath = await ctx.readSendTicket(created.id);
+
+  // the receiver is restarted too, as its wait before it calls the done again takes a minute
+  await ctx.restartSender();
+  await ctx.source.moves.waitForRecovery();
+  await ctx.target.restartImpd();
+  await ctx.waitForCommitted(created.id);
+
+  const ticket = await ctx.readSendTicket(created.id);
+
+  expect({
+    atDeath: { isImpGone: impAtDeath === undefined, isDone: ticketAtDeath?.done_at !== null },
+    outcome: ticket?.outcome,
+    isDone: ticket?.done_at !== null,
+  }).toStrictEqual({ atDeath: row.atDeath, outcome: 'moved', isDone: true });
+
+  expect(ctx.commits).toStrictEqual(['dev']);
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test.each([
+  { lost: 'index', settle: 'waitForCommitted', outcome: 'moved' },
+  { lost: 'blob', settle: 'waitForAborted', outcome: 'aborted' },
+  { lost: 'accept', settle: 'waitForCommitted', outcome: 'moved' },
+] as const)(
+  'it ends the move with one outcome, $outcome, when the last reply of its $lost call is lost once',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.stockImages();
+
+    const created = await ctx.createStopped('dev');
+
+    ctx.dropRepliesOnce(row.lost);
+
+    await ctx.sendMove('dev');
+    await ctx[row.settle](created.id);
+
+    const outcomes = await ctx.readOutcomes();
+
+    expect(outcomes).toStrictEqual([{ outcome: row.outcome }]);
+    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  },
+);
+
+test('it ends the move with one outcome when the last reply of its ask is lost after the reply of the accept was', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  ctx.dropRepliesOnce('accept', 'ask');
+
+  await ctx.sendMove('dev');
+  await ctx.waitForCommitted(created.id);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect({ outcomes, senderCalls: ctx.readSenderCalls() }).toStrictEqual({
+    outcomes: [{ outcome: 'moved' }],
+    senderCalls: ['accept', 'ask', 'ask', 'done'],
+  });
+
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test('it frees the imp with one outcome when the last reply of its abort is lost once', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.createStopped('dev');
+
+  ctx.dropRepliesOnce('abort');
+
+  await ctx.sendMove('dev');
+  await ctx.waitForAborted(created.id);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test('it removes the imp of the sender once when the last reply of its done is lost and the receiver restarts', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  ctx.dropRepliesOnce('done');
+
+  await ctx.sendMove('dev');
+
+  // the receiver calls the done again a minute later, which a restart brings forward
+  await ctx.target.restartImpd();
+  await ctx.waitForCommitted(created.id);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect({ outcomes, dones: ctx.calls.filter((call) => call === 'done') }).toStrictEqual({
+    outcomes: [{ outcome: 'moved' }],
+    dones: ['done', 'done'],
+  });
+
+  expect(ctx.commits).toStrictEqual(['dev']);
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test('it frees the imp when the last reply of the open is lost, and the receiver gives up its ticket', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const state = { isDropped: false };
+
+  ctx.setOnOpen(async (path, forward) => {
+    const response = await forward();
+
+    if (path === '/move/open' && !state.isDropped) {
+      state.isDropped = true;
+      throw new Error('the reply was lost');
+    }
+
+    return response;
+  });
+
+  await ctx.sendMove('dev');
+
+  // the sender recorded no ticket, so the receiver waits for a set until its deadline passes
+  ctx.target.advance(2 * 60 * 60 * 1000);
+
+  await ctx.waitForAborted(created.id);
+
+  const outcomes = await ctx.readOutcomes();
+
+  expect(outcomes).toStrictEqual([]);
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+});
+
+test('it records one outcome when an accept reaches the sender only after the receiver restarted and asked', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const held = Promise.withResolvers<() => Promise<Response>>();
+  const state = { isHeld: false };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'accept' && !state.isHeld) {
+      state.isHeld = true;
+
+      // the first accept stays on the way, and no reply of it will find the receiver that sent it
+      held.resolve(forward);
+
+      return new Promise<Response>(() => {});
+    }
+
+    return forward();
+  });
+
+  const sending = ctx.sendMove('dev');
+
+  const releaseAccept = await held.promise;
+
+  await ctx.target.restartImpd();
+
+  await waitFor(() => {
+    expect(ctx.calls).toContain('ask');
+  });
+
+  const delayed = await releaseAccept();
+
+  await sending;
+
+  await ctx.waitForCommitted(created.id);
+
+  const outcomes = await ctx.readOutcomes();
+  const ticket = await ctx.readSendTicket(created.id);
+
+  expect({ delayed: delayed.status, outcomes, outcome: ticket?.outcome }).toStrictEqual({
+    delayed: 200,
+    outcomes: [{ outcome: 'moved' }],
+    outcome: 'moved',
+  });
+
+  expect(ctx.commits).toStrictEqual(['dev']);
+  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
