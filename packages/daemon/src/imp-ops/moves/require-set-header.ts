@@ -1,5 +1,6 @@
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
+import type { GuestLink } from '../../platform/db/slot-lease';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { buildOfferedDigests } from './build-offered-digests';
 import type { MoveHeader } from './move-header';
@@ -7,12 +8,22 @@ import { MoveHeaderRefusedError } from './move-header-refused-error';
 import type { MoveReceiveProgress } from './move-receive-progress';
 import { parseSetHeader } from './parse-set-header';
 import { pickDiskRefusal } from './pick-disk-refusal';
+import { pickSetWarmRefusal } from './pick-set-warm-refusal';
 import { readMoveDisk } from './read-move-disk';
+import { readSetWarmFacts } from './read-set-warm-facts';
+import type { SetWarmDeps } from './read-set-warm-facts';
 import { requireHeaderFree } from './require-header-free';
 import type { SetMoveReceiveParts } from './types';
 
 interface CheckedSet {
   readonly header: MoveHeader;
+
+  // what a warm header adds, as this host derived it from the artifacts it holds
+  readonly warm?: {
+    readonly link: GuestLink | null;
+    readonly sleepId: string;
+    readonly driveKey: string | undefined;
+  };
 
   // the image that the header names, as this host holds it
   readonly imageName: string;
@@ -26,12 +37,15 @@ interface CheckedSet {
 export async function requireSetHeader(
   deps: Readonly<{
     db: ImpDatabase;
-    parts: Pick<SetMoveReceiveParts, 'imps' | 'now'>;
+    parts: Pick<
+      SetMoveReceiveParts,
+      'imps' | 'now' | 'config' | 'dataDir' | 'readIdentity' | 'readWarmHost'
+    >;
   }>,
   row: Readonly<MoveTicketRow>,
   progress: Readonly<MoveReceiveProgress>,
 ): Promise<CheckedSet> {
-  const parsed = parseSetHeader(progress.annotations);
+  const parsed = parseSetHeader(progress.annotations, row.warm !== null);
 
   if ('refusal' in parsed) {
     throw new MoveHeaderRefusedError('BAD_REQUEST', parsed.refusal);
@@ -67,10 +81,39 @@ export async function requireSetHeader(
     throw new MoveHeaderRefusedError('BAD_REQUEST', refusal);
   }
 
-  return {
+  const checked = {
     header,
     imageName: image.name,
     diskKey: disk.artifact.storageKey,
     diskId: disk.artifact.id,
   };
+
+  if (header.warm === null) {
+    return checked;
+  }
+
+  const warm = await requireSetWarm({ db: deps.db, ...deps.parts }, header.warm, row, progress);
+
+  return { ...checked, warm };
+}
+
+// What the wake of a warm set needs of this host, or a refusal that names the check that failed
+export async function requireSetWarm(
+  deps: Readonly<SetWarmDeps>,
+  warm: NonNullable<MoveHeader['warm']>,
+  row: Readonly<MoveTicketRow>,
+  progress: Readonly<MoveReceiveProgress>,
+): Promise<NonNullable<CheckedSet['warm']>> {
+  const read = await readSetWarmFacts(deps, row, warm, progress.artifactIds);
+
+  const refusal = pickSetWarmRefusal(read.facts);
+
+  if (refusal !== null || read.sleep === undefined) {
+    throw new MoveHeaderRefusedError(
+      refusal?.code ?? 'BAD_REQUEST',
+      refusal?.message ?? 'the set holds no memory',
+    );
+  }
+
+  return { link: read.link, sleepId: read.sleep.id, driveKey: read.drive?.storageKey };
 }

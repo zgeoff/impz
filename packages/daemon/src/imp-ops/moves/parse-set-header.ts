@@ -1,10 +1,11 @@
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from './move-header';
 import type { MoveHeader } from './move-header';
 
-// The header that a set's index carries, or why it is not one. A header with a warm part is one of
-// a move that this host does not take over a set.
+// The header that a set's index carries, or why it is not one. The header has a warm part exactly
+// when the ticket was opened for one.
 export function parseSetHeader(
   annotations: Readonly<Record<string, string>>,
+  isTicketWarm: boolean,
 ): { readonly header: MoveHeader } | { readonly refusal: string } {
   const text = annotations[MOVE_HEADER_ANNOTATION];
 
@@ -22,10 +23,12 @@ export function parseSetHeader(
     };
   }
 
-  if (parsed.data.warm !== null) {
-    return {
-      refusal: 'the set is for a warm move, which this host does not take over a set',
-    };
+  if (isTicketWarm && parsed.data.warm === null) {
+    return { refusal: 'the ticket is for a warm move, and the set is cold' };
+  }
+
+  if (!isTicketWarm && parsed.data.warm !== null) {
+    return { refusal: 'the set is for a warm move, and its ticket is cold' };
   }
 
   return { header: parsed.data };

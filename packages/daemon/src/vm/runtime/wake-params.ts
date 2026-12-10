@@ -79,6 +79,10 @@ export const WakeParamsSchema = z.object({
   // runs. A wake of any other memory has none.
   fork: z.object({ sourceDiskPath: z.string() }).nullable().default(null),
 
+  // The load names the imp's own socket, whatever the memory holds. Set for the first wake of memory
+  // that arrived from a peer, so a snapshot's socket path never decides where impd reaches the agent.
+  isVsockOverridden: z.boolean().default(false),
+
   // The placeholder drive that the jail holds at the path the boot template's snapshot names for
   // its drive. The restore patches the drive to the imp's own disk once it exists. A wake of any
   // other memory has none.

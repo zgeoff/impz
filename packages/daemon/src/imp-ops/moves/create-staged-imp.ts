@@ -72,6 +72,7 @@ export async function createStagedImp(
       start: false,
       moveTicketId: row.id,
       holdArtifactIds: [checked.diskId],
+      ...(header.warm !== null && { slot: header.warm.move.slot }),
       ...(header.imp.owner !== undefined && {
         owner: header.imp.owner,
       }),

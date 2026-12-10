@@ -1,22 +1,36 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import type { MoveOpen, WarmMove } from '@impz/api';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import { buildMockWarmHost } from '../../test-utils/imp-ops/build-mock-warm-host';
+import { buildMockWarmMove } from '../../test-utils/imp-ops/build-mock-warm-move';
 import {
   buildTrustedRecord,
   createStubPeerHost,
 } from '../../test-utils/imp-ops/create-stub-peer-host';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { openSetMove } from './open-set-move';
 import type { OpenSetMoveDeps } from './open-set-move';
 
 async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
+  const driveSha256 = 'd'.repeat(64);
   const NOW_MS = 1_800_000_000_000;
 
   const database = await createTestDatabase();
 
+  const dataDir = mkdtempSync('/var/tmp/open-set-move-');
+
+  onTestFinished(() => {
+    rmSync(dataDir, { recursive: true, force: true });
+  });
+
+  const host = buildMockWarmHost({ dataDir, subnet: '10.66.0.0/16', storage: 'xfs', slotCount: 8 });
   const trusted: Parameters<typeof createStubPeerHost>[0] = [];
 
   const sender = await createStubPeerHost([], () => NOW_MS);
@@ -32,6 +46,9 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
         Promise.resolve(trusted.find((record) => record.issuer === issuer) ?? null),
     },
     isEnabled: true,
+    dataDir,
+    readWarmHost: () => host,
+    isMemoryReceivable: true,
     now: () => NOW_MS,
     ...overrides,
   };
@@ -39,7 +56,7 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
   let nonceCount = 0;
 
   const open = (
-    input: { name?: string; bytes?: number; diskBytes?: number } = {},
+    input: { name?: string; bytes?: number; diskBytes?: number; warm?: MoveOpen['warm'] } = {},
     nonce?: string,
   ) => {
     nonceCount += 1;
@@ -52,8 +69,46 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
         project: null,
         bytes: input.bytes ?? 4096,
         diskBytes: input.diskBytes ?? 4096,
+        ...(input.warm !== undefined && { warm: input.warm }),
       },
     });
+  };
+
+  // the warm part of a sleeping imp whose snapshot this host can load
+  const buildWarm = (
+    options: { slot?: number; snapshot?: Partial<WarmMove['snapshot']> } = {},
+  ): NonNullable<MoveOpen['warm']> => ({
+    move: buildMockWarmMove({
+      slot: options.slot ?? 3,
+      egressMode: 'box',
+      snapshot: {
+        firecrackerVersion: host.firecrackerVersion,
+        snapshotVersion: host.snapshotVersion,
+        hostKernel: host.hostKernel,
+        cpuModel: host.cpuModel,
+        cpuFlags: host.cpuFlags,
+        ipv6Prefix: null,
+        ...options.snapshot,
+      },
+      host: {
+        dataDir,
+        storage: 'xfs',
+        subnet: host.subnet,
+        brokerPort: host.brokerPort,
+        dns: host.dns,
+      },
+    }),
+    vmstateBytes: 1000,
+    memBytes: 8192,
+    memDataBytes: 2000,
+    systemDrive: { sha256: driveSha256, bytes: 5000 },
+  });
+
+  const placeDrive = () => {
+    const path = buildSystemDrivePath(dataDir, driveSha256);
+
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, 'drive');
   };
 
   return {
@@ -61,6 +116,9 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
     db: database.db,
     sender,
     open,
+    buildWarm,
+    driveSha256,
+    placeDrive,
     revokeSender: () => {
       trusted.length = 0;
     },
@@ -78,7 +136,11 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
   const tickets = await ctx.readTickets();
 
   expect({ reply, tickets }).toStrictEqual({
-    reply: { ticket: `${id}.${secret}`, firstReadByMs: ctx.nowMs + 30 * 60 * 1000 },
+    reply: {
+      ticket: `${id}.${secret}`,
+      firstReadByMs: ctx.nowMs + 30 * 60 * 1000,
+      needsSystemDrive: false,
+    },
     tickets: [
       expect.objectContaining({
         id,
@@ -90,6 +152,7 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
         disk_bytes: 4096,
         imp_id: null,
         slot: null,
+        warm: null,
         peer_issuer: ctx.sender.issuer,
         project: null,
         stream_by: ctx.nowMs + 30 * 60 * 1000,
@@ -294,4 +357,179 @@ test('it does not count a set ticket past its deadline against the limit', async
   const reply = await ctx.open();
 
   expect(reply.firstReadByMs).toBe(ctx.nowMs + 30 * 60 * 1000);
+});
+
+test('it reserves the sender slot for a warm move, records what it approved, and asks for a drive it lacks', async () => {
+  const ctx = await setupTest();
+
+  const warm = ctx.buildWarm({ slot: 3 });
+
+  const reply = await ctx.open({ bytes: 4096 + 3000, warm });
+  const tickets = await ctx.readTickets();
+
+  expect({ needsSystemDrive: reply.needsSystemDrive, tickets }).toStrictEqual({
+    needsSystemDrive: true,
+    tickets: [
+      expect.objectContaining({
+        slot: 3,
+        bytes: 4096 + 3000 + 1_048_576,
+        disk_bytes: 4096,
+        warm: JSON.stringify({
+          vmstateBytes: 1000,
+          memBytes: 8192,
+          driveSha256: ctx.driveSha256,
+          driveBytes: 5000,
+          isDriveNeeded: true,
+        }),
+      }),
+    ],
+  });
+});
+
+test('it asks for no drive that this host holds already, and counts none of it', async () => {
+  const ctx = await setupTest();
+
+  ctx.placeDrive();
+
+  const reply = await ctx.open({ bytes: 7096, warm: ctx.buildWarm() });
+  const tickets = await ctx.readTickets();
+
+  expect({ needsSystemDrive: reply.needsSystemDrive, tickets }).toStrictEqual({
+    needsSystemDrive: false,
+    tickets: [expect.objectContaining({ bytes: 7096 })],
+  });
+});
+
+test('it checks room for the drive that it asks for, beside the move', async () => {
+  const asked: number[] = [];
+
+  const ctx = await setupTest({
+    diskBudget: {
+      checkRoom: (bytes) => {
+        asked.push(bytes);
+
+        return Promise.resolve();
+      },
+    },
+  });
+
+  await ctx.open({ bytes: 7096, warm: ctx.buildWarm() });
+
+  expect(asked).toStrictEqual([7096 + 1_048_576]);
+});
+
+test.each([
+  {
+    cause: 'a Firecracker version',
+    snapshot: { firecrackerVersion: 'v0.0.1' },
+    text: 'Firecracker version differs',
+  },
+  { cause: 'a host kernel', snapshot: { hostKernel: '0.0.1' }, text: 'host kernel differs' },
+  {
+    cause: 'a snapshot with an IPv6 prefix',
+    snapshot: { ipv6Prefix: 'fd00::/64' },
+    text: 'IPv6 address',
+  },
+])(
+  'it refuses a warm move over $cause, with the check that failed, and writes no ticket',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const opening = ctx.open({ warm: ctx.buildWarm({ snapshot: row.snapshot }) });
+
+    const refusal: unknown = await opening.then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+    const tickets = await ctx.readTickets();
+
+    const pattern = new RegExp(`${row.text}[\\s\\S]*impz move --stop moves it cold`, 'u');
+
+    expect({ refusal, tickets }).toStrictEqual({
+      refusal: expect.objectContaining({
+        code: 'PRECONDITION_FAILED',
+        data: { refusal: 'warm' },
+        message: expect.stringMatching(pattern),
+      }),
+      tickets: [],
+    });
+  },
+);
+
+test('it refuses a warm move whose slot is past this host’s slots', async () => {
+  const ctx = await setupTest();
+
+  const opening = ctx.open({ warm: ctx.buildWarm({ slot: 8 }) });
+
+  expect(opening).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.stringMatching(/slot 8 is past/u),
+  });
+
+  await Promise.allSettled([opening]);
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([]);
+});
+
+test('it refuses a warm move whose slot another live ticket holds, and writes no ticket of its own', async () => {
+  const ctx = await setupTest();
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({
+      id: 'other',
+      kind: 'set',
+      slot: 3,
+      peer_issuer: 'host:other',
+      stream_by: ctx.nowMs + 1000,
+    }),
+  );
+
+  const opening = ctx.open({ warm: ctx.buildWarm({ slot: 3 }) });
+
+  expect(opening).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: { refusal: 'warm' },
+    message: expect.stringMatching(/slot 3.*is taken here/u),
+  });
+
+  await Promise.allSettled([opening]);
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([expect.objectContaining({ id: 'other' })]);
+});
+
+test('it refuses a warm move on a host with no jail and namespace to restore the guest in', async () => {
+  const ctx = await setupTest({ isMemoryReceivable: false });
+
+  const opening = ctx.open({ warm: ctx.buildWarm() });
+
+  expect(opening).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.stringMatching(/jail and a namespace/u),
+  });
+
+  await Promise.allSettled([opening]);
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([]);
+});
+
+test.each([
+  { cause: 'more memory data than its length', change: { memDataBytes: 9000 }, bytes: 20_000 },
+  { cause: 'a byte count that cannot hold its memory data', change: {}, bytes: 2500 },
+])('it refuses a warm move that declares $cause', async (row) => {
+  const ctx = await setupTest();
+
+  const warm = { ...ctx.buildWarm(), ...row.change };
+  const opening = ctx.open({ bytes: row.bytes, warm });
+
+  expect(opening).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', data: { refusal: 'warm' } });
+
+  await Promise.allSettled([opening]);
 });

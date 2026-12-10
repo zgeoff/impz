@@ -28,4 +28,7 @@ export interface ImpOpsConfig extends IdentityConfig {
 
   // null with namespaces off
   readonly guestNetns: { readonly instance: string } | null;
+
+  // null with the jailer off
+  readonly jailerBin: string | null;
 }

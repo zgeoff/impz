@@ -61,6 +61,26 @@ export async function checkWarmMove(
       ? ['the target does not say what it can load']
       : collectWarmMismatches(move, target);
 
+  mismatches.push(...(await readLocalWarmMismatches(deps, imp, meta)));
+
+  if (mismatches.length > 0) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `${formatImpRef(imp)} cannot move with its memory: ${mismatches.join('; ')}. impz move --stop moves it cold`,
+    });
+  }
+
+  return move;
+}
+
+// What stops this host from sending the imp's memory, whatever the target: the gateway tap, a fork's
+// memory, and the private networks.
+export async function readLocalWarmMismatches(
+  deps: Pick<WarmSendDeps, 'config' | 'db' | 'readTapMac' | 'readNetnsTapMac'>,
+  imp: ImpRecord,
+  meta: SnapshotMeta,
+): Promise<string[]> {
+  const mismatches: string[] = [];
+
   // The guest knows its gateway by this tap's MAC, so the target's tap for
   // the slot must carry the same one.
   const address = deriveSlotAddress(imp.slot, { subnet: deps.config.subnet, portBase: 0 });
@@ -90,13 +110,7 @@ export async function checkWarmMove(
     mismatches.push(`it is on private networks (${networks.join(', ')}); impz net leave first`);
   }
 
-  if (mismatches.length > 0) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `${formatImpRef(imp)} cannot move with its memory: ${mismatches.join('; ')}. impz move --stop moves it cold`,
-    });
-  }
-
-  return move;
+  return mismatches;
 }
 
 // The tap that carries the guest's gateway MAC: the one in its namespace when its lease has one,

@@ -42,7 +42,7 @@ export interface MoveServiceDeps
     Omit<MoveReceiverDeps, 'ranges' | 'readPeerUrl' | SharedKeys> {
   readonly config: Pick<
     ImpOpsConfig,
-    'apiPort' | 'moves' | 'dataDir' | 'subnet' | 'brokerPort' | 'dns' | 'guestNetns'
+    'apiPort' | 'moves' | 'dataDir' | 'subnet' | 'brokerPort' | 'dns' | 'guestNetns' | 'jailerBin'
   >;
   readonly storage: MoveSenderDeps['storage'] & MoveReceiverDeps['storage'];
   readonly imps: MoveSenderDeps['imps'] & MoveReceiverDeps['imps'];

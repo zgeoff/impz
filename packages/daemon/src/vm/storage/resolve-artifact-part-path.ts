@@ -10,10 +10,6 @@ export function resolveArtifactPartPath(directory: string, part: PartName): stri
     return join(directory, part);
   }
 
-  if (part !== 'disk') {
-    throw new Error(`artifact files hold no ${part} part yet`);
-  }
-
   const captured = join(directory, 'disk.ext4');
 
   return existsSync(captured) ? captured : join(directory, 'rootfs.ext4');

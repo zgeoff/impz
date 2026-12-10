@@ -78,6 +78,12 @@ export async function openMoveOnPeer(
   const body = await readJsonBody(response);
 
   if (!response.ok) {
+    const warm = readWarmRefusal(body);
+
+    if (warm !== null) {
+      throw new ImpdError('PRECONDITION_FAILED', { message: warm });
+    }
+
     const code = readCode(body);
     const refusal = REFUSALS[code];
 
@@ -95,6 +101,24 @@ export async function openMoveOnPeer(
   }
 
   return MoveOpenReplySchema.parse(body);
+}
+
+// The reason that a receiver gives for refusing a warm move, which its caller reads to move the imp
+// cold instead. Any other refusal has a fixed text of the sender's own.
+function readWarmRefusal(body: unknown): string | null {
+  if (typeof body !== 'object' || body === null) {
+    return null;
+  }
+
+  const isWarm =
+    readCode(body) === 'PRECONDITION_FAILED' &&
+    'data' in body &&
+    typeof body.data === 'object' &&
+    body.data !== null &&
+    'refusal' in body.data &&
+    body.data.refusal === 'warm';
+
+  return isWarm && 'message' in body && typeof body.message === 'string' ? body.message : null;
 }
 
 function readCode(body: unknown): string {

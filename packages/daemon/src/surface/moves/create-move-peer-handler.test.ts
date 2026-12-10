@@ -99,7 +99,11 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     commit: mock<MovePeerCalls['commit']>(() => Promise.resolve({ isCommitted: true })),
     abort: mock<MovePeerCalls['abort']>(() => Promise.resolve({ isCommitted: false })),
     open: mock<MovePeerCalls['open']>(() =>
-      Promise.resolve({ ticket: 'id.secret', firstReadByMs: NOW_MS + 1_800_000 }),
+      Promise.resolve({
+        ticket: 'id.secret',
+        firstReadByMs: NOW_MS + 1_800_000,
+        needsSystemDrive: false,
+      }),
     ),
     ...overrides,
   };
@@ -356,7 +360,7 @@ test('it hands a signed open call to the receiver with the caller, the nonce and
 
   expect({ status: response.status, body }).toStrictEqual({
     status: 200,
-    body: { ticket: 'id.secret', firstReadByMs: ctx.nowMs + 1_800_000 },
+    body: { ticket: 'id.secret', firstReadByMs: ctx.nowMs + 1_800_000, needsSystemDrive: false },
   });
 
   expect(ctx.calls.open).toHaveBeenCalledExactlyOnceWith(

@@ -26,6 +26,7 @@ export function buildMockMoveTicketRow(overrides: Partial<MoveTicketRow> = {}): 
     set_secret: null,
     disk_bytes: null,
     reissued_from: null,
+    warm: null,
     ...overrides,
   };
 }

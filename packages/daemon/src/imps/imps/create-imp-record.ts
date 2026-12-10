@@ -104,6 +104,7 @@ export async function createImpRecord(
         count: countSlots(context.config.subnet),
         findIp: (slot) => context.findAddress(slot).guestIp,
         slot: input.slot,
+        ownTicketId: input.moveTicketId,
         now: context.now,
         check: async (trx) => {
           const live =

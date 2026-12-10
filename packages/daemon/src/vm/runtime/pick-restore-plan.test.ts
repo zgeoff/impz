@@ -11,7 +11,7 @@ function setupTest() {
 test.each([
   {
     label: 'an imp memory on a host tap',
-    params: { fork: null, template: null, hugePages: null },
+    params: { fork: null, template: null, hugePages: null, isVsockOverridden: false },
     nic: { tap: 'tap0', netns: null },
     expected: {
       launch: { purpose: 'wake', memory: { vmstate: '/m/vmstate', memFile: '/m/mem' } },
@@ -19,8 +19,17 @@ test.each([
     },
   },
   {
+    label: 'the first wake of memory that a move brought, on a host tap',
+    params: { fork: null, template: null, hugePages: null, isVsockOverridden: true },
+    nic: { tap: 'tap0', netns: null },
+    expected: {
+      launch: { purpose: 'wake', memory: { vmstate: '/m/vmstate', memFile: '/m/mem' } },
+      load: { vsockPath: '/run/imp-1/vsock' },
+    },
+  },
+  {
     label: 'an imp memory in a namespace on 2 MiB pages',
-    params: { fork: null, template: null, hugePages: '2M' },
+    params: { fork: null, template: null, hugePages: '2M', isVsockOverridden: false },
     nic: { tap: 'tap0', netns: 'ns0' },
     expected: {
       launch: { purpose: 'wake', memory: { vmstate: '/m/vmstate', memFile: '/m/mem' } },
@@ -29,7 +38,12 @@ test.each([
   },
   {
     label: 'a memory fork',
-    params: { fork: { sourceDiskPath: '/data/source/disk' }, template: null, hugePages: null },
+    params: {
+      fork: { sourceDiskPath: '/data/source/disk' },
+      template: null,
+      hugePages: null,
+      isVsockOverridden: false,
+    },
     nic: { tap: 'tap0', netns: 'ns0' },
     expected: {
       launch: {
@@ -42,7 +56,12 @@ test.each([
   },
   {
     label: 'a boot template on the host pages',
-    params: { fork: null, template: { placeholderPath: '/t/placeholder' }, hugePages: 'None' },
+    params: {
+      fork: null,
+      template: { placeholderPath: '/t/placeholder' },
+      hugePages: 'None',
+      isVsockOverridden: false,
+    },
     nic: { tap: 'tap0', netns: 'ns0' },
     expected: {
       launch: {
@@ -54,7 +73,12 @@ test.each([
   },
   {
     label: 'a boot template on 2 MiB pages',
-    params: { fork: null, template: { placeholderPath: '/t/placeholder' }, hugePages: '2M' },
+    params: {
+      fork: null,
+      template: { placeholderPath: '/t/placeholder' },
+      hugePages: '2M',
+      isVsockOverridden: false,
+    },
     nic: { tap: 'tap0', netns: 'ns0' },
     expected: {
       launch: {
@@ -80,7 +104,12 @@ test('#pickRestorePlan refuses a boot template with no namespace', () => {
 
   expect(() =>
     pickRestorePlan(
-      { fork: null, template: { placeholderPath: '/t/placeholder' }, hugePages: '2M' },
+      {
+        fork: null,
+        template: { placeholderPath: '/t/placeholder' },
+        hugePages: '2M',
+        isVsockOverridden: false,
+      },
       ctx.memory,
       ctx.paths,
       { tap: 'tap0', netns: null },

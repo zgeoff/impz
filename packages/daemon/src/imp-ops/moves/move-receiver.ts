@@ -112,7 +112,7 @@ export interface MoveReceiver extends TicketIssuer {
 }
 
 export interface MoveReceiverDeps {
-  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns' | 'moves'>;
+  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns' | 'jailerBin' | 'moves'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<
@@ -515,6 +515,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
             diskBudget: deps.diskBudget,
             signer: deps.signer,
             isEnabled: deps.config.moves.sets,
+            dataDir: deps.dataDir,
+            readWarmHost: deps.readWarmHost,
+            isMemoryReceivable: deps.config.guestNetns !== null && deps.config.jailerBin !== null,
             now: deps.now,
           },
           { caller, claim, input },

@@ -2,7 +2,7 @@ import * as z from 'zod';
 import type { ArtifactRow } from '../../../platform/db/artifact-row';
 import type { Artifact } from './types';
 
-const PartsSchema = z.array(z.enum(['disk', 'config', 'vmstate', 'mem']));
+const PartsSchema = z.array(z.enum(['disk', 'vmstate', 'mem']));
 const MetaSchema = z.json();
 
 export function toArtifact(row: Readonly<ArtifactRow>): Artifact {

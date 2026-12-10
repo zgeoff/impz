@@ -2,7 +2,7 @@ import * as z from 'zod';
 import type { PartName } from './types';
 
 const PartDigestSchema = z.object({ digest: z.string(), sizeBytes: z.int().nonnegative() });
-const PartNamesSchema = z.enum(['disk', 'config', 'vmstate', 'mem']);
+const PartNamesSchema = z.enum(['disk', 'vmstate', 'mem']);
 
 const PartDigestsSchema = z.object({
   configDigest: z.string(),

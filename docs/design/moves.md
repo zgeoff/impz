@@ -11,6 +11,9 @@ of the set, as [Decisions](#decisions) says. Only the sender records whether the
 receiver waits for the sender's answer before it runs or drops its copy. An imp runs on at most one
 host at any time, and at least one host keeps its files until the other has committed.
 
+To build a move, read [Contracts](#contracts) for the calls and the receiver's steps, then
+[Builder decides](#builder-decides) for what this doc leaves to you.
+
 ## Shape
 
 ```mermaid
@@ -93,9 +96,21 @@ asks room for a sparse disk's full length. The open checks that room and holds n
 holds the room once, from its fetch through the imp's creation, so no step fails for room that the
 move itself holds. The fetch refuses a set whose data would pass the room.
 
-The receiver holds the ticket's secret, so it can present it when it fetches the set. A set ticket
-reserves no slot, because only a warm move needs one. The receiver learns that the set is ready by
-reading the sender's set index until it finds it.
+The receiver holds the ticket's secret, so it can present it when it fetches the set. A cold set
+ticket reserves no slot, because only a warm move needs one. The receiver learns that the set is
+ready by reading the sender's set index until it finds it.
+
+A sleeping imp moves warm over a set. The sender hashes the imp's sleep artifact first, in a `seal`
+step, so the receiver's first-read deadline does not run while it hashes, and the imp stays asleep
+and `sending` for as long as that takes. The `open` call then carries the warm move's facts, the
+length of the `vmstate` file and of the `mem` file, the data that `mem` holds, and the system
+drive's SHA-256 and length. The receiver runs the warm checks of a stream move against its own host,
+refuses a host with no jailer or no guest namespaces, and reserves the sender's slot for this ticket
+alone. A host whose slot is taken refuses the move, and the caller moves the imp cold. The receiver
+answers whether it lacks the system drive. When it does, the sender captures the drive as a
+`system-drive` artifact, and the set carries it beside the sleep artifact. The ticket records each
+length and the drive's SHA-256, and `bytes` counts the `vmstate` file and the drive, so the fetch
+refuses a set past them.
 
 The sender starts the move only when it can record its ticket at least 10 minutes before the
 receiver's first-read deadline. A start that fails, or is cut short by a restart, before the ticket
@@ -107,9 +122,10 @@ expires unread.
 
 The sender's index of the set carries the imp's header in the annotation `dev.impz.move.header`: its
 name, project, ID, settings, boots and the byte length of its disk. It carries no grant, so neither
-the secrets' names nor their filters leave the sender. The receiver refuses a header for a sleeping
-imp, because a set carries no memory. The receiver runs one durable operation per set ticket,
-`move-receive`, with these steps:
+the secrets' names nor their filters leave the sender. A header for a sleeping imp adds the warm
+move, the snapshot's meta, the VM's identity and the guest's link, and no DNS answer: the receiver
+resolves its own names. The receiver refuses a warm header on a cold ticket, and a cold header on a
+warm one. The receiver runs one durable operation per set ticket, `move-receive`, with these steps:
 
 1. Claim the ticket: read the sender's index until the set appears in it, then mark the ticket
    claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
@@ -118,12 +134,21 @@ imp, because a set carries no memory. The receiver runs one durable operation pe
 3. Check the header against the ticket and this host: the name, the project, a free host label, no
    imp of the same ID, the image present, and a disk whose length matches the set's disk and fits
    the ticket's disk length. On a refusal, send `abort` to the sender, and keep the copy until the
-   sender answers `aborted`.
+   sender answers `aborted`. For a warm set, also require exactly one `sleep` artifact and the
+   `system-drive` artifact that the ticket asked for, and check the memory that the wake will read,
+   never the header's copy: the sleep artifact's own meta, with no fork, the lengths and the drive's
+   SHA-256 that the ticket approved, the drive path this host derives from that SHA-256, the slot
+   the ticket keeps, the guest's link against the two that this host derives, and
+   `readColdBootReason`.
 4. Create the imp as `receiving` from the disk artifact, with the settings and boots from the
-   header. Record the ticket on the imp's row in the insert that creates it. Skip every lease, and
-   log that grants do not travel, without naming any.
-5. Accept, then ask until the sender answers. Commit the imp on a `moved` answer, and drop it on an
-   `aborted` one.
+   header. Record the ticket on the imp's row in the insert that creates it. For a warm set, create
+   the imp in the ticket's slot, install the system drive after hashing it against the approved
+   SHA-256, write the guest link and the VM identity with this host's own drive path, and tag the
+   fetched sleep artifact as the imp's sleep memory. Skip every lease, and log that grants do not
+   travel, without naming any.
+5. Accept, then ask until the sender answers. Commit the imp on a `moved` answer (a warm imp lands
+   `sleeping`, with its trust pending, and its first wake restores the memory with the agent socket
+   of this host), and drop it on an `aborted` one.
 6. After `moved`, tell the sender `done`. After either outcome, remove the ticket.
 
 Each step after the claim acts only on the imp whose row records its ticket. Two tickets can name
@@ -139,8 +164,8 @@ they name, to this operation.
 When no read of a set ticket begins within 30 minutes of its record, the sender aborts the ticket
 and frees the imp. `moves.send` over a set waits for the commit and answers
 `{ ticketId, phase: 'committed' }`; `moves.status` adds `set: { ticketId, phase, outcome }` while a
-set move runs. `impz move` uses a set move when the source reports `moveSets`, the imp is running or
-stopped, and the command has no `--stop`; a target that takes no set move refuses it.
+set move runs. `impz move` uses a set move when the source reports `moveSets`, the imp is running,
+stopped or sleeping, and the command has no `--stop`; a target that takes no set move refuses it.
 
 ## Constraints
 
@@ -156,9 +181,10 @@ stopped, and the command has no `--stop`; a target that takes no set move refuse
   no outcome, and the receiver then learns the outcome from `ask`. Expiry comes first: an `accept`
   after the ticket's expiry gets a `410`, even on an `aborted` ticket, and the receiver learns the
   outcome from `ask`.
-- The receiver never drops its copy or runs the imp on its own judgement. After a restart in
-  `fetched` or `accepted`, it calls `ask` until the sender answers. On `moved` it commits, and on
-  `aborted` it drops its copy.
+- The receiver never drops its copy or runs the imp on its own judgement, with one exception: a
+  signed `401` that says the sender holds no such ticket, once the ticket has expired (see the last
+  bullet below). After a restart in `fetched` or `accepted`, it calls `ask` until the sender
+  answers. On `moved` it commits, and on `aborted` it drops its copy.
 - A receiver in `fetched` that wants to give up calls `abort`, and drops its copy only when the
   answer is `aborted`.
 - On `aborted`, the sender's imp leaves `sending`.

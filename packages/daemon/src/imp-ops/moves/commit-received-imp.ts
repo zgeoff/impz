@@ -12,7 +12,7 @@ import type { SetMoveReceiveParts } from './types';
 export async function commitReceivedImp(
   deps: Readonly<{
     db: ImpDatabase;
-    parts: Pick<SetMoveReceiveParts, 'imps' | 'onCommitted' | 'now'>;
+    parts: Pick<SetMoveReceiveParts, 'imps' | 'onCommitted' | 'now' | 'sleepMemory'>;
   }>,
   row: Readonly<MoveTicketRow>,
 ): Promise<void> {
@@ -30,8 +30,18 @@ export async function commitReceivedImp(
       `the received imp ${imp.id} is the staged copy of another ticket`,
     );
 
+    const isWarm = row.warm !== null;
+
+    if (
+      isWarm &&
+      imp.moveState === 'receiving' &&
+      (await deps.parts.sleepMemory.read(imp.id)) === null
+    ) {
+      throw new Error(`the received memory of ${row.id} is not complete`);
+    }
+
     if (imp.moveState === 'receiving') {
-      await updateImpCommitted(deps.db, imp.id, deps.parts.now());
+      await updateImpCommitted(deps.db, imp.id, deps.parts.now(), { isWarm });
 
       deps.parts.onCommitted(row.name);
 

@@ -11,6 +11,7 @@ export function buildArtifactID(kind: ArtifactKind, nowMs: number): string {
     .with('sleep', () => 'sl')
     .with('boot-template', () => 'bt')
     .with('move-disk', () => 'md')
+    .with('system-drive', () => 'sd')
     .exhaustive();
 
   return `${prefix}-${Bun.randomUUIDv7('hex', nowMs)}`;

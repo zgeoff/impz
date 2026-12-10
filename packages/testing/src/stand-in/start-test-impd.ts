@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { Socket } from 'node:net';
@@ -116,7 +117,10 @@ export interface TestImpdOptions {
 
 const FAKE_VM_RAM_MIB = 300;
 const FAKE_VM_RSS_MIB = 340;
-const TEST_DRIVE = 'd1'.repeat(32);
+
+// a real system drive takes the name of its bytes' SHA-256, and a host that receives one checks it
+const TEST_DRIVE_BYTES = 'the system drive of a test impd';
+const TEST_DRIVE = createHash('sha256').update(TEST_DRIVE_BYTES).digest('hex');
 
 const TEST_SYSTEM_FILES = {
   guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
@@ -269,16 +273,16 @@ export async function startTestImpd(
     printTestLog(`ERROR impd.api rpc failed: ${Bun.inspect(failure)}`);
   };
 
-  const createSystemDrive = (drive: string): HostIdentity => {
+  const createSystemDrive = (drive: string, bytes = drive): HostIdentity => {
     const identity = buildTestIdentity(dataDir, drive);
 
     mkdirSync(buildSystemDrivesDir(dataDir), { recursive: true });
-    writeFileSync(identity.systemDrivePath, drive);
+    writeFileSync(identity.systemDrivePath, bytes);
 
     return identity;
   };
 
-  const host = { identity: createSystemDrive(TEST_DRIVE) };
+  const host = { identity: createSystemDrive(TEST_DRIVE, TEST_DRIVE_BYTES) };
   const bundleInstalls: string[] = [];
   const nftScripts: string[] = [];
   const flushed: string[] = [];

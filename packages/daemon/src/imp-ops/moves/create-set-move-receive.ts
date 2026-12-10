@@ -37,11 +37,13 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
+import { countTicketLengths, readTicketWarm } from './move-ticket-warm';
 import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireSetHeader } from './require-set-header';
 import type { SetMoveReceiveParts } from './types';
+import { writeSetWarm } from './write-set-warm';
 
 const SET_POLL_FIRST_MS = 250;
 const SET_POLL_LONGEST_MS = 2000;
@@ -52,7 +54,7 @@ const SENDER_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface SetMoveReceiveDeps {
   readonly db: ImpDatabase;
-  readonly artifacts: Pick<ArtifactService, 'releaseArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'releaseArtifact' | 'holdArtifact'>;
   readonly sets: Pick<ArtifactSets, 'fetchSet'>;
   readonly readParts: () => SetMoveReceiveParts;
 }
@@ -311,8 +313,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               holder: `set:move-receive/${row.id}`,
               tags: 'drop',
 
-              // the set declares the disk's length, which a sparse disk's data stays far under
-              maxBytes: row.disk_bytes ?? row.bytes,
+              // the set declares the disk's length, which a sparse disk's data stays far under, and
+              // the lengths of the memory and the drive that the ticket approved
+              maxBytes: countTicketLengths(row.disk_bytes ?? row.bytes, readTicketWarm(row)),
               roomBytes: row.bytes,
               isRoomHeld: true,
             });
@@ -387,7 +390,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               });
             }
 
-            const header = requireParsedHeader(progress);
+            await writeSetWarm({ db: deps.db, artifacts: deps.artifacts, parts }, row, progress);
+
+            const header = requireParsedHeader(progress, row);
 
             await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
@@ -538,8 +543,11 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 }
 
 // the header of the fetched set, which the check step has passed already
-function requireParsedHeader(progress: Readonly<MoveReceiveProgress>): MoveHeader {
-  const parsed = parseSetHeader(progress.annotations);
+function requireParsedHeader(
+  progress: Readonly<MoveReceiveProgress>,
+  row: Readonly<MoveTicketRow>,
+): MoveHeader {
+  const parsed = parseSetHeader(progress.annotations, row.warm !== null);
 
   invariant('header' in parsed, 'a checked set has a header');
 

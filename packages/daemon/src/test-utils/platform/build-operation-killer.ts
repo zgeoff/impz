@@ -2,14 +2,29 @@ import type { KyselyPlugin, RootOperationNode } from 'kysely';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
-interface OperationKillerOptions {
-  // the transaction that writes a counted table that the process dies at, counted from 1
-  readonly stopAt: number;
-  readonly moment: 'before-commit' | 'after-commit';
-
-  // the one table whose writes count, in place of the tables of the durable operations
-  readonly table?: string;
+interface StepEnd {
+  readonly kind: string;
+  readonly name: string;
 }
+
+type OperationKillerOptions = Readonly<{
+  // the counted transaction that the process dies at, counted from 1
+  stopAt: number;
+  moment: 'before-commit' | 'after-commit';
+}> &
+  (
+    | Readonly<{
+        // the one table whose writes count, in place of the tables of the durable operations
+        table?: string;
+        step?: never;
+      }>
+    | Readonly<{
+        // the transactions that end this step of an operation of this kind count, in place of
+        // the writes of a table
+        step: StepEnd;
+        table?: never;
+      }>
+  );
 
 class ProcessStoppedError extends Error {
   constructor() {
@@ -21,10 +36,10 @@ class ProcessStoppedError extends Error {
 
 const OPERATION_TABLES = ['operations', 'operation_steps'];
 
-// Stands in for a process that dies at a write of the durable operations or the named table: the
-// write rolls back, or stays committed, and nothing of that impd runs again. Hand `wrap` to the
-// impd that is to die. An impd that starts after the death gets the plain database.
-export function buildOperationKiller(options: Readonly<OperationKillerOptions>) {
+// Stands in for a process that dies at a counted transaction: it rolls back, or stays committed,
+// and nothing of that impd runs again. Hand `wrap` to the impd that is to die. An impd that starts
+// after the death gets the plain database.
+export function buildOperationKiller(options: OperationKillerOptions) {
   const state = { writes: 0, hasStopped: false };
   const written = options.table === undefined ? OPERATION_TABLES : [options.table];
   const stopped = Promise.withResolvers<void>();
@@ -50,9 +65,15 @@ export function buildOperationKiller(options: Readonly<OperationKillerOptions>) 
 
     try {
       const result = await db.transaction().execute(async (trx) => {
+        const step = options.step;
+        const endedBefore = step === undefined ? 0 : await countStepEnds(trx, step);
+
         const value = await run(trx.withPlugin(buildSpy(touched, written)));
 
-        if (touched.hasWritten) {
+        const isCounted =
+          step === undefined ? touched.hasWritten : (await countStepEnds(trx, step)) > endedBefore;
+
+        if (isCounted) {
           state.writes += 1;
           position.count = state.writes;
         }
@@ -105,6 +126,20 @@ export function buildOperationKiller(options: Readonly<OperationKillerOptions>) 
       });
     },
   };
+}
+
+// how many steps of that name, in operations of that kind, have succeeded as the transaction sees
+async function countStepEnds(trx: ImpTransaction, step: StepEnd): Promise<number> {
+  const found = await trx
+    .selectFrom('operation_steps')
+    .innerJoin('operations', 'operations.id', 'operation_steps.operation_id')
+    .select((eb) => eb.fn.countAll<number>().as('count'))
+    .where('operations.kind', '=', step.kind)
+    .where('operation_steps.name', '=', step.name)
+    .where('operation_steps.state', '=', 'succeeded')
+    .executeTakeFirstOrThrow();
+
+  return found.count;
 }
 
 interface TouchedWrites {

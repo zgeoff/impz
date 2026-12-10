@@ -19671,7 +19671,8 @@
                         "checkpoint",
                         "sleep",
                         "boot-template",
-                        "move-disk"
+                        "move-disk",
+                        "system-drive"
                       ]
                     },
                     "name": {

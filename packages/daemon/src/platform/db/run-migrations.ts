@@ -73,6 +73,8 @@ import { MIGRATION_067_ADD_HOST_URLS_AND_SET_TICKETS } from './migrations/migrat
 import { MIGRATION_068_ADD_SET_TICKET_DISK_BYTES } from './migrations/migration-068-add-set-ticket-disk-bytes';
 import { MIGRATION_069_ADD_IMP_MOVE_TICKET } from './migrations/migration-069-add-imp-move-ticket';
 import { MIGRATION_070_ADD_TICKET_REISSUED_FROM } from './migrations/migration-070-add-ticket-reissued-from';
+import { MIGRATION_071_ADD_SYSTEM_DRIVE_ARTIFACTS } from './migrations/migration-071-add-system-drive-artifacts';
+import { MIGRATION_072_ADD_SET_TICKET_WARM } from './migrations/migration-072-add-set-ticket-warm';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -147,6 +149,8 @@ export const MIGRATIONS: Record<string, Migration> = {
   '068_add_set_ticket_disk_bytes': MIGRATION_068_ADD_SET_TICKET_DISK_BYTES,
   '069_add_imp_move_ticket': MIGRATION_069_ADD_IMP_MOVE_TICKET,
   '070_add_ticket_reissued_from': MIGRATION_070_ADD_TICKET_REISSUED_FROM,
+  '071_add_system_drive_artifacts': MIGRATION_071_ADD_SYSTEM_DRIVE_ARTIFACTS,
+  '072_add_set_ticket_warm': MIGRATION_072_ADD_SET_TICKET_WARM,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

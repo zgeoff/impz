@@ -12,6 +12,10 @@ child artifact. To share images across the fleet, and for [moves](./moves.md) on
 to `peer`, impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups stay
 on restic.
 
+To give a move a new kind of artifact, add the kind to `ArtifactKind` and to the part rule under
+[Fetch](#fetch), then build the move as [moves](./moves.md) describes.
+[Builder decides](#builder-decides) lists what this doc leaves to you.
+
 ## Shape
 
 ```mermaid
@@ -65,16 +69,24 @@ interface CreateArtifactRequest {
   readonly source:
     | { readonly kind: 'imp-disk'; readonly impId: string } // the caller holds the guest's freeze
     | { readonly kind: 'tar'; readonly path: string } // an image's root filesystem
-    | { readonly kind: 'files'; readonly parts: Readonly<Partial<Record<PartName, string>>> }; // memory, config
+    | { readonly kind: 'files'; readonly parts: Readonly<Partial<Record<PartName, string>>> }; // one file for each part the kind has
   readonly meta?: JsonValue; // stored and published as given; MemoryIdentity from vm-runtime.md for memory
   readonly tag?: Tag; // fails when the tag names another artifact, except a moving tag
   readonly holder?: ArtifactHolder;
 }
 
 // `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list of
-// an imp's checkpoints shows it.
-type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template' | 'move-disk';
-type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
+// an imp's checkpoints shows it. `system-drive` is the guest's system drive that a warm move sends to
+// a host that lacks it: one `disk` part, whose meta holds the drive's SHA-256.
+type ArtifactKind =
+  | 'image'
+  | 'template'
+  | 'checkpoint'
+  | 'sleep'
+  | 'boot-template'
+  | 'move-disk'
+  | 'system-drive';
+type PartName = 'disk' | 'vmstate' | 'mem';
 
 interface Artifact {
   readonly id: string; // a UUIDv7 with the kind's prefix, unique across hosts; migrated IDs carry over
@@ -255,8 +267,8 @@ interface ArtifactRepository {
 ### Fetch
 
 - A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
-  `checkpoint` or `move-disk`, and `vmstate` and `mem` for a `sleep` or `boot-template`. It refuses
-  a set whose artifact has other parts with `SET_INVALID`.
+  `checkpoint`, `move-disk` or `system-drive`, and `vmstate` and `mem` for a `sleep` or
+  `boot-template`. It refuses a set whose artifact has other parts with `SET_INVALID`.
 - It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
   size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
   no holes.

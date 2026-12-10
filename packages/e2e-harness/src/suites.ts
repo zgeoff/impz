@@ -221,9 +221,9 @@ export const SUITES: readonly Suite[] = [
     fixtures: ['host-b-sets'],
     settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
 
-    // its journey makes three moves, each of which captures, publishes and fetches a 4 GiB disk;
-    // the suite took 63 s on the ZFS lane
-    seconds: 65,
+    // its journey makes three moves of a 4 GiB disk, which took 63 s on the ZFS lane, and a fourth
+    // of a sleeping imp's memory
+    seconds: 90,
   },
   {
     name: 'moves-tailnet',

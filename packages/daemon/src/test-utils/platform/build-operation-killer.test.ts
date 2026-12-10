@@ -1,11 +1,21 @@
 import { expect, test } from 'bun:test';
-import { defineOperation, queueOperation, readOpenOperations } from '@impz/durable';
+import {
+  createChangeSignal,
+  createOperationRunner,
+  defineOperation,
+  queueOperation,
+  readOpenOperations,
+} from '@impz/durable';
+import { waitFor } from '@zgeoff/testing';
 import { sql } from 'kysely';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildOperationKiller } from './build-operation-killer';
 import { createTestDatabase } from './create-test-database';
 
-async function setupTest(moment: 'before-commit' | 'after-commit', table?: string) {
+async function setupTest(
+  moment: 'before-commit' | 'after-commit',
+  counted: Readonly<{ table?: string } | { step: { kind: string; name: string } }> = {},
+) {
   const database = await createTestDatabase();
 
   const tidy = defineOperation<{ readonly room: string }, ImpTransaction>({
@@ -14,16 +24,32 @@ async function setupTest(moment: 'before-commit' | 'after-commit', table?: strin
     steps: { sweep: { onRestart: 'rerun', run: () => Promise.resolve(undefined) } },
   });
 
-  const killer = buildOperationKiller({
-    stopAt: 1,
-    moment,
-    ...(table !== undefined && { table }),
-  });
-
+  const killer = buildOperationKiller({ stopAt: 1, moment, ...counted });
   const wrapped = killer.wrap(database.db);
+
+  const runner = createOperationRunner<ImpTransaction>({
+    withTransaction: (run) => wrapped.transaction().execute(run),
+    definitions: [tidy],
+    changes: createChangeSignal(),
+    now: () => 1_800_000_000_000,
+    log: { warning: () => {} },
+  });
 
   return {
     killer,
+    startTidy: () =>
+      runner.start(tidy, {
+        params: { room: 'hall' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+      }),
+    readStepStates: async () => {
+      const steps = await database.db.selectFrom('operation_steps').select('state').execute();
+
+      return steps.map((step) => step.state);
+    },
     queueTidy: (room = 'hall') =>
       wrapped.transaction().execute((trx) =>
         queueOperation(trx, tidy, {
@@ -115,7 +141,7 @@ test('it counts the transactions that write an operation', async () => {
 });
 
 test('it counts no write of an operation, and lets it commit, when it names another table', async () => {
-  const ctx = await setupTest('before-commit', 'set_indexes');
+  const ctx = await setupTest('before-commit', { table: 'set_indexes' });
 
   await ctx.queueTidy();
 
@@ -128,7 +154,7 @@ test('it counts no write of an operation, and lets it commit, when it names anot
 });
 
 test('it counts no write to another table when a value of that write is the name of the table', async () => {
-  const ctx = await setupTest('before-commit', 'operations_log');
+  const ctx = await setupTest('before-commit', { table: 'operations_log' });
 
   await ctx.queueTidy('operations_log');
 
@@ -141,7 +167,7 @@ test('it counts no write to another table when a value of that write is the name
 });
 
 test('it counts a write to the table it names', async () => {
-  const ctx = await setupTest('before-commit', 'operations');
+  const ctx = await setupTest('before-commit', { table: 'operations' });
 
   void ctx.queueTidy();
 
@@ -151,7 +177,7 @@ test('it counts a write to the table it names', async () => {
 });
 
 test('it counts no write to another table when an alias gives that table the name it names', async () => {
-  const ctx = await setupTest('before-commit', 'set_indexes');
+  const ctx = await setupTest('before-commit', { table: 'set_indexes' });
 
   await ctx.updateAliased();
 
@@ -164,7 +190,7 @@ test.each([
 ])(
   'it counts $writes writes for the table $table when a write targets set_indexes.widgets',
   async (row) => {
-    const ctx = await setupTest('before-commit', row.table);
+    const ctx = await setupTest('before-commit', { table: row.table });
 
     await Promise.race([ctx.updateSchemaWidgets(), ctx.killer.stopped]);
 
@@ -178,10 +204,37 @@ test.each([
 ])(
   'it counts $writes writes for the table $table when a write targets main.widgets',
   async (row) => {
-    const ctx = await setupTest('before-commit', row.table);
+    const ctx = await setupTest('before-commit', { table: row.table });
 
     await Promise.race([ctx.updateMainWidgets(), ctx.killer.stopped]);
 
     expect(ctx.killer.countWrites()).toBe(row.writes);
   },
 );
+
+test('it rolls back the transaction that ends the step it names, before its commit', async () => {
+  const ctx = await setupTest('before-commit', { step: { kind: 'room.tidy', name: 'sweep' } });
+
+  await ctx.startTidy();
+
+  await ctx.killer.stopped;
+
+  expect({
+    writes: ctx.killer.countWrites(),
+    states: await ctx.readStepStates(),
+  }).toStrictEqual({ writes: 1, states: ['running'] });
+});
+
+test('it counts no transaction that ends a step of that name in another kind of operation', async () => {
+  const ctx = await setupTest('before-commit', { step: { kind: 'room.dust', name: 'sweep' } });
+
+  await ctx.startTidy();
+
+  await waitFor(async () => {
+    const states = await ctx.readStepStates();
+
+    expect(states).toStrictEqual(['succeeded']);
+  });
+
+  expect(ctx.killer.countWrites()).toBe(0);
+});

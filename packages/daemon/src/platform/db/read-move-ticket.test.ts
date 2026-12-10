@@ -6,6 +6,7 @@ import { buildStatementLog } from '../../test-utils/platform/build-statement-log
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { writeTokenRecord } from './list-token-records';
 import {
+  claimMoveTicketSet,
   claimMoveTicketStream,
   createMoveTicketInFreeSlot,
   listMoveTickets,
@@ -190,6 +191,36 @@ test('#claimMoveTicketStream refuses a ticket a stream used already', async () =
 
   expect(isClaimed).toBe(false);
   expect(found?.stream_used_at).toBe(5000);
+});
+
+test('#claimMoveTicketSet marks a set ticket read before its first-read deadline', async () => {
+  const ctx = await setupTest();
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ id: 'ticket-1', kind: 'set', stream_by: 10_000 }),
+  );
+
+  const claimedAt = await claimMoveTicketSet(ctx.db, 'ticket-1', 5000);
+
+  expect(claimedAt).toBe(5000);
+});
+
+test('#claimMoveTicketSet leaves a set ticket unread when its first-read deadline has passed', async () => {
+  const ctx = await setupTest();
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ id: 'ticket-1', kind: 'set', stream_by: 10_000 }),
+  );
+
+  const claimedAt = await claimMoveTicketSet(ctx.db, 'ticket-1', 10_001);
+  const found = await readMoveTicket(ctx.db, 'ticket-1');
+
+  expect({ claimedAt, usedAt: found?.stream_used_at }).toStrictEqual({
+    claimedAt: undefined,
+    usedAt: null,
+  });
 });
 
 test('#removeMoveTickets removes the ticket and every other ticket of its imp', async () => {

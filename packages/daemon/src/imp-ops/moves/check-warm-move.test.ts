@@ -860,6 +860,9 @@ test('it refuses a system drive the target lacks whose sum is not its name', asy
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
+  // the snapshot names the drive at the target's path, which the sender reads and sends
+  writeFileSync(ctx.target.readIdentity().systemDrivePath, 'not the drive that the name hashes');
+
   const status = await ctx.runMove('dev');
   const staged = await readImpByName(ctx.target.db, 'dev');
   const isFree = await probeSlotFree(ctx.target.db, created.slot, ctx.target.now());

@@ -21,6 +21,7 @@ test('it builds a default move ticket row', () => {
     set_secret: null,
     disk_bytes: null,
     reissued_from: null,
+    warm: null,
   });
 });
 
@@ -61,6 +62,7 @@ test('it applies overrides on top of the defaults', () => {
     set_secret: null,
     disk_bytes: null,
     reissued_from: null,
+    warm: null,
   });
 });
 

@@ -17,7 +17,6 @@ test.each([
   { kind: 'image', parts: [] },
   { kind: 'image', parts: ['disk', 'disk'] },
   { kind: 'image', parts: ['disk', 'mem'] },
-  { kind: 'image', parts: ['config'] },
   { kind: 'checkpoint', parts: ['mem'] },
   { kind: 'move-disk', parts: ['vmstate', 'mem'] },
   { kind: 'sleep', parts: ['disk'] },

@@ -36,12 +36,3 @@ test.each([{ part: 'vmstate' as const }, { part: 'mem' as const }])(
     expect(resolveArtifactPartPath(directory, row.part)).toBe(`${directory}/${row.part}`);
   },
 );
-
-test('#resolveArtifactPartPath refuses a part that artifact files do not hold yet', async () => {
-  const ctx = await setupTest();
-
-  expect(() => resolveArtifactPartPath(ctx.directory, 'config')).toThrowWithMessage(
-    Error,
-    'artifact files hold no config part yet',
-  );
-});
