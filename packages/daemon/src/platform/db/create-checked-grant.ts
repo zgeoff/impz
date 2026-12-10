@@ -1,11 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import {
-  BrokerRuleSchema,
-  GithubAppConfigSchema,
-  GrantFilterSchema,
-  OAuthConfigSchema,
-  SecretKindSchema,
-} from '@impz/api';
 import type {
   BrokerRule,
   GithubAppConfig,
@@ -15,12 +8,19 @@ import type {
   SecretKind,
 } from '@impz/api';
 import type { Selectable } from 'kysely';
-import * as z from 'zod';
 import { requireAllowed } from '../principal/require-allowed';
 import type { DB } from './db';
 import { formatBindingColumns } from './format-binding-columns';
 import { readTokenGrantable } from './list-token-records';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import {
+  parseEnv,
+  parseFilter,
+  parseGithubApp,
+  parseKind,
+  parseRules,
+  parseSecretColumns,
+} from './parse-secret-columns';
 import { requireGrantAllowed } from './require-grant-allowed';
 import type { LiveCheck, LiveGuard } from './types';
 
@@ -45,6 +45,8 @@ export interface GrantedRule {
   readonly rule: BrokerRule;
   readonly env: readonly string[];
   readonly valueFile: string;
+  readonly generation: string;
+  readonly githubApp: GithubAppConfig | null;
 
   readonly filter: GrantFilter | null;
 }
@@ -94,9 +96,6 @@ export type ReplaceOutcome =
       readonly droppedGrants: number;
     }
   | { readonly kind: 'binding-changed' };
-
-const RulesSchema = z.array(BrokerRuleSchema);
-const EnvSchema = z.array(z.string());
 
 export async function createSecret(
   db: ImpQueries,
@@ -402,6 +401,8 @@ export async function listGrantedRules(db: ImpQueries, impId: string): Promise<G
       'secrets.rules',
       'secrets.env',
       'secrets.value_file',
+      'secrets.generation',
+      'secrets.github_app',
       'grants.filter',
     ])
     .where('grants.imp_id', '=', impId)
@@ -415,17 +416,33 @@ export async function listGrantedRules(db: ImpQueries, impId: string): Promise<G
       rule,
       env: parseEnv(row.env),
       valueFile: row.value_file,
+      generation: row.generation,
+      githubApp: parseGithubApp(row.github_app),
       filter: parseFilter(row.filter),
     })),
   );
 }
 
-export async function listAllGrantedRules(
-  db: ImpDatabase,
-): Promise<{ readonly impId: string; readonly rule: BrokerRule }[]> {
-  const rows = await useLiveGrants(db).select(['grants.imp_id', 'secrets.rules']).execute();
+export async function listAllGrantedRules(db: ImpDatabase): Promise<
+  {
+    readonly impId: string;
+    readonly secretName: string;
+    readonly generation: string;
+    readonly rule: BrokerRule;
+  }[]
+> {
+  const rows = await useLiveGrants(db)
+    .select(['grants.imp_id', 'secrets.name', 'secrets.generation', 'secrets.rules'])
+    .execute();
 
-  return rows.flatMap((row) => parseRules(row.rules).map((rule) => ({ impId: row.imp_id, rule })));
+  return rows.flatMap((row) =>
+    parseRules(row.rules).map((rule) => ({
+      impId: row.imp_id,
+      secretName: row.name,
+      generation: row.generation,
+      rule,
+    })),
+  );
 }
 
 // A host has one credential per imp: two would leave the header ambiguous.
@@ -538,14 +555,6 @@ function isSameBinding(
   );
 }
 
-function parseGithubApp(json: string | null): GithubAppConfig | null {
-  return json === null ? null : GithubAppConfigSchema.parse(JSON.parse(json));
-}
-
-function parseOAuth(json: string | null): OAuthConfig | null {
-  return json === null ? null : OAuthConfigSchema.parse(JSON.parse(json));
-}
-
 function toBindingKey(rules: readonly BrokerRule[]): string {
   const canonical = rules
     .map(
@@ -567,29 +576,9 @@ function toBindingKey(rules: readonly BrokerRule[]): string {
 function toSecretRecord(row: Readonly<SecretRow>): SecretRecord {
   return {
     name: row.name,
-    kind: parseKind(row.kind),
-    rules: parseRules(row.rules),
-    env: parseEnv(row.env),
-    oauth: parseOAuth(row.oauth),
-    githubApp: parseGithubApp(row.github_app),
+    ...parseSecretColumns(row),
     generation: row.generation,
     valueFile: row.value_file,
     createdAt: new Date(row.created_at),
   };
-}
-
-function parseRules(json: string): BrokerRule[] {
-  return RulesSchema.parse(JSON.parse(json));
-}
-
-function parseEnv(json: string): string[] {
-  return EnvSchema.parse(JSON.parse(json));
-}
-
-function parseFilter(json: string | null): GrantFilter | null {
-  return json === null ? null : GrantFilterSchema.parse(JSON.parse(json));
-}
-
-function parseKind(kind: string): SecretKind {
-  return SecretKindSchema.parse(kind);
 }

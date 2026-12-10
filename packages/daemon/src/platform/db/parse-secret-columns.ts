@@ -1,0 +1,59 @@
+import {
+  BrokerRuleSchema,
+  GithubAppConfigSchema,
+  GrantFilterSchema,
+  OAuthConfigSchema,
+  SecretKindSchema,
+} from '@impz/api';
+import type { BrokerRule, GithubAppConfig, GrantFilter, OAuthConfig, SecretKind } from '@impz/api';
+import * as z from 'zod';
+import type { SecretRow } from './create-checked-grant';
+
+interface SecretColumns {
+  readonly kind: SecretKind;
+  readonly rules: BrokerRule[];
+  readonly env: string[];
+  readonly oauth: OAuthConfig | null;
+  readonly githubApp: GithubAppConfig | null;
+}
+
+export function parseSecretColumns(
+  row: Readonly<Pick<SecretRow, 'kind' | 'rules' | 'env' | 'oauth' | 'github_app'>>,
+): SecretColumns {
+  return {
+    kind: parseKind(row.kind),
+    rules: parseRules(row.rules),
+    env: parseEnv(row.env),
+    oauth: parseOAuth(row.oauth),
+    githubApp: parseGithubApp(row.github_app),
+  };
+}
+
+// The columns a secret's row and its grants keep as JSON text, read through the lenient schemas, so
+// a row that a newer impd wrote still reads.
+const RulesSchema = z.array(BrokerRuleSchema);
+const EnvSchema = z.array(z.string());
+
+export function parseRules(json: string): BrokerRule[] {
+  return RulesSchema.parse(JSON.parse(json));
+}
+
+export function parseEnv(json: string): string[] {
+  return EnvSchema.parse(JSON.parse(json));
+}
+
+export function parseFilter(json: string | null): GrantFilter | null {
+  return json === null ? null : GrantFilterSchema.parse(JSON.parse(json));
+}
+
+export function parseKind(kind: string): SecretKind {
+  return SecretKindSchema.parse(kind);
+}
+
+export function parseGithubApp(json: string | null): GithubAppConfig | null {
+  return json === null ? null : GithubAppConfigSchema.parse(JSON.parse(json));
+}
+
+function parseOAuth(json: string | null): OAuthConfig | null {
+  return json === null ? null : OAuthConfigSchema.parse(JSON.parse(json));
+}

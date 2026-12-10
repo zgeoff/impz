@@ -157,3 +157,49 @@ test.each([
     });
   },
 );
+
+test.each([
+  [422, 'permissions: actions is not granted', 'HTTP 422: permissions: actions is not granted'],
+  [null, 'GitHub gave no answer', 'GitHub gave no answer'],
+] as const)(
+  'it refuses with 502 a request whose token could not be minted (GitHub status %s), and records GitHub’s status and message',
+  async (status, message, detail) => {
+    const recordAudit = mock<(entry: NewAuditEntry) => void>();
+
+    const admission = await admitRequest(
+      {
+        impId: 'imp-1',
+        impName: 'dev',
+        host: 'api.github.com',
+        findCredential: () => Promise.resolve({ mintFailed: { status, message } }),
+        recordAudit,
+      },
+      new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
+      performance.now(),
+      'request',
+    );
+
+    invariant(admission.kind === 'refused');
+
+    const body = await admission.response.text();
+
+    expect(admission.response.status).toBe(502);
+    expect(body).toBe(`impd could not get a GitHub token for api.github.com: ${detail}\n`);
+
+    expect(recordAudit).toHaveBeenCalledExactlyOnceWith({
+      impId: 'imp-1',
+      impName: 'dev',
+      secretName: null,
+      at: expect.toBeValidDate(),
+      method: 'GET',
+      host: 'api.github.com',
+      path: '/user',
+      status: 502,
+      requestBytes: 0,
+      responseBytes: 0,
+      durationMs: expect.toBeNumber(),
+      reason: 'mint-failed',
+      detail,
+    });
+  },
+);

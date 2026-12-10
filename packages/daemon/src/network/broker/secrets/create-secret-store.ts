@@ -20,14 +20,11 @@ import { requireAllowed } from '../../../platform/principal/require-allowed';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildStoredBinding } from './build-stored-binding';
 import type { StoredBinding } from './build-stored-binding';
-import { isRefreshedSecret } from './is-refreshed-secret';
+import type { InstallationTokenCache } from './create-installation-tokens';
+import { formatGithubAppFile, parseGithubAppFile } from './github-app-file';
+import type { MintFailure } from './installation-tokens';
 import type { OAuthRefresher } from './oauth-refresher';
-import {
-  buildPendingState,
-  findIdClaims,
-  formatOAuthState,
-  parseOAuthState,
-} from './parse-oauth-state';
+import { findIdClaims, parseOAuthState } from './parse-oauth-state';
 import { buildValueFile } from './secret-files';
 import type { SecretFiles } from './secret-files';
 import { SECRET_KINDS } from './secret-kinds';
@@ -46,6 +43,7 @@ interface SecretStoreDeps {
   readonly db: ImpDatabase;
   readonly files: SecretFiles;
   readonly refresher: OAuthRefresher;
+  readonly tokens: InstallationTokenCache;
 
   readonly applyGrants: () => Promise<void>;
   readonly isIdentityOn: boolean;
@@ -80,24 +78,18 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       generation: secret.generation,
     };
 
-    if (!isRefreshedSecret(secret)) {
-      return shown;
-    }
-
-    const text = files.read(secret.valueFile);
-    const stored = text === null ? null : parseOAuthState(text);
+    const text = secret.kind === 'static' ? null : files.read(secret.valueFile);
 
     if (secret.githubApp !== null) {
-      const isLive = stored?.expiresAt === null || (stored?.expiresAt ?? 0) > now();
+      const file = text === null ? null : parseGithubAppFile(text);
 
       return {
         ...shown,
         githubApp: {
           ...secret.githubApp,
-          status: stored?.status === 'ready' && isLive ? 'ready' : 'pending',
-          expiresAt: toDate(stored?.expiresAt),
-          refreshedAt: toDate(stored?.refreshedAt),
-          error: stored === null ? 'value file missing or unreadable' : stored.error,
+          status: file?.status ?? 'failed',
+          lastMintAt: toDate(file?.lastMintAt),
+          error: file === null ? 'value file missing or unreadable' : file.error,
         },
       };
     }
@@ -105,6 +97,8 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     if (secret.oauth === null) {
       return shown;
     }
+
+    const stored = text === null ? null : parseOAuthState(text);
 
     return {
       ...shown,
@@ -156,47 +150,18 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     }
   };
 
-  // A new key for the same App and installation keeps the token that still works, so a mint that
-  // fails on the new key leaves every grant its access until the token expires.
-  const readValueText = async (
-    input: Readonly<SecretAdd>,
-    binding: Readonly<StoredBinding>,
-  ): Promise<string> => {
-    const fresh = SECRET_KINDS[binding.kind].formatValueFile(input.value);
-
-    if (input.replace !== true || binding.githubApp === undefined) {
-      return fresh;
-    }
-
-    const old = await readSecret(db, input.name);
-
-    const oldApp = old?.githubApp;
-
-    if (
-      old === undefined ||
-      oldApp === null ||
-      oldApp === undefined ||
-      oldApp.clientId !== binding.githubApp.clientId ||
-      oldApp.installationId !== binding.githubApp.installationId
-    ) {
-      return fresh;
-    }
-
-    const text = files.read(old.valueFile);
-    const stored = text === null ? null : parseOAuthState(text);
-
-    if (stored === null || stored.accessToken === null || (stored.expiresAt ?? 0) <= now()) {
-      return fresh;
-    }
-
-    return formatOAuthState({
-      ...buildPendingState(input.value),
-      accessToken: stored.accessToken,
-      expiresAt: stored.expiresAt,
-      refreshedAt: stored.refreshedAt,
-      status: 'ready',
-    });
-  };
+  // the test mint of a github-app secret has passed by the time its file is written
+  const buildValueText = (input: Readonly<SecretAdd>, binding: Readonly<StoredBinding>): string =>
+    binding.githubApp === undefined
+      ? SECRET_KINDS[binding.kind].formatValueFile(input.value)
+      : formatGithubAppFile({
+          // oxlint-disable-next-line id-length -- `v` is the state file's version field
+          v: 1,
+          privateKey: input.value,
+          status: 'ready',
+          lastMintAt: now(),
+          error: null,
+        });
 
   const removeDisplacedFile = async (file: string): Promise<void> => {
     try {
@@ -221,12 +186,19 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         });
       }
 
+      if (binding.githubApp !== undefined) {
+        const minted = await deps.tokens.test(binding.githubApp, input.value);
+
+        if (minted.kind === 'failed') {
+          throw buildMintFailedError(minted);
+        }
+      }
+
       const kind = SECRET_KINDS[binding.kind];
 
       const saved = await refresher.withLock(input.name, async () => {
         const valueFile = buildValueFile(input.name);
-
-        const valueText = await readValueText(input, binding);
+        const valueText = buildValueText(input, binding);
 
         // decides the caller's grants again, on the row as the write's own transaction reads it,
         // then writes the value file, so nothing reaches the disk for a caller it refuses; a later
@@ -248,11 +220,16 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         if (written.oldValueFile !== null) {
           await removeDisplacedFile(written.oldValueFile);
 
-          await deps.applyGrants();
+          deps.tokens.dropSecret(input.name);
         }
 
         return written;
       });
+
+      // outside the lock: the drain waits on requests whose mint records its outcome under it
+      if (saved.oldValueFile !== null) {
+        await deps.applyGrants();
+      }
 
       if (kind.isRefreshed) {
         await refresher.refresh(input.name, true);
@@ -282,8 +259,12 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         throw buildNotFoundError('secret', name);
       }
 
-      if (!SECRET_KINDS[secret.kind].isRefreshed) {
-        throw new ImpdError('BAD_REQUEST', { message: `secret ${name} is not an oauth secret` });
+      const app = secret.githubApp;
+
+      if (!SECRET_KINDS[secret.kind].isRefreshed && app === null) {
+        throw new ImpdError('BAD_REQUEST', {
+          message: `secret ${name} is not an oauth or github-app secret`,
+        });
       }
 
       const checkLive =
@@ -295,7 +276,28 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
               requireAllowed(fresh, 'manage', { on: 'host' });
             };
 
-      await refresher.refresh(name, true, checkLive);
+      if (app === null) {
+        await refresher.refresh(name, true, checkLive);
+      } else {
+        await checkLive?.();
+
+        const text = files.read(secret.valueFile);
+        const file = text === null ? null : parseGithubAppFile(text);
+
+        if (file !== null) {
+          const outcome = await deps.tokens.test(app, file.privateKey);
+
+          await deps.tokens.record(
+            {
+              name: secret.name,
+              generation: secret.generation,
+              valueFile: secret.valueFile,
+              githubApp: app,
+            },
+            outcome,
+          );
+        }
+      }
 
       const current = await readSecret(db, name);
 
@@ -316,8 +318,11 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
 
         await removeDisplacedFile(valueFile);
 
-        await deps.applyGrants();
+        deps.tokens.dropSecret(name);
       });
+
+      // outside the lock: the drain waits on requests whose mint records its outcome under it
+      await deps.applyGrants();
     },
   };
 }
@@ -328,7 +333,17 @@ function toDate(durationMs: number | null | undefined): Date | null {
 
 function buildBindingChangedError(name: string) {
   return new ImpdError('CONFLICT', {
-    message: `secret ${name} would get other hosts or headers; a rebind (--rebind) drops its grants`,
+    message: `secret ${name} would get other hosts, headers or permissions; a rebind (--rebind) drops its grants`,
     data: { kind: 'secret', name, reason: 'binding_changed' },
+  });
+}
+
+function buildMintFailedError(failure: Readonly<MintFailure>) {
+  return new ImpdError('MINT_FAILED', {
+    message: `GitHub would not mint a token for this secret: ${failure.error}: ${failure.message}`,
+    data: {
+      status: failure.status !== null && failure.status >= 500 ? null : failure.status,
+      message: failure.message,
+    },
   });
 }

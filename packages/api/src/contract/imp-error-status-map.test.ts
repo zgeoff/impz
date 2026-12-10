@@ -14,6 +14,7 @@ test('it gives each code of impz its HTTP status', () => {
     LEASE_NOT_HELD: 409,
     AGENT_OUTDATED: 409,
     MOVING: 409,
+    MINT_FAILED: 502,
   });
 });
 

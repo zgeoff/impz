@@ -12,7 +12,17 @@ test('it builds a default credential', () => {
     identity: false,
     filter: null,
     oauth: null,
+    installation: null,
+    probeCurrent: expect.any(Function),
   });
+});
+
+test('it builds a credential whose grant is current', async () => {
+  const credential = buildMockCredential();
+
+  const isCurrent = await credential.probeCurrent();
+
+  expect(isCurrent).toBe(true);
 });
 
 test('it applies overrides on top of the defaults', () => {
@@ -32,5 +42,7 @@ test('it applies overrides on top of the defaults', () => {
     identity: true,
     filter: { methods: ['GET'] },
     oauth: { refreshedAt: 1000 },
+    installation: null,
+    probeCurrent: expect.any(Function),
   });
 });

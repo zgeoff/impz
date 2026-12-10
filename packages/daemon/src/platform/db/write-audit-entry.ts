@@ -25,6 +25,9 @@ export interface NewAuditEntry {
   readonly responseBytes: number;
   readonly durationMs: number;
   readonly reason: AuditRefusal | null;
+
+  // why a refused request was refused, beyond its reason; null for none
+  readonly detail?: string | null;
 }
 
 export async function writeAuditEntry(
@@ -49,6 +52,7 @@ export async function writeAuditEntry(
         response_bytes: entry.responseBytes,
         duration_ms: entry.durationMs,
         reason: entry.reason,
+        detail: entry.detail ?? null,
       })
       .execute();
 
@@ -137,6 +141,7 @@ export async function listRefusedRequests(
       status: row.status,
       durationMs: row.duration_ms,
       reason: row.reason,
+      detail: row.detail,
     };
   });
 }

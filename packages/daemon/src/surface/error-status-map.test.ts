@@ -64,6 +64,7 @@ test('it answers each code the contract declares with its status', async () => {
     ['LEASE_NOT_HELD', 409],
     ['AGENT_OUTDATED', 409],
     ['MOVING', 409],
+    ['MINT_FAILED', 502],
   ]);
 });
 

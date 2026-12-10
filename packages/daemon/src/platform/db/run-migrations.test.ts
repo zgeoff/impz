@@ -533,6 +533,7 @@ test('#runMigrations keeps every broker audit row as a sent request in the refus
       response_bytes: 3,
       duration_ms: 4,
       reason: null,
+      detail: null,
     },
   ]);
 });
@@ -604,6 +605,7 @@ test('#runMigrations keeps every broker audit row with its imp’s name in the k
       response_bytes: 3,
       duration_ms: 4,
       reason: null,
+      detail: null,
     },
     {
       id: 9,
@@ -620,6 +622,7 @@ test('#runMigrations keeps every broker audit row with its imp’s name in the k
       response_bytes: 0,
       duration_ms: 6,
       reason: 'egress-policy',
+      detail: null,
     },
   ]);
 });
@@ -657,6 +660,7 @@ test('#runMigrations keeps a broker audit row whose imp is gone, under its imp i
       response_bytes: 3,
       duration_ms: 5,
       reason: null,
+      detail: null,
     },
   ]);
 });
@@ -1135,6 +1139,8 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       },
       env: ['GH_TOKEN', 'GITHUB_TOKEN'],
       valueFile: 'gh.a1',
+      generation: 'g1',
+      githubApp: null,
       filter: null,
     },
     {
@@ -1143,6 +1149,8 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       rule: { host: 'api.github.com', header: 'authorization', scheme: 'bearer' },
       env: ['GH_TOKEN', 'GITHUB_TOKEN'],
       valueFile: 'gh.a1',
+      generation: 'g1',
+      githubApp: null,
       filter: null,
     },
     {
@@ -1151,6 +1159,8 @@ test('#runMigrations keeps a granted github secret of the older kind working thr
       rule: { host: 'uploads.github.com', header: 'authorization', scheme: 'bearer' },
       env: ['GH_TOKEN', 'GITHUB_TOKEN'],
       valueFile: 'gh.a1',
+      generation: 'g1',
+      githubApp: null,
       filter: null,
     },
   ]);

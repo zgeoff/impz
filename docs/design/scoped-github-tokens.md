@@ -168,6 +168,9 @@ await impd.grants.add({
 - When the upstream answers 401, impd drops that token, whether or not the request had a body. It
   mints once more and sends the request again once only when the request had no body. A 401 forces a
   new mint for one key at most once in 5 minutes; inside that window the 401 goes back to the guest.
+- Before a 401 retry mints and again before it sends, impd checks that the imp's grant is the one
+  the request was admitted under and that its filter still allows the request. When the grant
+  changed, the guest gets the 401.
 - impd keeps a mint's token only when the secret's generation and value file are the ones the mint
   started with, and while the imp still holds the grant. After a mint, the terminator reads the
   imp's grant again, and sends the request only when the grant's secret, generation, scope and
@@ -188,7 +191,7 @@ await impd.grants.add({
 - Every mint for a stored secret writes its outcome to the secret's status. The test mint of a
   refused `secret add` writes nothing.
 - At start, impd rewrites each `github-app` value file that holds an installation token, without the
-  token.
+  token, including a file it keeps aside because no secret names it.
 - When a failed mint leaves no token to add, the terminator records a refused request with the audit
   reason `mint-failed`, the imp, and GitHub's status and message. GitHub's message goes only to the
   audit row and the guest's 502. The audit row is where the owner finds which imp and scope failed.

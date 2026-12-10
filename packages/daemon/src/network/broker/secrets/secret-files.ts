@@ -23,6 +23,9 @@ export interface SecretFiles extends KeptSecretFiles {
   readonly remove: (file: string) => void;
 
   readonly keepOrphansExcept: (keep: ReadonlySet<string>, at: Date) => KeptOrphans;
+
+  // every file, those kept aside included, by the path `read` and `rewrite` take
+  readonly list: () => string[];
 }
 
 const ORPHANED_DIR = '.orphaned';
@@ -51,6 +54,25 @@ export function createSecretFiles(
 
   // mkdir leaves the mode of a directory that already exists alone
   chmodSync(directory, 0o700);
+
+  const listKept: KeptSecretFiles['listKept'] = () => {
+    const orphaned = join(directory, ORPHANED_DIR);
+
+    if (!checkDirectory(orphaned)) {
+      return [];
+    }
+
+    return readdirSync(orphaned)
+      .toSorted()
+      .filter((name) => checkDirectory(join(orphaned, name)))
+      .map((name) => {
+        const path = join(orphaned, name);
+        const files = readdirSync(path).toSorted();
+        const bytes = files.reduce((sum, file) => sum + lstatSync(join(path, file)).size, 0);
+
+        return { name, path, bytes, createdAt: readStamp(name), files };
+      });
+  };
 
   return {
     // a temp file then a rename, so a reader never sees half a value, each
@@ -101,24 +123,11 @@ export function createSecretFiles(
 
       return { directory: target, files };
     },
-    listKept: () => {
-      const orphaned = join(directory, ORPHANED_DIR);
-
-      if (!checkDirectory(orphaned)) {
-        return [];
-      }
-
-      return readdirSync(orphaned)
-        .toSorted()
-        .filter((name) => checkDirectory(join(orphaned, name)))
-        .map((name) => {
-          const path = join(orphaned, name);
-          const files = readdirSync(path).toSorted();
-          const bytes = files.reduce((sum, file) => sum + lstatSync(join(path, file)).size, 0);
-
-          return { name, path, bytes, createdAt: readStamp(name), files };
-        });
-    },
+    listKept,
+    list: () => [
+      ...readFileNames(directory, ''),
+      ...listKept().flatMap((kept) => readFileNames(kept.path, join(ORPHANED_DIR, kept.name))),
+    ],
     removeKept: (name) => {
       if (name === '' || name.includes('/') || name === '.' || name === '..') {
         throw new Error(`not a kept directory: ${name}`);
@@ -127,6 +136,13 @@ export function createSecretFiles(
       rmSync(join(directory, ORPHANED_DIR, name), { recursive: true, force: true });
     },
   };
+}
+
+function readFileNames(path: string, prefix: string): string[] {
+  return readdirSync(path, { withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(prefix, entry.name))
+    .toSorted();
 }
 
 function checkDirectory(path: string): boolean {

@@ -1,4 +1,5 @@
 import type { SecretKind } from '@impz/api';
+import { buildPendingGithubAppFile, formatGithubAppFile } from './github-app-file';
 import { buildPendingState, formatOAuthState, parseOAuthState } from './parse-oauth-state';
 
 interface StoredCredential {
@@ -8,7 +9,7 @@ interface StoredCredential {
 
 interface SecretKindRules {
   readonly formatValueFile: (value: string) => string;
-  readonly findCredential: (content: string, at: number) => StoredCredential | null;
+  readonly findCredential: (content: string) => StoredCredential | null;
   readonly isRefreshed: boolean;
 }
 
@@ -30,24 +31,12 @@ export const SECRET_KINDS = {
     isRefreshed: true,
   },
 
-  // The state file keeps the App's private key where an oauth secret keeps its refresh token.
-  // An installation token that has expired is not sent: GitHub refuses it, and a stale one hides
-  // that the mint is failing.
+  // The value file holds the App's private key and the outcome of the last mint. The broker mints
+  // an installation token for each imp on demand and keeps it in memory, so the file yields no
+  // credential.
   'github-app': {
-    formatValueFile: (privateKey) => formatOAuthState(buildPendingState(privateKey)),
-    findCredential: (content, at) => {
-      const state = parseOAuthState(content);
-
-      if (state === null || state.accessToken === null) {
-        return null;
-      }
-
-      if (state.expiresAt !== null && state.expiresAt <= at) {
-        return null;
-      }
-
-      return { value: state.accessToken, oauth: { refreshedAt: state.refreshedAt } };
-    },
-    isRefreshed: true,
+    formatValueFile: (privateKey) => formatGithubAppFile(buildPendingGithubAppFile(privateKey)),
+    findCredential: () => null,
+    isRefreshed: false,
   },
 } as const satisfies Readonly<Record<SecretKind, SecretKindRules>>;

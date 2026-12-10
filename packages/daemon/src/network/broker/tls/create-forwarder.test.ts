@@ -1643,6 +1643,58 @@ test('it answers the 401 when the new grant filter does not cover the request', 
   expect(received).toHaveBeenCalledExactlyOnceWith('Bearer old');
 });
 
+test.each([
+  ['the refused token’s grant', false, true],
+  ['the refreshed token’s grant', true, false],
+])(
+  'it answers the 401 and sends nothing again when %s changes during the refresh',
+  async (_grant, isRefusedCurrent, isRefreshedCurrent) => {
+    const received = mock<(authorization: string | null) => void>();
+
+    const credentials = buildStubAnswerQueue([
+      buildMockCredential({
+        value: 'Bearer old',
+        oauth: { refreshedAt: 1000 },
+        probeCurrent: () => Promise.resolve(isRefusedCurrent),
+      }),
+      buildMockCredential({
+        value: 'Bearer new',
+        oauth: { refreshedAt: 2000 },
+        probeCurrent: () => Promise.resolve(isRefreshedCurrent),
+      }),
+    ]);
+
+    network.use(
+      http.get('https://chatgpt.com/backend-api/codex/models', (info) => {
+        received(info.request.headers.get('authorization'));
+
+        return HttpResponse.text('expired', { status: 401 });
+      }),
+    );
+
+    const forward = createForwarder({
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'chatgpt.com',
+      findCredential: () => Promise.resolve(credentials.next()),
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+      recordAudit: () => {},
+      refreshAfterRejection: () => Promise.resolve(true),
+    });
+
+    const response = await forward(
+      new Request('https://chatgpt.com/backend-api/codex/models', {
+        headers: { host: 'chatgpt.com' },
+      }),
+    );
+
+    const answer = { status: response.status, body: await response.text() };
+
+    expect(answer).toStrictEqual({ status: 401, body: 'expired' });
+    expect(received.mock.calls).toStrictEqual([['Bearer old']]);
+  },
+);
+
 test('it asks for no refresh after a 401 to a credential that is not oauth', async () => {
   const refreshAfterRejection = mock(() => Promise.resolve(true));
 
@@ -1693,6 +1745,97 @@ test.each([[403], [429]])('it asks for no refresh after a %d to an oauth token',
   );
 
   expect(refreshAfterRejection).not.toHaveBeenCalled();
+});
+
+test('it answers the 401 and asks for no new mint when the grant changed before the retry', async () => {
+  const received = mock<(authorization: string | null) => void>();
+  const reject = mock<(canRetry: boolean) => Promise<boolean>>(() => Promise.resolve(true));
+
+  network.use(
+    http.get('https://api.github.com/user', (info) => {
+      received(info.request.headers.get('authorization'));
+
+      return HttpResponse.text('refused', { status: 401 });
+    }),
+  );
+
+  const credentials = buildStubAnswerQueue([
+    buildMockCredential({
+      value: 'Bearer ghs_old',
+      installation: { token: 'ghs_old', reject },
+      probeCurrent: () => Promise.resolve(false),
+    }),
+    buildMockCredential({
+      value: 'Bearer ghs_new',
+      installation: { token: 'ghs_new', reject: () => Promise.resolve(false) },
+    }),
+  ]);
+
+  const forward = createForwarder({
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+    findCredential: () => Promise.resolve(credentials.next()),
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit: () => {},
+  });
+
+  const response = await forward(
+    new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
+  );
+
+  expect({ status: response.status, body: await response.text() }).toStrictEqual({
+    status: 401,
+    body: 'refused',
+  });
+
+  expect(reject.mock.calls).toStrictEqual([[false]]);
+  expect(received.mock.calls).toStrictEqual([['Bearer ghs_old']]);
+});
+
+test('it answers the 401 and sends nothing again when the grant changes while the new token is minted', async () => {
+  const received = mock<(authorization: string | null) => void>();
+  const current = buildStubAnswerQueue([true, false]);
+
+  network.use(
+    http.get('https://api.github.com/user', (info) => {
+      received(info.request.headers.get('authorization'));
+
+      return HttpResponse.text('refused', { status: 401 });
+    }),
+  );
+
+  const credentials = buildStubAnswerQueue([
+    buildMockCredential({
+      value: 'Bearer ghs_old',
+      installation: { token: 'ghs_old', reject: () => Promise.resolve(true) },
+      probeCurrent: () => Promise.resolve(current.next()),
+    }),
+    buildMockCredential({
+      value: 'Bearer ghs_new',
+      installation: { token: 'ghs_new', reject: () => Promise.resolve(false) },
+    }),
+  ]);
+
+  const forward = createForwarder({
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+    findCredential: () => Promise.resolve(credentials.next()),
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit: () => {},
+  });
+
+  const response = await forward(
+    new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
+  );
+
+  expect({ status: response.status, body: await response.text() }).toStrictEqual({
+    status: 401,
+    body: 'refused',
+  });
+
+  expect(received.mock.calls).toStrictEqual([['Bearer ghs_old']]);
 });
 
 test('it sends one Imp-Identity header that verifies for the imp and the host, in place of the guest’s', async () => {

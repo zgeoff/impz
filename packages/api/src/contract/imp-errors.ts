@@ -126,4 +126,13 @@ export const IMP_ERRORS = {
     message: 'The imp is moving between hosts',
     data: z.object({ retryAfterS: z.int().positive() }),
   },
+
+  MINT_FAILED: {
+    message: 'GitHub refused to mint a token for this secret',
+    data: z.object({
+      // null when GitHub answered 5xx, answered nothing, or the JWT could not be signed
+      status: z.int().nullable(),
+      message: z.string(),
+    }),
+  },
 } satisfies ErrorMap;

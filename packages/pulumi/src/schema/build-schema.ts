@@ -141,7 +141,16 @@ export function buildSchema(version: string): Record<string, unknown> {
       'impz:index:GithubAppConfig': {
         type: 'object',
         description: 'The GitHub App and installation that impd mints tokens for.',
-        properties: { clientId: STRING, installationId: STRING },
+        properties: {
+          clientId: STRING,
+          installationId: STRING,
+          permissions: {
+            type: 'object',
+            additionalProperties: STRING,
+            description:
+              'The permissions its tokens get, such as `contents: write`, each `read`, `write` or `admin`. Left out, a token gets every permission the App has. A change needs a rebind, which revokes the secret from every imp.',
+          },
+        },
         required: ['clientId', 'installationId'],
       },
       'impz:index:GithubAppBinding': {

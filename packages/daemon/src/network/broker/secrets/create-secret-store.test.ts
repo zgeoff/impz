@@ -21,6 +21,8 @@ import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-hos
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
+import { buildFakeInstallationTokens } from '../../../test-utils/network/build-fake-installation-tokens';
+import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
 import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
@@ -29,6 +31,8 @@ import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
 import { createBroker } from '../broker-service';
 import { resolvePublicUpstream } from '../tls/resolve-public-upstream';
+import { createSecretStore } from './create-secret-store';
+import { createOAuthRefresher } from './oauth-refresher';
 import { buildValueFile, createSecretFiles } from './secret-files';
 
 async function setupTest() {
@@ -775,7 +779,7 @@ test('it refuses a refresh of a secret that is not oauth', async () => {
 
   expect(ctx.client.secrets.refresh({ name: 'gh' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
-    message: 'secret gh is not an oauth secret',
+    message: 'secret gh is not an oauth or github-app secret',
   });
 });
 
@@ -1861,4 +1865,161 @@ test('#refreshSecret refuses a caller whose credential went while it waited for 
   await Promise.allSettled([refreshing]);
 
   expect(tokens.requests).toHaveLength(sentBefore);
+});
+
+test('it refuses a github-app secret whose test mint fails, with GitHub’s status and message, and writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+
+  const fake = buildFakeInstallationTokens([
+    {
+      kind: 'failed',
+      status: 422,
+      message: 'actions is not granted',
+      error: 'HTTP 422 from GitHub',
+    },
+  ]);
+
+  const store = createSecretStore({
+    db: ctx.db,
+    files,
+    refresher: createOAuthRefresher({
+      db: ctx.db,
+      files,
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    }),
+    tokens: fake.tokens,
+    applyGrants: () => Promise.resolve(),
+    isIdentityOn: false,
+    now: Date.now,
+  });
+
+  const refusal: unknown = await store
+    .addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: buildMockGithubAppKey().privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    })
+    .catch((error: unknown) => error);
+
+  const stored = await readSecret(ctx.db, 'app');
+  const written = await readdir(join(ctx.dataDir, 'store', 'secrets'));
+
+  expect(refusal).toMatchObject({
+    code: 'MINT_FAILED',
+    data: { status: 422, message: 'actions is not granted' },
+  });
+
+  expect(stored).toBeUndefined();
+  expect(written).toStrictEqual([]);
+});
+
+test('it answers a test mint that GitHub failed with a 5xx without a status', async () => {
+  const ctx = await setupTest();
+
+  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+
+  const fake = buildFakeInstallationTokens([
+    { kind: 'failed', status: 503, message: 'unavailable', error: 'HTTP 503 from GitHub' },
+  ]);
+
+  const store = createSecretStore({
+    db: ctx.db,
+    files,
+    refresher: createOAuthRefresher({
+      db: ctx.db,
+      files,
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    }),
+    tokens: fake.tokens,
+    applyGrants: () => Promise.resolve(),
+    isIdentityOn: false,
+    now: Date.now,
+  });
+
+  const refusal: unknown = await store
+    .addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: buildMockGithubAppKey().privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    })
+    .catch((error: unknown) => error);
+
+  expect(refusal).toMatchObject({
+    code: 'MINT_FAILED',
+    data: { status: null, message: 'unavailable' },
+  });
+});
+
+test('it drops the cached tokens of a github-app secret when it is replaced and when it is deleted', async () => {
+  const ctx = await setupTest();
+
+  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+  const fake = buildFakeInstallationTokens([{ kind: 'token', value: 'ghs_one', expiresAt: 1 }]);
+
+  const store = createSecretStore({
+    db: ctx.db,
+    files,
+    refresher: createOAuthRefresher({
+      db: ctx.db,
+      files,
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    }),
+    tokens: fake.tokens,
+    applyGrants: () => Promise.resolve(),
+    isIdentityOn: false,
+    now: Date.now,
+  });
+
+  const input = {
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  } as const;
+
+  await store.addSecret(input);
+  await store.addSecret({ ...input, replace: true });
+  await store.removeSecret('app');
+
+  expect(fake.droppedSecrets).toStrictEqual(['app', 'app']);
+});
+
+test('it records the outcome of a refresh of a github-app secret', async () => {
+  const ctx = await setupTest();
+
+  const files = createSecretFiles(join(ctx.dataDir, 'store'));
+
+  const fake = buildFakeInstallationTokens([
+    { kind: 'token', value: 'ghs_one', expiresAt: 1 },
+    { kind: 'failed', status: 404, message: 'Not Found', error: 'HTTP 404 from GitHub' },
+  ]);
+
+  const store = createSecretStore({
+    db: ctx.db,
+    files,
+    refresher: createOAuthRefresher({
+      db: ctx.db,
+      files,
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    }),
+    tokens: fake.tokens,
+    applyGrants: () => Promise.resolve(),
+    isIdentityOn: false,
+    now: Date.now,
+  });
+
+  await store.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await store.refreshSecret('app');
+
+  expect(fake.records).toMatchObject([{ secret: 'app', outcome: { kind: 'token' } }]);
 });

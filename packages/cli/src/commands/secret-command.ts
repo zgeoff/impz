@@ -19,8 +19,8 @@ import {
   formatGrants,
   formatOutput,
   formatRefusedRequests,
-  formatSecrets,
 } from '../output/format-output';
+import { formatSecrets } from '../output/format-secrets';
 import { buildTokenTerminal, readToken } from '../prompts/read-token';
 
 const secretArg = { type: 'positional', description: 'secret name', required: true } as const;
@@ -30,6 +30,7 @@ const FIELD_FLAGS: Readonly<Record<string, string>> = {
   oauth: '--token-url and --client-id',
   githubApp: '--client-id and --installation-id',
   installationId: '--installation-id',
+  permissions: '--permissions',
   env: '--env',
   host: '--hosts',
   header: '--header',
@@ -90,6 +91,11 @@ const addCommand = defineCommand({
       type: 'string',
       description: 'github-app: the installation to mint tokens for',
     },
+    permissions: {
+      type: 'string',
+      description:
+        'github-app: the permissions its tokens get, such as contents=write,pull_requests=read; left out, every permission the App has',
+    },
     'token-format': {
       type: 'string',
       description: 'oauth: form (default) or json, the token request body',
@@ -98,7 +104,7 @@ const addCommand = defineCommand({
     rebind: {
       type: 'boolean',
       description:
-        'with --replace: let the kind, hosts or --identity change, and revoke it from every imp',
+        'with --replace: let the kind, hosts, --identity or --permissions change, and revoke it from every imp',
     },
     json: jsonArg,
   },
@@ -178,7 +184,8 @@ const addCommand = defineCommand({
 
 const refreshCommand = defineCommand({
   name: 'refresh',
-  description: 'Refresh an oauth secret now; exits 1 unless it is ready after it',
+  description:
+    'Refresh an oauth secret, or test-mint a github-app secret, now; exits 1 unless it is ready after it',
   args: { name: secretArg, json: jsonArg },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
@@ -240,6 +247,7 @@ interface BindingArgs {
   readonly clientId?: string | undefined;
   readonly tokenFormat?: string | undefined;
   readonly installationId?: string | undefined;
+  readonly permissions?: string | undefined;
 }
 
 function buildSecretBinding(args: BindingArgs): SecretBinding {
@@ -256,7 +264,7 @@ function buildSecretBinding(args: BindingArgs): SecretBinding {
 
   const flagsOfAnotherKind = isGithubApp
     ? { '--token-url': args.tokenUrl, '--token-format': args.tokenFormat }
-    : { '--installation-id': args.installationId };
+    : { '--installation-id': args.installationId, '--permissions': args.permissions };
 
   const strayFlags = Object.entries(flagsOfAnotherKind)
     .filter(([, value]) => value !== undefined)
@@ -333,15 +341,29 @@ function buildOAuthFlags(args: BindingArgs): Record<string, string> | undefined 
   };
 }
 
-function buildGithubAppFlags(args: BindingArgs): Record<string, string> | undefined {
-  if ([args.clientId, args.installationId].every((arg) => arg === undefined)) {
+function buildGithubAppFlags(args: BindingArgs): Record<string, unknown> | undefined {
+  if ([args.clientId, args.installationId, args.permissions].every((arg) => arg === undefined)) {
     return undefined;
   }
 
   return {
     ...(args.clientId !== undefined && { clientId: args.clientId }),
     ...(args.installationId !== undefined && { installationId: args.installationId }),
+    ...(args.permissions !== undefined && { permissions: parsePermissionFlag(args.permissions) }),
   };
+}
+
+// name=level pairs, such as contents=write,issues=read; the schema checks each name and level
+function parsePermissionFlag(flag: string): Record<string, string> {
+  const pairs = flag.split(',').map((pair) => pair.trim().split('='));
+
+  if (pairs.some((pair) => pair.length !== 2 || pair[0] === '' || pair[1] === '')) {
+    throw new UsageError(
+      '--permissions takes name=level pairs, such as contents=write,issues=read',
+    );
+  }
+
+  return Object.fromEntries(pairs.map(([name = '', level = '']) => [name, level]));
 }
 
 function formatBindingIssue(issue: Readonly<z.core.$ZodIssue>, named: string): string {
@@ -377,7 +399,13 @@ async function readPrivateKey(io: Readonly<CommandIO>): Promise<string> {
 }
 
 function formatRefreshedOutcome(secret: Readonly<Secret>): string | null {
-  const oauth = secret.oauth ?? secret.githubApp;
+  if (secret.githubApp !== undefined) {
+    return secret.githubApp.status === 'ready'
+      ? `impz: ${secret.name} minted a test token`
+      : `impz: ${secret.name} is ${secret.githubApp.status}${formatReason(secret.githubApp.error)}`;
+  }
+
+  const oauth = secret.oauth;
 
   if (oauth === undefined) {
     return null;
@@ -390,9 +418,11 @@ function formatRefreshedOutcome(secret: Readonly<Secret>): string | null {
     return `impz: ${secret.name} signed in${until}`;
   }
 
-  const reason = oauth.error === null ? '' : `: ${oauth.error}`;
+  return `impz: ${secret.name} is ${oauth.status}${formatReason(oauth.error)}`;
+}
 
-  return `impz: ${secret.name} is ${oauth.status}${reason}`;
+function formatReason(error: string | null): string {
+  return error === null ? '' : `: ${error}`;
 }
 
 function formatRefreshFailure(secret: Readonly<Secret>): string | null {
@@ -406,9 +436,7 @@ function formatRefreshFailure(secret: Readonly<Secret>): string | null {
     return null;
   }
 
-  const reason = oauth.error === null ? '' : `: ${oauth.error}`;
-
-  return `${secret.name} is ${oauth.status}${reason}`;
+  return `${secret.name} is ${oauth.status}${formatReason(oauth.error)}`;
 }
 
 export const grantCommand = defineCommand({

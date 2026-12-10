@@ -320,3 +320,56 @@ test.each([
 
   expect(result.success).toBeFalse();
 });
+
+test('#SecretAddSchema accepts a github-app secret with a permission set', () => {
+  const payload = {
+    name: 'app',
+    kind: 'github-app',
+    value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'write', pull_requests: 'read' },
+    },
+  } as const;
+
+  expect(SecretAddSchema.safeParse(payload).data).toStrictEqual(payload);
+});
+
+test.each([
+  ['an empty set', {}],
+  ['a level GitHub has no such word for', { contents: 'owner' }],
+  ['a name in capitals', { Contents: 'read' }],
+  ['a name that starts with an underscore', { _contents: 'read' }],
+  ['a name with a digit', { contents2: 'read' }],
+  [
+    'more than 64 permissions',
+    Object.fromEntries(
+      Array.from({ length: 65 }, (_unused, index) => [`p${'a'.repeat(index + 1)}`, 'read']),
+    ),
+  ],
+])('#SecretAddSchema refuses a permission set with %s', (_name, permissions) => {
+  const result = SecretAddSchema.safeParse({
+    name: 'app',
+    kind: 'github-app',
+    value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+  });
+
+  expect(result.success).toBeFalse();
+});
+
+test('#SecretAddSchema refuses a permission set that has an own __proto__ key', () => {
+  const permissions: unknown = JSON.parse('{"contents":"read","__proto__":"write"}');
+
+  const result = SecretAddSchema.safeParse({
+    name: 'app',
+    kind: 'github-app',
+    value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+  });
+
+  expect(result.error?.issues).toPartiallyContain({
+    message: 'a permission name may not be __proto__',
+  });
+});

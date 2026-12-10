@@ -32,5 +32,15 @@ function formatGithubAppConfig(
 ): string | null {
   return githubApp === null || githubApp === undefined
     ? null
-    : JSON.stringify({ clientId: githubApp.clientId, installationId: githubApp.installationId });
+    : JSON.stringify({
+        clientId: githubApp.clientId,
+        installationId: githubApp.installationId,
+        ...(githubApp.permissions !== undefined && {
+          permissions: Object.fromEntries(
+            Object.entries(githubApp.permissions).toSorted(([left], [right]) =>
+              left.localeCompare(right),
+            ),
+          ),
+        }),
+      });
 }
