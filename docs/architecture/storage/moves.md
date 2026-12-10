@@ -140,6 +140,31 @@ has no outcome, at startup and each minute. The same reconciler removes a ticket
 or `moved` with `done_at` set, with its reads and outcome, a fixed time after its expiry. A `moved`
 ticket without `done_at` stays, because the sender keeps the imp's files until the `done` finishes.
 
+## What a restart does to a move over a set
+
+Kill rounds in `create-set-move-receive.test.ts` cut impd on either host at each step, before and
+after its commit, and drop the last reply of each call. After every cut, the imp runs on at most one
+host, and one host still has its files.
+
+- **The sender's start, before `record`:** a restart fails the `move-start` operation and undoes its
+  steps, so the imp stays on the sender with no mark, set or captured disk. If `open` already ran,
+  the receiver's ticket stays until its first-read deadline, and then the receiver drops it, because
+  no set was ever readable.
+- **The sender's `record`:** the step resolves from the ticket's row. A row that was written makes
+  the start succeed, whichever side of the step's own commit the cut fell, and the receiver then
+  carries the move to its commit.
+- **The sender's routes:** each route writes in one transaction, so a cut leaves the write or none
+  of it. A reply that a cut or a drop lost is not repeated: the receiver asks, and the ask answers
+  with the outcome on record and takes an `accepted` ticket to `committed`. A repeated `abort` or
+  `done` gets the same answer again. Startup finishes a `done` whose imp removal ran and whose
+  `done_at` did not.
+- **The receiver's operations:** each step of `move-receive` and of its fetch reruns after a
+  restart, and the steps before `accept` undo their work when the move is given up. From the
+  `accept` on, the receiver asks the sender, and acts only on its answer.
+- **A delayed `accept`:** an `accept` that reaches the sender after the receiver restarted and asked
+  takes the outcome as any other call does, since the first writer wins. The sender records one
+  outcome, and only the host it names runs the imp.
+
 ## The stream
 
 The stream carries a header, then each file as frames of its data blocks with a hash at its end: the

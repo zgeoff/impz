@@ -9,6 +9,10 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
   Can't be driven: a run starts one host, and a move needs two that trust each other.
 - move over a set: a host with `IMP_MOVE_SETS` on receives a move as one set. A run leaves it off,
   so drive the refusal alone.
+- explain a move: `impz explain <name>` shows a `move` line while a move over a set holds the imp,
+  with the ticket, its phase, the outcome and the other host. Can't be driven: it needs a move under
+  way, and a run starts one host. Drive the other side: `impz explain` of an imp that no move holds
+  prints no `move` line.
 - trust between hosts: a move needs it. Drive it in [host-trust](feature-host-trust.md).
 - backup: `impz backup run`, `ls`, `restore` and `check`. Can't be driven: neither launch target
   sets `IMP_BACKUP_REPOSITORY`, so backups are off.
@@ -31,7 +35,9 @@ bun verify terminal screen
 - Make `wv-move` with `create-imp`, and run `bun verify action try-move-set --name wv-move`. See
   `data.moveSets` false and `data.refused` `PRECONDITION_FAILED`, and `wv-move` still `running` in
   `imps list`. End with `destroy-imp`.
-- Name the move between hosts and the backup in `--not-reached`.
+- Make `wv-explain` with `create-imp`, type `impz explain wv-explain` in `shell`, and see its name,
+  state and last boot with no `move` line. End with `destroy-imp`.
+- Name the move between hosts, the `move` line of `impz explain` and the backup in `--not-reached`.
 
 ## Gotchas
 
