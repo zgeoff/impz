@@ -2068,6 +2068,54 @@ test('it sends a request again with a new token after a 401 when it has no body,
   ]);
 });
 
+test('it gives the guest the 401 and mints nothing when the grant is removed while the 401 is under way', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  const dev = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  const revoke = { done: Promise.resolve() };
+
+  ctx.answers.set('/v1', async () => {
+    revoke.done = ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
+
+    await waitFor(async () => {
+      const names = await listGrantNames(ctx.db, dev.id);
+
+      expect(names).toStrictEqual([]);
+    });
+
+    return new Response('refused', { status: 401 });
+  });
+
+  const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  await revoke.done;
+
+  expect(result).toStrictEqual({ code: 0, stdout: 'refused401', stderr: '' });
+
+  expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([
+    { method: 'GET', path: '/v1', authorization: 'Bearer ghs_2', bodyBytes: 0 },
+  ]);
+
+  expect(ctx.mints).toHaveLength(2);
+});
+
 test('it gives the guest the 401 for a request with a body, drops the token, and mints a new one for the next request', async () => {
   const ctx = await setupTest();
 

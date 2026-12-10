@@ -153,8 +153,9 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
     if (response.status === 401 && credential.installation !== null) {
       const rejected = credential.installation;
 
-      // a body streamed upstream is consumed, so only a request without one is sent again
-      const canRetry = request.body === null;
+      // a body streamed upstream is consumed, so only a request without one is sent again, and a
+      // grant that changed since admission gets no new mint
+      const canRetry = request.body === null ? await rejected.probeCurrent() : false;
 
       if (!(await rejected.reject(canRetry)) || !canRetry) {
         return response;
@@ -184,9 +185,16 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
         return response;
       }
 
-      try {
-        await response.body?.cancel();
-      } catch {}
+      // the grant may have changed during the mint; nothing awaits between this check and the
+      // send, so the 401's body is cancelled without waiting
+      const isRejectedCurrent = await rejected.probeCurrent();
+      const isRenewedCurrent = await renewed.installation.probeCurrent();
+
+      if (!isRejectedCurrent || !isRenewedCurrent) {
+        return response;
+      }
+
+      void removeBody(response);
 
       const resent = await sendWith(renewed);
 
@@ -260,4 +268,11 @@ function countBytes(
       onEnd(state.bytes, end);
     },
   });
+}
+
+// an upstream that hung up mid-body fails the cancel, and the body is discarded either way
+async function removeBody(response: Response): Promise<void> {
+  try {
+    await response.body?.cancel();
+  } catch {}
 }

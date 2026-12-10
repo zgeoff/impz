@@ -199,10 +199,18 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       return { mintFailed: { status: minted.status, message: minted.message } };
     }
 
-    // the grant may have changed while the mint ran
-    const after = await readRule(source.leaseId, source.host);
+    const probeCurrent = async (): Promise<boolean> => {
+      const current = await readRule(source.leaseId, source.host);
 
-    if (after === undefined || !isSameGrant(granted, after)) {
+      return (
+        current !== undefined &&
+        isSameGrant(granted, current) &&
+        (current.filter === null || isRequestInFilter(current.filter, request.method, request.path))
+      );
+    };
+
+    // the grant may have changed while the mint ran
+    if (!(await probeCurrent())) {
       return null;
     }
 
@@ -213,6 +221,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         token: minted.value,
         reject: (canRetry) =>
           deps.tokens.reject(impId, secret, scope, { token: minted.value, canRetry }),
+        probeCurrent,
       },
     };
   };
