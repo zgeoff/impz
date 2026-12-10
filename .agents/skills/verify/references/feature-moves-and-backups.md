@@ -10,9 +10,9 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
 - move over a set: a host with `IMP_MOVE_SETS` on receives a move as one set. A run leaves it off,
   so drive the refusal alone.
 - explain a move: `impz explain <name>` shows a `move` line while a move over a set holds the imp,
-  with the ticket, its phase, the outcome and the other host. Can't be driven: it needs a move under
-  way, and a run starts one host. Drive the other side: `impz explain` of an imp that no move holds
-  prints no `move` line.
+  and after its last move over a set aborted, with the ticket, its phase, the outcome and the other
+  host. Can't be driven: it needs a move, and a run starts one host. Drive the other side:
+  `impz explain` of an imp that no move ever held prints no `move` line.
 - trust between hosts: a move needs it. Drive it in [host-trust](feature-host-trust.md).
 - backup: `impz backup run`, `ls`, `restore` and `check`. Can't be driven: neither launch target
   sets `IMP_BACKUP_REPOSITORY`, so backups are off.
