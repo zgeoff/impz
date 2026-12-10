@@ -12,6 +12,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { listImages, readImageByDigest, readImageByName } from '../../platform/db/create-image';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import {
@@ -27,6 +28,7 @@ import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
 import { listMoveTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -2312,6 +2314,63 @@ test('it carries a grant’s scope to a target whose secret has the same binding
   expect(grants).toStrictEqual([
     { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: ['widgets'] } },
   ]);
+});
+
+test('it carries the repo IDs a grant has seen to the target', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: key,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
+  }
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const dev = await readImpByName(ctx.source.db, 'dev');
+  const secret = await readSecret(ctx.source.db, 'app');
+
+  invariant(dev);
+  invariant(secret);
+
+  await removeCheckedGrant(ctx.source.db, dev.id, 'app', { authority: null });
+
+  await writeGrant(ctx.source.db, dev.id, secret, {
+    filter: undefined,
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+    repoPins: [{ name: 'widgets', id: 1000 }],
+  });
+
+  const status = await ctx.runMove('dev');
+
+  const row = await ctx.target.db
+    .selectFrom('grants')
+    .select('repo_pins')
+    .executeTakeFirstOrThrow();
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(row.repo_pins).toBe('[["widgets",1000]]');
 });
 
 test('it leaves a scoped grant behind, and logs it, when the target’s secret is in another installation', async () => {

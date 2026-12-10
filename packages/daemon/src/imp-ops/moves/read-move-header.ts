@@ -72,7 +72,7 @@ export async function readMoveHeader(
       cpu: imp.cpu,
       egress: { mode: egress.mode, allow: [...egress.allow] },
       ...collectGrantLists(grants),
-      scopedGrants: await readScopedGrants(deps.db, grants),
+      scopedGrants: parts.isGrantsKept ? await readScopedGrants(deps.db, imp.id) : [],
       isIdentityResetPending: imp.isIdentityResetPending,
       isDiskGrowPending: imp.isDiskGrowPending,
       isBackedUp: imp.isBackedUp,

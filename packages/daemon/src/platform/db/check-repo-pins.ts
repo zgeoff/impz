@@ -1,7 +1,8 @@
 import type { GrantScope } from '@impz/api';
-import * as z from 'zod';
+import { formatRepoPins } from './format-repo-pins';
 import { isSameGrantScope } from './is-same-grant-scope';
 import type { ImpDatabase } from './open-database';
+import { parseRepoPins } from './parse-repo-pins';
 import { parseScope } from './parse-secret-columns';
 
 export interface SeenRepo {
@@ -15,9 +16,6 @@ export type RepoPinOutcome =
 
   // the grant was removed, or its secret or scope changed, since the mint began
   | { readonly kind: 'gone' };
-
-// GitHub's repo IDs by lowercase name
-const PinsSchema = z.record(z.string(), z.number());
 
 export interface PinnedGrant {
   readonly impId: string;
@@ -49,11 +47,10 @@ export function checkRepoPins(
       return { kind: 'gone' };
     }
 
-    const pins: Record<string, number> =
-      row.repo_pins === null ? {} : PinsSchema.parse(JSON.parse(row.repo_pins));
+    const pins = new Map(parseRepoPins(row.repo_pins)?.map((pin) => [pin.name, pin.id]));
 
     const moved = seen.find((repo) => {
-      const pinned = pins[repo.name.toLowerCase()];
+      const pinned = pins.get(repo.name.toLowerCase());
 
       return pinned !== undefined && pinned !== repo.id;
     });
@@ -62,14 +59,18 @@ export function checkRepoPins(
       return { kind: 'moved', name: moved.name };
     }
 
-    const added = seen.filter((repo) => pins[repo.name.toLowerCase()] === undefined);
+    const added = seen.filter((repo) => !pins.has(repo.name.toLowerCase()));
 
     if (added.length > 0) {
-      const addedPins = Object.fromEntries(added.map((repo) => [repo.name.toLowerCase(), repo.id]));
+      for (const repo of added) {
+        pins.set(repo.name.toLowerCase(), repo.id);
+      }
 
       await trx
         .updateTable('grants')
-        .set({ repo_pins: JSON.stringify({ ...pins, ...addedPins }) })
+        .set({
+          repo_pins: formatRepoPins([...pins].map(([name, id]) => ({ name, id }))),
+        })
         .where('imp_id', '=', grant.impId)
         .where('secret_name', '=', grant.secretName)
         .execute();

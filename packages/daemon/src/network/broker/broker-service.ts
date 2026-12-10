@@ -21,7 +21,6 @@ import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import type { BrokerExecEnv } from '../../imps/exec/broker-exec-env';
 import {
   createCheckedGrant,
-  listAllGrantedRules,
   listGrantNames,
   listGrantedRules,
   listGrants,
@@ -35,6 +34,8 @@ import type {
 } from '../../platform/db/create-checked-grant';
 import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
+import { isSameGrantScope } from '../../platform/db/is-same-grant-scope';
+import { listAllGrantedRules } from '../../platform/db/list-all-granted-rules';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
@@ -288,10 +289,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     try {
       const [granted, imps] = await Promise.all([listAllGrantedRules(db), listImps(db)]);
 
-      const liveGrants = new Set(
-        granted.map((entry) => `${entry.impId}\n${entry.secretName}\n${entry.generation}`),
-      );
-
       const live = new Set(granted.map((entry) => `${entry.impId}\n${entry.rule.host}`));
 
       await proxy.prune(
@@ -300,8 +297,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
           deps.findLease({ leaseId: key.leaseId }) !== null,
       );
 
-      tokens.prune((impId, secretName, generation) =>
-        liveGrants.has(`${impId}\n${secretName}\n${generation}`),
+      tokens.prune((impId, secretName, generation, scope) =>
+        granted.some(
+          (grant) =>
+            grant.impId === impId &&
+            grant.secretName === secretName &&
+            grant.generation === generation &&
+            isSameGrantScope(grant.scope, scope),
+        ),
       );
 
       trust.forgetExcept(new Set(imps.map((imp) => imp.id)));
@@ -361,11 +364,15 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         generation: options?.generation,
         scope: options?.scope,
         binding: options?.binding,
+        repoPins: options?.repoPins,
         isUnscopedRestore: options?.isUnscopedRestore,
         guard: options?.guard,
       });
 
       if (outcome.kind === 'granted') {
+        // a regrant with another scope drops the tokens of the old one before the next request
+        await applyGrants();
+
         return;
       }
 

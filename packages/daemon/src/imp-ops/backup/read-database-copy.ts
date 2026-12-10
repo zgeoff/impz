@@ -12,6 +12,7 @@ import {
 import * as z from 'zod';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { parseRepoPins } from '../../platform/db/parse-repo-pins';
 import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
 
 const CopyImpSchema = z.object({
@@ -46,6 +47,10 @@ const CopyGrantSchema = z.object({
     .string()
     .nullable()
     .transform((json) => (json === null ? null : GrantScopeSchema.parse(JSON.parse(json)))),
+  repoPins: z
+    .string()
+    .nullable()
+    .transform((json) => parseRepoPins(json)),
 });
 
 // The binding of a github-app secret, which a restore compares a scoped grant against
@@ -180,7 +185,7 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
 
     const grants = copy
       .query(
-        'SELECT imp_id AS impId, secret_name AS secretName, filter, scope FROM grants ORDER BY secret_name',
+        'SELECT imp_id AS impId, secret_name AS secretName, filter, scope, repo_pins AS repoPins FROM grants ORDER BY secret_name',
       )
       .all();
 

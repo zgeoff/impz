@@ -47,8 +47,15 @@ export interface InstallationTokenCache extends InstallationTokens {
 
   readonly dropSecret: (name: string) => void;
 
+  // forgets each entry that `keep` refuses; an entry of a scope that its grant no longer has goes
+  // too, so a grant that returns to an old scope starts with no token of the old one
   readonly prune: (
-    keep: (impId: string, secretName: string, generation: string) => boolean,
+    keep: (
+      impId: string,
+      secretName: string,
+      generation: string,
+      scope: Readonly<GrantScope>,
+    ) => boolean,
   ) => void;
 }
 
@@ -64,6 +71,7 @@ interface Entry {
   readonly impId: string;
   readonly secretName: string;
   readonly generation: string;
+  readonly scope: Readonly<GrantScope>;
   token: MintedToken | null;
   failure: { readonly at: number; readonly result: MintFailure } | null;
   inflight: Promise<MintedToken | MintFailure> | null;
@@ -93,6 +101,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       impId,
       secretName: secret.name,
       generation: secret.generation,
+      scope,
       token: null,
       failure: null,
       inflight: null,
@@ -337,7 +346,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
 
     prune: (keep) => {
       for (const [key, entry] of entries) {
-        if (!keep(entry.impId, entry.secretName, entry.generation)) {
+        if (!keep(entry.impId, entry.secretName, entry.generation, entry.scope)) {
           entries.delete(key);
         }
       }

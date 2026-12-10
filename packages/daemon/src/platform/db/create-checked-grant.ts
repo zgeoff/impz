@@ -26,7 +26,7 @@ import {
 import { pickScopeForGrant } from './pick-scope-for-grant';
 import type { GrantBinding, ScopeRefusal } from './pick-scope-for-grant';
 import { requireGrantAllowed } from './require-grant-allowed';
-import type { LiveCheck, LiveGuard } from './types';
+import type { LiveCheck, LiveGuard, RepoPin } from './types';
 import { writeGrant } from './write-grant';
 
 export type SecretRow = Selectable<DB['secrets']>;
@@ -81,6 +81,9 @@ export interface GrantOptions {
 
   // refuses a scoped grant when the secret's client ID, installation ID or permission set differs
   readonly binding?: Readonly<GrantBinding> | undefined;
+
+  // the repo IDs a restored grant had seen under that binding
+  readonly repoPins?: readonly RepoPin[] | null | undefined;
 
   // a restore of a grant from before scopes: a github-app secret then gets every repo
   readonly isUnscopedRestore?: boolean | undefined;
@@ -297,6 +300,9 @@ export interface CreateCheckedGrantOptions {
   // refuses a scoped grant when the secret's client ID, installation ID or permission set differs
   readonly binding?: Readonly<GrantBinding> | undefined;
 
+  // the repo IDs a restored grant had seen under that binding
+  readonly repoPins?: readonly RepoPin[] | null | undefined;
+
   // a restore of a grant from before scopes: a github-app secret then gets every repo
   readonly isUnscopedRestore?: boolean | undefined;
 
@@ -344,7 +350,11 @@ export function createCheckedGrant(
       return { kind: 'clash', clash };
     }
 
-    await writeGrant(trx, impId, secret, { filter: options.filter, scope: picked.scope });
+    await writeGrant(trx, impId, secret, {
+      filter: options.filter,
+      scope: picked.scope,
+      repoPins: options.repoPins,
+    });
 
     return { kind: 'granted' };
   });
@@ -456,28 +466,6 @@ export async function listGrantedRules(db: ImpQueries, impId: string): Promise<G
       githubApp: parseGithubApp(row.github_app),
       filter: parseFilter(row.filter),
       scope: parseScope(row.scope),
-    })),
-  );
-}
-
-export async function listAllGrantedRules(db: ImpDatabase): Promise<
-  {
-    readonly impId: string;
-    readonly secretName: string;
-    readonly generation: string;
-    readonly rule: BrokerRule;
-  }[]
-> {
-  const rows = await useLiveGrants(db)
-    .select(['grants.imp_id', 'secrets.name', 'secrets.generation', 'secrets.rules'])
-    .execute();
-
-  return rows.flatMap((row) =>
-    parseRules(row.rules).map((rule) => ({
-      impId: row.imp_id,
-      secretName: row.name,
-      generation: row.generation,
-      rule,
     })),
   );
 }

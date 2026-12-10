@@ -55,6 +55,7 @@ test('it restores a scoped grant with its scope and the binding of the source se
         clientId: 'Iv1.fake',
         installationId: '4242',
         permissions: null,
+        repoPins: null,
       },
     ],
   });
@@ -65,6 +66,7 @@ test('it restores a scoped grant with its scope and the binding of the source se
       options: {
         filter: null,
         scope: { kind: 'github-app', repositories: ['widgets'] },
+        repoPins: null,
         binding: { clientId: 'Iv1.fake', installationId: '4242', permissions: null },
       },
     },
@@ -87,6 +89,7 @@ test('it reports each grant that a restore refuses, and goes on with the rest', 
         clientId: 'Iv1.fake',
         installationId: '4242',
         permissions: null,
+        repoPins: null,
       },
     ],
   });

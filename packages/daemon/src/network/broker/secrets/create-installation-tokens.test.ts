@@ -15,6 +15,7 @@ import {
   removeCheckedGrant,
   upsertSecret,
 } from '../../../platform/db/create-checked-grant';
+import { createForkGrants } from '../../../platform/db/create-fork-grants';
 import { writeGrant } from '../../../platform/db/write-grant';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
@@ -395,6 +396,132 @@ test('it pins again after the grant’s scope changes', async () => {
   const second = await ctx.tokens.read(impId, secret, scope);
 
   expect(second).toMatchObject({ kind: 'token', value: 'ghs_second' });
+});
+
+test('it keeps the pins of a grant that is granted again with the same repos in another order', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets', 'gadgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_first');
+
+  await ctx.tokens.read(impId, secret, scope);
+
+  const reordered: GrantScope = { kind: 'github-app', repositories: ['gadgets', 'widgets'] };
+
+  await ctx.grant(impId, 'app', reordered);
+
+  ctx.endpoint.giveName('widgets', 2000);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  ctx.issue('ghs_other');
+
+  const moved = await ctx.tokens.read(impId, secret, reordered);
+
+  expect(moved.kind).toBe('failed');
+});
+
+test('it keeps the pins of a grant that a fork copies', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const forkId = await ctx.addImp('copy');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_first');
+
+  await ctx.tokens.read(impId, secret, scope);
+
+  await createForkGrants(ctx.db, impId, forkId, null);
+
+  ctx.endpoint.giveName('widgets', 2000);
+  ctx.issue('ghs_other');
+
+  const moved = await ctx.tokens.read(forkId, secret, scope);
+
+  expect(moved.kind).toBe('failed');
+});
+
+test('it pins a repo named like a property of an object', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', repositories: ['constructor', '__proto__'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_first');
+  ctx.issue('ghs_second');
+
+  const first = await ctx.tokens.read(impId, secret, scope);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  const second = await ctx.tokens.read(impId, secret, scope);
+
+  ctx.endpoint.giveName('__proto__', 2000);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  ctx.issue('ghs_third');
+
+  const moved = await ctx.tokens.read(impId, secret, scope);
+
+  expect([first.kind, second.kind, moved.kind]).toStrictEqual(['token', 'token', 'failed']);
+});
+
+test('it forgets the token of a scope that its grant has left, so the grant that returns to it is pinned again', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_first');
+  ctx.issue('ghs_second');
+
+  await ctx.tokens.read(impId, secret, scope);
+
+  ctx.tokens.prune(() => false);
+
+  const again = await ctx.tokens.read(impId, secret, scope);
+
+  expect(again).toMatchObject({ value: 'ghs_second' });
+});
+
+test('it hands the scope of each token to the prune', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const widgets: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', widgets);
+
+  ctx.issue('ghs_first');
+
+  await ctx.tokens.read(impId, secret, widgets);
+
+  const seen: GrantScope[] = [];
+
+  ctx.tokens.prune((_impId, _secretName, _generation, scope) => {
+    seen.push(scope);
+
+    return true;
+  });
+
+  expect(seen).toStrictEqual([widgets]);
 });
 
 test('it pins no ID for a grant of every repo', async () => {

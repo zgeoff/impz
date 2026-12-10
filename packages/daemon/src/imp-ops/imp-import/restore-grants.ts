@@ -46,6 +46,7 @@ export async function restoreGrants(
       await deps.grants.addGrant(imp, grant.secret, null, {
         filter: grant.filter,
         scope: grant.scope,
+        repoPins: grant.repoPins,
         binding: {
           clientId: grant.clientId,
           installationId: grant.installationId,

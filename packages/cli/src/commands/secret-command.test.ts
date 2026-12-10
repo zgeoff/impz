@@ -1244,6 +1244,28 @@ test('it makes no filtered grant on an impd from before grant filters', async ()
   expect(older.calls).toStrictEqual(['system/features']);
 });
 
+test('it lists no grant with its repos on an impd from before grant scopes', async () => {
+  const ctx = await setupTest();
+
+  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
+    withoutFeatures: ['grantScopes'],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['grants', 'dev', '--filters'],
+    env: { IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: this impd is older than 9.0.0 and would not show which repos each grant covers; nothing was changed. Upgrade impd, or use an older imp CLI\n',
+    code: 1,
+  });
+
+  expect(older.calls).toStrictEqual(['system/features']);
+});
+
 test('it lists each grant with the methods and paths it covers', async () => {
   const ctx = await setupTest();
 

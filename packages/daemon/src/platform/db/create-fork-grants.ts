@@ -3,6 +3,7 @@ import { listGrants, readClash, readSecret } from './create-checked-grant';
 import { readTokenGrantable } from './list-token-records';
 import type { GrantableSecret } from './list-token-records';
 import type { ImpDatabase } from './open-database';
+import { readRepoPins } from './read-repo-pins';
 import { writeGrant } from './write-grant';
 
 export interface ForkAuthority {
@@ -54,6 +55,7 @@ export function createForkGrants(
         await writeGrant(trx, toImpId, secret, {
           filter: grant.filter ?? undefined,
           scope: grant.scope,
+          repoPins: await readRepoPins(trx, fromImpId, name),
         });
       } else {
         notCopied.push({ secret: name, reason: 'clash' });

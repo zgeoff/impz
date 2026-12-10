@@ -177,6 +177,7 @@ test('it reads a scoped grant that holds fields it does not know, which a header
       clientId: 'Iv1.fake',
       installationId: '4242',
       permissions: { contents: 'read' },
+      repoPins: null,
     },
   ]);
 });

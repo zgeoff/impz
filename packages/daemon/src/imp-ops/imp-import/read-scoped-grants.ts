@@ -1,36 +1,19 @@
-import type { Grant } from '@impz/api';
-import { readSecret } from '../../platform/db/create-checked-grant';
+import { listScopedGrants } from '../../platform/db/list-scoped-grants';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ScopedGrant } from './scoped-grant-schema';
 
-// Each grant that has a scope, with the binding of its secret. A grant whose secret is gone has
-// nothing to restore it against, so it is left out.
-export async function readScopedGrants(
-  db: ImpDatabase,
-  grants: readonly Grant[],
-): Promise<ScopedGrant[]> {
-  const scoped: ScopedGrant[] = [];
+// Each grant that has a scope, with the binding of its secret, from one read. A grant whose secret
+// is gone or rebound has nothing to restore it against, so it is left out.
+export async function readScopedGrants(db: ImpDatabase, impId: string): Promise<ScopedGrant[]> {
+  const rows = await listScopedGrants(db, impId);
 
-  for (const grant of grants) {
-    if (grant.scope === null) {
-      continue;
-    }
-
-    const secret = await readSecret(db, grant.secret);
-
-    const githubApp = secret?.githubApp;
-
-    if (githubApp !== null && githubApp !== undefined) {
-      scoped.push({
-        secret: grant.secret,
-        filter: grant.filter,
-        scope: grant.scope,
-        clientId: githubApp.clientId,
-        installationId: githubApp.installationId,
-        permissions: githubApp.permissions ?? null,
-      });
-    }
-  }
-
-  return scoped;
+  return rows.map((row) => ({
+    secret: row.secretName,
+    filter: row.filter,
+    scope: row.scope,
+    clientId: row.githubApp.clientId,
+    installationId: row.githubApp.installationId,
+    permissions: row.githubApp.permissions ?? null,
+    repoPins: row.repoPins,
+  }));
 }

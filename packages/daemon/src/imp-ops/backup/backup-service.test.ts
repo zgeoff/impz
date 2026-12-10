@@ -22,10 +22,11 @@ import { createTemplateService } from '../../imps/images/template-service';
 import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
 import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { readSecret } from '../../platform/db/create-checked-grant';
+import { readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -2066,6 +2067,7 @@ test('#runBackup records a scoped grant in scopedGrants only, with its secret’
       clientId: 'Iv1.fakeclient',
       installationId: '4242',
       permissions: { contents: 'read', issues: 'write' },
+      repoPins: null,
     },
   ]);
 });
@@ -2088,6 +2090,39 @@ test('#restoreBackup restores a scoped grant with its scope and filter', async (
       scope: { kind: 'github-app', repositories: ['widgets'] },
     },
   ]);
+});
+
+test('#restoreBackup keeps the repo IDs a scoped grant has seen', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+  const dev = await readImpByName(ctx.db, 'dev');
+  const app = await readSecret(ctx.db, 'app');
+
+  invariant(dev);
+  invariant(app);
+
+  await removeCheckedGrant(ctx.db, dev.id, 'app', { authority: null });
+
+  await writeGrant(ctx.db, dev.id, app, {
+    filter: undefined,
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+    repoPins: [{ name: 'widgets', id: 1000 }],
+  });
+
+  await scoped.backups.runBackup();
+  await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+
+  const back = await readImpByName(ctx.db, 'back');
+
+  invariant(back);
+
+  const row = await ctx.db
+    .selectFrom('grants')
+    .select('repo_pins')
+    .where('imp_id', '=', back.id)
+    .executeTakeFirstOrThrow();
+
+  expect(row.repo_pins).toBe('[["widgets",1000]]');
 });
 
 test('#restoreBackup skips a scoped grant, and says so, when the secret is in another installation', async () => {

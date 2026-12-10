@@ -465,7 +465,11 @@ export const grantsCommand = defineCommand({
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       if (ctx.values.filters === true) {
-        await requireFeatures(client, { grantFilters: 'not know the call' });
+        // an impd from before scopes sends no scope for the repos column
+        await requireFeatures(client, {
+          grantFilters: 'not know the call',
+          grantScopes: 'not show which repos each grant covers',
+        });
 
         const grants = await client.grants.details({ name: ctx.values.name });
 
