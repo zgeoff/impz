@@ -50,7 +50,7 @@ export function buildExplanation(
   imp: Imp,
   lastBoot: LastBoot,
   checkpoints: readonly CheckpointDetail[] = [],
-  moveStatus: Readonly<MoveStatus> | undefined = undefined,
+  moveStatus?: Readonly<MoveStatus>,
 ): Explanation {
   const move = pickMove(moveStatus);
   const { fallback, ...boot } = lastBoot;
