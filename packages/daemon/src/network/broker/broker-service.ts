@@ -571,7 +571,7 @@ function buildScopeMissingError(secretName: string) {
 
 function buildScopeKindError(secretName: string, secretKind: string, scopeKind: string) {
   return new ImpdError('BAD_REQUEST', {
-    message: `scope is for a ${scopeKind} secret, but ${secretName} is a ${secretKind} secret; send a scope of kind ${secretKind}, or none for a secret of a kind that takes no scope`,
+    message: `scope is for a ${scopeKind} secret, but ${secretName} is a ${secretKind} secret, which takes no scope; leave scope out`,
   });
 }
 
