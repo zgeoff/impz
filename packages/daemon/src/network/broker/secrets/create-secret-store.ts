@@ -221,12 +221,15 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
           await removeDisplacedFile(written.oldValueFile);
 
           deps.tokens.dropSecret(input.name);
-
-          await deps.applyGrants();
         }
 
         return written;
       });
+
+      // outside the lock: the drain waits on requests whose mint records its outcome under it
+      if (saved.oldValueFile !== null) {
+        await deps.applyGrants();
+      }
 
       if (kind.isRefreshed) {
         await refresher.refresh(input.name, true);
@@ -316,9 +319,10 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         await removeDisplacedFile(valueFile);
 
         deps.tokens.dropSecret(name);
-
-        await deps.applyGrants();
       });
+
+      // outside the lock: the drain waits on requests whose mint records its outcome under it
+      await deps.applyGrants();
     },
   };
 }

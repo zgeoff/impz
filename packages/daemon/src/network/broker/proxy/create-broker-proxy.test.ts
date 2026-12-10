@@ -153,13 +153,15 @@ async function setupTest() {
 
   // the upstream answers each GitHub App token request from the queue, then with a new token
   const mints: number[] = [];
-  const mintAnswers: (() => Response)[] = [];
+  const mintAnswers: (() => Response | Promise<Response>)[] = [];
 
-  answers.set('/app/installations/4242/access_tokens', () => {
+  answers.set('/app/installations/4242/access_tokens', async () => {
     mints.push(mints.length + 1);
 
+    const queued = await mintAnswers.shift()?.();
+
     return (
-      mintAnswers.shift()?.() ??
+      queued ??
       Response.json(
         {
           token: `ghs_${String(mints.length)}`,
@@ -2243,6 +2245,149 @@ test('it answers 502 and audits a refusal when the mint after a 401 fails', asyn
   });
 
   expect(refused).toMatchObject([{ status: 502, reason: 'mint-failed', detail: 'HTTP 422: nope' }]);
+});
+
+test('it finishes a delete of a github-app secret while a mint is pending, refuses the request, and keeps no token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  ctx.answers.set('/v1', () => new Response('from the api'));
+
+  const held = buildStubHeldAnswer();
+
+  ctx.mintAnswers.push(held.answer);
+
+  const requesting = ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  await held.arrived;
+
+  const deleting = ctx.impd.broker.deleteSecret('app');
+
+  await waitFor(async () => {
+    const row = await readSecret(ctx.db, 'app');
+
+    expect(row).toBeUndefined();
+  });
+
+  held.release(
+    Response.json(
+      { token: 'ghs_held', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
+      { status: 201 },
+    ),
+  );
+
+  await expect(deleting).toResolve();
+
+  const result = await requesting;
+
+  expect(result).toStrictEqual({
+    code: 0,
+    stdout:
+      'impd could not get a GitHub token for api.github.com: the secret or its grant changed during the mint\n502',
+    stderr: '',
+  });
+
+  expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([]);
+});
+
+test('it finishes a rebind of a github-app secret while a mint is pending, refuses the request, and keeps no token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  const dev = await ctx.client.imps.create({ name: 'dev' });
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+
+  ctx.answers.set('/v1', () => new Response('from the api'));
+
+  const held = buildStubHeldAnswer();
+
+  ctx.mintAnswers.push(held.answer, () =>
+    Response.json(
+      {
+        token: 'ghs_rebind_test',
+        expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString(),
+        permissions: { contents: 'read' },
+      },
+      { status: 201 },
+    ),
+  );
+
+  const requesting = ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  await held.arrived;
+
+  const rebinding = ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      permissions: { contents: 'read' },
+    },
+    replace: true,
+    rebind: true,
+  });
+
+  await waitFor(async () => {
+    const names = await listGrantNames(ctx.db, dev.id);
+
+    expect(names).toStrictEqual([]);
+  });
+
+  held.release(
+    Response.json(
+      { token: 'ghs_held', expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString() },
+      { status: 201 },
+    ),
+  );
+
+  const rebound = await rebinding;
+  const result = await requesting;
+
+  expect(rebound.droppedGrants).toBe(1);
+
+  expect(result).toStrictEqual({
+    code: 0,
+    stdout:
+      'impd could not get a GitHub token for api.github.com: the secret or its grant changed during the mint\n502',
+    stderr: '',
+  });
+
+  expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([]);
 });
 
 test('it names GitHub’s 5xx status in the 502 of a request whose token could not be minted', async () => {
