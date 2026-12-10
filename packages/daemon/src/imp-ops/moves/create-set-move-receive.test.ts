@@ -241,6 +241,35 @@ async function setupTest(
   };
 }
 
+test('it logs the fetch of the set with the imp and its ticket before it reads the first blob', async () => {
+  const logs = captureImpdLogs();
+
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const atFirstBlob: { lines: readonly string[] | null } = { lines: null };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'blob' && atFirstBlob.lines === null) {
+      atFirstBlob.lines = [...logs];
+    }
+
+    return forward();
+  });
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  const ticket = await ctx.readSendTicket(created.id);
+
+  expect(atFirstBlob.lines).toSatisfyAny(
+    (line: string) =>
+      line.includes('dev') && line.includes(`fetching set move/${String(ticket?.id)}`),
+  );
+});
+
 test('it moves a stopped imp over a set to a trusted host', async () => {
   const ctx = await setupTest();
 
