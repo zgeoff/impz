@@ -431,16 +431,24 @@ test('#formatRefusedRequests lists each refusal with its reason, and a dash for 
 
 test('#formatGrants lists each grant’s methods and paths, and a star for a list it leaves out', () => {
   const text = formatGrants([
-    { secret: 'gh', filter: { methods: ['GET', 'HEAD'], paths: ['/repos/**', '/user'] } },
-    { secret: 'model', filter: { paths: ['/v1/messages'] } },
-    { secret: 'npm', filter: null },
+    {
+      secret: 'gh',
+      filter: { methods: ['GET', 'HEAD'], paths: ['/repos/**', '/user'] },
+      scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+    },
+    {
+      secret: 'model',
+      filter: { paths: ['/v1/messages'] },
+      scope: { kind: 'github-app', repositories: 'all' },
+    },
+    { secret: 'npm', filter: null, scope: null },
   ]);
 
   expect(text.split('\n')).toStrictEqual([
-    'SECRET  METHODS   PATHS',
-    'gh      GET,HEAD  /repos/**,/user',
-    'model   *         /v1/messages',
-    'npm     *         *',
+    'SECRET  METHODS   PATHS            REPOS',
+    'gh      GET,HEAD  /repos/**,/user  widgets,gadgets',
+    'model   *         /v1/messages     all',
+    'npm     *         *                -',
   ]);
 });
 

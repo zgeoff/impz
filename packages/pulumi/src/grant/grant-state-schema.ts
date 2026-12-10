@@ -1,4 +1,4 @@
-import { GrantFilterSchema, NameSchema } from '@impz/api';
+import { GrantFilterSchema, GrantScopeSchema, NameSchema } from '@impz/api';
 import * as z from 'zod';
 import { SecretRefSchema } from '../values';
 
@@ -7,4 +7,5 @@ export const GrantStateSchema = z.object({
   imp: NameSchema,
   secret: SecretRefSchema,
   filter: GrantFilterSchema.optional(),
+  scope: GrantScopeSchema.optional(),
 });

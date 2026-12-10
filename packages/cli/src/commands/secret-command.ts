@@ -1,10 +1,5 @@
-import {
-  GrantFilterSchema,
-  SecretAddKindSchema,
-  SecretBindingSchema,
-  SecretPresetSchema,
-} from '@impz/api';
-import type { GrantFilter, Secret, SecretAddKind, SecretBinding, SecretPreset } from '@impz/api';
+import { SecretAddKindSchema, SecretBindingSchema, SecretPresetSchema } from '@impz/api';
+import type { Secret, SecretAddKind, SecretBinding, SecretPreset } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import { choice, integer } from 'gunshi/combinators';
 import type * as z from 'zod';
@@ -23,7 +18,11 @@ import {
 import { formatSecrets } from '../output/format-secrets';
 import { buildTokenTerminal, readToken } from '../prompts/read-token';
 
-const secretArg = { type: 'positional', description: 'secret name', required: true } as const;
+export const secretArg = {
+  type: 'positional',
+  description: 'secret name',
+  required: true,
+} as const;
 
 const FIELD_FLAGS: Readonly<Record<string, string>> = {
   rules: '--hosts',
@@ -140,6 +139,9 @@ const addCommand = defineCommand({
         }),
         ...(isOAuth && { oauthSecrets: 'refuse the oauth kind' }),
         ...(isGithubApp && { githubAppSecrets: 'refuse the github-app kind' }),
+        ...(ctx.values.permissions !== undefined && {
+          grantScopes: 'drop --permissions unread and let each token have every permission',
+        }),
         ...(isNewBinding(binding) && {
           secretPresets: 'refuse a preset or a static secret, and drop --env unread',
         }),
@@ -439,65 +441,6 @@ function formatRefreshFailure(secret: Readonly<Secret>): string | null {
   return `${secret.name} is ${oauth.status}${formatReason(oauth.error)}`;
 }
 
-export const grantCommand = defineCommand({
-  name: 'grant',
-  description: "Let an imp use a secret: the broker adds it to the imp's requests to its hosts",
-  args: {
-    name: nameArg,
-    secret: secretArg,
-    methods: {
-      type: 'string',
-      description:
-        'only requests with one of these methods get the secret, comma-separated (GET,HEAD)',
-    },
-    paths: {
-      type: 'string',
-      description:
-        'only requests to one of these paths get it, comma-separated; * is one segment, a last /** the rest',
-    },
-  },
-  run: (ctx) =>
-    runAction(ctx.extensions.impz, async (client) => {
-      const filter = buildGrantFilter(ctx.values);
-
-      // an older impd drops the filter unread and would grant the whole host
-      if (filter !== undefined) {
-        await requireFeatures(client, { grantFilters: 'grant the whole host' });
-      }
-
-      await client.grants.add({
-        name: ctx.values.name,
-        secret: ctx.values.secret,
-        ...(filter !== undefined && { filter }),
-      });
-    }),
-});
-
-interface GrantFilterArgs {
-  readonly methods?: string | undefined;
-  readonly paths?: string | undefined;
-}
-
-function buildGrantFilter(args: GrantFilterArgs): GrantFilter | undefined {
-  if (args.methods === undefined && args.paths === undefined) {
-    return undefined;
-  }
-
-  const result = GrantFilterSchema.safeParse({
-    ...(args.methods !== undefined && { methods: args.methods.split(',') }),
-    ...(args.paths !== undefined && { paths: args.paths.split(',') }),
-  });
-
-  if (!result.success) {
-    const [issue] = result.error.issues;
-    const flag = issue?.path[0] === 'methods' ? '--methods' : '--paths';
-
-    throw new UsageError(`${flag}: ${issue?.message ?? 'not a filter'}`);
-  }
-
-  return result.data;
-}
-
 export const revokeCommand = defineCommand({
   name: 'revoke',
   description: 'Take a secret away from an imp',
@@ -514,7 +457,10 @@ export const grantsCommand = defineCommand({
   args: {
     name: nameArg,
     json: jsonArg,
-    filters: { type: 'boolean', description: 'show the methods and paths each grant covers' },
+    filters: {
+      type: 'boolean',
+      description: 'show the methods, paths and repos each grant covers',
+    },
   },
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {

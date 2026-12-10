@@ -369,6 +369,28 @@ test.each([
     'has no github-app secrets and would refuse the github-app kind',
   ],
   [
+    [
+      'secret',
+      'add',
+      'app',
+      '--kind',
+      'github-app',
+      '--client-id',
+      'Iv1.fakeclient',
+      '--installation-id',
+      '4242',
+      '--permissions',
+      'contents=read',
+    ],
+    'grantScopes',
+    'is older than 9.0.0 and would drop --permissions unread and let each token have every permission',
+  ],
+  [
+    ['grant', 'dev', 'app', '--repos', 'widgets'],
+    'grantScopes',
+    'is older than 9.0.0 and would grant the whole installation',
+  ],
+  [
     ['secret', 'refresh', 'codex'],
     'oauthSecrets',
     'has no oauth secrets and would not know the command',
@@ -1155,7 +1177,11 @@ test('it grants a secret for the methods and paths given', async () => {
   expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
 
   expect(grants).toStrictEqual([
-    { secret: 'gh', filter: { methods: ['GET', 'HEAD'], paths: ['/repos/*/*/issues', '/user'] } },
+    {
+      secret: 'gh',
+      filter: { methods: ['GET', 'HEAD'], paths: ['/repos/*/*/issues', '/user'] },
+      scope: null,
+    },
   ]);
 });
 
@@ -1179,7 +1205,7 @@ test('it grants a secret for the whole host without --methods or --paths', async
   const grants = await ctx.client.grants.details({ name: 'dev' });
 
   expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
-  expect(grants).toStrictEqual([{ secret: 'gh', filter: null }]);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 });
 
 test('it refuses a path pattern that is not one, before it calls impd', async () => {
@@ -1245,9 +1271,12 @@ test('it lists each grant with the methods and paths it covers', async () => {
   });
 
   expect(result).toStrictEqual({
-    stdout: ['SECRET  METHODS  PATHS', 'gh      GET      /repos/**', 'npm     *        *', ''].join(
-      '\n',
-    ),
+    stdout: [
+      'SECRET  METHODS  PATHS      REPOS',
+      'gh      GET      /repos/**  -',
+      'npm     *        *          -',
+      '',
+    ].join('\n'),
     stderr: '',
     code: 0,
   });
@@ -1401,4 +1430,162 @@ test('it exits 1 for a refreshed github-app secret whose test mint fails, and sh
   expect(result.code).toBe(1);
   expect(result.stdout).toInclude('failed (HTTP 404 from GitHub)');
   expect(result.stderr).toInclude('app is failed: HTTP 404 from GitHub');
+});
+
+test('it grants a github-app secret for the repos given, and shows them in the grants', async () => {
+  const ctx = await setupTest();
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const granted = await runCLIInProcess({
+    args: ['grant', 'dev', 'app', '--repos', 'widgets,gadgets'],
+    env,
+  });
+
+  const shown = await runCLIInProcess({ args: ['grants', 'dev', '--filters'], env });
+
+  expect(granted).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+
+  expect(shown).toStrictEqual({
+    stdout: ['SECRET  METHODS  PATHS  REPOS', 'app     *        *      widgets,gadgets', ''].join(
+      '\n',
+    ),
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it grants a github-app secret for every repo with --repos all', async () => {
+  const ctx = await setupTest();
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['grant', 'dev', 'app', '--repos', 'all'],
+    env,
+  });
+
+  expect(result).toStrictEqual({ stdout: '', stderr: '', code: 0 });
+
+  const grants = await ctx.client.grants.details({ name: 'dev' });
+
+  expect(grants).toStrictEqual([
+    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
+  ]);
+});
+
+test('it refuses a github-app grant without --repos and says to pass it', async () => {
+  const ctx = await setupTest();
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const result = await runCLIInProcess({ args: ['grant', 'dev', 'app'], env });
+
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain('--repos');
+});
+
+test('it refuses a repo given with its owner before it calls impd', async () => {
+  const result = await runCLIInProcess({
+    args: ['grant', 'dev', 'app', '--repos', 'acme/widgets'],
+    env: { IMP_URL: 'http://127.0.0.1:1' },
+  });
+
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain('drop the owner');
+});
+
+test('it refuses --repos on a secret of another kind', async () => {
+  const ctx = await setupTest();
+
+  const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_value' });
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+  await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['grant', 'dev', 'gh', '--repos', 'widgets'],
+    env,
+  });
+
+  expect(result.code).toBe(1);
+  expect(result.stderr).toContain('github-app');
+  expect(result.stderr).toContain('github');
 });

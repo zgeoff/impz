@@ -228,6 +228,26 @@ export function buildSchema(version: string): Record<string, unknown> {
         description: 'The requests that a grant allows. Name methods, paths or both.',
         properties: { methods: STRINGS, paths: STRINGS },
       },
+      'impz:index:GrantScope': {
+        type: 'object',
+        description:
+          'The repos that a grant of a github-app secret reaches, over git, REST and GraphQL.',
+        properties: {
+          kind: { type: 'string', description: 'Always `github-app`.' },
+          repositories: {
+            oneOf: [
+              { type: 'string', description: 'The string `all`: every repo of the installation.' },
+              {
+                type: 'array',
+                items: { type: 'string' },
+                description:
+                  'Bare repo names in the installation’s account, such as `widgets`: 1 to 500 of them.',
+              },
+            ],
+          },
+        },
+        required: ['kind', 'repositories'],
+      },
     },
     functions: {
       'impz:index:getIdentityJwks': {
@@ -363,12 +383,14 @@ export function buildSchema(version: string): Record<string, unknown> {
           imp: STRING,
           secret: SECRET_REF_PROPERTY,
           filter: { $ref: '#/types/impz:index:GrantFilter' },
+          scope: { $ref: '#/types/impz:index:GrantScope' },
         },
         requiredInputs: ['imp', 'secret'],
         properties: {
           imp: STRING,
           secret: SECRET_REF_PROPERTY,
           filter: { $ref: '#/types/impz:index:GrantFilter' },
+          scope: { $ref: '#/types/impz:index:GrantScope' },
         },
         required: ['imp', 'secret'],
       },

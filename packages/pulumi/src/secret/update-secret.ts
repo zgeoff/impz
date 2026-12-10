@@ -1,11 +1,13 @@
 import type { ImpClient } from '@impz/client';
 import { callImpd } from '../impd/call-impd';
+import { requireGrantScopes } from '../impd/require-grant-scopes';
 import type { ResourceChange } from '../types';
 import { UNKNOWN, buildSecretValue, splitUnknown } from '../values';
 import type { Props } from '../values';
 import { buildSecretAdd } from './build-secret-add';
 import { buildSecretOuts } from './build-secret-outs';
 import { buildCanonicalBinding, isRebind } from './canonical-binding';
+import { hasPermissions } from './has-permissions';
 import { requireSecretValue } from './require-secret-value';
 import { SecretInputsSchema } from './secret-inputs-schema';
 import { SecretStateSchema } from './secret-state-schema';
@@ -30,6 +32,13 @@ export async function updateSecret(
     buildCanonicalBinding(old.binding),
     buildCanonicalBinding(next.binding),
   );
+
+  if (hasPermissions(next)) {
+    await requireGrantScopes(
+      client,
+      'drop the permissions unread and give each token every permission',
+    );
+  }
 
   const added = await callImpd('secrets.add', () =>
     client.secrets.add(buildSecretAdd(next, { isReplace: true, isRebind: isRebinding })),

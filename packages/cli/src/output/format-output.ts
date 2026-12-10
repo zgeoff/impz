@@ -391,11 +391,12 @@ export function formatRefusedRequests(refused: readonly RefusedRequest[]): strin
 
 export function formatGrants(grants: readonly Grant[]): string {
   return formatTable(
-    ['SECRET', 'METHODS', 'PATHS'],
+    ['SECRET', 'METHODS', 'PATHS', 'REPOS'],
     grants.map((grant) => [
       grant.secret,
       grant.filter?.methods?.join(',') ?? '*',
       grant.filter?.paths?.join(',') ?? '*',
+      formatScope(grant.scope),
     ]),
   );
 }
@@ -525,4 +526,13 @@ function formatGrantList(
   return grants === undefined || grants.length === 0
     ? none
     : grants.map((grant) => formatGrantSpelling(grant)).join(' ');
+}
+
+// a dash for a secret that takes no scope
+function formatScope(scope: Grant['scope']): string {
+  if (scope === null) {
+    return '-';
+  }
+
+  return scope.repositories === 'all' ? 'all' : scope.repositories.join(',');
 }
