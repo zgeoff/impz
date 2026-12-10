@@ -334,8 +334,8 @@ export async function stopFirecrackerHard(id: string): Promise<void> {
   await runChecked([instance.containerCLI, 'exec', instance.container, 'kill', '-9', ...pids]);
 }
 
-export async function readImpdPid(): Promise<string | null> {
-  const result = await runInContainer(['pgrep', '-f', 'bun .*/daemon/src/main.ts']);
+export async function readImpdPid(target: DevInstance = instance): Promise<string | null> {
+  const result = await runInContainer(['pgrep', '-f', 'bun .*/daemon/src/main.ts'], target);
 
   const pid = result.stdout.split('\n')[0]?.trim() ?? '';
 

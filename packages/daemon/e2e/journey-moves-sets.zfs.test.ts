@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { killImpd } from '@impz/e2e-harness/kill-impd';
 import { HOST_B, readMoveHosts } from '@impz/e2e-harness/move-hosts';
 import { registerMoveRemoval } from '@impz/e2e-harness/register-move-removal';
 import {
@@ -208,4 +209,112 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
   expect(moved.state).toBe('sleeping');
   expect(Number(second)).toBeGreaterThan(Number(first));
   expect(explained).toContain('restored from memory');
+});
+
+test('it finishes a move over a set when impd on the sender is killed once the set is published, with the file intact', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}killa`;
+
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+  await writeGuestFile(name, '/root/kept', 'sender-killed-ok');
+  await runImp('stop', name);
+
+  // the call ends with the kill, and the receiver carries the move to its commit
+  const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
+
+  await waitFor(`${name} to have a ticket on A`, async () => {
+    const status = await ctx.client.moves.status({ name });
+
+    if (status.set === undefined || status.set === null) {
+      throw new Error('the sender has recorded no ticket');
+    }
+  });
+
+  await killImpd(ctx.hosts.hostA);
+  await moving;
+
+  const moved = await waitFor(`${name} to be on B and gone from A`, async () => {
+    const left = await readImp(name);
+    const row = await readImp(name, ctx.hosts.hostB);
+
+    expect({ left, state: row?.state }).toStrictEqual({ left: undefined, state: 'stopped' });
+
+    return row;
+  });
+
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+
+  const content = await waitFor(`${name} to boot on B`, () =>
+    runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
+  );
+
+  expect(moved?.state).toBe('stopped');
+  expect(content).toBe('sender-killed-ok');
+});
+
+test('it finishes a move over a set when impd on the receiver is killed once it has fetched the set, with the file intact', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}killb`;
+
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+  await writeGuestFile(name, '/root/kept', 'receiver-killed-ok');
+  await runImp('stop', name);
+
+  const moving = ctx.client.moves.send({ name, to: HOST_B });
+
+  await waitFor(`${name} to be staged on B`, async () => {
+    const status = await ctx.clientB.moves.status({ name });
+
+    if (status.receive === undefined || status.receive === null) {
+      throw new Error('the receiver has staged no imp');
+    }
+  });
+
+  await killImpd(ctx.hosts.hostB);
+
+  const sent = await moving;
+  const left = await readImp(name);
+  const row = await requireImp(name, ctx.hosts.hostB);
+
+  await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
+
+  const content = await waitFor(`${name} to boot on B`, () =>
+    runImpWith({ target: ctx.hosts.hostB }, 'exec', name, '--', 'cat', '/root/kept'),
+  );
+
+  expect({ sent, left, state: row.state }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    left: undefined,
+    state: 'stopped',
+  });
+
+  expect(content).toBe('receiver-killed-ok');
 });

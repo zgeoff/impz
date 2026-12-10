@@ -2174,3 +2174,26 @@ test('it records one outcome when an accept reaches the sender only after the re
   expect(ctx.commits).toStrictEqual(['dev']);
   expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
+
+test('it reports the ticket and the sender of the staged imp in the status of its imp on the receiver', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const parked = ctx.parkFirst('accept');
+
+  await ctx.createStopped('dev');
+
+  void ctx.sendMove('dev');
+
+  await parked;
+
+  const status = await ctx.targetApp.client.moves.status({ name: 'dev' });
+  const [ticket] = await listMoveTickets(ctx.target.db);
+
+  expect({ state: status.state, receive: status.receive, set: status.set }).toStrictEqual({
+    state: 'receiving',
+    receive: { ticketId: ticket?.id ?? '', peer: ctx.sourceIssuer },
+    set: undefined,
+  });
+});
