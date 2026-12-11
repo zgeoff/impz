@@ -80,15 +80,14 @@ record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
 
 ### Opening a move over a set
 
-The sender opens the move. The sender's start first writes and hashes the imp's checkpoint history
-before it marks the imp, as below. It then stops a running imp (a sleeping imp stays asleep and
-moves warm, as below), marks it `sending`, and calls `POST /move/open` on the receiver, a signed
-call with no ticket that carries the imp's name, its project, the bytes of data its disk holds, and
-the length of its disk. The receiver answers a set ticket and the time by which its first read must
-begin, 30 minutes after the call. The sender captures the disk as a `move-disk` artifact, publishes
-it as the set `move/<ticketId>` to its `peer` repository, and records its own ticket last. The
-ticket is the sender's record from then on: no undo of the start touches the imp or the set once it
-exists.
+The sender opens the move. The sender's start first writes and hashes the imp's checkpoint history,
+as below. It then stops a running imp (a sleeping imp stays asleep and moves warm, as below), marks
+it `sending`, and calls `POST /move/open` on the receiver, a signed call with no ticket that carries
+the imp's name, its project, the bytes of data its disk holds, and the length of its disk. The
+receiver answers a set ticket and the time by which its first read must begin, 30 minutes after the
+call. The sender captures the disk as a `move-disk` artifact, publishes it as the set
+`move/<ticketId>` to its `peer` repository, and records its own ticket last. The ticket is the
+sender's record from then on: no undo of the start touches the imp or the set once it exists.
 
 Between two ZFS hosts, the set carries the disk as a `zfs send` stream in place of the disk file. A
 ZFS sender's `seal` step estimates the stream of the stopped disk with `zfs send -nP`, and the
@@ -121,7 +120,7 @@ when the write closes the clone.
 
 Under the imp's lock, before it stops and marks the imp, the sender compares the imp's checkpoints
 with those the history was written from, and refuses a list that has grown past 4096. When the lists
-differ, its `seal` step lets go of the history and writes a new one before the `open`, with the imp
+differ, its `seal` step releases the history and writes a new one before the `open`, with the imp
 held by the mark. The new history takes an artifact ID of its own, so a retention pass that picked
 the first history never removes the files of the second. A move never sends a history whose
 checkpoints differ from the imp's under the mark.
