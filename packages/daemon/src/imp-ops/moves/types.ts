@@ -8,6 +8,7 @@ import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import type { PeerRanges } from './build-peer-ranges';
 import type { Receipt } from './build-ticket-header';
@@ -82,6 +83,7 @@ export type StreamOutcome = { readonly receipt: Receipt } | { readonly error: Er
 // impd has built them
 export interface SetMoveReceiveParts {
   readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'lockImpId' | 'requireFreeName'>;
+  readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly storage: Pick<
     StorageBackend,
     'kind' | 'createImpDisk' | 'removeImpDisk' | 'resolveImpPaths' | 'openPart'

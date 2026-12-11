@@ -9,7 +9,7 @@ import type { SetWarmPlan } from './read-set-warm-plan';
 import type { SealedHistory } from './sealed-history-schema';
 
 // The header of a set's move: the imp, the checkpoints its history carries as the seal read them,
-// and a sleeping imp's warm part. A set carries no image and nothing of the imp's grants or leases.
+// and a sleeping imp's warm part. A set carries no image and nothing of the imp's leases.
 export async function readSetMoveHeader(
   deps: Readonly<{ db: ImpDatabase; storage: Pick<StorageBackend, 'resolveImpPaths'> }>,
   parts: SetMoveStartParts,
@@ -34,7 +34,6 @@ export async function readSetMoveHeader(
     warm: warm?.header ?? null,
     version: warm?.version ?? 1,
     checkpoints,
-    isGrantsKept: false,
     leases: undefined,
     isImageOptional: true,
   });

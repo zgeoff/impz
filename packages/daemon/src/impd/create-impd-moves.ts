@@ -154,6 +154,7 @@ export function createImpdMoves(
 
   parts.governed.moveReceive.attach({
     imps: parts.imps,
+    grants: parts.broker,
     storage: deps.storage,
     diskBudget: parts.storage.diskBudget,
     images: parts.storage.images,

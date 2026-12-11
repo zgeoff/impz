@@ -31,17 +31,6 @@ export async function createStagedImp(
 
   const header = checked.header;
 
-  const skippedCount =
-    header.imp.grants.length + header.imp.filteredGrants.length + header.imp.scopedGrants.length;
-
-  if (skippedCount > 0) {
-    logger
-      .with({ imp: header.imp.name })
-      .warning('grants do not travel in a move over a set; skipped {count} grant(s)', {
-        count: skippedCount,
-      });
-  }
-
   // A restart lets go of the hold, and the create then checks the room itself: the ledger holds
   // nothing of this move any more.
   try {
