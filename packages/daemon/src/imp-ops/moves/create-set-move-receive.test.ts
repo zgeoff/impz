@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -32,6 +33,7 @@ import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage'
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { ARTIFACT_FETCH_KIND } from '../artifact-sets/constants';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
@@ -397,6 +399,31 @@ test('it moves an imp to a host that lacks its image, which records the image by
     imageName: 'ubuntu',
     imageDigest: 'sha256:ubuntu',
     imageArtifactId: null,
+  });
+});
+
+test('it moves an imp that landed without its image on to another host, which names the image by its name and digest', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+  await ctx.targetApp.client.moves.send({ name: 'dev', to: ctx.sourceIssuer });
+
+  await waitFor(async () => {
+    const back = await readImpById(ctx.source.db, created.id);
+
+    expect(back?.moveState).toBeNull();
+  });
+
+  const back = await readImpById(ctx.source.db, created.id);
+
+  expect({ imageName: back?.imageName, imageDigest: back?.imageDigest }).toStrictEqual({
+    imageName: 'ubuntu',
+    imageDigest: 'sha256:ubuntu',
   });
 });
 
@@ -2672,6 +2699,103 @@ test('it refuses a set whose checkpoints declare more bytes than its ticket allo
   expect(logs).toSatisfyAny((line: string) =>
     line.includes('bytes of checkpoints, over the 100 that the fetch allows'),
   );
+});
+
+test('it leaves the pinned checkpoint of an earlier life of the imp kept when the imp moves back with its checkpoints', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  const pinned = await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+  await ctx.sourceApp.client.checkpoints.pin({ name: 'dev', checkpoint: pinned.id });
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+  await ctx.targetApp.client.moves.send({ name: 'dev', to: ctx.sourceIssuer });
+
+  await waitFor(async () => {
+    const back = await readImpById(ctx.source.db, created.id);
+
+    expect(back?.moveState).toBeNull();
+  });
+
+  const kept = await ctx.sourceApp.client.checkpoints.listKept();
+  const held = await ctx.readCheckpointDisks('source', created.id);
+
+  expect({
+    kept: kept.map((checkpoint) => checkpoint.id),
+    held: held.map((checkpoint) => checkpoint.label),
+  }).toStrictEqual({ kept: [pinned.id], held: ['kept'] });
+});
+
+test('it removes the staged imp after a restart when the first removal of a failed replay fails, and leaves no working disk', async () => {
+  const logs = captureImpdLogs();
+  const failures = { isReplayFailed: false, isRemovalFailed: false };
+
+  const ctx = await setupTest({
+    target: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+
+          // the first read of a delta fails, and then the first removal of an imp's disk
+          openPart: (key, part) => {
+            if (part.startsWith('delta-') && !failures.isReplayFailed) {
+              failures.isReplayFailed = true;
+
+              return Promise.reject(new Error('the delta is unreadable'));
+            }
+
+            return backend.openPart(key, part);
+          },
+          removeImpDisk: (impId, checkpoints) => {
+            if (!impId.startsWith('replay-') && !failures.isRemovalFailed) {
+              failures.isRemovalFailed = true;
+
+              return Promise.reject(new Error('the disk is busy'));
+            }
+
+            return backend.removeImpDisk(impId, checkpoints);
+          },
+        };
+      },
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  void ctx.sendMove('dev');
+
+  await waitFor(() => {
+    expect(logs).toSatisfyAny((line: string) => line.includes('the undo of step create'));
+  });
+
+  await ctx.target.restartImpd();
+  await ctx.waitForAborted(created.id);
+
+  const imps = readdirSync(dirname(ctx.target.storage.resolveImpPaths(created.id).directory));
+
+  expect({
+    staged: await readImpById(ctx.target.db, created.id),
+    disks: imps.filter((name) => name.startsWith('replay-') || name === created.id),
+  }).toStrictEqual({ staged: undefined, disks: [] });
 });
 
 test('it moves an imp with 64 checkpoints, past the 64 artifacts that a bounded fetch takes', async () => {

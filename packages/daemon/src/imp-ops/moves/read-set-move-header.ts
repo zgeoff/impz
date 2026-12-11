@@ -36,5 +36,6 @@ export async function readSetMoveHeader(
     checkpoints,
     isGrantsKept: false,
     leases: undefined,
+    isImageOptional: true,
   });
 }

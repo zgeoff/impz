@@ -1,5 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import type { EgressService } from '../../network/egress/egress-service';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
@@ -32,6 +33,10 @@ export interface MoveHeaderParts {
 
   // undefined leaves the leases out of the header
   readonly leases: MoveHeader['imp']['leases'];
+
+  // true for a set, whose receiver reads only the image's name, digest and architecture, so an imp
+  // that holds no image here still moves
+  readonly isImageOptional: boolean;
 }
 
 // The header of a move, the one record of the imp that the receiver checks and creates it from: a
@@ -41,14 +46,7 @@ export async function readMoveHeader(
   imp: ImpRecord,
   parts: Readonly<MoveHeaderParts>,
 ): Promise<MoveHeader> {
-  const image =
-    imp.imageArtifactId === null
-      ? undefined
-      : await readImageArtifact(deps.db, imp.imageArtifactId);
-
-  if (image === undefined) {
-    throw new Error(`${formatImpRef(imp)} has no image row`);
-  }
+  const image = await readHeaderImage(deps.db, imp, parts);
 
   const listed = parts.checkpoints === 'listed' ? await listCheckpoints(deps.db, imp.id) : [];
   const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
@@ -84,7 +82,29 @@ export async function readMoveHeader(
       coldBoots: await listColdBoots(deps.db, imp.id),
       ...(parts.leases !== undefined && { leases: parts.leases }),
     },
-    image: {
+    image,
+    checkpoints: checkpoints.map((checkpoint) => ({
+      label: checkpoint.label,
+      createdAt: checkpoint.createdAt,
+      diskBytes: checkpoint.diskBytes,
+    })),
+    streams: parts.streams,
+    warm: parts.warm,
+  };
+}
+
+// An imp that a set brought to a host that lacked its image holds no image here, and names the
+// image only by its name and digest; its architecture is this host's.
+async function readHeaderImage(
+  db: ImpDatabase,
+  imp: ImpRecord,
+  parts: Readonly<MoveHeaderParts>,
+): Promise<MoveHeader['image']> {
+  const image =
+    imp.imageArtifactId === null ? undefined : await readImageArtifact(db, imp.imageArtifactId);
+
+  if (image !== undefined) {
+    return {
       name: imp.imageName ?? image.ref,
       ref: image.ref,
       digest: image.digest,
@@ -94,13 +114,22 @@ export async function readMoveHeader(
       sourceImp: image.sourceImp,
       arch: image.arch,
       isIncluded: parts.isImageIncluded,
-    },
-    checkpoints: checkpoints.map((checkpoint) => ({
-      label: checkpoint.label,
-      createdAt: checkpoint.createdAt,
-      diskBytes: checkpoint.diskBytes,
-    })),
-    streams: parts.streams,
-    warm: parts.warm,
+    };
+  }
+
+  if (!parts.isImageOptional || imp.imageName === null) {
+    throw new Error(`${formatImpRef(imp)} has no image row`);
+  }
+
+  return {
+    name: imp.imageName,
+    ref: imp.imageName,
+    digest: imp.imageDigest,
+    receivedDigest: null,
+    sizeBytes: 0,
+    source: 'oci',
+    sourceImp: null,
+    arch: readHostGuestArch(),
+    isIncluded: false,
   };
 }

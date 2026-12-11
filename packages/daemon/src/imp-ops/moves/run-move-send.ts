@@ -242,6 +242,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
     checkpoints: 'listed',
     isGrantsKept: true,
     leases,
+    isImageOptional: false,
   });
 }
 
