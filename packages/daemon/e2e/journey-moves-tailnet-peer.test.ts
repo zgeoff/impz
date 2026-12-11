@@ -57,7 +57,16 @@ test('it moves an imp between two tailnet nodes, past the peer check on their ta
     { timeoutMs: 30_000 },
   );
 
-  await runImp('new', plain, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'new',
+    plain,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: clientB }, plain);
 

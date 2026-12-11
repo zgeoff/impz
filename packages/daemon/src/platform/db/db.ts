@@ -1,8 +1,7 @@
 // Written by kysely-codegen from the migrated database: run
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
-import type { MoveSendStep } from "./move-send-steps";
-import type { SendOutcome, SendPhase } from "./types";
+import type { MoveSendStep, SendOutcome, SendPhase } from "./types";
 import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 

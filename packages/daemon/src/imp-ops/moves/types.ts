@@ -11,30 +11,13 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import type { PeerRanges } from './build-peer-ranges';
-import type { Receipt } from './build-ticket-header';
 import type { PeerDeps } from './send-to-peer';
-
-export type ReceivedPart =
-  | { readonly kind: 'part'; readonly part: number }
-  | { readonly kind: 'receipt'; readonly receipt: Receipt };
 
 // The host that signed a request, whose signature was checked against this key of the issuer
 export interface PeerCaller {
   readonly issuer: string;
   readonly keyX: string;
 }
-
-export type PeerStep =
-  | 'offer'
-  | 'first-part'
-  | 'part'
-  | 'finish'
-  | 'commit'
-  | 'abort'
-  | 'fetch'
-  | 'accept'
-  | 'ask'
-  | 'done';
 
 // The calls that the receiver makes on a ticket that the sender holds
 export type SendCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
@@ -67,17 +50,6 @@ export interface SetReader {
 
   readonly ticketId: string;
 }
-
-// What a stream request carries: the part's number, its body when its digest matched, and whether
-// the digest failed
-export interface PartRequest {
-  readonly part: number;
-  readonly isFinish: boolean;
-  readonly body: Uint8Array | null;
-  readonly isBodyValid: boolean;
-}
-
-export type StreamOutcome = { readonly receipt: Receipt } | { readonly error: Error };
 
 // the parts of a move over a set that only the composition root can reach, which are attached once
 // impd has built them

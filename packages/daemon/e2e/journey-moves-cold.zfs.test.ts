@@ -33,7 +33,16 @@ test('it moves a stopped imp cold with its disk and checkpoint, and boots it on 
 
   const cold = `${ctx.prefix}cold`;
 
-  await runImp('new', cold, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'new',
+    cold,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, cold);
 
@@ -50,13 +59,15 @@ test('it moves a stopped imp cold with its disk and checkpoint, and boots it on 
   expect(out).toContain(`${cold}: moved to ${HOST_B}`);
   expect(left).toBeUndefined();
 
-  // What B received, not what each host runs on: a source that dropped the
-  // target's backend would send files between two ZFS hosts.
-  const form = process.env['IMP_STORAGE_BACKEND'] === 'zfs' ? 'zfs streams' : 'files';
+  // What B fetched, not what each host runs on: a source that dropped the
+  // target's backend would send a disk between two ZFS hosts.
+  const form = process.env['IMP_STORAGE_BACKEND'] === 'zfs' ? 'zfs-stream' : 'disk';
 
   const logB = await readImpdLogSince(since, ctx.hosts.hostB);
 
-  expect(logB).toContain(`INFO impd.move imp=${cold} received as ${form}, waiting for the commit`);
+  expect(logB).toMatch(
+    new RegExp(`INFO impd.move imp=${cold} fetching set move/\\S+ as ${form}`, 'v'),
+  );
 
   const row = await requireImp(cold, ctx.hosts.hostB);
   const checkpoints = await runImpWith({ target: ctx.hosts.hostB }, 'checkpoints', cold, '--json');

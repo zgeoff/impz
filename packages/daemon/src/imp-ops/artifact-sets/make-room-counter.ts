@@ -1,4 +1,4 @@
-import { MOVE_BLOCK_BYTES } from '../moves/move-frames';
+import { DATA_BLOCK_BYTES } from '../moves/count-data-bytes';
 import { ArtifactSetError } from './artifact-set-error';
 
 export interface RoomWrite {
@@ -21,14 +21,14 @@ export function makeRoomCounter(
       return;
     }
 
-    const first = Math.floor(write.offset / MOVE_BLOCK_BYTES);
-    const last = Math.floor((write.offset + write.length - 1) / MOVE_BLOCK_BYTES);
+    const first = Math.floor(write.offset / DATA_BLOCK_BYTES);
+    const last = Math.floor((write.offset + write.length - 1) / DATA_BLOCK_BYTES);
 
     for (let block = first; block <= last; block += 1) {
       touched.add(`${write.file}:${String(block)}`);
     }
 
-    if (touched.size * MOVE_BLOCK_BYTES > roomBytes) {
+    if (touched.size * DATA_BLOCK_BYTES > roomBytes) {
       throw new ArtifactSetError(
         'SET_INVALID',
         `set ${name} holds more data than the ${String(roomBytes)} bytes of room its fetch holds`,

@@ -11,7 +11,6 @@ import {
   createZfsUbuntuImage,
   setupMoveHosts,
 } from './create-move-hosts';
-import { makeStubDroppedCommit } from './make-stub-dropped-commit';
 
 test('#setupMoveHosts moves a stopped imp from the source to the target', async () => {
   const hosts = await setupMoveHosts();
@@ -19,13 +18,18 @@ test('#setupMoveHosts moves a stopped imp from the source to the target', async 
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
 
-  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await hosts.source.imps.createImp({
+    name: 'dev',
+    image: await hosts.source.images.resolveImage('ubuntu'),
+    diskMib: 1,
+  });
+
   await hosts.sourceApp.client.imps.stop({ name: 'dev' });
 
   const status = await hosts.runMove('dev');
   const moved = await hosts.targetApp.client.imps.get({ name: 'dev' });
 
-  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(moved.state).toBe('stopped');
   expect(hosts.commits).toStrictEqual(['dev']);
 });
@@ -36,43 +40,24 @@ test('#setupMoveHosts moves an imp from the target back to the source', async ()
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
 
-  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await hosts.source.imps.createImp({
+    name: 'dev',
+    image: await hosts.source.images.resolveImage('ubuntu'),
+    diskMib: 1,
+  });
+
   await hosts.sourceApp.client.imps.stop({ name: 'dev' });
   await hosts.runMove('dev');
 
   const status = await hosts.runMoveBack('dev');
   const back = await hosts.sourceApp.client.imps.get({ name: 'dev' });
 
-  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(back.state).toBe('stopped');
 
   expect(hosts.targetApp.client.imps.get({ name: 'dev' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
-});
-
-test('#setupMoveHosts records one commit report for a move resumed on a reissued ticket', async () => {
-  const hosts = await setupMoveHosts({ hook: makeStubDroppedCommit() });
-
-  await createUbuntuImage(hosts.source);
-  await createUbuntuImage(hosts.target);
-
-  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
-  await hosts.sourceApp.client.imps.stop({ name: 'dev' });
-  await hosts.runMove('dev');
-
-  const ticket = await hosts.targetApp.client.moves.reissue({
-    from: hosts.sourceIssuer,
-    name: 'dev',
-  });
-
-  await hosts.sourceApp.client.moves.resume({
-    peer: hosts.targetIssuer,
-    name: 'dev',
-    ticket: ticket.ticket,
-  });
-
-  expect(hosts.commits).toStrictEqual(['dev']);
 });
 
 test('#setupMoveHosts hands its hook each request to the target, with both hosts', async () => {
@@ -91,18 +76,23 @@ test('#setupMoveHosts hands its hook each request to the target, with both hosts
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
 
-  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await hosts.source.imps.createImp({
+    name: 'dev',
+    image: await hosts.source.images.resolveImage('ubuntu'),
+    diskMib: 1,
+  });
+
   await hosts.sourceApp.client.imps.stop({ name: 'dev' });
   await hosts.runMove('dev');
 
-  expect(paths).toStrictEqual(['/move/offer', '/move/receive', '/move/receive', '/move/commit']);
-  expect(isTarget).toStrictEqual([true, true, true, true]);
+  expect(paths).toStrictEqual(['/move/open']);
+  expect(isTarget).toStrictEqual([true]);
 });
 
 test('#setupMoveHosts sends the request a hook forwards in place of the one sent', async () => {
   const hosts = await setupMoveHosts({
     hook: (request, forward) =>
-      request.url.endsWith('/move/offer')
+      request.url.endsWith('/move/open')
         ? forward(
             new Request(`${TARGET_URL}/move/nowhere`, {
               method: 'POST',
@@ -116,60 +106,32 @@ test('#setupMoveHosts sends the request a hook forwards in place of the one sent
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
 
-  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
-  await hosts.sourceApp.client.imps.stop({ name: 'dev' });
-
-  const status = await hosts.runMove('dev');
-
-  expect(status.error).toContain('offer: the target answered 404 no such move step');
-});
-
-test('#createMoveHosts gives up waiting for a move that never ends', async () => {
-  const held = Promise.withResolvers<undefined>();
-
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  const hosts = await createMoveHosts(stack, {
-    moveTimeoutMs: 50,
-    hook: async (request, forward) => {
-      if (request.url.endsWith('/move/receive')) {
-        await held.promise;
-      }
-
-      return forward();
-    },
+  await hosts.source.imps.createImp({
+    name: 'dev',
+    image: await hosts.source.images.resolveImage('ubuntu'),
+    diskMib: 1,
   });
 
-  // the held send ends before the hosts go
-  stack.defer(async () => {
-    held.resolve(undefined);
-
-    await hosts.sourceApp.client.moves.abort({ name: 'dev' });
-  });
-
-  await createUbuntuImage(hosts.source);
-  await createUbuntuImage(hosts.target);
-
-  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
   await hosts.sourceApp.client.imps.stop({ name: 'dev' });
 
-  expect(hosts.runMove('dev')).rejects.toThrow('the move of dev never ended');
+  // the target answers the forwarded request's path as no step it knows
+  expect(hosts.runMove('dev')).rejects.toThrow(/does not take moves over sets/u);
 });
 
 test('#setupMoveHosts reports the target warm facts on both hosts when shared', async () => {
   const hosts = await setupMoveHosts({ isShared: true });
-  const source = await hosts.sourceApp.client.moves.facts();
-  const target = await hosts.targetApp.client.moves.facts();
+
+  const source = hosts.source.impd.moves.readFacts();
+  const target = hosts.target.impd.moves.readFacts();
 
   expect(source).toStrictEqual(target);
 });
 
 test('#setupMoveHosts reports each host its own warm facts when not shared', async () => {
   const hosts = await setupMoveHosts();
-  const source = await hosts.sourceApp.client.moves.facts();
-  const target = await hosts.targetApp.client.moves.facts();
+
+  const source = hosts.source.impd.moves.readFacts();
+  const target = hosts.target.impd.moves.readFacts();
 
   expect(source).not.toStrictEqual(target);
 });
@@ -235,7 +197,7 @@ test('#setupMoveHosts hands a hook a respond that sends a request to the target 
 
   const hosts = await setupMoveHosts({
     hook: async (request, forward, hookHosts) => {
-      if (!request.url.endsWith('/move/offer')) {
+      if (!request.url.endsWith('/move/open')) {
         return forward();
       }
 
@@ -258,9 +220,14 @@ test('#setupMoveHosts hands a hook a respond that sends a request to the target 
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
 
-  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await hosts.source.imps.createImp({
+    name: 'dev',
+    image: await hosts.source.images.resolveImage('ubuntu'),
+    diskMib: 1,
+  });
+
   await hosts.sourceApp.client.imps.stop({ name: 'dev' });
-  await hosts.runMove('dev');
+  await hosts.runMove('dev').catch(() => null);
 
   expect(answers).toStrictEqual([400]);
 });

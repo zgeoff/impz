@@ -400,8 +400,7 @@ host/oci-fetch/                              OCI layout and registry reads and w
   MiB in each run, and the receiver's 316 to 420 MiB. 32 GiB took 164 s, 161 s and 153 s, about 214
   MB/s, with the sender at 177 to 181 MiB and the receiver at 381 to 435 MiB. With the garbage
   collector forced every 3 s, the receiver held 144 to 175 MiB through a whole 16 GiB fetch, so the
-  fetch holds no part in memory. [Moves](./moves.md) keep the move stream until a move publishes to
-  `peer`.
+  fetch holds no part in memory.
 - **How do backups leave restic?** A registry could hold backups as chunked, encrypted OCI layers.
   That needs its own design. Until then, backups stay on restic.
 - **Does e2fsprogs build with libarchive on macOS?** A build on the Mac CI runner settles it. Until

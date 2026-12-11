@@ -1,6 +1,6 @@
 import { oc } from '@orpc/contract';
 import { openapi } from '@orpc/openapi';
-import { MoveOpenReplySchema, MoveOpenSchema } from '../schemas/move-offer-schema';
+import { MoveOpenReplySchema, MoveOpenSchema } from '../schemas/move-open-schema';
 
 // The call that a sender signs to open a move over a set. The receiver mints the ticket, and the
 // sender names the set after it.

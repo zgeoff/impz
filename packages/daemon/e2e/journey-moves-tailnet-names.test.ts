@@ -55,7 +55,16 @@ test.skipIf(tailnetNamesMissing)(
 
     const clientB = await createInstanceClient(hosts.hostB);
 
-    await runImp('new', named, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+    await runImp(
+      'new',
+      named,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--memory',
+      '256',
+      '--disk',
+      '4g',
+    );
 
     registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: clientB }, named);
 

@@ -108,43 +108,16 @@ export interface SweepResult {
   readonly kept: readonly OrphanStorage[];
 }
 
-export type MoveMode = 'files' | 'zfs';
-
-export interface SendStep {
-  readonly checkpointId: string | null;
-  readonly dataset: number;
-  readonly base: number | null;
-  readonly estimateBytes: number;
-  readonly open: () => StreamedCommand;
-}
-
-export type MoveSource =
-  | {
-      readonly kind: 'files';
-      readonly checkpointPaths: readonly string[];
-      readonly diskPath: string;
-      readonly close: () => Promise<void>;
-    }
-  | {
-      readonly kind: 'zfs';
-      readonly steps: readonly SendStep[];
-      readonly close: () => Promise<void>;
-    };
-
-export interface ReceiveStep {
-  readonly isCheckpoint: boolean;
-  readonly dataset: number;
-  readonly base: number | null;
+// the files of a move's checkpoints, oldest first, and of the disk, readable until `close`
+export interface MoveSource {
+  readonly checkpointPaths: readonly string[];
+  readonly diskPath: string;
+  readonly close: () => Promise<void>;
 }
 
 export interface DiskOrigin {
   readonly impId: string;
   readonly checkpointId: string;
-}
-
-export interface ReceivedCheckpoint {
-  readonly id: string;
-  readonly sizeBytes: number;
 }
 
 // Unique per artifact: a new artifact's ID, so two artifacts with the same bytes never share files.
@@ -186,17 +159,7 @@ export interface StorageBackend {
   readonly start: (live: LiveStorage) => Promise<void>;
   readonly dropUnnamed: (live: LiveStorage, options: SweepOptions) => Promise<SweepResult>;
   readonly resolveImpPaths: (impId: string) => ImpPaths;
-  readonly openMoveSource: (
-    impId: string,
-    checkpoints: readonly KeyedId[],
-    mode: MoveMode,
-  ) => Promise<MoveSource>;
-  readonly receiveMoveSnapshots: (
-    impId: string,
-    steps: readonly ReceiveStep[],
-    readStep: (index: number) => ReadableStream<Uint8Array>,
-    buildId: () => string,
-  ) => Promise<ReceivedCheckpoint[]>;
+  readonly openMoveSource: (impId: string, checkpoints: readonly KeyedId[]) => Promise<MoveSource>;
 
   readonly createImpDisk: (impId: string, source: DiskSource) => Promise<void>;
 

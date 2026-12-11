@@ -47,7 +47,7 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 
 - Each `name` input that names an existing imp takes an `ImpRef`, as do a fork's `source` and an
   image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are new
-  names, as are `moves.receive`'s and `backups.restore`'s `as`.
+  names, as is `backups.restore`'s `as`.
 - The exec and tunnel socket messages and the SSH login username take a reference too, and resolve
   it the way a route does. An exec ticket holds the resolved imp's ID and compares by ID, so a
   ticket issued for one spelling works for another spelling of the same imp.
@@ -462,8 +462,8 @@ interface TrustedIssuer {
 ```
 
 - impd signs every request to a peer with HTTP Message Signatures (RFC 9421). The signature covers
-  the method, the target URI, `Content-Digest` of the body, the `Imp-Move-Ticket` header, a
-  `created` time and a nonce.
+  the method, the target URI, `Content-Digest` when the request has a body, the `Imp-Move-Ticket`
+  header when the request carries one, a `created` time and a nonce.
 - The receiver hashes the body as it reads it, and commits nothing whose hash differs from
   `Content-Digest`.
 - The peer signs its response. The response signature covers the status, the response's
@@ -506,16 +506,15 @@ The host key and the trust list:
   it again before each dial and follows no redirect. Trusting a host also lets it open a move on
   this host, with `POST /move/open`, so trust only a host whose operator you trust to send imps
   here.
-- **A peer call is signed by one trusted key.** The four peer routes, `offer`, `receive` (the
-  stream's parts and finish), `commit` and `abort`, and the `open` call of a move over a set, take
-  only a request that a key of a `trusted_issuers` row signed, with the issuer as the `keyid`. The
-  signature must cover the method, the target URI, and `Content-Digest`, and each of the
-  `Imp-Move-Ticket`, `X-Imp-Move-Part` and `X-Imp-Move-Finish` headers that the request carries. The
-  `open` call carries no ticket. A request that fails here gets an unsigned answer and writes no
-  nonce, so a host that is not trusted cannot fill the nonce table.
+- **A peer call is signed by one trusted key.** Each peer route takes only a request that a key of a
+  `trusted_issuers` row signed, with the issuer as the `keyid`. The peer routes are the `open` call
+  of a move, the four sender calls and the two set reads. The signature must cover the method, the
+  target URI, `Content-Digest` when the request has a body, and the `Imp-Move-Ticket` header when
+  the request carries it. The `open` call carries no ticket. A request that fails here gets an
+  unsigned answer and writes no nonce, so a host that is not trusted cannot fill the nonce table.
 - **A sender serves its set over two more signed routes.** `GET /move/set/index` and
   `GET /move/set/blob/<sha256 hex>` answer the host that the sender's ticket names, for the set
-  `move/<ticketId>`, under the same signature, ticket and nonce checks as the four routes, and
+  `move/<ticketId>`, under the same signature, ticket and nonce checks as the sender calls, and
   `decide()` with the `fetch` call, which the ticket's phase allows only while it is `open` or
   `fetched`. A read of a blob outside the index's closure gets a signed `404`. A read more than a
   day after the send was made gets a signed `410`. A blob's answer is signed before its body, with a
@@ -528,32 +527,22 @@ The host key and the trust list:
   `isAllowedNow` from the phase table in [Moves](./moves.md#phases), and `survivesExpiry` is true
   for `ask` and `done`. A call the phase does not allow gets a signed `403`, and a call on an
   expired ticket that does not outlive it gets a signed `410`.
-- **The checks run in this order:** the tailnet address, the signature, that the path is one of the
-  four peer routes, the four sender calls or the two set reads (an unknown one gets a signed `404`),
-  the ticket's secret, the ticket's issuer against the signer, the nonce, the body against its
-  `Content-Digest`, then `decide()`. The signature is checked against this host's own peer URL with
-  the request's path and query, never the URL the server saw, which a proxy can rewrite. A repeated
-  nonce is refused with `CONFLICT`. impd keeps at most 20,000 live nonces per issuer, and refuses
-  more with `TOO_MANY_REQUESTS`.
-- **A ticket belongs to one host and one project.** `moves.receive` takes the sender's issuer as
-  `from`, and `moves.send` and `moves.resume` take the target's as `peer`. A trusted host that
-  presents a ticket made for another host is refused, and so is a stream whose header names another
-  project than the ticket's.
-- **A part is 4 MiB.** The part size was measured by moving a 4 GiB disk of random bytes between two
-  test impds, three times at each of 4, 16 and 64 MiB through the `partBytes` override, with the
-  target's body limit raised to fit the largest part. The medians of the stream time were 42.2 s at
-  4 MiB, 42.3 s at 16 MiB and 43.3 s at 64 MiB, so all three are within 5% of the fastest. The
-  smallest size within 5% of the fastest is used, which also holds the least memory on each side.
-- **A part reaches no reader before its digest matches.** The target reads a part whole, compares it
-  with its `Content-Digest`, and passes it on only when the two agree. A part that differs stages
-  nothing. A stream writes its receipt only after its finish request passes its own checks, so a
-  finish whose digest differs ends the stream and leaves no receipt.
+- **The checks run in this order:** the tailnet address, the signature, that the path is the `open`
+  call, one of the four sender calls or one of the two set reads (an unknown one gets a signed
+  `404`), the ticket's secret, the ticket's issuer against the signer, the nonce, the body against
+  its `Content-Digest`, then `decide()`. The signature is checked against this host's own peer URL
+  with the request's path and query, never the URL the server saw, which a proxy can rewrite. A
+  repeated nonce is refused with `CONFLICT`. impd keeps at most 20,000 live nonces per issuer, and
+  refuses more with `TOO_MANY_REQUESTS`.
+- **A ticket belongs to one host and one project.** `moves.send` takes the target as `to`, by its
+  issuer or by the name it was trusted under. A trusted host that presents a ticket made for another
+  host is refused, and so is a set whose header names another project than the ticket's.
 - **The `host` principal holds no grants.** `decide()` allows a peer call by its `move` target
   alone: the ticket's host is the caller, and the step has not expired or is one that outlives its
   ticket. The API audit log records the call with the actor `host` and the name the operator gave
   the host.
-- **Untrusting a host ends its streams.** `hosts.untrust` fails each open stream of that issuer, and
-  each write of a move checks the key again in its own transaction.
+- **impd refuses the next call of a host you untrust.** Each peer call checks the key again, and the
+  `open` call checks it in the transaction that writes the ticket.
 - A controller signs a host credential for a host key with its own key, and the request carries that
   credential. impd checks that credential against the same bundle, in the same way.
 
@@ -565,8 +554,8 @@ The host key and the trust list:
   them is keyed by a `leaseId` that `releaseSlot` retires and drains first.
 - A tailnet address earns a peer host no trust: the target needs a signature from a trusted key as
   well. A send goes only to a peer URL that is a literal tailnet address, over HTTPS or plain HTTP,
-  because impd trusts the tailnet to keep the disk stream private. The target refuses a peer that
-  its connected socket does not show on the tailnet.
+  because impd trusts the tailnet to keep the moved disk private. The target refuses a peer that its
+  connected socket does not show on the tailnet.
 
 ## Decisions
 

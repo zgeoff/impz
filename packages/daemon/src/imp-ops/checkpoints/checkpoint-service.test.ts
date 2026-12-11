@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -31,11 +31,7 @@ import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-check
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
-import {
-  buildCheckpointId,
-  createCheckpointService,
-  isValidCheckpointLabel,
-} from './checkpoint-service';
+import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
 
 interface SetupOptions {
   readonly storage: 'xfs' | 'zfs';
@@ -101,22 +97,6 @@ async function setupTest(options: SetupOptions) {
 
   return Object.assign(harness, { events, gate, zfs });
 }
-
-test('it makes an id of cp- and six letters that read unambiguously', () => {
-  expect(buildCheckpointId()).toMatch(/^cp-[a-km-z2-9]{6}$/u);
-});
-
-test('it picks each letter of an id from its own byte of the injected random source', () => {
-  expect(buildCheckpointId(() => Uint8Array.from([31, 24, 23, 11, 10, 0]))).toBe('cp-akmz29');
-});
-
-test('it draws the six bytes of an id in one call to the injected random source', () => {
-  const random = mock((size: number) => new Uint8Array(size));
-
-  buildCheckpointId(random);
-
-  expect(random).toHaveBeenCalledExactlyOnceWith(6);
-});
 
 test.each([
   ['cp-abc', false],

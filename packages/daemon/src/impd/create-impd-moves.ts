@@ -8,10 +8,11 @@ import { buildPeerRanges } from '../imp-ops/moves/build-peer-ranges';
 import { createReadPeerCall } from '../imp-ops/moves/create-read-peer-call';
 import { createSetMoveSend } from '../imp-ops/moves/create-set-move-send';
 import type { SetMoveSend } from '../imp-ops/moves/create-set-move-send';
-import type { SetMoveStart } from '../imp-ops/moves/create-set-move-start';
+import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-set-move-start';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
 import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
+import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
@@ -19,7 +20,6 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { waitAbortably } from '../platform/process/wait-abortably';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
-import { makeConnectMovePeer } from '../surface/moves/make-connect-move-peer';
 import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { GovernedImps } from './create-impd-imps';
@@ -30,10 +30,10 @@ import type { ImpdHost } from './load-impd-host';
 
 // a caller's commit hook hears each commit after impd's own hook, never in its place
 export type ImpdMoveBoundaries = Partial<
-  Pick<
-    MoveServiceDeps,
-    'partBytes' | 'readWarmHost' | 'readTapMac' | 'readNetnsTapMac' | 'onCommitted'
-  >
+  Pick<MoveServiceDeps, 'readWarmHost'> &
+    Pick<SetMoveStartParts, 'readTapMac' | 'readNetnsTapMac'> & {
+      readonly onCommitted: (name: string) => void;
+    }
 > &
   Omit<PeerDeps, 'signer'>;
 
@@ -71,14 +71,18 @@ export function createImpdMoves(
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images'>;
     imps: Imps;
-    broker: MoveServiceDeps['grants'];
+    broker: SetMoveStartParts['grants'] & SetMoveReceiveParts['grants'];
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
-    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'watchRemoved'>;
+    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
   }>,
-  hooks: Readonly<Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName' | 'onCommitted'>>,
+  hooks: Readonly<
+    Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName'> & {
+      onCommitted: (name: string) => void;
+    }
+  >,
 ): ImpdMoves {
   const now = deps.now ?? Date.now;
   const boundaries = deps.moves ?? {};
@@ -96,25 +100,15 @@ export function createImpdMoves(
     db: deps.db,
     dataDir: config.dataDir,
     storage: deps.storage,
-    storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,
-    images: parts.storage.images,
     imps: parts.imps,
-    grants: parts.broker,
-    egress: parts.egress,
-    artifacts: parts.governed.artifacts,
-    sleepMemory,
+    signer,
     readIdentity: parts.readIdentity,
-    ...hooks,
-    ...boundaries,
-    ...peerDeps,
-    connectPeer: makeConnectMovePeer(peerDeps),
+    readTailnetIp: hooks.readTailnetIp,
+    releaseName: hooks.releaseName,
+    ...(boundaries.readWarmHost !== undefined && { readWarmHost: boundaries.readWarmHost }),
     onSetOpened: (ticketId) => {
       void startSetReceive(parts.governed, ticketId);
-    },
-    onCommitted: (name) => {
-      hooks.onCommitted(name);
-      deps.moves?.onCommitted?.(name);
     },
     now,
   });
@@ -172,9 +166,6 @@ export function createImpdMoves(
     wait: waitAbortably,
     now,
   });
-
-  // a host that is no longer trusted loses the streams it has open
-  parts.trust.watchRemoved(service.failIssuerSessions);
 
   const setSend = createSetMoveSend({
     db: deps.db,

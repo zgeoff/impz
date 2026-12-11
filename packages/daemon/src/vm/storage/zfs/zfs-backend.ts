@@ -330,7 +330,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     resolveImpPaths,
     ...createZfsMoves({
       zfs,
-      streams,
       datasets,
       heldSnapshots,
       runSerial,
@@ -340,7 +339,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       removeMount,
       removeMountDir,
       buildDiskName,
-      buildDiskDir,
       buildStagingDir,
       keys,
       rootfsFile: ROOTFS_FILE,

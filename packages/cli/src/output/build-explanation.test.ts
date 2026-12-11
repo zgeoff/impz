@@ -174,11 +174,6 @@ test.each([
 
   const explanation = buildExplanation(imp, { cause: 'unknown' }, [], {
     state: row.state ?? null,
-    peer: null,
-    sentBytes: 0,
-    totalBytes: 0,
-    isDone: false,
-    error: null,
     ...row.status,
   });
 

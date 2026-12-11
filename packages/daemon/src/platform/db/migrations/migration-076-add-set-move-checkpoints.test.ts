@@ -14,7 +14,7 @@ test('it reads a ticket from migration 075 as one that carries no checkpoint', a
      VALUES ('t1', 'aa', 'web', 1, 1, 2)`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '076_add_set_move_checkpoints');
 
   const tickets = await runSql(
     db,

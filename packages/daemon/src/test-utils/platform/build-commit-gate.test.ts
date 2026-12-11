@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
-import { claimMoveTicketStream } from '../../platform/db/read-move-ticket';
+import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildCommitGate } from './build-commit-gate';
 import { createTestDatabase } from './create-test-database';
 
@@ -14,9 +14,11 @@ test('it holds the caller of a transaction that updates the table after the tran
 
   testDatabase.db.sqlite.run('CREATE TABLE commit_probe (id INTEGER)');
 
-  const held = claimMoveTicketStream(gated, 'ticket-1', 0, (queries) =>
-    sql`INSERT INTO commit_probe (id) VALUES (1)`.execute(queries),
-  );
+  const held = gated.transaction().execute(async (trx) => {
+    await sql`INSERT INTO commit_probe (id) VALUES (1)`.execute(trx);
+
+    await updateMoveTicket(trx, 'ticket-1', { stream_used_at: 0 });
+  });
 
   await gate.reached;
 
@@ -34,13 +36,18 @@ test('it hands the held transaction’s result to its caller after release', asy
   const testDatabase = await createTestDatabase();
 
   const gated = gate.wrap(testDatabase.db);
-  const held = claimMoveTicketStream(gated, 'ticket-1', 0);
+
+  const held = gated.transaction().execute(async (trx) => {
+    await updateMoveTicket(trx, 'ticket-1', { stream_used_at: 0 });
+
+    return 'updated';
+  });
 
   await gate.reached;
 
   gate.release();
 
-  expect(held).resolves.toBe(false);
+  expect(held).resolves.toBe('updated');
 });
 
 test('it lets a transaction that only reads the table finish', async () => {
@@ -63,14 +70,21 @@ test('it holds only the first transaction that updates the table', async () => {
   const testDatabase = await createTestDatabase();
 
   const gated = gate.wrap(testDatabase.db);
-  const held = claimMoveTicketStream(gated, 'ticket-1', 0);
+
+  const held = gated
+    .transaction()
+    .execute((trx) => updateMoveTicket(trx, 'ticket-1', { stream_used_at: 0 }));
 
   await gate.reached;
 
-  const second = await claimMoveTicketStream(gated, 'ticket-2', 0);
+  const second = await gated.transaction().execute(async (trx) => {
+    await updateMoveTicket(trx, 'ticket-2', { stream_used_at: 0 });
+
+    return 'updated';
+  });
 
   expect({ second, held: Bun.peek.status(held) }).toStrictEqual({
-    second: false,
+    second: 'updated',
     held: 'pending',
   });
 });

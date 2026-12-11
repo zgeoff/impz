@@ -9,7 +9,6 @@ import type {
   PrincipalId,
 } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { customAlphabet, customRandom } from 'nanoid';
 import type { ImageService } from '../../imps/images/image-service';
 import { createConsistentDisk } from '../../imps/imps/create-consistent-disk';
 import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
@@ -131,20 +130,6 @@ export interface CheckpointServiceDeps {
   readonly readRetention: () => () => Promise<void>;
   readonly freezer?: DiskFreezer;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
-}
-
-export type RandomBytes = (size: number) => Uint8Array;
-
-const CHECKPOINT_ID_LENGTH = 6;
-const buildRandomSuffix = customAlphabet(CHECKPOINT_ID_ALPHABET, CHECKPOINT_ID_LENGTH);
-
-export function buildCheckpointId(random?: RandomBytes): string {
-  const suffix =
-    random === undefined
-      ? buildRandomSuffix()
-      : customRandom(CHECKPOINT_ID_ALPHABET, CHECKPOINT_ID_LENGTH, random)();
-
-  return CHECKPOINT_ID_PREFIX + suffix;
 }
 
 /* @internal */

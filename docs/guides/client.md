@@ -231,7 +231,7 @@ added:
 | `create` on `images.alias`                                                   | `secretGenerations` | 8.9.0  |
 | `grants` on `tokens.create`, and on a token                                  | `tokenGrants`       | 9.0.0  |
 | `hosts.readKey`, `list`, `trust` and `untrust`                               | `hostTrust`         | 9.0.0  |
-| `from` on `moves.receive` and `reissue`, `peer` on `moves.send` and `resume` | `signedMoves`       | 9.0.0  |
+| `to` as a trusted host on `moves.send`, and its answer `{ ticketId, phase }` | `moveSets`          | 9.0.0  |
 | `project`, `labels` on `imps.create`, `imps.fork`                            | `projects`          | 9.0.0  |
 | `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
 | `memory` on `imps.fork`                                                      | `memoryForks`       | 9.0.0  |
@@ -253,10 +253,10 @@ rule when you ask whether an identity manages every imp.
 An older impd has no `hosts` calls, so each fails as an unknown procedure. Call `requireFeatures`
 for `hostTrust` before you call one.
 
-An older impd drops `from` and `peer` unread, and moves an imp with no signature on its requests.
-Call `requireFeatures` for `signedMoves` before you move an imp, and trust each host on the other
-first ([hosts guide](./hosts.md#trusting-a-host)). An impd with `signedMoves` refuses
-`moves.receive` without `from`, and `moves.send` without `peer`, with `BAD_REQUEST`.
+An older impd reads `to` on `moves.send` as the target's URL and needs a `ticket` from the target
+beside it, so it refuses `{ name, to }` with `BAD_REQUEST` and moves nothing. Call `requireFeatures`
+for `moveSets` before you move an imp, and trust each host on the other, with its URL, first
+([hosts guide](./hosts.md#trusting-a-host)).
 
 An older impd drops `project` and `labels` unread, so a create or fork makes an imp outside the
 project you named, and an update changes nothing of the two. Call `requireFeatures` for `projects`
@@ -273,9 +273,9 @@ you send either. An impd with `grantScopes` refuses a grant of a `github-app` se
 `scope`, and `grants.details` returns each grant's `scope`, which is `null` only for a secret of
 another kind.
 
-An older impd drops `isGrantsKept` on `hosts.trust` unread, so it trusts the host without it, and it
-restores no grant of an imp that a host moves to it over an artifact set. Call `requireFeatures` for
-`trustGrants` before you send `isGrantsKept`.
+An impd without `trustGrants` refuses `isGrantsKept` on `hosts.trust` with `BAD_REQUEST`, as it
+refuses any field it does not define, and trusts nothing. Call `requireFeatures` for `trustGrants`
+before you send `isGrantsKept`.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

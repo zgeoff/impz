@@ -135,8 +135,9 @@ test('it opens the ticket for the data of a disk that a zfs host keeps in its da
 
   const [ticket] = await ctx.readReceived();
 
+  // the receiver's room counts the one block that the data touches as whole
   expect({ bytes: ticket?.bytes, diskBytes: ticket?.disk_bytes }).toStrictEqual({
-    bytes: 'the data of a zfs disk'.length,
+    bytes: 1024 * 1024,
     diskBytes: imp.diskBytes,
   });
 });
@@ -1412,10 +1413,7 @@ test.each([
       requirePeerUrl: (url) => url,
       record: () => Promise.reject(new Error('the step records no ticket')),
       grants: { listGrantDetails: () => Promise.resolve([]) },
-      egress: {
-        readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }),
-        readAnswers: () => [],
-      },
+      egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
       config: ctx.source.config,
       dataDir: '/data',
       sleepMemory: { read: () => Promise.resolve(null) },

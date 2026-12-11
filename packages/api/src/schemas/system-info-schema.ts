@@ -126,8 +126,7 @@ const SystemFeaturesSchema = z.object({
   hostTrust: z.boolean().optional(),
 
   // An impd without this signs no move request, checks none, and takes a move ticket with no
-  // issuer. `moves.receive` and `moves.reissue` take `from`, and `moves.send` and `moves.resume`
-  // take `peer`.
+  // issuer.
   signedMoves: z.boolean().optional(),
 
   // An impd with this on takes `moves.send` with `{ name, to }`, where `to` is the issuer of a

@@ -110,15 +110,9 @@ export async function createSetPeer(options: Readonly<SetPeerOptions> = {}) {
   const handler = createMovePeerHandler({
     calls: {
       ranges: buildPeerRanges(null),
-      requireTicket: () => Promise.reject(new Error('a read of a set checks no receive ticket')),
       readPeerUrl: () => Promise.resolve(SET_PEER_URL),
       claimNonce: (issuer, nonce, createdAtMs) =>
         writePeerNonce(source.db, { issuer, nonce, createdAtMs }, now),
-      readDeadline: () => Promise.reject(new Error('a read of a set has no receive deadline')),
-      offer: () => Promise.reject(new Error('unused')),
-      receive: () => Promise.reject(new Error('unused')),
-      commit: () => Promise.reject(new Error('unused')),
-      abort: () => Promise.reject(new Error('unused')),
       open: () => Promise.reject(new Error('unused')),
     },
     sends: tickets.calls,

@@ -198,7 +198,6 @@ export const SUITES: readonly Suite[] = [
       'moves-backend',
       'moves-cold',
       'moves-leases',
-      'moves-abort',
       'moves-place',
       'moves-list',
       'moves-warm-open',
@@ -221,10 +220,10 @@ export const SUITES: readonly Suite[] = [
     fixtures: ['host-b-sets'],
     settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
 
-    // its journey makes three moves of a 4 GiB disk, which took 63 s on the ZFS lane, and a fourth
-    // of a sleeping imp's memory; the two kill journeys each write 768 MiB into a 4 GiB disk, move
-    // it, and kill and restart one impd; one more moves two checkpoints and boots each on the target
-    seconds: 220,
+    // three moves of a 4 GiB disk took 63 s on the ZFS lane, then a warm move; the kill journeys
+    // write 768 MiB and the abort journey 1.5 GiB into a 4 GiB disk, and cut a move mid-fetch; one
+    // more moves two checkpoints and boots each on the target
+    seconds: 260,
   },
   {
     name: 'moves-tailnet',

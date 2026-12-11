@@ -381,22 +381,14 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     resolveImpPaths,
 
     // sends the files in place, since the move's fence keeps every writer off them
-    openMoveSource: (impId, checkpoints, mode) => {
-      if (mode !== 'files') {
-        return Promise.reject(new Error('xfs: a move from an XFS host sends files'));
-      }
-
-      return Promise.resolve({
-        kind: 'files',
+    openMoveSource: (impId, checkpoints) =>
+      Promise.resolve({
         checkpointPaths: checkpoints.map((checkpoint) =>
           resolveArtifactPartPath(resolveKeyDirectory(checkpoint.key), 'disk'),
         ),
         diskPath: resolveImpPaths(impId).disk,
         close: () => Promise.resolve(),
-      });
-    },
-    receiveMoveSnapshots: () =>
-      Promise.reject(new Error('xfs: only a ZFS host receives ZFS streams')),
+      }),
 
     writeArtifactTree: async (key, write) => {
       const directory = createArtifactDir(key);

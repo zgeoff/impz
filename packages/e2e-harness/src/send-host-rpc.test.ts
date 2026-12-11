@@ -4,20 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
-import { createUbuntuImage } from '@impz/daemon/test-utils';
-import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
-import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
+import { createStubBin } from '@zgeoff/testing/bin';
 import { createInstance } from './instance';
 import {
   buildUpstreamsPath,
   parseHostListing,
-  parseNftSetAddresses,
   parseRpcAnswer,
-  readAllowSet,
   readJailOwners,
-  startMoveSend,
 } from './send-host-rpc';
 
 async function setupTest() {
@@ -92,110 +87,6 @@ test('#parseHostListing keeps the rows and imps that name the imp on each host',
     rows: ['a     e2e-mv-seen stopped  sending'],
     imps: [{ host: 'a', name: 'e2e-mv-seen', move: 'sending' }],
   });
-});
-
-test('#parseNftSetAddresses reads the IPv4 elements of a set', () => {
-  const listed = [
-    'table inet imp_egress {',
-    '\tset allow4 {',
-    '\t\ttype ipv4_addr',
-    '\t\telements = { 93.184.215.14, 140.82.112.5,',
-    '\t\t\t     140.82.112.6 }',
-    '\t}',
-    '}',
-  ].join('\n');
-
-  expect(parseNftSetAddresses(listed)).toStrictEqual([
-    '93.184.215.14',
-    '140.82.112.5',
-    '140.82.112.6',
-  ]);
-});
-
-test('#parseNftSetAddresses reads a set without elements as none', () => {
-  expect(parseNftSetAddresses('table inet imp_egress {\n\tset allow4 {\n\t}\n}')).toStrictEqual([]);
-});
-
-test('#startMoveSend marks the imp sending on the source host', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.harness);
-
-  // dev.sh's token command reads the host's token through docker exec.
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\necho ${ctx.rootToken}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
-
-  await ctx.client.imps.create({ name: 'e2e-mv-seen' });
-  await ctx.client.imps.stop({ name: 'e2e-mv-seen' });
-
-  const host = {
-    ...createInstance({
-      container: 'imp-e2e-a',
-      dataDir: ctx.directoryPath,
-      network: 'n',
-      ip: '127.0.0.1',
-    }),
-    apiUrl: ctx.apiUrl,
-  };
-
-  await startMoveSend(host, 'e2e-mv-seen');
-
-  const imp = await ctx.client.imps.get({ name: 'e2e-mv-seen' });
-
-  expect(imp.move).toBe('sending');
-});
-
-test('#startMoveSend rejects with the host’s error when the source refuses the move', async () => {
-  const ctx = await setupTest();
-
-  // dev.sh's token command reads the host's token through docker exec.
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\necho ${ctx.rootToken}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
-
-  const host = {
-    ...createInstance({
-      container: 'imp-e2e-a',
-      dataDir: ctx.directoryPath,
-      network: 'n',
-      ip: '127.0.0.1',
-    }),
-    apiUrl: ctx.apiUrl,
-  };
-
-  expect(startMoveSend(host, 'e2e-mv-none')).rejects.toThrowWithMessage(
-    Error,
-    /^moves\/prepare for e2e-mv-none failed: .*"code":"NOT_FOUND"/v,
-  );
-});
-
-test('#readAllowSet reads the addresses of the slot’s allow set in the host’s container', async () => {
-  const ctx = await setupTest();
-
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\n${String.raw`printf 'table inet imp_egress {\n\tset allow7 {\n\t\telements = { 93.184.215.14, 140.82.112.5 }\n\t}\n}\n'`}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
-
-  const host = createInstance({
-    container: 'imp-e2e-mv-b',
-    dataDir: ctx.directoryPath,
-    network: 'n',
-    ip: '10.100.0.11',
-  });
-
-  const allowed = await readAllowSet(host, 7);
-
-  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
-
-  expect(allowed).toStrictEqual(['93.184.215.14', '140.82.112.5']);
-  expect(calls).toBe('docker exec imp-e2e-mv-b nft list set inet imp_egress allow7\n');
 });
 
 test('#readJailOwners reads the jail uid, then the owners of the disk and the tap, in the host’s container', async () => {

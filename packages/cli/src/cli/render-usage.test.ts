@@ -170,7 +170,7 @@ COMMANDS
   checkpoints    List an imp's checkpoints, newest first
       restore    Roll an imp's disk back to a checkpoint; an awake imp reboots
          fork    Create an imp from another imp's disk or checkpoint, or its running memory (--memory)
-         move    Move an imp to another saved host: a stopped one cold, a sleeping one with its memory (see docs/guides/hosts.md)
+         move    Move an imp to another saved host: a running or stopped one cold, a sleeping one with its memory (see docs/guides/hosts.md)
          disk    Manage imp disks
            gc    Remove what a crash left that nothing names, and list the orphans it keeps
            db    impd's database

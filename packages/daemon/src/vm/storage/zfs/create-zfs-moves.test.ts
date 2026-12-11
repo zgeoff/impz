@@ -2,13 +2,17 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { listCheckpoints } from '../../../platform/db/checkpoint-record';
 import { createImage } from '../../../platform/db/create-image';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { runChecked, runCommand } from '../../../platform/process/run-command';
 import { createMoveHosts } from '../../../test-utils/imp-ops/create-move-hosts';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
+import { writeSyncedHead } from '../../../test-utils/platform/write-synced-head';
+import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
 import { readSleepFiles } from '../../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
@@ -19,7 +23,12 @@ import { writeChangedBlocks } from '../write-changed-blocks';
 import { createZfsBackend } from './zfs-backend';
 import type { ZfsBackend } from './zfs-backend';
 
-async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
+async function setupTest(
+  options: Readonly<{
+    isShared?: boolean;
+    target?: Pick<TestImpdOptions, 'env' | 'cgroups'>;
+  }> = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -54,6 +63,7 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
       },
     },
     target: {
+      ...options.target,
       dataDir: targetSet.dataDir,
       createStorage: (directory) => {
         const backend = createZfsBackend({
@@ -67,7 +77,6 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
         return backend;
       },
     },
-    moveTimeoutMs: 120_000,
   });
 
   await hosts.source.storage.start({
@@ -92,7 +101,6 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
     ...hosts,
     stack,
     sourceRoot: sourceSet.root,
-    targetRoot: targetSet.root,
     sourceHost: { run: runCommand, dataDir: sourceSet.dataDir, root: sourceSet.root },
     targetHost: { run: runCommand, dataDir: targetSet.dataDir, root: targetSet.root },
   };
@@ -127,15 +135,19 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+    const created = await ctx.source.imps.createImp({
+      name: 'dev',
+      image: await ctx.source.images.resolveImage('ubuntu'),
+      diskMib: 1,
+    });
 
     await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-    writeSyncedFile(ctx.source.storage.resolveImpPaths(created.id).disk, 'hello');
+    writeSyncedHead(ctx.source.storage.resolveImpPaths(created.id).disk, 'hello');
 
     await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
 
-    writeSyncedFile(ctx.source.storage.resolveImpPaths(created.id).disk, 'world');
+    writeSyncedHead(ctx.source.storage.resolveImpPaths(created.id).disk, 'world');
 
     const status = await ctx.runMove('dev');
     const moved = await ctx.targetApp.client.imps.get({ name: 'dev' });
@@ -144,17 +156,13 @@ test.skipIf(readZfsTestPool() === null)(
 
     const movedDisk = readFileSync(ctx.target.storage.resolveImpPaths(created.id).disk, 'utf8');
 
-    const targetSets = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-o',
-      'name',
-      '-t',
-      'all',
-      '-r',
-      ctx.targetRoot,
-    ]);
+    const [landed] = await listCheckpoints(ctx.target.db, created.id);
+
+    invariant(landed);
+
+    const landedPath = await ctx.target.storage.openPart(landed.storageKey, 'disk');
+
+    const checkpointDisk = readFileSync(landedPath, 'utf8');
 
     const sourceSets = await runChecked([
       'zfs',
@@ -168,16 +176,12 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.sourceRoot,
     ]);
 
-    expect(status).toMatchObject({ isDone: true, error: null });
+    expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
     expect(moved).toMatchObject({ id: created.id, state: 'stopped' });
     expect(moved.move).toBeUndefined();
     expect(checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['one']);
     expect(movedDisk).toStartWith('world');
-
-    expect(targetSets.split('\n')).toSatisfyAny((name: string) =>
-      name.endsWith(`@${checkpoints[0]?.id ?? 'none'}`),
-    );
-
+    expect(checkpointDisk).toStartWith('hello');
     expect(sourceSets).not.toInclude(created.id);
     expect(left).toBeUndefined();
   },
@@ -212,11 +216,15 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+    const created = await ctx.source.imps.createImp({
+      name: 'dev',
+      image: await ctx.source.images.resolveImage('ubuntu'),
+      diskMib: 1,
+    });
 
     await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-    writeSyncedFile(ctx.source.storage.resolveImpPaths(created.id).disk, 'hello');
+    writeSyncedHead(ctx.source.storage.resolveImpPaths(created.id).disk, 'hello');
 
     await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
     await ctx.runMove('dev');
@@ -230,7 +238,10 @@ test.skipIf(readZfsTestPool() === null)(
 test.skipIf(readZfsTestPool() === null)(
   'it moves a sleeping imp warm between two ZFS impds into its slot with its memory',
   async () => {
-    const ctx = await setupTest({ isShared: true });
+    const ctx = await setupTest({
+      isShared: true,
+      target: { env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' } },
+    });
 
     await seedLegacyZfsImage(ctx.sourceHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
@@ -258,9 +269,13 @@ test.skipIf(readZfsTestPool() === null)(
 
     await ctx.sourceApp.client.imps.create({ name: 'first', image: 'ubuntu' });
 
-    const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+    const created = await ctx.source.imps.createImp({
+      name: 'dev',
+      image: await ctx.source.images.resolveImage('ubuntu'),
+      diskMib: 1,
+    });
 
-    writeSyncedFile(ctx.source.storage.resolveImpPaths(created.id).disk, 'warm');
+    writeSyncedHead(ctx.source.storage.resolveImpPaths(created.id).disk, 'warm');
 
     await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
@@ -291,7 +306,7 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.sourceRoot,
     ]);
 
-    expect(status).toMatchObject({ isDone: true, error: null });
+    expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
     expect(moved).toMatchObject({
       id: created.id,
@@ -312,7 +327,13 @@ test.skipIf(readZfsTestPool() === null)(
 test.skipIf(readZfsTestPool() === null)(
   'it wakes an imp that moved warm between two ZFS impds from its memory',
   async () => {
-    const ctx = await setupTest({ isShared: true });
+    const ctx = await setupTest({
+      isShared: true,
+      target: {
+        env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' },
+        cgroups: buildStubCpuCgroups().cgroups,
+      },
+    });
 
     await seedLegacyZfsImage(ctx.sourceHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
@@ -338,9 +359,13 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+    const created = await ctx.source.imps.createImp({
+      name: 'dev',
+      image: await ctx.source.images.resolveImage('ubuntu'),
+      diskMib: 1,
+    });
 
-    writeSyncedFile(ctx.source.storage.resolveImpPaths(created.id).disk, 'warm');
+    writeSyncedHead(ctx.source.storage.resolveImpPaths(created.id).disk, 'warm');
 
     await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
     await ctx.runMove('dev');
@@ -349,90 +374,6 @@ test.skipIf(readZfsTestPool() === null)(
 
     expect(woken.state).toBe('running');
     expect(ctx.target.fake.wakes).toHaveLength(1);
-  },
-);
-
-test.skipIf(readZfsTestPool() === null)(
-  'it moves a restored imp to another ZFS host with every checkpoint and its disk',
-  async () => {
-    const ctx = await setupTest();
-
-    await seedLegacyZfsImage(ctx.sourceHost, 'sha256:real', (directory) => {
-      writeSyncedFile(join(directory, 'rootfs.ext4'), 'image');
-
-      return Promise.resolve();
-    });
-
-    await seedLegacyZfsImage(ctx.targetHost, 'sha256:real', (directory) => {
-      writeSyncedFile(join(directory, 'rootfs.ext4'), 'image');
-
-      return Promise.resolve();
-    });
-
-    await ctx.source.storage.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'one');
-
-    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-one');
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'two');
-
-    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-two');
-
-    await ctx.source.storage.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'three');
-
-    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-three');
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'four');
-
-    const moving = await ctx.source.storage.openMoveSource(
-      'a',
-      [
-        { id: 'cp-one', key: 'a/cp-one' },
-        { id: 'cp-two', key: 'a/cp-two' },
-        { id: 'cp-three', key: 'a/cp-three' },
-      ],
-      'zfs',
-    );
-
-    ctx.stack.defer(() => moving.close());
-
-    if (moving.kind !== 'zfs') {
-      throw new Error('expected a ZFS move source');
-    }
-
-    const ids = ['cp-new1', 'cp-new2', 'cp-new3'];
-
-    const received = await ctx.target.storage.receiveMoveSnapshots(
-      'a',
-      moving.steps.map((step) => ({
-        isCheckpoint: step.checkpointId !== null,
-        dataset: step.dataset,
-        base: step.base,
-      })),
-      (index) => moving.steps[index]?.open().stdout ?? new ReadableStream(),
-      () => ids.shift() ?? 'cp-none',
-    );
-
-    const landed = await ctx.target.storage.openMoveSource(
-      'a',
-      received.map((checkpoint) => ({ id: checkpoint.id, key: `a/${checkpoint.id}` })),
-      'files',
-    );
-
-    ctx.stack.defer(() => landed.close());
-
-    if (landed.kind !== 'files') {
-      throw new Error('expected a files move source');
-    }
-
-    expect(moving.steps.map((step) => step.base)).toStrictEqual([null, 0, 0, 2]);
-
-    expect(
-      [...landed.checkpointPaths, landed.diskPath].map((path) => readFileSync(path, 'utf8')),
-    ).toStrictEqual(['one', 'two', 'three', 'four']);
   },
 );
 
@@ -467,20 +408,12 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.target.storage.resolveImpPaths('a').disk,
     );
 
-    const landed = await ctx.target.storage.openMoveSource(
-      'a',
-      [
-        { id: 'cp-x0', key: 'a/cp-x0' },
-        { id: 'cp-x1', key: 'a/cp-x1' },
-      ],
-      'files',
-    );
+    const landed = await ctx.target.storage.openMoveSource('a', [
+      { id: 'cp-x0', key: 'a/cp-x0' },
+      { id: 'cp-x1', key: 'a/cp-x1' },
+    ]);
 
     ctx.stack.defer(() => landed.close());
-
-    if (landed.kind !== 'files') {
-      throw new Error('expected a files move source');
-    }
 
     expect(
       [...landed.checkpointPaths, landed.diskPath].map((path) => readFileSync(path, 'utf8')),
