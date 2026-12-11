@@ -1,5 +1,23 @@
 # Changelog
 
+## [9.0.0-rc.1](https://github.com/zgeoff/impz/compare/v9.0.0-rc...v9.0.0-rc.1) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* impz move drops --resume, and no longer drives the move stream.
+
+### Features
+
+* **daemon:** carry an imp's grants in a move over a set ([#1413](https://github.com/zgeoff/impz/issues/1413)) ([2de4d63](https://github.com/zgeoff/impz/commit/2de4d63189a144f1f57e98787543ec096d370349))
+* move every imp over a set, and remove the move stream ([#1417](https://github.com/zgeoff/impz/issues/1417)) ([ae37103](https://github.com/zgeoff/impz/commit/ae37103e0d8989f89fd165dd151ac233e81a9119))
+
+
+### Bug Fixes
+
+* **agent:** take the copytruncate count with the log follow's open ([#1415](https://github.com/zgeoff/impz/issues/1415)) ([df93bf8](https://github.com/zgeoff/impz/commit/df93bf8ef83297fcdd567601729db0dd1a7de14e))
+* **daemon:** write a move's checkpoint history before the imp stops ([#1419](https://github.com/zgeoff/impz/issues/1419)) ([3c80f6b](https://github.com/zgeoff/impz/commit/3c80f6ba066ed6130035706b5d1adbcd9b2e72b2))
+
 ## [9.0.0-rc](https://github.com/zgeoff/impz/compare/v8.25.0...v9.0.0-rc) (2026-12-11)
 
 ### ⚠ BREAKING CHANGES
