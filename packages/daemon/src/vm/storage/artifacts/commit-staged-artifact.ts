@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { match } from 'ts-pattern';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
@@ -37,7 +38,13 @@ async function runCommit(
   deps: Readonly<CommitStagedDeps>,
   request: Readonly<CommitStagedRequest>,
 ): Promise<Artifact> {
-  const artifactId = `${request.kind === 'sleep' ? 'sl' : 'bt'}-${request.operationId}`;
+  const prefix = match(request.kind)
+    .with('sleep', () => 'sl')
+    .with('boot-template', () => 'bt')
+    .with('checkpoint-history', () => 'ch')
+    .exhaustive();
+
+  const artifactId = `${prefix}-${request.operationId}`;
 
   const existing = await readArtifact(deps.db, artifactId);
 

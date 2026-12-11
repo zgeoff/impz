@@ -20,7 +20,7 @@ export async function writeDiskDelta(
   current: string,
   target: string,
 ): Promise<number> {
-  const files: { current?: FileHandle; base?: FileHandle; target?: FileHandle } = {};
+  const files: { current?: FileHandle; base?: FileHandle | undefined; target?: FileHandle } = {};
   const wanted = Buffer.alloc(DELTA_MAX_RECORD_BYTES);
   const present = Buffer.alloc(DELTA_MAX_RECORD_BYTES);
   const header = Buffer.alloc(DELTA_HEADER_BYTES);

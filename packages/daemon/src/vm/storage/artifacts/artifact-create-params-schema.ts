@@ -8,6 +8,7 @@ const ArtifactKindSchema = z.enum([
   'boot-template',
   'move-disk',
   'system-drive',
+  'checkpoint-history',
 ]);
 
 const ImpDiskSourceSchema = z.object({ kind: z.literal('imp-disk'), impId: z.string() });

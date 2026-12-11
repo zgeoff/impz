@@ -1,13 +1,12 @@
 import * as z from 'zod';
-import { PART_NAMES } from './constants';
+import { PartNameSchema } from './part-name-schema';
 import type { PartName } from './types';
 
 const PartDigestSchema = z.object({ digest: z.string(), sizeBytes: z.int().nonnegative() });
-const PartNamesSchema = z.enum(PART_NAMES);
 
 const PartDigestsSchema = z.object({
   configDigest: z.string(),
-  parts: z.partialRecord(PartNamesSchema, PartDigestSchema),
+  parts: z.partialRecord(PartNameSchema, PartDigestSchema),
 });
 
 export type PartDigests = Readonly<{

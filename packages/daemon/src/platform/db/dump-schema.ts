@@ -35,9 +35,16 @@ const CUSTOM_IMPORTS = {
 // TypeScript 5 API, which TypeScript 7 does not ship.
 const COLUMN_OVERRIDES = {
   'artifacts.kind': new UnionExpressionNode(
-    ['image', 'template', 'checkpoint', 'sleep', 'boot-template', 'move-disk', 'system-drive'].map(
-      (kind) => new LiteralNode(kind),
-    ),
+    [
+      'image',
+      'template',
+      'checkpoint',
+      'sleep',
+      'boot-template',
+      'move-disk',
+      'system-drive',
+      'checkpoint-history',
+    ].map((kind) => new LiteralNode(kind)),
   ),
   'artifacts.state': new UnionExpressionNode([
     new LiteralNode('ready'),

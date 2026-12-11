@@ -49,7 +49,7 @@ export interface Artifacts {
   created_at: number;
   digest: string | null;
   id: string;
-  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk" | "system-drive";
+  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk" | "system-drive" | "checkpoint-history";
   last_used_at: number;
   meta: string | null;
   origin_imp_id: string | null;
@@ -280,6 +280,8 @@ export interface MoveSendTickets {
 
 export interface MoveTickets {
   bytes: number;
+  checkpoint_bytes: Generated<number>;
+  checkpoints: Generated<number>;
   commit_until: number | null;
   committed_at: number | null;
   disk_bytes: number | null;
@@ -288,6 +290,7 @@ export interface MoveTickets {
   imp_id: string | null;
   issued_at: number;
   kind: Generated<"stream" | "set">;
+  max_checkpoint_disk_bytes: Generated<number>;
   name: string;
   peer_issuer: string | null;
   project: string | null;
