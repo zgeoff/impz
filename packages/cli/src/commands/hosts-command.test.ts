@@ -420,7 +420,7 @@ test('#hostFlag leaves --version to print the version with no saved host', async
   });
 
   expect(version).toStrictEqual({
-    stdout: expect.stringMatching(/^\d+\.\d+\.\d+\n$/u),
+    stdout: expect.stringMatching(/^\d+\.\d+\.\d+(?:-rc(?:\.\d+)?)?\n$/u),
     stderr: '',
     code: 0,
   });

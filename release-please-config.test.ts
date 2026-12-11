@@ -6,11 +6,11 @@ import * as z from 'zod';
 // release-please tags from its manifest and rewrites the first X.Y.Z of each marked line in
 // its generic extra-files, so every default image, the NixOS module's included, must sit under
 // a marker in a listed file and name package.json's version.
-test('it keeps a release version in the root package.json', () => {
+test('it keeps a release or release-candidate version in the root package.json', () => {
   const text = readFileSync(new URL('package.json', import.meta.url), 'utf8');
   const pkg = z.object({ version: z.string() }).parse(JSON.parse(text));
 
-  expect(pkg.version).toMatch(/^\d+\.\d+\.\d+$/v);
+  expect(pkg.version).toMatch(/^\d+\.\d+\.\d+(?:-rc(?:\.\d+)?)?$/v);
 });
 
 test('it names in the manifest the release that package.json holds', () => {

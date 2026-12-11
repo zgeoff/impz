@@ -148,7 +148,7 @@ test('it prints its version alone', async () => {
   const result: unknown = await runCLIInProcess({ args: ['--version'] });
 
   expect(result).toStrictEqual({
-    stdout: expect.stringMatching(/^\d+\.\d+\.\d+\n$/u),
+    stdout: expect.stringMatching(/^\d+\.\d+\.\d+(?:-rc(?:\.\d+)?)?\n$/u),
     stderr: '',
     code: 0,
   });
