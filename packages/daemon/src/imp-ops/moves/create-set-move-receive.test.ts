@@ -1,6 +1,14 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { copyFileSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname } from 'node:path';
 import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
@@ -3075,4 +3083,95 @@ test('it replays the checkpoints after a restart past the fetch, with room for t
   const received = await ctx.readCheckpointDisks('target', created.id);
 
   expect(received).toStrictEqual(sentCheckpoints);
+});
+
+test('it replays the checkpoints after a restart that cut a replay, with room for their replay once its working disk is gone', async () => {
+  const stalled = Promise.withResolvers<void>();
+  const stall = { isStalled: false };
+
+  // the host's free bytes, less those of a working disk left at `leftover`
+  const room = { availableBytes: 1024 ** 4, leftover: '' };
+
+  const ctx = await setupTest({
+    target: {
+      env: { IMP_DISK_RESERVE_GIB: '1' },
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+
+          // the first replay's read of its first delta never ends, as a process cut there
+          openPart: (key, part) => {
+            if (part.startsWith('delta-') && !stall.isStalled) {
+              stall.isStalled = true;
+
+              stalled.resolve();
+
+              return new Promise<string>(() => {});
+            }
+
+            return backend.openPart(key, part);
+          },
+        };
+      },
+      boundaries: {
+        readDiskSpace: () => {
+          const leftoverBytes = existsSync(room.leftover) ? statSync(room.leftover).size : 0;
+
+          return Promise.resolve({
+            usedBytes: 0,
+            availableBytes: room.availableBytes - leftoverBytes,
+          });
+        },
+      },
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const sentCheckpoints = await ctx.readCheckpointDisks('source', created.id);
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await stalled.promise;
+
+  const imps = readdirSync(dirname(ctx.target.storage.resolveImpPaths(created.id).directory));
+  const workingId = imps.find((name) => name.startsWith('replay-'));
+
+  invariant(workingId !== undefined, 'the cut replay made its working disk');
+
+  room.leftover = ctx.target.storage.resolveImpPaths(workingId).disk;
+
+  writeFileSync(room.leftover, Buffer.alloc(2 * 1024 ** 2, 1));
+
+  // The replay holds 2 MiB for the delta of 1 MiB of data and its record header. The left working
+  // disk takes 2 MiB of the 3 MiB above the reserve until the replay removes it.
+  room.availableBytes = 1024 ** 3 + 3 * 1024 ** 2;
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  await ctx.waitForCommitted(created.id);
+
+  const received = await ctx.readCheckpointDisks('target', created.id);
+
+  expect({ received, isLeftoverGone: !existsSync(room.leftover) }).toStrictEqual({
+    received: sentCheckpoints,
+    isLeftoverGone: true,
+  });
 });

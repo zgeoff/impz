@@ -5,6 +5,7 @@ import type { RoomHolds } from './create-room-holds';
 import type { MoveHeader } from './move-header';
 import type { MoveReceiveProgress } from './move-receive-progress';
 import { readMoveHistory } from './read-move-history';
+import { removeReplayLeftovers } from './remove-replay-leftovers';
 import { replaySetHistory } from './replay-set-history';
 import { toReplayHoldKey } from './to-replay-hold-key';
 import type { SetMoveReceiveParts } from './types';
@@ -18,7 +19,7 @@ interface SetMoveReplayDeps {
 
 // Replays the checkpoints that a ticket's set carries onto its staged imp. The run keeps the room of
 // twice the deltas that the fetch held when this process ran it, or takes the room of the deltas
-// once after a restart; it lets the room go when it ends.
+// once after a restart, after it removes what a cut run left; it lets the room go when it ends.
 export async function runSetMoveReplay(
   deps: Readonly<SetMoveReplayDeps>,
   row: Readonly<MoveTicketRow>,
@@ -39,6 +40,12 @@ export async function runSetMoveReplay(
   const key = toReplayHoldKey(row.id);
 
   try {
+    // a rerun frees the room of what the cut run wrote before it asks for room
+    await removeReplayLeftovers(
+      { db: deps.db, artifacts: deps.artifacts, storage: deps.parts.storage },
+      { ticketId: row.id, impId: received.header.imp.id },
+    );
+
     // after a restart, the fetched deltas take their room on disk already
     if (!deps.holds.isHeld(key)) {
       await deps.holds.reserve(key, row.checkpoint_bytes);

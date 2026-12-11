@@ -1,6 +1,4 @@
-import { appendCheckpointEvent, listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { applyDiskDelta } from '../../vm/storage/apply-disk-delta';
 import type { Artifact, ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -32,16 +30,12 @@ const RESERVED_LABEL = 'sleep';
 
 // Rebuilds the moved imp's checkpoints, oldest first, by applying each delta of the history to one
 // working disk of the ticket's own and capturing it, so the checkpoints share blocks as they did
-// where they came from. A rerun drops what an earlier run made and starts again from an empty disk.
+// where they came from, starting from an empty disk once the caller removed an earlier run's.
 export async function replaySetHistory(
   deps: Readonly<SetHistoryDeps>,
   request: Readonly<SetHistoryRequest>,
 ): Promise<void> {
-  await removeReceivedCheckpoints(deps, request.impId);
-
   const workingId = toReplayDiskId(request.ticketId);
-
-  await removeReplayDisk(deps.storage, request.ticketId);
 
   await deps.storage.createImpDisk(workingId, { kind: 'empty' });
 
@@ -63,30 +57,5 @@ export async function replaySetHistory(
     }
   } finally {
     await removeReplayDisk(deps.storage, request.ticketId);
-  }
-}
-
-// The received imp is new on this host, so every checkpoint it holds is one an earlier run of its
-// replay made: each loses its label and the imp's hold, and retention removes its files.
-async function removeReceivedCheckpoints(
-  deps: Readonly<SetHistoryDeps>,
-  impId: string,
-): Promise<void> {
-  const checkpoints = await listCheckpoints(deps.db, impId);
-
-  for (const checkpoint of checkpoints) {
-    await withImpTransaction(deps.db, async (trx, at) => {
-      if (checkpoint.label !== null) {
-        await deps.artifacts.releaseArtifact(
-          checkpoint.id,
-          { tag: { scope: { imp: impId }, name: checkpoint.label } },
-          trx,
-        );
-      }
-
-      await deps.artifacts.releaseArtifact(checkpoint.id, { holder: `imp:${impId}` }, trx);
-
-      await appendCheckpointEvent(trx, at, 'CheckpointRemoved', checkpoint);
-    });
   }
 }
