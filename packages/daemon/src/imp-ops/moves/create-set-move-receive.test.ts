@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -17,6 +18,7 @@ import {
   createZfsUbuntuImage,
   setupMoveHosts,
 } from '../../test-utils/imp-ops/create-move-hosts';
+import type { FetchHook } from '../../test-utils/imp-ops/create-move-hosts';
 import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-owner';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
@@ -50,6 +52,9 @@ async function setupTest(
 
     // each kills the sender's impd in turn, as the killer of the next impd that starts
     killers?: readonly OperationKiller[];
+
+    // sees each call that the sender makes to the receiver, in place of the test's open hook
+    hook?: FetchHook;
   }> = {},
 ) {
   const calls: string[] = [];
@@ -74,10 +79,12 @@ async function setupTest(
     target: { ...options.target, env: { ...options.target?.env, IMP_MOVE_SETS: 'true' } },
     ...(options.isShared !== undefined && { isShared: options.isShared }),
     moveTimeoutMs: 30_000,
-    hook: (request, forward) =>
-      behaviour.onOpen === null
-        ? forward()
-        : behaviour.onOpen(new URL(request.url).pathname, () => forward()),
+    hook:
+      options.hook ??
+      ((request, forward) =>
+        behaviour.onOpen === null
+          ? forward()
+          : behaviour.onOpen(new URL(request.url).pathname, () => forward())),
     receiverHook: (request, forward) => {
       const path = new URL(request.url).pathname;
 
@@ -1363,39 +1370,101 @@ test('it moves an imp between two zfs hosts as a zfs-stream, and the target hold
   expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as zfs-stream/v.test(line));
 });
 
-test('it leaves no received dataset on a zfs target whose mount of the committed stream fails', async () => {
+test.each([
+  ['its rename out of staging', 'zfs rename tank/b/artifacts/fetch-'],
+  ['its mount at its own key, after the rename', 'mount -t zfs tank/b/artifacts/md-'],
+])(
+  'it leaves no received dataset or snapshot on a zfs target whose commit of the stream fails at %s',
+  async (_label, failedCommand) => {
+    const sourceZfs = buildStubZfsStorage('tank/a');
+    const targetZfs = buildStubZfsStorage('tank/b');
+
+    const ctx = await setupTest({
+      source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+      target: { createStorage: (dataDir) => targetZfs.createStorage(dataDir) },
+    });
+
+    await createZfsUbuntuImage(ctx.source);
+    await createZfsUbuntuImage(ctx.target);
+
+    await ctx.createStopped('dev');
+
+    const pool = targetZfs.readPool();
+
+    const before = new Set([...pool.listDatasets(), ...pool.listSnapshots()]);
+
+    pool.failOnce((command) => command.startsWith(failedCommand));
+
+    await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).catch(() => {});
+
+    await waitFor(() => {
+      const after = [...pool.listDatasets(), ...pool.listSnapshots()];
+
+      expect(after.filter((name) => !before.has(name))).toStrictEqual([]);
+    });
+  },
+);
+
+test('it refuses a set that carries a zfs-stream for a ticket of the disk file before zfs recv runs, and leaves the imp on the sender', async () => {
+  const logs = captureImpdLogs();
   const sourceZfs = buildStubZfsStorage('tank/a');
   const targetZfs = buildStubZfsStorage('tank/b');
 
+  // the target sees the disk file offered alone and picks it, and the sender reads a pick of the
+  // stream, so it publishes the stream for a ticket of the file
   const ctx = await setupTest({
     source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
     target: { createStorage: (dataDir) => targetZfs.createStorage(dataDir) },
+    hook: async (request, forward, hosts) => {
+      if (!request.url.endsWith('/move/open')) {
+        return forward();
+      }
+
+      const offered: unknown = await request.clone().json();
+
+      const { streamBytes: _streamBytes, ...open } = MoveOpenSchema.parse(offered);
+
+      const headers = new Headers(request.headers);
+
+      headers.delete('content-length');
+
+      const answer = await forward(
+        new Request(request.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ ...open, formats: ['disk'] }),
+        }),
+      );
+
+      const reply: unknown = await answer.json();
+
+      return hosts.signAnswer(
+        Response.json({ ...MoveOpenReplySchema.parse(reply), format: 'zfs-stream' }),
+      );
+    },
   });
 
   await createZfsUbuntuImage(ctx.source);
   await createZfsUbuntuImage(ctx.target);
 
-  await ctx.createStopped('dev');
+  const created = await ctx.createStopped('dev');
 
-  const before = targetZfs.readPool().listDatasets();
+  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
+    () => 'sent',
+    () => 'refused',
+  );
 
-  // the mount of the received dataset at its own key, after the commit renamed it out of staging
-  targetZfs
-    .readPool()
-    .failOnce(
-      (command) =>
-        command.startsWith('mount ') &&
-        command.includes('tank/b/artifacts/') &&
-        !command.includes('fetch-'),
-    );
+  const kept = await readImpById(ctx.source.db, created.id);
 
-  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).catch(() => {});
+  expect({
+    answer,
+    moveState: kept?.moveState,
+    receives: targetZfs.readPool().commands.filter((command) => command.startsWith('zfs recv')),
+  }).toStrictEqual({ answer: 'refused', moveState: null, receives: [] });
 
-  await waitFor(() => {
-    const after = targetZfs.readPool().listDatasets();
-
-    expect(after.filter((name) => !before.includes(name))).toStrictEqual([]);
-  });
+  expect(logs).toSatisfyAny((line: string) =>
+    /carries a zfs-stream part, which this fetch does not take/v.test(line),
+  );
 });
 
 test.each([

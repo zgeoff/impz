@@ -8,7 +8,7 @@ import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 import { createZfsBackend } from './zfs-backend';
 
 // A source dataset whose `@base` holds a `rootfs.ext4` of random bytes, as a move-disk's does, and
-// a target backend that receives its `zfs send` stream.
+// a target backend that receives its `zfs send` stream into a fetch's staging.
 async function setupTest(diskBytes: number) {
   const stack = new AsyncDisposableStack();
 
@@ -53,12 +53,27 @@ async function setupTest(diskBytes: number) {
 
   invariant(streams !== undefined, 'a zfs backend receives streams');
 
+  // the staging that a fetch's operation names, and that its undo finds by the same prefix
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+  const stageKey = `fetch-${operationId}-`;
+
   return {
+    stagedName: `${target.root}/artifacts/${stageKey}/md-1`,
     receive: (body: ReadableStream<Uint8Array>, quotaBytes: number) =>
-      streams.receive({ stageKey: 'fetch-op-1-', artifactId: 'md-1', quotaBytes, diskBytes }, body),
-    removeStaging: () => backend.removeArtifact('fetch-op-1-'),
-    openSend: () => Bun.spawn(['zfs', 'send', `${sent}@base`], { stdout: 'pipe' }).stdout,
-    listStaged: async () => {
+      streams.receive({ stageKey, artifactId: 'md-1', quotaBytes, diskBytes }, body),
+    removeStaging: async () => {
+      for (const key of await backend.readArtifactKeys(stageKey)) {
+        await backend.removeArtifact(key);
+      }
+    },
+    readSend: () => new Response(Bun.spawn(['zfs', 'send', `${sent}@base`]).stdout).bytes(),
+    keepCopies: (copies: number) =>
+      runChecked(['zfs', 'set', `copies=${String(copies)}`, target.root]),
+
+    // every dataset and snapshot under the target's root, once each removal has been reclaimed
+    listTarget: async () => {
+      await backend.waitForReclaim();
+
       const listed = await runCommand([
         'zfs',
         'list',
@@ -71,25 +86,46 @@ async function setupTest(diskBytes: number) {
         target.root,
       ]);
 
-      return listed.stdout.split('\n').filter((name) => name.includes('fetch-op-1-'));
+      return listed.stdout.split('\n').filter((name) => name !== '');
     },
   };
 }
 
 test.skipIf(readZfsTestPool() === null)(
-  'it refuses a stream that runs past its quota, and leaves no allocation behind',
+  'it receives a stream whose data fits its quota on a pool that keeps one copy',
   async () => {
     const ctx = await setupTest(8 * 1024 * 1024);
+    const stream = await ctx.readSend();
 
-    const received = ctx.receive(ctx.openSend(), 1024 * 1024);
+    await ctx.keepCopies(1);
+    await ctx.receive(new Blob([stream]).stream(), Math.ceil(stream.byteLength * 1.5));
+
+    const after = await ctx.listTarget();
+
+    expect(after).toIncludeAllMembers([ctx.stagedName, `${ctx.stagedName}@base`]);
+  },
+);
+
+test.skipIf(readZfsTestPool() === null)(
+  'it refuses a stream within its bound whose data runs past its quota, and leaves nothing on the pool',
+  async () => {
+    const ctx = await setupTest(8 * 1024 * 1024);
+    const stream = await ctx.readSend();
+
+    // two copies charge twice the data to the quota, which the stream's length stays under
+    await ctx.keepCopies(2);
+
+    const before = await ctx.listTarget();
+
+    const received = ctx.receive(new Blob([stream]).stream(), Math.ceil(stream.byteLength * 1.5));
 
     expect(received).rejects.toThrow();
 
     await received.catch(() => {});
 
-    const staged = await ctx.listStaged();
+    const after = await ctx.listTarget();
 
-    expect(staged).toStrictEqual([]);
+    expect(after).toStrictEqual(before);
   },
 );
 
@@ -97,8 +133,8 @@ test.skipIf(readZfsTestPool() === null)(
   'it commits nothing of a stream cut before its end record',
   async () => {
     const ctx = await setupTest(1024 * 1024);
-
-    const whole = await new Response(ctx.openSend()).bytes();
+    const whole = await ctx.readSend();
+    const before = await ctx.listTarget();
 
     const cut = whole.subarray(0, whole.byteLength - 4096);
     const received = ctx.receive(new Blob([cut]).stream(), 64 * 1024 * 1024);
@@ -107,25 +143,24 @@ test.skipIf(readZfsTestPool() === null)(
 
     await received.catch(() => {});
 
-    const staged = await ctx.listStaged();
+    const after = await ctx.listTarget();
 
-    expect(staged).toStrictEqual([]);
+    expect(after).toStrictEqual(before);
   },
 );
 
 test.skipIf(readZfsTestPool() === null)(
-  'it leaves no dataset and no snapshot when a received stream is removed before its commit',
+  'it leaves no dataset and no snapshot when a fetch undoes a received stream before its commit',
   async () => {
     const ctx = await setupTest(1024 * 1024);
+    const stream = await ctx.readSend();
+    const before = await ctx.listTarget();
 
-    await ctx.receive(ctx.openSend(), 64 * 1024 * 1024);
-
-    const received = await ctx.listStaged();
-
+    await ctx.receive(new Blob([stream]).stream(), 64 * 1024 * 1024);
     await ctx.removeStaging();
 
-    const left = await ctx.listStaged();
+    const after = await ctx.listTarget();
 
-    expect({ received: received.length > 0, left }).toStrictEqual({ received: true, left: [] });
+    expect(after).toStrictEqual(before);
   },
 );
