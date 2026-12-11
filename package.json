@@ -1,6 +1,6 @@
 {
   "name": "impz",
-  "version": "8.25.0",
+  "version": "9.0.0-rc",
   "private": true,
   "description": "Persistent Linux microVMs that sleep when idle and wake on request",
   "license": "MIT",
