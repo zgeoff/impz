@@ -437,8 +437,13 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   await waitForExec(name);
 
-  // random data the receiver takes seconds to fetch, so the abort lands inside the fetch
-  await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
+  // twice the kill journeys' random data, so the listing and then the abort both land inside the
+  // fetch
+  await runShellInImp(
+    name,
+    'dd if=/dev/urandom of=/root/fill bs=1M count=1536 2>/dev/null && sync',
+  );
+
   await runImp('stop', name);
 
   const sentAt = new Date();

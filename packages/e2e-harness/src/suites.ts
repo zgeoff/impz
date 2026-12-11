@@ -220,9 +220,9 @@ export const SUITES: readonly Suite[] = [
     fixtures: ['host-b-sets'],
     settings: (target) => buildMoveSettings(readMoveOptions('host-b-sets'), target.portOffset),
 
-    // three moves of a 4 GiB disk took 63 s on the ZFS lane, then a warm move; the kill and abort
-    // journeys each write 768 MiB into a 4 GiB disk and kill an impd or abort the move mid-fetch;
-    // one more moves two checkpoints and boots each on the target
+    // three moves of a 4 GiB disk took 63 s on the ZFS lane, then a warm move; the kill journeys
+    // write 768 MiB and the abort journey 1.5 GiB into a 4 GiB disk, and cut a move mid-fetch; one
+    // more moves two checkpoints and boots each on the target
     seconds: 260,
   },
   {
