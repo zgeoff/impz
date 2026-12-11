@@ -125,6 +125,10 @@ interface FetchRequest {
   // The checkpoint history the set must carry: its layer count, and the most bytes its layers
   // declare. A fetch without it refuses a set that carries a history.
   readonly history?: { readonly layers: number; readonly maxBytes: number };
+
+  // The digest of the index the caller read and checked, as `toIndexDigest` gives it: the fetch
+  // refuses any other index before it reads a manifest.
+  readonly indexDigest?: string;
 }
 
 // The artifacts a fetch holds, and the annotations of the index that named them

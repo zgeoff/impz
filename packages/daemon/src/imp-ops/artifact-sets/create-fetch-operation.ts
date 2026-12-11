@@ -38,6 +38,7 @@ import { requireTakenParts } from './require-taken-parts';
 import { MAX_BOUNDED_MANIFESTS, requireWithinBounds } from './require-within-bounds';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
+import { toIndexDigest } from './to-index-digest';
 import type { ArtifactRepository, FetchRepository } from './types';
 import { writeStagedArtifact } from './write-staged-artifact';
 
@@ -107,6 +108,13 @@ export function createFetchOperation(
 
     if (!parsedIndex.success) {
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} is not a valid index`);
+    }
+
+    if (params.indexDigest !== null && toIndexDigest(index) !== params.indexDigest) {
+      throw new ArtifactSetError(
+        'SET_INVALID',
+        `set ${params.name} is not the index that its caller checked`,
+      );
     }
 
     const described = [];

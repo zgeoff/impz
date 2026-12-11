@@ -1,12 +1,12 @@
 import { ArtifactSetError } from './artifact-set-error';
 
 interface DescribedArtifact {
-  readonly config: Readonly<{ kind: string }>;
+  readonly config: Readonly<{ kind: string; parentDigest: string | null }>;
   readonly layers: readonly Readonly<{ size: number }>[];
 }
 
 // Refuses a set whose checkpoint history is not the one the fetch was told of, before any layer is
-// staged: a set carries at most one history, with exactly the layers expected, whose lengths sum
+// staged: at most one history, with no parent and exactly the layers expected, whose lengths sum
 // within the bytes allowed. A fetch that expects no history refuses a set that carries one.
 export function requireHistoryWithin(
   name: string,
@@ -27,6 +27,13 @@ export function requireHistoryWithin(
 
   if (history === undefined || expected === null) {
     return;
+  }
+
+  if (history.config.parentDigest !== null) {
+    throw new ArtifactSetError(
+      'SET_INVALID',
+      `set ${name} carries a history that names a parent, and a history has none`,
+    );
   }
 
   if (history.layers.length !== layers) {

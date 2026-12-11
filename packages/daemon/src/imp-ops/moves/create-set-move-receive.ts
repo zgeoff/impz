@@ -37,12 +37,12 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
-import { countTicketLengths, readTicketWarm } from './move-ticket-warm';
 import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
+import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
 import { runSetMoveReplay } from './run-set-move-replay';
 import { toReplayHoldKey } from './to-replay-hold-key';
 import type { SetMoveReceiveParts } from './types';
@@ -301,7 +301,12 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             await ctx.writeUndo({});
 
-            await requireOfferedHistory({ db: deps.db, parts }, row, target, ctx.signal);
+            const indexDigest = await requireOfferedHistory(
+              { db: deps.db, parts },
+              row,
+              target,
+              ctx.signal,
+            );
 
             // The disk's room holds from here to the imp's creation, which clones the staged disk.
             // The checkpoints' room, twice their deltas, holds through their replay.
@@ -315,30 +320,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               format: row.format,
             });
 
-            const streamBytes = row.format === 'zfs-stream' ? row.stream_bytes : null;
-            const diskBytes = row.disk_bytes ?? row.bytes;
-
-            const fetched = await deps.sets.fetchSet({
-              name: `move/${row.id}`,
-              repository: {
-                kind: 'peer',
-                url: target.url,
-                issuer: target.issuer,
-                ticketId: row.id,
-              },
-              holder: `set:move-receive/${row.id}`,
-              tags: 'drop',
-
-              // The set declares the disk's length, which a sparse disk's data stays far under, or
-              // its stream's bound, and the lengths of the memory and the drive that the ticket
-              // approved. A stream's quota holds its room, and the files take the rest.
-              maxBytes:
-                countTicketLengths(streamBytes ?? diskBytes, readTicketWarm(row)) + historyBytes,
-              roomBytes: row.bytes - historyBytes - (streamBytes ?? 0),
-              isRoomHeld: true,
-              ...(streamBytes !== null && { stream: { quotaBytes: streamBytes, diskBytes } }),
-              history: { layers: row.checkpoints, maxBytes: historyBytes },
-            });
+            const fetched = await deps.sets.fetchSet(
+              resolveMoveFetchRequest(row, target, indexDigest),
+            );
 
             return {
               result: {

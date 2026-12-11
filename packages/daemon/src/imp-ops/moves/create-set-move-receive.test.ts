@@ -6,6 +6,8 @@ import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
@@ -37,6 +39,8 @@ import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { ARTIFACT_FETCH_KIND } from '../artifact-sets/constants';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { SET_READ_PATHS } from '../artifact-sets/set-read-paths';
+import { toSha256Digest } from '../artifact-sets/to-sha256-digest';
+import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_RECEIVE_KIND } from './move-receive-progress';
 import { MOVE_START_KIND } from './move-start-kind';
 import { parseSetHeader } from './parse-set-header';
@@ -2670,6 +2674,69 @@ test.each([
     expect(logs).toSatisfyAny((line: string) => line.includes(row.reason));
   },
 );
+
+test('it refuses a set whose index lists another checkpoint once its header was checked, before it reads a blob', async () => {
+  const logs = captureImpdLogs();
+
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  // The claim reads the set's index first, and the check of its header second. The sender signs
+  // each answer, so its own index changes after that: every later read lists one more checkpoint.
+  const reads = { count: 0 };
+
+  ctx.setOnCall(async (call, forward) => {
+    const response = await forward();
+
+    if (call !== 'index' || response.status !== 200) {
+      return response;
+    }
+
+    reads.count += 1;
+
+    if (reads.count === 2) {
+      const rows = await runSql(ctx.source.db, 'SELECT name, index_json FROM set_indexes');
+
+      const [stored] = z.array(z.object({ name: z.string(), index_json: z.string() })).parse(rows);
+
+      invariant(stored !== undefined, 'the set is stored');
+
+      const index = OciIndexSchema.parse(JSON.parse(stored.index_json));
+
+      const header = z
+        .looseObject({ checkpoints: z.array(z.unknown()) })
+        .parse(JSON.parse(index.annotations[MOVE_HEADER_ANNOTATION] ?? '{}'));
+
+      const changed = { ...header, checkpoints: [...header.checkpoints, ...header.checkpoints] };
+
+      const annotations = {
+        ...index.annotations,
+        [MOVE_HEADER_ANNOTATION]: JSON.stringify(changed),
+      };
+
+      const text = JSON.stringify({ ...index, annotations });
+
+      await runSql(
+        ctx.source.db,
+        'UPDATE set_indexes SET index_json = ?, digest = ? WHERE name = ?',
+        [text, toSha256Digest(text), stored.name],
+      );
+    }
+
+    return response;
+  });
+
+  await ctx.sendMove('dev');
+  await ctx.waitForAborted(created.id);
+
+  expect(ctx.calls.filter((call) => call === 'blob')).toStrictEqual([]);
+  expect(logs).toSatisfyAny((line: string) => line.includes('is not the index'));
+});
 
 test('it refuses a set whose checkpoints declare more bytes than its ticket allows before it stages them', async () => {
   const logs = captureImpdLogs();

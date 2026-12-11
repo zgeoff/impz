@@ -222,6 +222,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         roomBytes: request.roomBytes ?? null,
         stream: request.stream ?? null,
         history: request.history ?? null,
+        indexDigest: request.indexDigest ?? null,
       }).finally(() => {
         heldRooms.delete(requestId);
       });

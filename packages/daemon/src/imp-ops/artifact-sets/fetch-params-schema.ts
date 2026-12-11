@@ -40,6 +40,9 @@ const FetchParamsFieldsSchema = z.object({
     .object({ layers: z.int().nonnegative(), maxBytes: z.int().nonnegative() })
     .nullable()
     .default(null),
+
+  // the digest of the one index the fetch takes, or null to take the one it reads
+  indexDigest: z.string().nullable().default(null),
 });
 
 // The stored params of a fetch. Params that an older impd stored name the registry as

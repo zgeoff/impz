@@ -1313,6 +1313,7 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
         roomBytes: null,
         stream: null,
         history: null,
+        indexDigest: null,
       },
       principal: 'impd',
       targetId: null,
