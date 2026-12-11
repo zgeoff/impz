@@ -2,7 +2,7 @@ import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { ForkResult } from '@impz/api';
 import { CONSOLE_SHELL, EXEC_REQUIREMENTS, requireFeatures } from '@impz/client';
 import type { ExecRequirement } from '@impz/client';
-import { detachKeyArg, jsonArg, nameArg, requireSessionName } from '../args/name-arg';
+import { detachKeyArg, jsonArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
 import { requirePlacementFeature } from '../args/require-placement-feature';
 import { defineCommand } from '../cli/define-command';
@@ -329,6 +329,7 @@ export const execCommand = defineCommand({
   description: 'Run a command in an imp (impz exec [-t] <name> -- cmd args)',
   args: {
     name: nameArg,
+    operands: operandsArg,
     tty: { type: 'boolean', short: 't', description: 'run on a terminal' },
     agent: {
       type: 'boolean',

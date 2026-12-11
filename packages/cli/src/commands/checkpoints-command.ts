@@ -1,6 +1,7 @@
-import { jsonArg, nameArg } from '../args/name-arg';
+import { jsonArg, nameArg, operandsArg } from '../args/name-arg';
 import { defineCommand } from '../cli/define-command';
 import { dispatchVerb, listOperands } from '../cli/dispatch-verb';
+import { requireDeclaredOperands } from '../cli/require-declared-operands';
 import { runAction } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import { formatImp } from '../output/format-imp';
@@ -13,6 +14,7 @@ export const checkpointCommand = defineCommand({
   args: {
     name: nameArg,
     label: { type: 'positional', description: 'label for the checkpoint', required: false },
+    operands: operandsArg,
     json: jsonArg,
   },
   run: (ctx) =>
@@ -47,6 +49,8 @@ export const checkpointCommand = defineCommand({
           },
         },
         async () => {
+          requireDeclaredOperands(ctx);
+
           const checkpoint = await client.checkpoints.create({
             name: ctx.values.name,
             ...(ctx.values.label !== undefined && { label: ctx.values.label }),

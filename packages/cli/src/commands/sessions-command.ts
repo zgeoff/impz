@@ -1,7 +1,8 @@
 import { integer } from 'gunshi/combinators';
-import { detachKeyArg, jsonArg, nameArg, requireSessionName } from '../args/name-arg';
+import { detachKeyArg, jsonArg, nameArg, operandsArg, requireSessionName } from '../args/name-arg';
 import { defineCommand } from '../cli/define-command';
 import { dispatchVerb, listOperands } from '../cli/dispatch-verb';
+import { requireDeclaredOperands } from '../cli/require-declared-operands';
 import { runAction } from '../cli/run-action';
 import { CommandExitError, UsageError } from '../cli/usage-error';
 import { createExecIO, runExec } from '../exec/create-exec-io';
@@ -16,6 +17,7 @@ export const sessionsCommand = defineCommand({
     "List an imp's sessions without waking it (impz sessions kill <name> <session> ends one; logs, log and log-rm read and delete session logs)",
   args: {
     name: nameArg,
+    operands: operandsArg,
     json: jsonArg,
     from: integer({
       min: 0,
@@ -44,6 +46,8 @@ export const sessionsCommand = defineCommand({
           },
         },
         async () => {
+          requireDeclaredOperands(ctx);
+
           const sessions = await client.sessions.list({ name: ctx.values.name });
 
           io.print(formatOutput(sessions, ctx.values.json, formatSessions));
