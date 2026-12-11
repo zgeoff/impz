@@ -15,15 +15,15 @@ import type { SealedHistory } from './sealed-history-schema';
 interface CheckpointHistoryDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'openMoveSource' | 'writeArtifactTree'>;
-  readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
+  readonly artifacts: Pick<ArtifactService, 'commitStaged' | 'waitForSeals'>;
 }
 
 // Writes the imp's checkpoints, oldest first, each as its delta from the one before, into one
-// history artifact that the operation holds, staged under the operation's own key. A ZFS host
-// reads each checkpoint from a read-only clone.
+// history artifact that the operation holds, staged under the operation's own key, and waits for
+// its seal. A ZFS host reads each checkpoint from a read-only clone.
 export async function writeCheckpointHistory(
   deps: Readonly<CheckpointHistoryDeps>,
-  request: Readonly<{ operationId: string; impId: string }>,
+  request: Readonly<{ operationId: string; impId: string; signal: AbortSignal }>,
 ): Promise<SealedHistory | undefined> {
   const listed = await listCheckpoints(deps.db, request.impId);
 
@@ -80,6 +80,8 @@ export async function writeCheckpointHistory(
     meta: null,
     holder: buildOperationHolder(request.operationId),
   });
+
+  await deps.artifacts.waitForSeals([artifact.id], request.signal);
 
   return {
     artifactId: artifact.id,

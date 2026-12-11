@@ -282,7 +282,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         },
       },
 
-      // Seals the memory and writes the checkpoints' deltas before the open, since the receiver's
+      // Seals the memory and the checkpoints' deltas before the open, since the receiver's
       // first-read deadline runs from its open. A host that sends streams estimates one here.
       seal: {
         onRestart: 'fail',
@@ -300,6 +300,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             const history = await writeCheckpointHistory(deps, {
               operationId: ctx.operationId,
               impId: ctx.params.impId,
+              signal: ctx.signal,
             });
 
             const estimate = await deps.storage.streams?.estimateDisk(ctx.params.impId);

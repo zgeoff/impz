@@ -377,6 +377,81 @@ test.each(['before-commit', 'after-commit'] as const)(
   },
 );
 
+test('it opens the move on the receiver only once the checkpoints’ history is sealed', async () => {
+  const seal = { isEntered: false, isOpenedFirst: false };
+  const released = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        const reads = { history: 0 };
+
+        return {
+          ...backend,
+
+          // the commit reads the history's one part first, and the seal reads it next
+          openPart: async (key, part) => {
+            if (key.startsWith('ch-')) {
+              reads.history += 1;
+
+              if (reads.history > 1) {
+                seal.isEntered = true;
+
+                await released.promise;
+              }
+            }
+
+            return backend.openPart(key, part);
+          },
+        };
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const started = ctx.startMove('dev');
+
+  await waitFor(() => {
+    expect(seal.isEntered).toBeTrue();
+  });
+
+  seal.isOpenedFirst = await waitFor(
+    async () => {
+      const received = await ctx.readReceived();
+
+      expect(received).toBeArrayOfSize(1);
+
+      return true;
+    },
+    { timeoutMs: 1000 },
+  ).catch(() => false);
+
+  released.resolve();
+
+  const result = await started;
+
+  expect({ started: result, isOpenedFirst: seal.isOpenedFirst }).toStrictEqual({
+    started: { ticketId: expect.any(String), phase: 'open' },
+    isOpenedFirst: false,
+  });
+});
+
 test('it stops a running imp before it marks it sending', async () => {
   const ctx = await setupTest();
 
