@@ -160,6 +160,12 @@ An artifact is one OCI image manifest:
 - Each part is one uncompressed layer, `application/vnd.impz.part.<part>.v1`, of the part's bytes. A
   `disk` part is the raw ext4 image on every backend, so the same disk gets the same digest on XFS,
   ZFS and APFS.
+- A published `move-disk` carries exactly one of a `disk` part or a `zfs-stream` part. A
+  `zfs-stream` part, `application/vnd.impz.part.zfs-stream.v1`, is one full `zfs send` of the
+  move-disk's `@base`, with no flags. Its digest is the SHA-256 of the stream, and its size the
+  stream's exact length. Only a move between two ZFS hosts publishes it, as
+  [Moves](./moves.md#opening-a-move-over-a-set) says. The stream form is a manifest of its own, so
+  its digest differs from the `disk` form's.
 
 The manifest holds no ID, no time and no retention, so the same bytes get the same digest on any
 host.
@@ -268,7 +274,9 @@ interface ArtifactRepository {
 
 - A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
   `checkpoint`, `move-disk` or `system-drive`, and `vmstate` and `mem` for a `sleep` or
-  `boot-template`. It refuses a set whose artifact has other parts with `SET_INVALID`.
+  `boot-template`. It refuses a set whose artifact has other parts with `SET_INVALID`. A fetch for a
+  `zfs-stream` move ticket takes the `move-disk` as its one `zfs-stream` part instead, and every
+  other fetch refuses a set that carries a `zfs-stream` part before `zfs recv` sees a byte.
 - It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
   size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
   no holes.
