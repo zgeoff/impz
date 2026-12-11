@@ -1876,6 +1876,70 @@ test('it moves an imp between two zfs hosts as a zfs-stream, and the target hold
   expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as zfs-stream/v.test(line));
 });
 
+// The stand-in image's disk is 6 bytes, so an imp made with no disk size records a disk of 6
+// bytes, which is no whole number of MiB.
+test('it moves an imp whose disk is not a whole number of MiB as the disk file', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+  const created = await ctx.source.imps.createImp({ name: 'dev', image });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const sending = await readImpByName(ctx.source.db, 'dev');
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await readImpByName(ctx.target.db, 'dev');
+
+  expect({ sentDiskBytes: sending?.diskBytes, sent, moved }).toStrictEqual({
+    sentDiskBytes: 6,
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    moved: expect.objectContaining({
+      id: created.id,
+      state: 'stopped',
+      moveState: null,
+      diskBytes: 1024 * 1024,
+    }),
+  });
+});
+
+test('it moves an imp whose disk is not a whole number of MiB between two zfs hosts as a zfs-stream', async () => {
+  const logs = captureImpdLogs();
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  const ctx = await setupTest({
+    source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+    target: { createStorage: (dataDir) => targetZfs.createStorage(dataDir) },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+  const created = await ctx.source.imps.createImp({ name: 'dev', image });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const sending = await readImpByName(ctx.source.db, 'dev');
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await readImpByName(ctx.target.db, 'dev');
+
+  expect({ sentDiskBytes: sending?.diskBytes, sent, moved }).toStrictEqual({
+    sentDiskBytes: 6,
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    moved: expect.objectContaining({
+      id: created.id,
+      state: 'stopped',
+      moveState: null,
+      diskBytes: 1024 * 1024,
+    }),
+  });
+
+  expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as zfs-stream/v.test(line));
+});
+
 test.each([
   ['its rename out of staging', 'zfs rename tank/b/artifacts/fetch-'],
   ['its mount at its own key, after the rename', 'mount -t zfs tank/b/artifacts/md-'],

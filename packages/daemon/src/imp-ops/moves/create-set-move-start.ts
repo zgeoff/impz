@@ -248,13 +248,14 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 writeImpMove(trx, at, stopped.id, 'sending'),
               );
 
-              // the move transfers the disk's data blocks alone, and the disk's
-              // length bounds what the receiver accepts of the set; the memory adds its own
+              // The move transfers the disk's data blocks alone, and the disk's length bounds what
+              // the receiver accepts of the set; the memory adds its own. The receiver's room
+              // counts a disk's short last block as whole, as it counts the memory's.
               const disk = await countDataBytes(deps.storage.resolveImpPaths(stopped.id).disk);
 
               return {
                 bytes:
-                  disk +
+                  roundToBlocks(disk) +
                   (warm === undefined
                     ? 0
                     : roundToBlocks(warm.vmstateBytes) + roundToBlocks(warm.memDataBytes)),
