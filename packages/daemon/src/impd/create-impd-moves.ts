@@ -12,6 +12,7 @@ import type { SetMoveStart, SetMoveStartParts } from '../imp-ops/moves/create-se
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
 import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
+import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
@@ -70,7 +71,7 @@ export function createImpdMoves(
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images'>;
     imps: Imps;
-    broker: SetMoveStartParts['grants'];
+    broker: SetMoveStartParts['grants'] & SetMoveReceiveParts['grants'];
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
