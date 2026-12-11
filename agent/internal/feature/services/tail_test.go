@@ -309,6 +309,32 @@ func TestLogsFollowsACopytruncateBetweenTheOpenAndTheFollow(t *testing.T) {
 	})
 }
 
+// Logs has found the last line before the rotation lands, so the line comes
+// from the copy, and the follow goes on from there.
+func TestLogsSendsTheTailFoundBeforeACopytruncate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newManagedSupervisor(t)
+		path := filepath.Join(s.logDir, "web.log")
+		writeLog(t, path, maxLogSize+1, "old\n")
+		appendTo(t, path, "x\ny\n")
+		ls, _, read := startLogsUnread(t, s, "web", 1, true, nil)
+		synctest.Wait()
+		appendTo(t, path, "between\n")
+		assert.NilError(t, s.copyTruncateLog(path))
+		const regrown = maxLogSize + 20
+		assert.NilError(t, os.Truncate(path, regrown))
+		appendTo(t, path, "after\n")
+		text := ""
+
+		read()
+		ls.waitResponse(t)
+		ls.readUntil(t, &text, "after\n")
+
+		want := "y\nbetween\n" + strings.Repeat("\x00", regrown) + "after\n"
+		assert.Check(t, text == want, "got %q, want the last line, between, then the whole new file", shorten(text))
+	})
+}
+
 // The rotation lands while the follow sits blocked on sending the first of
 // two blocks it read, so the second block is only in the copy.
 func TestLogsFollowsACopytruncateInTheMiddleOfARead(t *testing.T) {

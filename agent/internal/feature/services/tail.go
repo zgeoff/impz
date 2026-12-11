@@ -36,18 +36,26 @@ func (s *Supervisor) Logs(name string, req LogRequest, w *proto.Writer, done <-c
 	}
 	// opened before the reply, so what comes first and the follow meet at
 	// the same offset for everything written after it
-	cur, size, err := s.openFollowedLog(path)
+	var cur, older *logFile
+	var size, olderSize int64
+	var err error
+	if req.Cursor != nil {
+		cur, size, err = s.openFollowedLog(path)
+	} else {
+		cur, size, older, olderSize, err = s.openLogTail(path, req.Lines)
+	}
 	if err != nil {
 		return err
 	}
 	if err := w.WriteMessage(proto.TypeResponse, &proto.OK{Ok: true}); err != nil {
+		older.close()
 		cur.close()
 		return err
 	}
 	if req.Cursor != nil {
 		err = sendFromCursor(s.fsys, path, cur, size, req.Cursor, w)
 	} else {
-		err = sendTail(s.fsys, path, cur, size, req.Lines, w)
+		err = sendTail(older, olderSize, cur, size, w)
 	}
 	if err != nil {
 		cur.close()
@@ -98,6 +106,40 @@ func openLogFile(fsys fsroot.FS, path string) (*logFile, int64, error) {
 func (s *Supervisor) openFollowedLog(path string) (*logFile, int64, error) {
 	s.truncMu.Lock()
 	defer s.truncMu.Unlock()
+	return s.openLiveLog(path)
+}
+
+// openLogTail opens the live log at the start of its last n lines, and, when
+// it holds fewer, the rotated log at the start of the lines before them. It
+// searches both in the same hold of the copytruncate's lock as the open, so
+// the offsets belong to the generation that the count names.
+func (s *Supervisor) openLogTail(path string, n int) (*logFile, int64, *logFile, int64, error) {
+	s.truncMu.Lock()
+	defer s.truncMu.Unlock()
+	cur, size, err := s.openLiveLog(path)
+	if err != nil {
+		return nil, 0, nil, 0, err
+	}
+	found := 0
+	if cur != nil {
+		cur.offset, found = findLastLines(cur.f, size, n)
+	}
+	if found == n {
+		return cur, size, nil, 0, nil
+	}
+	older, olderSize, err := openLogFile(s.fsys, path+".1")
+	if err != nil {
+		cur.close()
+		return nil, 0, nil, 0, err
+	}
+	if older != nil {
+		older.offset, _ = findLastLines(older.f, olderSize, n-found)
+	}
+	return cur, size, older, olderSize, nil
+}
+
+// openLiveLog needs the copytruncate's lock held.
+func (s *Supervisor) openLiveLog(path string) (*logFile, int64, error) {
 	cur, size, err := openLogFile(s.fsys, path)
 	if cur == nil {
 		return nil, size, err
@@ -153,29 +195,17 @@ func (lf *logFile) send(end int64, w *proto.Writer) error {
 	return nil
 }
 
-func sendTail(fsys fsroot.FS, path string, cur *logFile, size int64, n int, w *proto.Writer) error {
-	start, found := int64(0), 0
-	if cur != nil {
-		start, found = findLastLines(cur.f, size, n)
-	}
-	if found < n {
-		old, oldSize, err := openLogFile(fsys, path+".1")
+func sendTail(older *logFile, olderSize int64, cur *logFile, size int64, w *proto.Writer) error {
+	if older != nil {
+		err := older.send(olderSize, w)
+		older.close()
 		if err != nil {
 			return err
-		}
-		if old != nil {
-			old.offset, _ = findLastLines(old.f, oldSize, n-found)
-			err := old.send(oldSize, w)
-			old.close()
-			if err != nil {
-				return err
-			}
 		}
 	}
 	if cur == nil {
 		return nil
 	}
-	cur.offset = start
 	return cur.send(size, w)
 }
 
@@ -306,14 +336,30 @@ func sendCopyRest(fsys fsroot.FS, path string, offset int64, w *proto.Writer) er
 }
 
 func sendNew(cur *logFile, w *proto.Writer) error {
-	fi, err := cur.f.Stat()
+	var size int64
+	var err error
+	// under the guard, so the shrink of a copytruncate since the count never
+	// resets the offset that the copy is read from
+	stat := func() {
+		fi, statErr := cur.f.Stat()
+		if statErr != nil {
+			err = statErr
+			return
+		}
+		size = fi.Size()
+		if size < cur.offset {
+			cur.offset = 0
+		}
+	}
+	if cur.guard == nil {
+		stat()
+	} else if !cur.guard(stat) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if fi.Size() < cur.offset {
-		cur.offset = 0
-	}
-	return cur.send(fi.Size(), w)
+	return cur.send(size, w)
 }
 
 func inodeOf(fi os.FileInfo) uint64 {
