@@ -197,12 +197,14 @@ finds no outcome or the sender refuses the ask. The `move-receive` reconciler st
 for a set ticket that has none. The receiver's startup recovery leaves set tickets, and the imps
 they name, to this operation.
 
-When no read of a set ticket begins within 30 minutes of its record, the sender aborts the ticket
-and frees the imp. `moves.send` over a set waits for the commit and answers
-`{ ticketId, phase: 'committed' }`; `moves.status` adds `set: { ticketId, phase, outcome, peer }` on
-the sender while a set move runs, and `receive: { ticketId, peer }` on the receiver's staged imp.
-`impz move` uses a set move when the source reports `moveSets`, the imp is running, stopped or
-sleeping, and the command has no `--stop`; a target with `IMP_MOVE_SETS` off refuses it.
+When no read of a set ticket begins within 30 minutes of the sender's record of it, the sender
+aborts the ticket and frees the imp. That wait is the sender's own, and it ends after the receiver's
+first-read deadline, which runs from the open call. `moves.send` over a set waits for the commit and
+answers `{ ticketId, phase: 'committed' }`; `moves.status` adds
+`set: { ticketId, phase, outcome, peer }` on the sender while a set move runs, and
+`receive: { ticketId, peer }` on the receiver's staged imp. `impz move` uses a set move when the
+source reports `moveSets`, the imp is running, stopped or sleeping, and the command has no `--stop`;
+a target with `IMP_MOVE_SETS` off refuses it.
 
 ## Constraints
 

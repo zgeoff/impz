@@ -223,9 +223,9 @@ the target has agreed to it. Without `--grants` the target keeps no grant and lo
 grant to its own secret by name, so a plain grant lands on whatever secret of that name the target
 holds, even one that reaches more hosts than the source's secret did. It skips a grant whose secret
 it lacks, and a scoped grant whose GitHub App secret differs from the source's, and logs each as
-skipped. Grant that secret again on the target. Pass `--grants` only for a host whose secret names
-mean the same as yours, and whose imps you let bring their grants here. A grant stays visible in
-`impz grants` on the target, and you can revoke it there.
+`not kept`. Grant that secret again on the target. Pass `--grants` only for a host whose secret
+names mean the same as yours, and whose imps you let bring their grants here. A grant stays visible
+in `impz grants` on the target, and you can revoke it there.
 
 `impz explain <name>` shows a move over a set on a `move` line, while the move holds the imp and
 after it aborts. On the source, the line reads

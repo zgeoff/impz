@@ -516,11 +516,11 @@ The host key and the trust list:
 - **A sender serves its set over two more signed routes.** `GET /move/set/index` and
   `GET /move/set/blob/<sha256 hex>` answer the host that the sender's ticket names, for the set
   `move/<ticketId>`, under the same signature, ticket and nonce checks as the four routes, and
-  `decide()` with the `fetch` call, which the ticket's phase allows only while it is `open`. A read
-  of a blob outside the index's closure gets a signed `404`. A read more than a day after the send
-  was made gets a signed `410`. A blob's answer is signed before its body, with a `Content-Digest`
-  that comes from the digest in the path, and the reader hashes the bytes it takes. A reader that
-  gets no byte for 60 seconds fails the fetch.
+  `decide()` with the `fetch` call, which the ticket's phase allows only while it is `open` or
+  `fetched`. A read of a blob outside the index's closure gets a signed `404`. A read more than a
+  day after the send was made gets a signed `410`. A blob's answer is signed before its body, with a
+  `Content-Digest` that comes from the digest in the path, and the reader hashes the bytes it takes.
+  A reader that gets no byte for 60 seconds fails the fetch.
 - **A sender answers four more signed calls on its own ticket.** `POST /move/send/accept`,
   `/move/send/abort`, `/move/send/ask` and `/move/send/done` take an empty body and the
   `Imp-Move-Ticket` header, and check the ticket against the sender's `move_send_tickets` in place
