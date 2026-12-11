@@ -105,11 +105,14 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
     },
 
     receive: async (request, body) => {
+      const chunks = body[Symbol.asyncIterator]();
+
+      // every refusal cancels the body, so its sender stops
       if (!isStorageKey(request.artifactId) || !isStorageKey(request.stageKey)) {
+        await chunks.return?.();
+
         throw new Error(`zfs: ${request.artifactId} cannot name a received dataset`);
       }
-
-      const chunks = body[Symbol.asyncIterator]();
 
       const head = await readHead(chunks);
 
@@ -121,13 +124,14 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
         throw new Error(`zfs: refused the stream of ${request.artifactId}: ${beginRefusal}`);
       }
 
-      // a rerun starts from nothing
-      await ctx.removeMount(ctx.buildCheckDir(request.stageKey));
-      await ctx.removeArtifact(request.stageKey);
-
       try {
+        // a rerun starts from nothing
+        await ctx.removeMount(ctx.buildCheckDir(request.stageKey));
+        await ctx.removeArtifact(request.stageKey);
+
         await receiveInto(request, prependChunk(head, chunks));
       } catch (error) {
+        await chunks.return?.();
         await ctx.removeArtifact(request.stageKey);
 
         throw error;

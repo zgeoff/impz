@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
 import { toCheckedStream } from './to-checked-stream';
 
 test('it passes the output of a command that exits zero', async () => {
@@ -71,4 +72,40 @@ test('it stops the command when the reader cancels the body after a read', async
   await reader.cancel();
 
   expect(stopped).toStrictEqual(['stopped']);
+});
+
+test('it stops a command that starts after the reader cancelled the body', async () => {
+  const stopped: string[] = [];
+  const starting = Promise.withResolvers<void>();
+  const opening = Promise.withResolvers<void>();
+
+  const body = toCheckedStream(async () => {
+    starting.resolve();
+
+    await opening.promise;
+
+    return {
+      stdout: new ReadableStream<Uint8Array>(),
+      done: new Promise<void>(() => {}),
+      stop: () => {
+        stopped.push('stopped');
+
+        return Promise.resolve();
+      },
+    };
+  });
+
+  const reader = body.getReader();
+
+  void reader.read();
+
+  await starting.promise;
+
+  await reader.cancel();
+
+  opening.resolve();
+
+  await waitFor(() => {
+    expect(stopped).toStrictEqual(['stopped']);
+  });
 });
