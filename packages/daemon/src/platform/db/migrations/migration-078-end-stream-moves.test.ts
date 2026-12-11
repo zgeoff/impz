@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
@@ -101,4 +102,31 @@ test('it drops a stream ticket from migration 077, leaves its staged imp with no
     ],
     tickets: [{ id: 't_set', kind: 'set' }],
   });
+});
+
+test('it names an imp in a project by project and name in the commands its warning gives', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '076_add_set_move_checkpoints');
+
+  await runSql(
+    db,
+    `INSERT INTO imps (id, name, project, vcpus, memory_mib, slot, ip, created_at, last_active_at,
+       state, move_state)
+     VALUES ('i_sent', 'sample', 'shop', 1, 256, 1, '10.0.0.1', 1, 1, 'stopped', 'sending')`,
+  );
+
+  await runSql(
+    db,
+    `INSERT INTO move_sends (imp_id, total_bytes, created_at, step, halted)
+     VALUES ('i_sent', 1, 1, 'sent', 0)`,
+  );
+
+  const logs = captureImpdLogs();
+
+  await runMigrations(db);
+
+  expect(logs.filter((line) => line.startsWith('WARNING impd.move'))).toStrictEqual([
+    'WARNING impd.move imp=shop/sample the upgrade ended its move after the commit went out, and the target may hold it too: run impz move shop/sample <host> --abort here, then impz rm shop/sample here if the target holds it',
+  ]);
 });

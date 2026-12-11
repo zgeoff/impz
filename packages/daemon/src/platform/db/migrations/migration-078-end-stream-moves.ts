@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
@@ -6,7 +7,12 @@ import { getImpdLogger } from '../../process/get-impd-logger';
 import type { NoTables } from './no-tables';
 
 const StreamSendRowsSchema = z.array(
-  z.object({ imp_id: z.string(), name: z.string().nullable(), step: z.string() }),
+  z.object({
+    imp_id: z.string(),
+    name: z.string().nullable(),
+    project: z.string().nullable(),
+    step: z.string(),
+  }),
 );
 
 const StreamTicketRowsSchema = z.array(
@@ -21,12 +27,13 @@ export const MIGRATION_078_END_STREAM_MOVES: Migration = {
     const logger = getImpdLogger('move');
 
     const sends = await sql`
-      SELECT s.imp_id, i.name, s.step
+      SELECT s.imp_id, i.name, i.project, s.step
       FROM move_sends s LEFT JOIN imps i ON i.id = s.imp_id
     `.execute(db);
 
     for (const send of StreamSendRowsSchema.parse(sends.rows)) {
-      const name = send.name ?? send.imp_id;
+      const name =
+        send.name === null ? send.imp_id : formatImpRef({ project: send.project, name: send.name });
 
       // After its commit went out, the receiver may have kept the imp too, so a `moved` mark
       // refuses a start of this copy until the operator checks the target and aborts the move.
