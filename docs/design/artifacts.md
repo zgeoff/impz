@@ -88,7 +88,7 @@ type ArtifactKind =
   | 'move-disk'
   | 'system-drive'
   | 'checkpoint-history';
-type PartName = 'disk' | 'vmstate' | 'mem' | `delta-${number}`;
+type PartName = 'disk' | 'vmstate' | 'mem' | 'zfs-stream' | `delta-${number}`;
 
 interface Artifact {
   readonly id: string; // a UUIDv7 with the kind's prefix, unique across hosts; migrated IDs carry over
@@ -159,9 +159,10 @@ An artifact is one OCI image manifest:
 - `artifactType` is `application/vnd.impz.<kind>.v1`.
 - The config blob, `application/vnd.impz.artifact.config.v1+json`, holds the artifact's kind, its
   parts, its parent's digest and its `meta`, in JSON canonical form (RFC 8785).
-- Each part is one uncompressed layer, `application/vnd.impz.part.<part>.v1`, of the part's bytes. A
-  `disk` part is the raw ext4 image on every backend, so the same disk gets the same digest on XFS,
-  ZFS and APFS.
+- Each part is one uncompressed layer of the part's bytes, of type
+  `application/vnd.impz.part.<part>.v1`, except a `delta-<n>` part, as the history bullet below
+  says. A `disk` part is the raw ext4 image on every backend, so the same disk gets the same digest
+  on XFS, ZFS and APFS.
 - A published `move-disk` carries exactly one of a `disk` part or a `zfs-stream` part. A
   `zfs-stream` part, `application/vnd.impz.part.zfs-stream.v1`, is one full `zfs send` of the
   move-disk's `@base`, with no flags. Its digest is the SHA-256 of the stream, and its size the

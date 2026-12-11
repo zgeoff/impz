@@ -7,9 +7,9 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
 
 - move: `impz move <name> <host>` moves the imp to another saved host; `--stop` makes a cold move.
   Can't be driven: a run starts one host, and a move needs two that trust each other.
-- move over a set: a host with `IMP_MOVE_SETS` on receives a move as one set, with the imp's
-  checkpoints. A run leaves it off, so drive the refusal alone, on an imp with checkpoints, and see
-  them still listed after it.
+- move over a set: a move goes as one set, with the imp's checkpoints, only when both hosts have
+  `IMP_MOVE_SETS` on. A run leaves it off, so drive the refusal alone, on an imp with checkpoints,
+  and see them still listed after it.
 - explain a move: `impz explain <name>` shows a `move` line while a move over a set holds the imp,
   and after its last move over a set aborted: on the source with the ticket, its phase, the outcome
   and the target, and on the target with the source and the ticket. Can't be driven: it needs a
@@ -34,9 +34,10 @@ bun verify terminal screen
 ```
 
 - See impd refuse, because backups are off.
-- Make `wv-move` with `create-imp`, and run `bun verify action try-move-set --name wv-move`. See
-  `data.moveSets` false and `data.refused` `PRECONDITION_FAILED`, and `wv-move` still `running` in
-  `imps list`. End with `destroy-imp`.
+- Make `wv-move` with `create-imp`, type `impz checkpoint wv-move cp1` in `shell`, and run
+  `bun verify action try-move-set --name wv-move`. See `data.moveSets` false and `data.refused`
+  `PRECONDITION_FAILED`, `wv-move` still `running` in `imps list`, and `cp1` still listed by
+  `impz checkpoints wv-move`. End with `destroy-imp`.
 - Make `wv-explain` with `create-imp`, type `impz explain wv-explain` in `shell`, and see its name,
   state and last boot with no `move` line. End with `destroy-imp`.
 - Name the move between hosts, the `move` line of `impz explain` and the backup in `--not-reached`.

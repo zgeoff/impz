@@ -175,8 +175,9 @@ ticket, and a cold header on a warm one. The receiver runs one durable operation
    travel, without naming any.
 5. Replay the history. On a working disk of the ticket's own, started empty, apply each delta in
    turn, checking each record, and capture a checkpoint of the imp after each one, with the label
-   and time from the header and a new ID. A rerun drops the checkpoints an earlier run made and
-   starts again. Then release the fetched set.
+   and time from the header and a new ID. Then release the fetched set. A rerun that finds the
+   fetched set still held drops the checkpoints and the working disk an earlier run left and starts
+   again; one that finds it released skips the replay, because the replay finished.
 6. Accept, then ask until the sender answers. Commit the imp on a `moved` answer (a warm imp lands
    `sleeping`, with its trust pending, and its first wake restores the memory with the agent socket
    of this host), and drop it on an `aborted` one.

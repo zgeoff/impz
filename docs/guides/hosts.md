@@ -243,9 +243,9 @@ holds no lock on storage for its length: other imps, backups and `impz gc` go on
 
 (1) Not kept in a move over an artifact set.
 
-(2) A pin does not move: a pinned checkpoint stays kept on the source. A move over an artifact set
-refuses an imp with more than 4096 checkpoints, and a target on an impd too old to take checkpoints
-refuses the move.
+(2) A pin does not move: a pinned checkpoint stays kept on the source. To keep a moved checkpoint on
+the target, pin it again there. A move over an artifact set refuses an imp with more than 4096
+checkpoints, and a target on an impd too old to take checkpoints refuses the move.
 
 The image goes by digest, as files. A target with the digest uses its own; one without it gets the
 image in the stream and files it under a digest of what arrived, never the source's claim: the
