@@ -179,9 +179,11 @@ and the rules these cuts test.
   whose imp removal ran and whose `done_at` did not.
 - **The receiver's operations:** a restart reruns each step of `move-receive` and of its fetch up to
   the `accept`, and those steps undo their work when the move is given up. A rerun of `replay` drops
-  the checkpoints an earlier run made, and starts from an empty working disk. An undo whose removal
-  of the staged imp fails throws, so the next run or recovery tries it again. From the `accept` on,
-  the receiver asks the sender first, and acts only on its answer.
+  the checkpoints an earlier run made, and starts from an empty working disk. A run releases the
+  fetch's hold on the history only after its checkpoints are made, so a rerun that finds that hold
+  gone skips the replay. An undo whose removal of the staged imp fails throws, so the next run or
+  recovery tries it again. From the `accept` on, the receiver asks the sender first, and acts only
+  on its answer.
 - **A delayed `accept`:** an `accept` that reaches the sender after the receiver restarted and asked
   takes the outcome as any other call does, since the first writer wins. The sender records one
   outcome, and only the host it names runs the imp.

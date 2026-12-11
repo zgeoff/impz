@@ -13,6 +13,7 @@ import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import { removeTrustedIssuer } from '../../platform/db/list-trusted-issuers';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
@@ -33,6 +34,7 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -2986,3 +2988,51 @@ test.each(
     expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
+
+test('it finishes the move with every checkpoint when impd restarts before the replay commits and retention runs before it resumes', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'before-commit',
+    step: { kind: MOVE_RECEIVE_KIND, name: 'replay' },
+  });
+
+  const plain: { db: ImpDatabase | null } = { db: null };
+
+  const ctx = await setupTest({
+    target: {
+      wrapDatabase: (db) => {
+        plain.db = db;
+
+        return killer.wrap(db);
+      },
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const sentCheckpoints = await ctx.readCheckpointDisks('source', created.id);
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  invariant(plain.db !== null, 'the target opened its database');
+
+  await runArtifactRetention({ db: plain.db, storage: ctx.target.storage });
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  await ctx.waitForCommitted(created.id);
+
+  const received = await ctx.readCheckpointDisks('target', created.id);
+
+  expect(received).toStrictEqual(sentCheckpoints);
+});

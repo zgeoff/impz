@@ -1,4 +1,3 @@
-import invariant from 'tiny-invariant';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -29,16 +28,20 @@ export async function runSetMoveReplay(
     return;
   }
 
+  const history = await readMoveHistory(deps.db, received.progress.artifactIds);
+
+  // Only the end of a replay lets the fetch's hold on the history go, so a rerun that finds it gone
+  // follows a run that finished, and retention may have taken the history since.
+  if (history === undefined || !(await readIsFetchHeld(deps.db, row.id, history.id))) {
+    return;
+  }
+
   const key = toReplayHoldKey(row.id);
 
   try {
     if (!deps.holds.isHeld(key)) {
       await deps.holds.reserve(key, 2 * row.checkpoint_bytes);
     }
-
-    const history = await readMoveHistory(deps.db, received.progress.artifactIds);
-
-    invariant(history !== undefined, 'a checked set that counts checkpoints carries a history');
 
     await replaySetHistory(
       { db: deps.db, artifacts: deps.artifacts, storage: deps.parts.storage },
@@ -52,4 +55,19 @@ export async function runSetMoveReplay(
   } finally {
     deps.holds.release(key);
   }
+}
+
+async function readIsFetchHeld(
+  db: ImpDatabase,
+  ticketId: string,
+  artifactId: string,
+): Promise<boolean> {
+  const held = await db
+    .selectFrom('artifact_holders')
+    .select('artifact_id')
+    .where('holder', '=', `set:move-receive/${ticketId}`)
+    .where('artifact_id', '=', artifactId)
+    .executeTakeFirst();
+
+  return held !== undefined;
 }
