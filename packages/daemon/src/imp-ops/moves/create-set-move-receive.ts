@@ -524,16 +524,18 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             `the received imp of ticket ${row.id} is the staged copy of another ticket`,
           );
 
-          // the owner may have taken back the sender's --grants since the create step, so the opt-in
-          // is read again while the imp is still staged
-          if (progress.outcome === 'moved' && received?.moveState === 'receiving') {
-            await removeUnkeptSetGrants(deps.db, received, row.peer_issuer);
-          }
-
           const settling = { db: deps.db, artifacts: deps.artifacts, parts };
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;
 
-          await retry(parts, ctx.signal, () => settleReceived(settling, row));
+          await retry(parts, ctx.signal, async () => {
+            // the owner may take back the sender's --grants at any time before the commit, so each
+            // try reads the opt-in again while the imp is still staged
+            if (progress.outcome === 'moved' && received?.moveState === 'receiving') {
+              await removeUnkeptSetGrants(deps.db, received, row.peer_issuer);
+            }
+
+            await settleReceived(settling, row);
+          });
 
           return { result: progress };
         },
