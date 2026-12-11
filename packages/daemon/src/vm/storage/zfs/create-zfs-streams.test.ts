@@ -2,7 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
-import { runChecked, runCommand } from '../../../platform/process/run-command';
+import { createFetchOperation } from '../../../imp-ops/artifact-sets/create-fetch-operation';
+import { runChecked } from '../../../platform/process/run-command';
+import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 import { createZfsBackend } from './zfs-backend';
@@ -57,15 +59,47 @@ async function setupTest(diskBytes: number) {
   const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
   const stageKey = `fetch-${operationId}-`;
 
+  const database = await createTestDatabase();
+
+  // the fetch operation on this backend; its undo needs nothing else
+  const fetch = createFetchOperation({
+    db: database.db,
+    storage: backend,
+    artifacts: () => {
+      throw new Error('an undo waits for no seal');
+    },
+    now: () => 0,
+    diskBudget: { withRoom: () => Promise.reject(new Error('an undo holds no room')) },
+    isRoomHeld: () => false,
+    resolveRepository: () => {
+      throw new Error('an undo reads no repository');
+    },
+    rememberFailure: () => {},
+  });
+
+  const undo = fetch.steps.find((step) => step.name === 'stage')?.undo;
+
+  invariant(undo, 'the stage step of a fetch has an undo');
+
   return {
     stagedName: `${target.root}/artifacts/${stageKey}/md-1`,
     receive: (body: ReadableStream<Uint8Array>, quotaBytes: number) =>
       streams.receive({ stageKey, artifactId: 'md-1', quotaBytes, diskBytes }, body),
-    removeStaging: async () => {
-      for (const key of await backend.readArtifactKeys(stageKey)) {
-        await backend.removeArtifact(key);
-      }
-    },
+    undoFetch: () =>
+      undo({
+        operationId,
+        targetId: null,
+        params: {
+          requestId: 'request-1',
+          name: 'set-1',
+          repository: { kind: 'registry' },
+          holder: 'pin:fetched',
+          tags: 'keep',
+          stream: { quotaBytes: 64 * 1024 * 1024, diskBytes },
+        },
+        signal: new AbortController().signal,
+        undoRecord: {},
+      }),
     readSend: () => new Response(Bun.spawn(['zfs', 'send', `${sent}@base`]).stdout).bytes(),
     keepCopies: (copies: number) =>
       runChecked(['zfs', 'set', `copies=${String(copies)}`, target.root]),
@@ -74,7 +108,7 @@ async function setupTest(diskBytes: number) {
     listTarget: async () => {
       await backend.waitForReclaim();
 
-      const listed = await runCommand([
+      const listed = await runChecked([
         'zfs',
         'list',
         '-H',
@@ -86,7 +120,7 @@ async function setupTest(diskBytes: number) {
         target.root,
       ]);
 
-      return listed.stdout.split('\n').filter((name) => name !== '');
+      return listed.split('\n').filter((name) => name !== '');
     },
   };
 }
@@ -157,7 +191,7 @@ test.skipIf(readZfsTestPool() === null)(
     const before = await ctx.listTarget();
 
     await ctx.receive(new Blob([stream]).stream(), 64 * 1024 * 1024);
-    await ctx.removeStaging();
+    await ctx.undoFetch();
 
     const after = await ctx.listTarget();
 
