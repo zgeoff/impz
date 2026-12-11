@@ -15,6 +15,7 @@ import { runMove } from './move-command';
 async function setupTest(
   options: {
     readonly sourceEnv?: Readonly<Record<string, string>>;
+    readonly targetEnv?: Readonly<Record<string, string>>;
   } = {},
 ) {
   const stack = new AsyncDisposableStack();
@@ -60,7 +61,7 @@ async function setupTest(
 
   // a move over a set has each host reach the other at its own address
   const source = await startImpd('a', 'http://100.100.0.1:7070', options.sourceEnv);
-  const target = await startImpd('b', 'http://100.100.0.2:7070');
+  const target = await startImpd('b', 'http://100.100.0.2:7070', options.targetEnv);
   const configHome = await mkdtemp(join(tmpdir(), 'cli-move-config-'));
 
   stack.defer(() => rm(configHome, { recursive: true, force: true }));
@@ -91,6 +92,7 @@ async function setupTest(
     from: source.client,
     to: target.client,
     handleOnSource: source.respond,
+    handleOnTarget: target.respond,
 
     // the source reaches the target's move routes over the tailnet
     receiveFromSource: (request: Request) => target.moves.respond(request, '100.100.0.1'),
@@ -210,6 +212,109 @@ test('it refuses a move from a source whose impd takes no moves over sets, namin
     calls: older.calls.filter((call) => call.startsWith('moves/') || call === 'imps/stop'),
     state: imp.state,
   }).toStrictEqual({ calls: [], state: 'stopped' });
+});
+
+test('it moves only the imp that --stop stopped, when another imp takes its name before the send', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
+
+  const original = await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+
+  network.use(
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+  );
+
+  // between the stop and the send, the imp goes and another takes its name
+  const from = {
+    ...ctx.from,
+    imps: {
+      ...ctx.from.imps,
+      stop: async (input: Parameters<typeof ctx.from.imps.stop>[0]) => {
+        const stopped = await ctx.from.imps.stop(input);
+
+        await ctx.from.imps.destroy({ name: original.id });
+        await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+
+        return stopped;
+      },
+    },
+  };
+
+  const moving = runMove({
+    name: 'dev',
+    from,
+    to: ctx.to,
+    typedHost: 'a',
+    fromHost: 'a',
+    toHost: 'b',
+    mode: 'move',
+    stop: true,
+    print: () => {},
+  });
+
+  expect(moving).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await Promise.allSettled([moving]);
+
+  const kept = await ctx.from.imps.get({ name: 'dev' });
+  const onTarget = await ctx.to.imps.list();
+
+  expect({ isNewImp: kept.id !== original.id, onTarget }).toStrictEqual({
+    isNewImp: true,
+    onTarget: [],
+  });
+});
+
+test.each([
+  {
+    row: 'whose impd takes no moves over sets, naming the upgrade',
+    env: {},
+    withoutFeatures: ['moveSets'],
+    message:
+      "b does not take moves over sets: upgrade its impd, and a's, to the same release before a move; nothing was changed",
+  },
+  {
+    row: 'that has IMP_MOVE_SETS off',
+    env: { IMP_MOVE_SETS: 'false' },
+    withoutFeatures: [],
+    message: 'b has IMP_MOVE_SETS off: turn it on there before a move; nothing was changed',
+  },
+])('it refuses a move to a target $row before --stop stops the imp', async (row) => {
+  const ctx = await setupTest({ targetEnv: row.env });
+
+  await createUbuntuImage(ctx.sourceHost);
+
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+
+  const target = buildStubImpdReleaseFetch(ctx.handleOnTarget, {
+    withoutFeatures: row.withoutFeatures,
+  });
+
+  const moving = runMove({
+    name: 'dev',
+    from: ctx.from,
+    to: createImpClient({ url: 'http://b.test', token: 'root-token', fetch: target.fetch }),
+    typedHost: 'a',
+    fromHost: 'a',
+    toHost: 'b',
+    mode: 'move',
+    stop: true,
+    print: () => {},
+  });
+
+  expect(moving).rejects.toThrowWithMessage(UsageError, row.message);
+
+  await Promise.allSettled([moving]);
+
+  const imp = await ctx.from.imps.get({ name: 'dev' });
+
+  expect({
+    calls: ctx.calls.filter((call) => call === 'a imps/stop' || call.startsWith('a moves/')),
+    state: imp.state,
+  }).toStrictEqual({ calls: [], state: 'running' });
 });
 
 test('it refuses a move from a source that has IMP_MOVE_SETS off', async () => {
