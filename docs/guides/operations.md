@@ -152,7 +152,8 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
 
 1. Run `impz info` for host usage and `impz top` for per-imp usage. For `RAM_BUDGET_EXCEEDED`, sleep
    an imp you can take out of service or raise `IMP_RAM_BUDGET_MIB` in the
-   [host configuration](./configuration.md). Stopping an imp also frees RAM and discards its memory.
+   [host settings](./install.md#change-host-settings). If you can discard an imp's memory, stop the
+   imp to free RAM.
 2. For `DISK_FULL`, free space on the data volume before retrying. Even a boot or wake can fail if
    impd cannot write a snapshot for an imp it needs to sleep. Use the
    [storage cleanup preview](#storage-cleanup) to check what you can reclaim.
@@ -187,8 +188,8 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
 ## Check exported telemetry
 
 1. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to your collector in `/etc/imp/imp-host.env` and restart the
-   container. Check the collector for metrics and traces over OTLP HTTP with protobuf. If data is
-   missing, check endpoint reachability and [telemetry settings](./configuration.md#telemetry).
+   container. Check the collector for metrics and traces over OTLP HTTP with protobuf. If either is
+   missing, check that impd can reach the collector.
 2. Read `imp.cpu.usage` in cores across the host and `imp.cpu.utilization` in percent of one core
    per sampled imp. Read increases in `imp.cpu.throttled` in seconds and `imp.network.io` in bytes
    by guest direction. Metrics carry no imp name. Use `impz top` to attribute resource use to an

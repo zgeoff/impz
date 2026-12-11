@@ -136,8 +136,8 @@ Pass impd settings to `startTestImpd` in `env`. Use `onLog` to capture log lines
 certificate orders, install the optional peer `acme-client`. For OpenTelemetry export, install the
 optional OpenTelemetry peers from the package manifest. To test client compatibility, set `version`
 to override the version in the proxy's `system.info` and `system.features` replies. Set `features`
-to merge flags into `system.features`. See the
-[impd settings](../../docs/guides/configuration.md#impd).
+to merge flags into `system.features`. Check which settings impd reads in the
+[daemon config](../daemon/src/config.ts).
 
 ## Documentation
 

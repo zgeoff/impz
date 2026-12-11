@@ -16,7 +16,8 @@ with OAuth.
 2. In the client's stdio configuration, set the command to `impz` and the arguments to
    `mcp --prefix trial-`. Set `IMP_URL` to the control API address and `IMP_TOKEN` to the token from
    step 1 in the server process's environment. If the client sets `IMP_HOST` or passes `--host`, the
-   CLI uses that saved host's token. See [CLI configuration](./configuration.md).
+   CLI uses that saved host's token. Check the full
+   [CLI credential order](./install.md#cli-credential-precedence).
 3. Connect and ask the agent to list its imps. Expect only the imps that both the guard and the
    token allow. If the guard refuses a reference, check how the agent spelled it. If you set
    `--allow kiln/sample`, use `kiln/sample` in the tool call. Keep broader credentials out of the
@@ -69,9 +70,8 @@ open a new session.
 ## Public route
 
 1. Choose a dedicated HTTPS origin, such as `https://mcp.example.com`. Set `IMP_MCP_PUBLIC_URL` to
-   that origin without a trailing slash. Configure the deployment to publish the public listener on
-   host loopback, for example with `-p 127.0.0.1:7071:7071`. See
-   [public MCP settings](./configuration.md#public-mcp-route).
+   that origin without a trailing slash. Publish the public listener on the host's loopback address,
+   for example with `-p 127.0.0.1:7071:7071`.
 2. Point your TLS reverse proxy for that origin at `http://127.0.0.1:7071`. Preserve the request's
    `Host` header and disable caching. Send all requests for this origin to the public listener so
    discovery, sign-in and MCP reach the same origin. Check that

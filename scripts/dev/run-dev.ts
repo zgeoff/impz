@@ -37,7 +37,6 @@ interface RunDevOptions {
   readonly io: DevIO;
 }
 
-// docs/guides/configuration.md#dev-instance lists the settings this reads.
 export async function runDev(options: RunDevOptions): Promise<number> {
   const io = options.io;
 

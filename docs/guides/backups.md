@@ -11,9 +11,8 @@ separately so you can put them back during recovery. See the
    initializes a missing restic repository on the first backup run.
 2. Set `IMP_BACKUP_REPOSITORY`, `IMP_BACKUP_PASSWORD_FILE` and the credentials for your storage
    provider. Keep the password file owned by root with mode `0600`. Keep a copy off the host so you
-   can open the repository if you lose the host. Anyone with the password and read access can read
-   the backups. See [backup settings](./configuration.md#backups) for the environment variables and
-   schedule.
+   can open the repository if you lose the host. Anyone who can read the repository can decrypt its
+   backups with the password.
 3. Set `IMP_BACKUP_DATABASE=true` if you want whole-host recovery to bring back named tokens, their
    SSH keys and connector secret definitions. The copy includes token hashes and can include
    metadata for imps created with `impz new --no-backup`. Use `--no-backup` when an imp's disk and

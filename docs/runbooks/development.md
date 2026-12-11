@@ -7,9 +7,8 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 ## Worktrees
 
 1. Install the workspace dependencies with `bun install`. The install also sets up Lefthook.
-2. Set a distinct `IMP_DEV_NAME`, `IMP_DEV_PORT_OFFSET` and `IMP_DEV_DATA` for the checkout. Keep
-   those settings in the shell that runs the dev tools and tests. See the
-   [dev instance settings](../guides/configuration.md#dev-instance).
+2. In the shell where you run the dev tools and tests, set a distinct `IMP_DEV_NAME`,
+   `IMP_DEV_PORT_OFFSET` and `IMP_DEV_DATA` for the checkout.
 3. On an x86-64 Linux dev host with Docker, Buildx and KVM,
    [build the guest kernel](./kernel.md#build) or set `IMP_KERNEL` to an existing build. Run
    `scripts/dev/dev.sh up`. Expect a container with the checkout's host image and an API on the port

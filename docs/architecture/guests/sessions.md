@@ -62,7 +62,7 @@ the running state. Killing a session can wake the imp.
 
 For an output offset, count raw bytes within an execution generation and exclude the terminal mode
 prelude. When the attachment supports offsets, impd reports the next byte offset on detach or exit.
-See [CLI reattachment](../../guides/cli.md) and
+See [CLI reattachment](../../guides/client.md#leave-a-terminal-and-come-back) and
 [resuming a session from a client](../../guides/client.md#resuming-a-session).
 
 When the generation matches, the guest agent resumes at any offset in the retained range, including

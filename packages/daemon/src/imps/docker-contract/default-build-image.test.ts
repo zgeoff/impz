@@ -21,21 +21,3 @@ test.each(['images/examples/coder/Dockerfile', 'images/examples/hello/Dockerfile
     expect(stageImages.filter((image) => image !== undefined)).toStrictEqual([DEFAULT_BUILD_IMAGE]);
   },
 );
-
-test('it documents the default build image in the configuration guide', async () => {
-  const text = await readFile(
-    join(import.meta.dir, '../../../../..', 'docs/guides/configuration.md'),
-    'utf8',
-  );
-
-  const row = text.split('\n').find((line) => line.startsWith('| `IMP_BUILD_IMAGE`'));
-
-  const defaultCell = (row ?? '')
-    .split('|')
-    .map((cell) => cell.trim())
-    .at(2);
-
-  const [nameAndTag] = DEFAULT_BUILD_IMAGE.split('@');
-
-  expect(defaultCell).toBe(`\`${nameAndTag}@sha256:…\``);
-});

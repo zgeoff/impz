@@ -205,8 +205,7 @@ returns `NOT_FOUND`. Check `complete` on an ended log before treating it as the 
 
 Host logs can hold bytes that live replay has dropped, including bytes from before a cold boot. Save
 the output elsewhere if you need it after log retention expires or the imp moves to another host.
-See [host logs](../architecture/guests/sessions.md#host-logs) for gaps and what survives, and
-[impd configuration](./configuration.md#impd) for the retention settings.
+Check what can leave gaps in [host logs](../architecture/guests/sessions.md#host-logs).
 
 ## Wake an imp
 
@@ -220,4 +219,5 @@ restart it.
 
 Use `watchEvents` with an `onEvent` handler and `reconnect: { delayMs }` to keep an imp view current
 across disconnects. Begin with the snapshot and apply later changes. On `Reset`, discard the old
-view and build it from the next snapshot. See [following events](./events.md).
+view and rebuild it from the next snapshot. To resume from a saved cursor, see
+[follow and resume events](./operations.md#follow-and-resume-events).

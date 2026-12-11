@@ -398,7 +398,7 @@ export const consoleCommand = defineCommand({
     log: {
       type: 'boolean',
       description:
-        'impd keeps the output of the session this starts, for impz sessions log (docs/guides/session-logs.md)',
+        'impd keeps the output of the session this starts, for impz sessions log (docs/guides/client.md#keep-and-read-a-session-log)',
     },
     'detach-key': detachKeyArg,
   },

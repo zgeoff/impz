@@ -107,7 +107,7 @@
     "lint:fix": "oxlint --fix",
     "lint:full": "TSRS_FAST=1 oxlint --type-aware --type-check --report-unused-disable-directives-severity error",
     "lint:docs": "bun scripts/ci/check-doc-citations.ts",
-    "lint:shell-extensionless": "shellcheck --external-sources -- scripts/impz packages/pulumi/bin/pulumi-resource-impz docs/design/spikes/pulumi-plugin/provider/pulumi-resource-impz && shfmt -d -- scripts/impz packages/pulumi/bin/pulumi-resource-impz docs/design/spikes/pulumi-plugin/provider/pulumi-resource-impz",
+    "lint:shell-extensionless": "shellcheck --external-sources -- scripts/impz packages/pulumi/bin/pulumi-resource-impz && shfmt -d -- scripts/impz packages/pulumi/bin/pulumi-resource-impz",
     "lint:formula": "bun scripts/release/check-formula-ruby.ts",
     "lint:images": "./scripts/ci/check-example-images.sh",
     "render:deploy": "bun scripts/render/render-imp-host.ts",

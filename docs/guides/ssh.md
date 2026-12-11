@@ -30,8 +30,8 @@ your machine.
 
    On the first connection, compare the fingerprint in the SSH prompt with the `SHA256:` fingerprint
    in the host's impd startup log. Accept the key only if they match. For a local dev instance,
-   connect to `127.0.0.1` on port `2222` plus its `IMP_DEV_PORT_OFFSET`. If you cannot reach the
-   gateway, check the host's [SSH port and network settings](./configuration.md).
+   connect to `127.0.0.1` on port `2222` plus the value of `IMP_DEV_PORT_OFFSET`. If you cannot
+   reach the gateway, check the host's SSH port and network settings.
 
 3. Check that you get a shell as the image's user. A successful login wakes a sleeping imp. If you
    get `Permission denied (publickey)`, check the imp name, the key your client offers, and whether

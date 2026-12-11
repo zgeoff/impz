@@ -92,9 +92,8 @@ Dockerfile with a remote `ADD` or a variable image name, copy local files and wr
 reference literally. See [image disks](../architecture/guests/boot.md#image-disks) for the builder's
 checks and network policy.
 
-If the context or exported filesystem is too large, exclude unrelated files from the context and
-keep build-only files out of the final stage. For host limits, see
-[configuration](./configuration.md).
+If the build context is too large, exclude files that the build does not need. If the exported
+filesystem is too large, keep build-only files out of the final stage.
 
 ### Long calls
 
@@ -216,5 +215,5 @@ services so it loads the new keys.
 
 ### Evict images under storage pressure
 
-See [configuration](./configuration.md) for the host's eviction settings. If you replace a pinned
-image under the same name, pin the replacement to protect it too.
+Pin each image version you need to keep because impd can remove unused images when eviction is
+enabled. If you replace a pinned image under the same name, pin the replacement too.

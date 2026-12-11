@@ -29,9 +29,9 @@ reach an imp from the internet, [publish that imp](#public-imps) after you set u
    check fails, see [Fix DNS or certificate failures](#fix-dns-or-certificate-failures).
 5. From a device on the [host's tailnet](./tailscale.md), run `impz url web` for an existing imp
    named `web` and open its HTTPS URL. Expect the app at `https://web.imp.example.com`. For an imp
-   in a project, expect a name like `web--demo.imp.example.com`. Open `https://imp.example.com` for
-   the [dashboard](./dashboard.md), or run `impz login https://imp.example.com` to connect the CLI
-   to the API.
+   in a project, expect a name like `web--demo.imp.example.com`. To open the
+   [dashboard](./install.md#open-the-dashboard), visit `https://imp.example.com`. To connect the CLI
+   to the API, run `impz login https://imp.example.com`.
 
 ### The token in a file
 

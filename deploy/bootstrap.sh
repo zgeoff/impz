@@ -1596,7 +1596,7 @@ env_template() {
   cat << 'EOF'
 # imp host settings. Copy to /etc/imp/imp-host.env (mode 0600: it holds the
 # Tailscale key and the DNS token). deploy/imp-host.service passes it to the
-# container. docs/guides/configuration.md lists every variable.
+# container. See docs/guides/install.md#change-host-settings.
 #
 # --env-file format: KEY=value, one per line, no quotes, no expansion. An
 # empty value counts as unset.

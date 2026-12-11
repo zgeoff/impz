@@ -29,8 +29,8 @@ name for each imp and have no domain to use, set up per-imp names once you can r
    `IMP_TAILSCALE_AUTHKEY_FILE` to the path of the key file inside the container.
 
    Choose a distinct `IMP_TAILSCALE_HOSTNAME` for each host. If you use a different tag, set
-   `IMP_TAILSCALE_TAGS` and use that tag in both the key and the policy. See
-   [host container settings](./configuration.md#host-container).
+   `IMP_TAILSCALE_TAGS` and use that tag in both the key and the policy. Find where to set these
+   variables under [host settings](./install.md#change-host-settings).
 
 3. Start the host. Run `impz info` against the host to find its tailnet IP and name. Keep the
    Tailscale state on disk so you can reuse the same node when you restart the host.

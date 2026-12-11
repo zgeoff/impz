@@ -1439,7 +1439,8 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
 test('#buildBackupsOffError tells the caller to set a repository', () => {
   expect(buildBackupsOffError()).toMatchObject({
     code: 'PRECONDITION_FAILED',
-    message: 'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/configuration.md)',
+    message:
+      'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/backups.md#set-up-and-check-a-backup)',
   });
 });
 

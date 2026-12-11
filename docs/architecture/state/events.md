@@ -18,7 +18,7 @@ A cursor has `after`, the sequence number a client has read through. It can also
 which identifies the log history. In an imp snapshot, impd sends current, visible imps as
 schema-valid `ImpAdded` events with reason `snapshot`.
 
-See [how to read events through the CLI or API](../../guides/events.md#the-event-stream),
+See [reading events](../../guides/operations.md#follow-and-resume-events),
 [how impd checks access](../access/authorization.md), and
 [how impd records and resumes operations](./operations.md).
 

@@ -8,8 +8,8 @@ broker forwards requests and what the signed header covers in
 
 ## Set up the service and grant access
 
-1. Set `IMP_IDENTITY_ISSUER=imp-host-a` in [impd's environment](./configuration.md) and restart
-   impd. Run `impz info` against that host to confirm the issuer before you add the secret.
+1. Set `IMP_IDENTITY_ISSUER=imp-host-a` in [impd's environment](./install.md#change-host-settings).
+   Restart impd. Run `impz info` against that host to confirm the issuer before you add the secret.
 
 2. Export the host's public keys.
 
@@ -91,8 +91,7 @@ broker forwards requests and what the signed header covers in
 1. Before you replace the key, remove the affected issuer's document from every running verifier.
    Reject identity requests from that host until you install the new document. If your service
    trusts only that issuer, keep identity-protected requests disabled during the change.
-2. Stop impd. To discard the signing key and any staged replacement, remove `broker/identity/` under
-   the [data directory](./configuration.md#impd). Start impd with the same issuer to generate a
-   fresh key.
+2. Stop impd. To discard the signing key and any staged replacement, remove `broker/identity/` from
+   the impd data directory. Start impd with the same issuer to generate a fresh key.
 3. Export the new document with `impz identity jwks` and load it in every service. Repeat the
    request from the imp to confirm that the service accepts the new key.

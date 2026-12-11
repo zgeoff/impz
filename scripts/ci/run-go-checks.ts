@@ -7,7 +7,6 @@ import { parseStepCommand } from '../lib/parse-step-command.ts';
 // so their dependencies never move the agent's. The other modules share the agent's lint config.
 const toolsModfile = resolve('agent/tools/go.mod');
 const lintConfig = resolve('agent/.golangci.yml');
-const spikeHarness = 'docs/design/spikes/uffd-2m-restore/harness';
 
 const checks: Readonly<Record<string, () => Promise<void>>> = {
   format: checkFormat,
@@ -45,7 +44,7 @@ async function main(): Promise<void> {
 // gofmt -l lists unformatted files and exits 0 either way
 async function checkFormat(): Promise<void> {
   const listed =
-    await $`gofmt -l agent host/ksm-exec host/oci-fetch host/uffd-handler scripts/dockerfile-difftest ${spikeHarness}`.text();
+    await $`gofmt -l agent host/ksm-exec host/oci-fetch host/uffd-handler scripts/dockerfile-difftest`.text();
 
   if (listed.trim() !== '') {
     console.log(`::error::gofmt wants to reformat:\n${listed.trimEnd()}`);
@@ -62,7 +61,6 @@ async function runVet(): Promise<void> {
   await $`go -C host/uffd-handler vet ./...`;
   await $`go -C host/uffd-handler vet -tags root ./...`;
   await $`go -C scripts/dockerfile-difftest vet ./...`;
-  await $`go -C ${spikeHarness} vet ./...`;
 }
 
 // the root tag adds the root-only tests to what the lint reads
@@ -72,7 +70,6 @@ async function runLint(): Promise<void> {
   await runGolangciLint('host/oci-fetch', ['--disable', 'depguard']);
   await runGolangciLint('host/uffd-handler', ['--build-tags', 'root']);
   await runGolangciLint('scripts/dockerfile-difftest', ['--disable', 'depguard']);
-  await runGolangciLint(spikeHarness, ['--disable', 'depguard']);
 }
 
 async function runGolangciLint(directory: string, flags: readonly string[]): Promise<void> {
@@ -119,7 +116,6 @@ async function runTests(): Promise<void> {
   await $`go -C host/ksm-exec test -race ./...`;
   await $`go -C host/oci-fetch test -race ./...`;
   await $`go -C host/uffd-handler test -race ./...`;
-  await $`go -C ${spikeHarness} test -race ./...`;
 }
 
 // The tests behind the root build tag change credentials, chown, mknod and write cgroup.kill. They
