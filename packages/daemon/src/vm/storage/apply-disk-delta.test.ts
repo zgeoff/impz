@@ -221,7 +221,9 @@ test.each([
     diskBytes: 2 * 1024 ** 2,
   });
 
-  await expect(applied).rejects.toBeInstanceOf(DiskDeltaError);
+  expect(applied).rejects.toBeInstanceOf(DiskDeltaError);
+
+  await Promise.allSettled([applied]);
 
   const expected = Buffer.from(disk);
 

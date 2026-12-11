@@ -204,7 +204,9 @@ test('it moves an imp over a set with its two checkpoints, and restores each of 
   );
 
   expect({
-    labels: listed.map((checkpoint) => checkpoint.label).toSorted(),
+    labels: listed
+      .map((checkpoint) => checkpoint.label)
+      .toSorted((left, right) => String(left).localeCompare(String(right))),
     first,
     second,
   }).toStrictEqual({ labels: ['cp1', 'cp2'], first: 'first\n', second: 'second\n' });
