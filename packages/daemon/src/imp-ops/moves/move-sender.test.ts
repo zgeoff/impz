@@ -170,10 +170,11 @@ test('it keeps a moved mark that no ticket holds after a restart, refuses a star
   await ctx.source.restartImpd();
   await ctx.source.moves.waitForRecovery();
 
-  await expect(ctx.sourceApp.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
-    code: 'MOVING',
-  });
+  const starting = ctx.sourceApp.client.imps.start({ name: 'dev' });
 
+  expect(starting).rejects.toMatchObject({ code: 'MOVING' });
+
+  await Promise.allSettled([starting]);
   await ctx.sourceApp.client.moves.abort({ name: 'dev' });
 
   const started = await ctx.sourceApp.client.imps.start({ name: 'dev' });
