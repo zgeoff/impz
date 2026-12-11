@@ -42,14 +42,14 @@ destination. The hosts can finish moves on tickets that were open when the setti
 its memory. Without `--stop`, the source stops a running imp only if its leases allow it. A move
 refuses an imp with public exposure.
 
-`POST /move/open` checks the destination name and host label, the offered disk
-format and available space. The destination also limits how many live tickets each peer can hold and
-how many the host can hold in total. Keep the disk's logical length separate from its storage budget
-so a sparse disk can fit even when its length exceeds free space. The destination takes a bounded
-ZFS stream when both hosts support it and the source offers it, or takes a disk file when offered.
-If the destination stays up, reserve space for the disk from fetch through imp creation. Hold space
-for the fetched deltas and their replay through checkpoint creation. At creation, the destination
-clones the staged disk, and the clone shares the staged disk's blocks.
+`POST /move/open` checks the destination name and host label, the offered disk format and available
+space. The destination also limits how many live tickets each peer can hold and how many the host
+can hold in total. Keep the disk's logical length separate from its storage budget so a sparse disk
+can fit even when its length exceeds free space. The destination takes a bounded ZFS stream when
+both hosts support it and the source offers it, or takes a disk file when offered. If the
+destination stays up, reserve space for the disk from fetch through imp creation. Hold space for the
+fetched deltas and their replay through checkpoint creation. At creation, the destination clones the
+staged disk, and the clone shares the staged disk's blocks.
 
 Keep the source's start operation responsible for the mark and artifact holds until it records the
 send ticket. If the start fails before recording the ticket, the source undoes the start and can
@@ -59,34 +59,34 @@ restart. It drops an unclaimed ticket when the first-read deadline passes.
 
 ## Verifying the copy
 
-The source serves blobs within the ticket's set. Check the index's checkpoint count
-and disk lengths against the ticket before fetching blobs listed in the index. Keep the fetched
-checkpoint history within the ticket's space limit. The destination verifies the signed index and
-checks the fetched bytes against their declared sizes and digests. The destination can reuse an
-artifact if it holds one with the same ID and digest. Keep the move header checks separate from
-those byte checks. Before staging the imp, the destination checks the imp name and project, checks
-for a conflict with a local imp. The destination checks that the disk length matches the header and
-that the rounded length fits the ticket's limit. The destination records the ticket when it creates
-the imp, so a retry can find that ticket's copy and leave other tickets' copies alone.
+The source serves blobs within the ticket's set. Check the index's checkpoint count and disk lengths
+against the ticket before fetching blobs listed in the index. Keep the fetched checkpoint history
+within the ticket's space limit. The destination verifies the signed index and checks the fetched
+bytes against their declared sizes and digests. The destination can reuse an artifact if it holds
+one with the same ID and digest. Keep the move header checks separate from those byte checks. Before
+staging the imp, the destination checks the imp name and project, checks for a conflict with a local
+imp. The destination checks that the disk length matches the header and that the rounded length fits
+the ticket's limit. The destination records the ticket when it creates the imp, so a retry can find
+that ticket's copy and leave other tickets' copies alone.
 
-The source sends the image's identity. Either host can lack the image. The source
-carries the imp's credential grants in the header and leaves its leases behind. Seal the checkpoint
-deltas before opening the ticket. Replay the deltas oldest first on one working disk so checkpoints
-share unchanged blocks. Before retrying an interrupted replay, remove the ticket's partial
-checkpoints and working disk. Release the checkpoint history only after replay finishes so you can
-skip replay on a retry if you no longer hold the history.
+The source sends the image's identity. Either host can lack the image. The source carries the imp's
+credential grants in the header and leaves its leases behind. Seal the checkpoint deltas before
+opening the ticket. Replay the deltas oldest first on one working disk so checkpoints share
+unchanged blocks. Before retrying an interrupted replay, remove the ticket's partial checkpoints and
+working disk. Release the checkpoint history only after replay finishes so you can skip replay on a
+retry if you no longer hold the history.
 
-The destination restores the grants only when it trusts the source with `--grants`
-(`is_grants_kept` on the trusted issuer, which migration 077 adds). The call that starts a move goes
-to the source alone, so a destination that restored grants unasked would let a caller on the source
-attach the destination's own secrets by name. The create step reads the
-trusted issuer that the ticket names, and the settle step reads it again on each try of the commit,
-because the owner may turn `--grants` off at any time before the imp commits. When the issuer keeps
-no grants, or is no longer trusted, either step removes the staged imp's grants and logs each one as
-`grant <secret> not kept: <reason>`. Otherwise the destination restores each grant by its secret's name,
-and skips a scoped grant when the destination's secret has another binding. A grant
-write replaces the one before it, so a rerun after a restart leaves the same grants, and the grant
-rows go with the staged imp when an abort removes it.
+The destination restores the grants only when it trusts the source with `--grants` (`is_grants_kept`
+on the trusted issuer, which migration 077 adds). The call that starts a move goes to the source
+alone, so a destination that restored grants unasked would let a caller on the source attach the
+destination's own secrets by name. The create step reads the trusted issuer that the ticket names,
+and the settle step reads it again on each try of the commit, because the owner may turn `--grants`
+off at any time before the imp commits. When the issuer keeps no grants, or is no longer trusted,
+either step removes the staged imp's grants and logs each one as
+`grant <secret> not kept: <reason>`. Otherwise the destination restores each grant by its secret's
+name, and skips a scoped grant when the destination's secret has another binding. A grant write
+replaces the one before it, so a rerun after a restart leaves the same grants, and the grant rows go
+with the staged imp when an abort removes it.
 
 ## Saved memory
 
@@ -131,6 +131,6 @@ lost, the destination holds the fetched artifacts while it retries.
 Migration 078 ends a move that an impd from before set moves had under way on its direct stream. The
 source takes the mark off its imp, which stays as the move found it. When the commit had already
 gone out, the destination may hold the imp too, so the source marks its imp `moved` instead, which
-refuses a start, and logs a warning that names the `impz move --abort` command that keeps this copy
-once the operator has checked the destination. The destination deletes the stream's ticket, so its
-next start removes the staged imp that no ticket holds.
+refuses a start. Its warning tells the operator to clear the mark with `impz move --abort`, then to
+remove this copy with `impz rm` when the destination holds the imp. The destination deletes the
+stream's ticket, so its next start removes the staged imp that no ticket holds.

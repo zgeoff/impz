@@ -76,7 +76,7 @@ at `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask` and `/move/sen
 answers `{ outcome, phase }`. Before it decides an `accept`, the sender counts the receiver's reads,
 and takes an `open` ticket as `fetched` when those reads make a whole fetch. The sender keeps its
 record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
-[the storage doc](../architecture/storage/moves.md#the-sources-outcome-for-a-set-move) describes.
+[the storage doc](../architecture/storage/moves.md#the-sources-outcome) describes.
 
 ### Opening a move over a set
 
@@ -143,12 +143,12 @@ expires unread.
 The sender's index of the set carries the imp's header in the annotation `dev.impz.move.header`: its
 name, project, ID, settings, boots, grants and the byte length of its disk. It carries each grant by
 secret name with its filter, and a scoped `github-app` grant with its scope, repo pins and the
-secret's binding. It carries no secret value. A header for a sleeping imp
-adds the warm move, the snapshot's meta, the VM's identity and the guest's link, and no DNS answer:
-the receiver resolves its own names. The header lists the checkpoints that the history carries,
-oldest first, each with its label, its time and its disk length. The receiver refuses a warm header
-on a cold ticket, and a cold header on a warm one. The receiver runs one durable operation per set
-ticket, `move-receive`, with these steps:
+secret's binding. It carries no secret value. A header for a sleeping imp adds the warm move, the
+snapshot's meta, the VM's identity and the guest's link, and no DNS answer: the receiver resolves
+its own names. The header lists the checkpoints that the history carries, oldest first, each with
+its label, its time and its disk length. The receiver refuses a warm header on a cold ticket, and a
+cold header on a warm one. The receiver runs one durable operation per set ticket, `move-receive`,
+with these steps:
 
 1. Claim the ticket: read the sender's index until the set appears in it, then mark the ticket
    claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
