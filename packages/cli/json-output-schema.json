@@ -737,7 +737,8 @@
                         "sleep",
                         "boot-template",
                         "move-disk",
-                        "system-drive"
+                        "system-drive",
+                        "checkpoint-history"
                       ]
                     },
                     "name": {
