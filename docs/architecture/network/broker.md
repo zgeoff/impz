@@ -76,8 +76,11 @@ grant with a scope in a third list, with the client ID, installation ID and perm
 secret, so an impd that predates scopes drops it too. The target skips a scoped grant, and reports
 it, when its secret of that name differs in any of the three, because a bare repo name means another
 repo in another installation. A scoped grant brings the repo IDs it has pinned, so a restored grant
-still refuses a repo whose name went to another repo. A grant of a GitHub App secret from before
-scopes comes back for every repo, with no check of the secret.
+still refuses a repo whose name went to another repo. The target also skips a scoped grant whose
+scope holds a key or a kind it doesn't know, because that key could narrow the scope. A grant of a
+GitHub App secret from before scopes comes back for every repo, with no check of the secret. From
+9.0.0, the header and the manifest mark their grants as scoped, and the target skips a grant without
+a scope when its secret of that name is a GitHub App secret.
 
 An OAuth secret holds a refresh token. impd exchanges it on the host for an access token before the
 current one expires, so the guest holds only the placeholder.

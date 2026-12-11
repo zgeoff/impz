@@ -127,10 +127,17 @@ A fork copies each grant with its filter and scope, and a move and a backup carr
 grant travels apart from the others, so an impd from before filters drops it on a move or a restore
 rather than grant the whole host. A grant with a scope travels in a list of its own, with the
 binding of its secret, so an impd from before scopes drops it rather than grant the whole
-installation. A restore skips a scoped grant, and prints it as skipped, when the target's secret of
-that name has another client ID, installation ID or permission set. A move or a backup from before
-scopes brings back a grant of a `github-app` secret for every repo, which is what it covered when it
-was saved.
+installation. A restore skips a grant, and prints it as skipped, in each of these cases:
+
+- The grant has a scope, and the target's secret of that name has another client ID, installation ID
+  or permission set.
+- The grant's scope holds a field or a kind that the target's impd doesn't know. Without that field,
+  the grant could cover more repos than it did.
+- The grant has no scope, comes from 9.0.0 or later, and the target's secret of that name is a
+  `github-app` secret. On the source, that secret was of another kind.
+
+A move or a backup from before scopes brings back a grant of a `github-app` secret for every repo,
+which is what it covered when it was saved.
 
 Scopes and permission sets need an impd with `features.grantScopes`. An older impd drops `scope` and
 `permissions` unread and grants the whole installation, so `impz grant --repos` and
@@ -214,8 +221,9 @@ then run `impz gc --orphans --secret-files`, which deletes the directories and c
   rebound after the checkpoint stays gone.
 - A backup restore re-creates the grants a backup lists, as fresh host-authorized grants against the
   current secrets: each one takes the secret's current generation, keeps its filter and scope, and
-  passes the clash check. A grant revoked after the backup is created again, so revoke it again if
-  needed.
+  passes the clash check. In some cases it skips a grant of a GitHub App secret
+  ([narrow a grant](#narrow-a-grant)). A grant revoked after the backup is created again, so revoke
+  it again if needed.
 - Restoring the whole host database rolls back revocations. impz has no anti-rollback mechanism. The
   values of secrets added after the copy are kept aside at the next start
   ([value files](#value-files)), not deleted.

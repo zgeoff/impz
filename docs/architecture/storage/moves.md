@@ -197,9 +197,15 @@ its leases with the time each has left, and its last cold boots, so a session cl
 move learns that the next boot ended its output
 ([sessions](../guest/sessions.md#generations-boots-and-offsets)). The target ends each lease that
 long after its own clock read the header, so clock skew between the hosts has no effect. The target
-makes a grant only for a secret it has by that name. It makes a scoped grant only when that secret
-has the client ID, installation ID and permission set of the source's secret, and gives the grant
-the repo IDs the source's grant had pinned. It gives the imp a jail uid of its own.
+gives the imp a jail uid of its own.
+
+The target makes a grant only for a secret it has by that name, and logs each grant it skips. It
+makes a scoped grant only when that secret has the client ID, installation ID and permission set of
+the source's secret, and gives the grant the repo IDs the source's grant had pinned. It skips a
+scoped grant whose scope holds a key or a kind it doesn't know, because that key could narrow the
+scope. A source from 9.0.0 sets `grantsScoped` in the header. When the header has it, the target
+skips a grant without a scope whose secret is a `github-app` secret. When it doesn't, the target
+gives that grant every repo, which is what the grant covered before scopes.
 
 ## One live copy
 

@@ -50,7 +50,8 @@ When the host already has a secret or a token of the same name, impd keeps the h
 out each key that is bound here or listed in `authorized_keys`. impd also leaves out a secret whose
 value file has a name impd did not give, because the broker reads and removes a value file by its
 name in the secrets directory, and an altered copy must not point it anywhere else. impd then
-matches the grants in the manifest to the secrets by name. A token's grantable list names each
+matches the grants in the manifest to the secrets by name. It skips the same grants of a
+`github-app` secret that a move skips ([moves](./moves.md)). A token's grantable list names each
 secret with its generation, which the restored row keeps, and a replace of the value with the same
 rules keeps it too, so the token grants again once the secret has a value. OAuth clients and the
 grants people approved through them are not restored, so each client signs in again. A restore of
