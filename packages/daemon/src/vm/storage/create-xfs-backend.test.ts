@@ -625,7 +625,7 @@ test('#restoreImpDisk keeps the disk and removes the staged copy when halt fails
   expect(existsSync(`${ctx.backend.resolveImpPaths('a').disk}.new`)).toBeFalse();
 });
 
-test('#openMoveSource names the disk and the checkpoints a files move sends', async () => {
+test('#openMoveSource names the files of the checkpoints a move sends, in the order asked', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
@@ -633,7 +633,7 @@ test('#openMoveSource names the disk and the checkpoints a files move sends', as
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-2');
 
-  const source = await ctx.backend.openMoveSource('a', [
+  const source = await ctx.backend.openMoveSource([
     { id: 'cp-1', key: 'a/cp-1' },
     { id: 'cp-2', key: 'a/cp-2' },
   ]);
@@ -643,7 +643,6 @@ test('#openMoveSource names the disk and the checkpoints a files move sends', as
       join(ctx.dataDir, 'imps', 'a', 'checkpoints', 'cp-1', 'disk.ext4'),
       join(ctx.dataDir, 'imps', 'a', 'checkpoints', 'cp-2', 'disk.ext4'),
     ],
-    diskPath: join(ctx.dataDir, 'imps', 'a', 'disk.ext4'),
     close: expect.toBeFunction(),
   });
 });

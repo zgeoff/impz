@@ -408,7 +408,7 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.target.storage.resolveImpPaths('a').disk,
     );
 
-    const landed = await ctx.target.storage.openMoveSource('a', [
+    const landed = await ctx.target.storage.openMoveSource([
       { id: 'cp-x0', key: 'a/cp-x0' },
       { id: 'cp-x1', key: 'a/cp-x1' },
     ]);
@@ -416,7 +416,9 @@ test.skipIf(readZfsTestPool() === null)(
     ctx.stack.defer(() => landed.close());
 
     expect(
-      [...landed.checkpointPaths, landed.diskPath].map((path) => readFileSync(path, 'utf8')),
+      [...landed.checkpointPaths, ctx.target.storage.resolveImpPaths('a').disk].map((path) =>
+        readFileSync(path, 'utf8'),
+      ),
     ).toStrictEqual(['one', 'two', 'three']);
   },
 );

@@ -5,20 +5,20 @@ import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
-// Removes what a start's seal wrote of the history, all named for the operation: its staging, the
-// operation's hold on the committed artifact, which retention then removes, or the files a commit
-// renamed before a failure cut its row, which no retention sees.
+// Removes what a start wrote of one history, all named for the operation and the history's name:
+// its staging, the operation's hold on the committed artifact, which retention then removes, or the
+// files a commit renamed before a failure cut its row, which no retention sees.
 export async function removeCheckpointHistory(
   deps: Readonly<{
     db: ImpDatabase;
     storage: Pick<StorageBackend, 'removeArtifact'>;
     artifacts: Pick<ArtifactService, 'releaseArtifact'>;
   }>,
-  operationId: string,
+  history: Readonly<{ operationId: string; name: string }>,
 ): Promise<void> {
-  const artifactId = `ch-${operationId}`;
+  const artifactId = `ch-${history.name}`;
 
-  await deps.storage.removeArtifact(toStageKey(operationId));
+  await deps.storage.removeArtifact(toStageKey(history.operationId));
 
   const committed = await readArtifact(deps.db, artifactId);
 
@@ -29,6 +29,6 @@ export async function removeCheckpointHistory(
   }
 
   await deps.artifacts.releaseArtifact(artifactId, {
-    holder: buildOperationHolder(operationId),
+    holder: buildOperationHolder(history.operationId),
   });
 }

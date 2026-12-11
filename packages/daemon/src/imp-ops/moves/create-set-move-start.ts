@@ -1,8 +1,9 @@
-import { MoveFormatSchema, formatImpRef } from '@impz/api';
+import { formatImpRef } from '@impz/api';
 import type { MoveOpenReply, WarmHost } from '@impz/api';
-import { defineOperation, readOpenOperations, readOperation } from '@impz/durable';
+import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
@@ -24,6 +25,7 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { ImpOpsConfig } from '../imp-ops-config';
+import { buildHistoryName } from './build-history-name';
 import { buildMoveOpenRequest } from './build-move-open-request';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
@@ -33,23 +35,30 @@ import { encodeMoveHeader } from './encode-move-header';
 import { haltRunning } from './halt-running';
 import { holdCheckpointHistory } from './hold-checkpoint-history';
 import { holdSetWarm } from './hold-set-warm';
+import { isSameCheckpointList } from './is-same-checkpoint-list';
 import { logSkipped } from './log-skipped';
+import type { MarkUndo } from './mark-undo-schema';
 import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_START_KIND } from './move-start-kind';
 import { openMoveOnPeer } from './open-move-on-peer';
 import type { PeerSigner } from './peer-signer';
 import type { MoveHeaderDeps } from './read-move-header';
 import { readSetMoveHeader } from './read-set-move-header';
-import { SetWarmPlanSchema, readSetWarmPlan } from './read-set-warm-plan';
+import { readSetMoveStartProgress } from './read-set-move-start-progress';
+import { readSetWarmPlan } from './read-set-warm-plan';
 import { releaseMoveSet } from './release-move-set';
 import { removeCheckpointHistory } from './remove-checkpoint-history';
+import { removeStartMark } from './remove-start-mark';
+import { requireCarriedCheckpoints } from './require-carried-checkpoints';
 import { requireFreshMoveTicket } from './require-fresh-move-ticket';
+import { requireNoOtherMove } from './require-no-other-move';
+import { requireNoOtherStart } from './require-no-other-start';
 import { roundToBlocks } from './round-to-blocks';
-import { SealedHistorySchema } from './sealed-history-schema';
 import type { PeerDeps } from './send-to-peer';
 import { settleMoveOperations } from './settle-move-operations';
 import { toResult } from './to-result';
-import { writeCheckpointHistory } from './write-checkpoint-history';
+import { writeEarlyHistory } from './write-early-history';
+import { writeMarkedHistory } from './write-marked-history';
 import { writeMoveStreamDigest } from './write-move-stream-digest';
 
 // A start whose ticket could not be recorded this long before the receiver's first-read deadline
@@ -63,34 +72,6 @@ const StartParamsSchema = z.object({
 });
 
 type StartParams = z.infer<typeof StartParamsSchema>;
-
-// what the steps so far learned; each step that returns a result returns all of it
-const ProgressSchema = z.object({
-  bytes: z.int().nonnegative().optional(),
-  diskBytes: z.int().positive().optional(),
-  ticketId: z.string().optional(),
-  secretSha256: z.string().optional(),
-  firstReadByMs: z.int().optional(),
-  artifactId: z.string().optional(),
-
-  // the memory of a sleeping imp that the set carries, which the mark found
-  warm: SetWarmPlanSchema.optional(),
-
-  // whether the receiver asked for the system drive, and the artifact that holds it
-  needsSystemDrive: z.boolean().optional(),
-  driveArtifactId: z.string().optional(),
-
-  // what a `zfs send` of the stopped disk takes by its estimate, on a host that sends streams, and
-  // the form of the disk the receiver picked, with the bound it approved for a stream
-  streamEstimateBytes: z.int().nonnegative().optional(),
-  format: MoveFormatSchema.optional(),
-  streamBytes: z.int().positive().optional(),
-
-  // the checkpoints that the set carries, as one history artifact of deltas that the seal wrote
-  history: SealedHistorySchema.optional(),
-});
-
-type Progress = z.infer<typeof ProgressSchema>;
 
 // the parts that only the composition root can reach, which are attached once impd has built them
 export interface SetMoveStartParts {
@@ -125,6 +106,9 @@ interface SetMoveStartDeps {
   >;
   readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
+
+  // the most checkpoints that a move carries
+  readonly maxCheckpoints: number;
   readonly readParts: () => SetMoveStartParts;
 
   // the operation runner, which exists before startup recovery runs, and so before the parts
@@ -154,8 +138,8 @@ export interface SetMoveStart {
 export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveStart {
   const failures = new Map<string, Error>();
 
-  // The caller's authority for the first step's lock. The mark step never runs again after a restart,
-  // so the authority needs no record.
+  // The caller's authority for the mark's lock. The mark step never runs again after a restart, so
+  // the authority needs no record.
   const targets = new Map<string, ImpTarget>();
 
   const guard = async <T>(requestId: string, run: () => Promise<T>): Promise<T> => {
@@ -167,12 +151,6 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
       failures.set(requestId, failure);
       throw error;
     }
-  };
-
-  const readProgress = async (operationId: string): Promise<Progress> => {
-    const operation = await readOperation(deps.db, operationId);
-
-    return ProgressSchema.parse(operation?.result ?? {});
   };
 
   // the ticket is the move's own once recorded, so an undo leaves everything as it is
@@ -190,8 +168,9 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
     isRecoveryDeferred: true,
     parseParams: (value) => StartParamsSchema.parse(value),
     steps: {
-      // Stops the imp and marks it, before the receiver hears of the move: from here no other
-      // start, stream or sleep takes the imp.
+      // Writes the checkpoints' history while the imp runs, so the diff never holds it stopped.
+      // Then stops and marks the imp, before the receiver hears of the move: from here no other
+      // start, stream, sleep or checkpoint call takes the imp.
       mark: {
         onRestart: 'fail',
         run: (ctx) =>
@@ -208,6 +187,27 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             invariant(authorized !== undefined, 'the mark ran with no target of its start');
 
+            // a later start that wrote its history beside this one would refuse this one's mark
+            await requireNoOtherStart(deps.db, existing, ctx.operationId);
+
+            // the undo is on record before the history's staging, so a cut drops it
+            await ctx.writeUndo({ isBeforeMark: true } satisfies MarkUndo);
+
+            const outcome = await writeEarlyHistory(deps, {
+              operationId: ctx.operationId,
+              signal: ctx.signal,
+              impId: ctx.params.impId,
+              maxCheckpoints: deps.maxCheckpoints,
+            });
+
+            const early = match(outcome)
+              .with({ kind: 'written' }, (written) => written.early)
+              .with({ kind: 'discarded' }, () => null)
+              .with({ kind: 'refused' }, (refused) => {
+                throw refused.error;
+              })
+              .exhaustive();
+
             const sizes = await parts.imps.lockImp(authorized, async (imp) => {
               const name = formatImpRef(imp);
 
@@ -215,23 +215,17 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 throw buildPublicError(name);
               }
 
-              const isTicketed = await readHasSendTicket(imp.id);
-
-              // An operator's abort clears the mark of a start that has not recorded its ticket,
-              // and that start's record would then land on this start's mark.
-              const starts = await readOpenOperations(deps.db, { kind: MOVE_START_KIND });
-
-              const isStarting = starts.some(
-                (start) => start.targetId === imp.id && start.id !== ctx.operationId,
-              );
-
-              if (isTicketed || isStarting) {
-                throw new ImpdError('CONFLICT', { message: `${name} has a move already` });
-              }
+              await requireNoOtherMove(deps.db, imp, ctx.operationId);
 
               if (imp.state !== 'running' && imp.state !== 'stopped' && imp.state !== 'sleeping') {
                 throw buildInvalidStateError(imp.state, ['running', 'stopped', 'sleeping'], 'move');
               }
+
+              // a checkpoint call takes this lock, so the list stays as read here
+              const ids = await requireCarriedCheckpoints(deps.db, imp.id, deps.maxCheckpoints);
+
+              const isHistoryCurrent =
+                early !== null && isSameCheckpointList(early.checkpointIds, ids);
 
               // a sleeping imp moves with its memory, so its plan is read before anything changes
               const warm =
@@ -242,7 +236,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               const stopped = await haltRunning(parts.imps, imp);
 
               // the undo is on record before the mark, so a restart between them is undone
-              await ctx.writeUndo({});
+              await ctx.writeUndo({} satisfies MarkUndo);
 
               await withImpTransaction(deps.db, (trx, at) =>
                 writeImpMove(trx, at, stopped.id, 'sending'),
@@ -254,6 +248,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               const disk = await countDataBytes(deps.storage.resolveImpPaths(stopped.id).disk);
 
               return {
+                ...(early !== null && { early }),
+                isHistoryCurrent,
                 bytes:
                   roundToBlocks(disk) +
                   (warm === undefined
@@ -267,28 +263,17 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             return toResult(sizes);
           }),
 
-        undo: async (ctx) => {
-          const isTicketed = await readHasSendTicket(ctx.params.impId);
-
-          if (isTicketed) {
-            return;
-          }
-
-          const imp = await readImpById(deps.db, ctx.params.impId);
-
-          if (imp?.moveState === 'sending') {
-            await withImpTransaction(deps.db, (trx, at) => writeImpMove(trx, at, imp.id, null));
-          }
-        },
+        undo: (ctx) => removeStartMark(deps, { ...ctx, impId: ctx.params.impId }),
       },
 
-      // Seals the memory and the checkpoints' deltas before the open, since the receiver's
-      // first-read deadline runs from its open. A host that sends streams estimates one here.
+      // Seals the memory before the open, since the receiver's first-read deadline runs from its
+      // open, and writes the checkpoints' history again when they changed while the mark wrote it.
+      // A host that sends streams estimates one here.
       seal: {
         onRestart: 'fail',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            const progress = await readProgress(ctx.operationId);
+            const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
 
             // the undo record is on record before the history's staging, so a cut drops it
             await ctx.writeUndo({});
@@ -297,7 +282,15 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               await deps.artifacts.waitForSeals([progress.warm.sleepArtifactId], ctx.signal);
             }
 
-            const history = await writeCheckpointHistory(deps, ctx);
+            const history =
+              progress.isHistoryCurrent === true
+                ? progress.early?.history
+                : await writeMarkedHistory(deps, {
+                    operationId: ctx.operationId,
+                    signal: ctx.signal,
+                    impId: ctx.params.impId,
+                  });
+
             const estimate = await deps.storage.streams?.estimateDisk(ctx.params.impId);
 
             return toResult({
@@ -311,7 +304,10 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           const isTicketed = await readHasSendTicket(ctx.params.impId);
 
           if (!isTicketed) {
-            await removeCheckpointHistory(deps, ctx.operationId);
+            await removeCheckpointHistory(deps, {
+              operationId: ctx.operationId,
+              name: buildHistoryName(ctx.operationId, 'seal'),
+            });
           }
         },
       },
@@ -323,7 +319,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           guard(ctx.params.requestId, async () => {
             const parts = deps.readParts();
 
-            const progress = await readProgress(ctx.operationId);
+            const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
             const imp = await readImpById(deps.db, ctx.params.impId);
             const host = await parts.signer.readIssuer(ctx.params.issuer);
 
@@ -371,7 +367,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         onRestart: 'fail',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            const progress = await readProgress(ctx.operationId);
+            const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
 
             if (progress.ticketId === undefined) {
               throw new Error('the capture ran before the receiver opened a ticket');
@@ -432,7 +428,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           }),
 
         undo: async (ctx) => {
-          const progress = await readProgress(ctx.operationId);
+          const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
           const isTicketed = await readHasSendTicket(ctx.params.impId);
 
           if (progress.ticketId !== undefined && !isTicketed) {
@@ -445,7 +441,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         onRestart: 'fail',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            const progress = await readProgress(ctx.operationId);
+            const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
 
             if (progress.ticketId === undefined || progress.artifactId === undefined) {
               throw new Error('the publish ran before the disk was captured');
@@ -483,7 +479,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           }),
 
         undo: async (ctx) => {
-          const progress = await readProgress(ctx.operationId);
+          const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
           const isTicketed = await readHasSendTicket(ctx.params.impId);
 
           if (progress.ticketId !== undefined && !isTicketed) {
@@ -502,7 +498,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           guard(ctx.params.requestId, async () => {
             const parts = deps.readParts();
 
-            const progress = await readProgress(ctx.operationId);
+            const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
 
             if (
               progress.ticketId === undefined ||
@@ -529,7 +525,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           }),
 
         resolve: async (ctx) => {
-          const progress = await readProgress(ctx.operationId);
+          const progress = await readSetMoveStartProgress(deps.db, ctx.operationId);
 
           const ticket =
             progress.ticketId === undefined
@@ -585,7 +581,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         await deps.findRunner().run(queued.operationId);
 
         const operation = await readOperation(deps.db, queued.operationId);
-        const progress = await readProgress(queued.operationId);
+        const progress = await readSetMoveStartProgress(deps.db, queued.operationId);
 
         if (operation?.state === 'succeeded' && progress.ticketId !== undefined) {
           getImpdLogger('move')

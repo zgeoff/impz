@@ -1,8 +1,5 @@
 import { join } from 'node:path';
-import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { ImpdError } from '../../platform/errors/impd-error';
+import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import type { ArtifactService, DeltaPart } from '../../vm/storage/artifacts/types';
@@ -10,41 +7,44 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { writeDiskDelta } from '../../vm/storage/write-disk-delta';
+import { closeMoveSource } from './close-move-source';
 import { roundToBlocks } from './round-to-blocks';
 import type { SealedHistory } from './sealed-history-schema';
 
 interface CheckpointHistoryDeps {
-  readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'openMoveSource' | 'writeArtifactTree'>;
   readonly artifacts: Pick<ArtifactService, 'commitStaged' | 'waitForSeals'>;
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 }
 
+interface CheckpointHistoryRequest {
+  readonly operationId: string;
+  readonly signal: AbortSignal;
+  readonly impId: string;
+
+  // the history's ID after its `ch-` prefix
+  readonly name: string;
+
+  // oldest first, no more than a move carries
+  readonly checkpoints: readonly CheckpointRecord[];
+}
+
 const ROOM_STEP_BYTES = 64 * 1024 ** 2;
 
-// Writes the imp's checkpoints, oldest first, each as its delta from the one before, into one held
+// Writes the checkpoints, oldest first, each as its delta from the one before, into one held
 // history artifact staged under the operation's own key, within room the disk budget grants, and
 // waits for its seal. A ZFS host reads each checkpoint from a read-only clone.
 export async function writeCheckpointHistory(
   deps: Readonly<CheckpointHistoryDeps>,
-  request: Readonly<{ operationId: string; signal: AbortSignal; params: { impId: string } }>,
+  request: Readonly<CheckpointHistoryRequest>,
 ): Promise<SealedHistory | undefined> {
-  const listed = await listCheckpoints(deps.db, request.params.impId);
-
-  const checkpoints = listed.toReversed();
+  const checkpoints = request.checkpoints;
 
   if (checkpoints.length === 0) {
     return undefined;
   }
 
-  if (checkpoints.length > MAX_MOVED_CHECKPOINTS) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `the imp has ${String(checkpoints.length)} checkpoints, and a move carries at most ${String(MAX_MOVED_CHECKPOINTS)}: delete some first`,
-    });
-  }
-
   const source = await deps.storage.openMoveSource(
-    request.params.impId,
     checkpoints.map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
   );
 
@@ -99,15 +99,16 @@ export async function writeCheckpointHistory(
       });
     });
   } finally {
-    await source.close();
+    await closeMoveSource(source, request.impId);
   }
 
   const parts = checkpoints.map((_, index): DeltaPart => `delta-${index}`);
 
   const artifact = await deps.artifacts.commitStaged({
     kind: 'checkpoint-history',
-    origin: { impId: request.params.impId },
+    origin: { impId: request.impId },
     operationId: request.operationId,
+    name: request.name,
     stageKey,
     parts,
     meta: null,

@@ -54,6 +54,9 @@ export interface MoveHostsOptions {
   readonly receiverHook?: ReceiverHook;
   readonly startPeerDeadline?: StartTimer;
   readonly partBytes?: number;
+
+  // the most checkpoints that the source's move carries, in place of the 4096 of production
+  readonly maxCheckpoints?: number;
   readonly readTapMac?: (tap: string) => string | null;
   readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
 
@@ -210,6 +213,7 @@ export async function createMoveHosts(
           startPeerDeadline: options.startPeerDeadline,
         }),
         ...(options.partBytes !== undefined && { partBytes: options.partBytes }),
+        ...(options.maxCheckpoints !== undefined && { maxCheckpoints: options.maxCheckpoints }),
       },
     },
   });

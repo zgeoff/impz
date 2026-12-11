@@ -108,10 +108,9 @@ export interface SweepResult {
   readonly kept: readonly OrphanStorage[];
 }
 
-// the files of a move's checkpoints, oldest first, and of the disk, readable until `close`
+// the files of a move's checkpoints, in the order asked, readable until `close`
 export interface MoveSource {
   readonly checkpointPaths: readonly string[];
-  readonly diskPath: string;
   readonly close: () => Promise<void>;
 }
 
@@ -159,7 +158,7 @@ export interface StorageBackend {
   readonly start: (live: LiveStorage) => Promise<void>;
   readonly dropUnnamed: (live: LiveStorage, options: SweepOptions) => Promise<SweepResult>;
   readonly resolveImpPaths: (impId: string) => ImpPaths;
-  readonly openMoveSource: (impId: string, checkpoints: readonly KeyedId[]) => Promise<MoveSource>;
+  readonly openMoveSource: (checkpoints: readonly KeyedId[]) => Promise<MoveSource>;
 
   readonly createImpDisk: (impId: string, source: DiskSource) => Promise<void>;
 

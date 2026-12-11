@@ -3538,7 +3538,7 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }]);
+  const source = await ctx.backend.openMoveSource([{ id: 'cp-one', key: 'a/cp-one' }]);
 
   const closing: { done: Promise<void> | null } = { done: null };
 
@@ -3556,16 +3556,112 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
     { isDryRun: false, isOrphans: true },
   );
 
-  const isReadOnly = [...source.checkpointPaths, source.diskPath].map((path) =>
-    ctx.fake.isReadOnlyAt(dirname(path)),
-  );
+  const isReadOnly = source.checkpointPaths.map((path) => ctx.fake.isReadOnlyAt(dirname(path)));
 
   await (closing.done ??= source.close());
 
   expect(swept).toStrictEqual({ dropped: [], kept: [] });
-  expect(isReadOnly).toStrictEqual([true, true]);
+  expect(isReadOnly).toStrictEqual([true]);
   expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
   expect(ctx.fake.listSnapshots().filter((name) => name.includes('@mv-'))).toStrictEqual([]);
+});
+
+test('#openMoveSource tries every clone when one destroy fails, and removes the one left on the next close', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  for (const id of ['cp-one', 'cp-two', 'cp-three']) {
+    await seedLegacyZfsCheckpoint(ctx.host, 'a', id);
+  }
+
+  const source = await ctx.backend.openMoveSource([
+    { id: 'cp-one', key: 'a/cp-one' },
+    { id: 'cp-two', key: 'a/cp-two' },
+    { id: 'cp-three', key: 'a/cp-three' },
+  ]);
+
+  ctx.fake.failOnce((command) => command.startsWith('zfs destroy') && command.includes('/mv-'));
+
+  const closed = source.close();
+
+  expect(closed).rejects.toThrow();
+
+  await Promise.allSettled([closed]);
+
+  const left = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
+
+  await source.close();
+
+  const after = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
+
+  expect({ left: left.length, after }).toStrictEqual({ left: 1, after: [] });
+});
+
+test('#openMoveSource removes only the folder of a clone on the next close when the first destroyed it and kept its folder', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  const source = await ctx.backend.openMoveSource([{ id: 'cp-one', key: 'a/cp-one' }]);
+
+  const [path] = source.checkpointPaths;
+
+  invariant(path !== undefined, 'the source has the checkpoint');
+
+  const directory = dirname(path);
+
+  const destroy = ctx.fake.blockBefore(
+    (command) => command.startsWith('zfs destroy') && command.includes('/mv-'),
+  );
+
+  const closed = source.close();
+
+  await destroy.reached;
+
+  // rmdir refuses a folder that isn't empty, even for root, so a file put in the clone's mount
+  // folder after its unmount keeps the folder once the destroy goes through
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, 'left'), '');
+
+  destroy.release();
+
+  expect(closed).rejects.toThrow();
+
+  await Promise.allSettled([closed]);
+
+  rmSync(join(directory, 'left'));
+
+  await source.close();
+
+  expect({
+    isFolderLeft: existsSync(directory),
+    clones: ctx.fake.listDatasets().filter((name) => name.includes('/mv-')),
+  }).toStrictEqual({ isFolderLeft: false, clones: [] });
 });
 
 test('#removeImpDisk logs a busy dataset once while a kernel oops holds it, not on each pass', async () => {

@@ -33,6 +33,10 @@ export type ImpdMoveBoundaries = Partial<
   Pick<MoveServiceDeps, 'readWarmHost'> &
     Pick<SetMoveStartParts, 'readTapMac' | 'readNetnsTapMac'> & {
       readonly onCommitted: (name: string) => void;
+
+      // the most checkpoints that a move from this host carries, which is 4096 unless a test
+      // sets a small limit
+      readonly maxCheckpoints: number;
     }
 > &
   Omit<PeerDeps, 'signer'>;

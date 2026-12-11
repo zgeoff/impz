@@ -15,6 +15,7 @@ import { buildMoveStatus } from './build-move-status';
 import type { SendTickets } from './create-send-tickets';
 import { MOVE_START_KIND } from './move-start-kind';
 import { removeMarkOrAbortTicket, removeUnticketedMark } from './remove-unticketed-mark';
+import { requireNoUnmarkedStart } from './require-no-unmarked-start';
 
 export interface MoveSender {
   readonly readStatus: (target: ImpTarget) => Promise<MoveStatus>;
@@ -84,6 +85,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     },
 
     abort: async (target, guard) => {
+      const starts = await readOpenOperations(deps.db, { kind: MOVE_START_KIND });
       const imp = await readImpByTarget(deps.db, target);
 
       if (imp === undefined) {
@@ -98,6 +100,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         await abortTicketedImp(deps.tickets, imp, ticket);
       } else if (imp.moveState === 'sending' || imp.moveState === 'moved') {
         await removeMarkOrAbortTicket({ db: deps.db, tickets: deps.tickets }, imp);
+      } else {
+        await requireNoUnmarkedStart(deps.db, imp, starts);
       }
 
       const after = await readImpById(deps.db, imp.id);

@@ -44,7 +44,7 @@ async function runCommit(
     .with('checkpoint-history', () => 'ch')
     .exhaustive();
 
-  const artifactId = `${prefix}-${request.operationId}`;
+  const artifactId = `${prefix}-${request.name ?? request.operationId}`;
 
   const existing = await readArtifact(deps.db, artifactId);
 
