@@ -5,11 +5,10 @@
 Read this before you build, change or review how an imp moves between hosts.
 
 A move sends an imp from one host to another. The sender publishes the imp as a set of
-[artifacts](./artifacts.md) to its own store, and the receiver fetches it over signed requests.
-While the `peer` repository is behind its setting, the move stream carries the same files in place
-of the set, as [Decisions](#decisions) says. Only the sender records whether the imp moved, and the
-receiver waits for the sender's answer before it runs or drops its copy. An imp runs on at most one
-host at any time, and at least one host keeps its files until the other has committed.
+[artifacts](./artifacts.md) to its own store, and the receiver fetches it over signed requests. Only
+the sender records whether the imp moved, and the receiver waits for the sender's answer before it
+runs or drops its copy. An imp runs on at most one host at any time, and at least one host keeps its
+files until the other has committed.
 
 To build a move, read [Contracts](#contracts) for the calls and the receiver's steps, then
 [Builder decides](#builder-decides) for what this doc leaves to you.
@@ -21,10 +20,10 @@ sequenceDiagram
   participant S as sender
   participant R as receiver
   S->>S: stop imp, state sending
-  S->>R: open (signed), for a move over a set
+  S->>R: open (signed)
   R-->>S: answer: a ticket
   S->>S: capture disk, publish set
-  R->>S: fetch set (signed), or in a stream move S streams it to R
+  R->>S: fetch set (signed)
   R->>R: write imp as receiving
   R->>S: accept (signed)
   S->>S: record moved
@@ -81,14 +80,13 @@ record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
 
 ### Opening a move over a set
 
-With `IMP_MOVE_SETS` on, the sender opens the move, where a stream move starts at the receiver. The
-sender's start stops the imp, marks it `sending`, and calls `POST /move/open` on the receiver, a
-signed call with no ticket that carries the imp's name, its project, the bytes of data its disk
-holds, and the length of its disk. The receiver answers a set ticket and the time by which its first
-read must begin, 30 minutes after the call. The sender captures the disk as a `move-disk` artifact,
-publishes it as the set `move/<ticketId>` to its `peer` repository, and records its own ticket last.
-The ticket is the sender's record from then on: no undo of the start touches the imp or the set once
-it exists.
+The sender opens the move. The sender's start stops the imp, marks it `sending`, and calls
+`POST /move/open` on the receiver, a signed call with no ticket that carries the imp's name, its
+project, the bytes of data its disk holds, and the length of its disk. The receiver answers a set
+ticket and the time by which its first read must begin, 30 minutes after the call. The sender
+captures the disk as a `move-disk` artifact, publishes it as the set `move/<ticketId>` to its `peer`
+repository, and records its own ticket last. The ticket is the sender's record from then on: no undo
+of the start touches the imp or the set once it exists.
 
 Between two ZFS hosts, the set carries the disk as a `zfs send` stream in place of the disk file. A
 ZFS sender's `seal` step estimates the stream of the stopped disk with `zfs send -nP`, and the
@@ -126,13 +124,13 @@ A sleeping imp moves warm over a set. The sender hashes the imp's sleep artifact
 step, so the receiver's first-read deadline does not run while it hashes, and the imp stays asleep
 and `sending` for as long as that takes. The `open` call then carries the warm move's facts, the
 length of the `vmstate` file and of the `mem` file, the data that `mem` holds, and the system
-drive's SHA-256 and length. The receiver runs the warm checks of a stream move against its own host,
-refuses a host with no jailer or no guest namespaces, and reserves the sender's slot for this ticket
-alone. A host whose slot is taken refuses the move, and the caller moves the imp cold. The receiver
-answers whether it lacks the system drive. When it does, the sender captures the drive as a
-`system-drive` artifact, and the set carries it beside the sleep artifact. The ticket records each
-length and the drive's SHA-256, and `bytes` counts the `vmstate` file and the drive, so the fetch
-refuses a set past them.
+drive's SHA-256 and length. The receiver checks that its own host can load the snapshot, refuses a
+host with no jailer or no guest namespaces, and reserves the sender's slot for this ticket alone. A
+host whose slot is taken refuses the move, and the caller moves the imp cold. The receiver answers
+whether it lacks the system drive. When it does, the sender captures the drive as a `system-drive`
+artifact, and the set carries it beside the sleep artifact. The ticket records each length and the
+drive's SHA-256, and `bytes` counts the `vmstate` file and the drive, so the fetch refuses a set
+past them.
 
 The sender starts the move only when it can record its ticket at least 10 minutes before the
 receiver's first-read deadline. A start that fails, or is cut short by a restart, before the ticket
@@ -145,7 +143,7 @@ expires unread.
 The sender's index of the set carries the imp's header in the annotation `dev.impz.move.header`: its
 name, project, ID, settings, boots, grants and the byte length of its disk. It carries each grant by
 secret name with its filter, and a scoped `github-app` grant with its scope, repo pins and the
-secret's binding, as a stream's header does. It carries no secret value. A header for a sleeping imp
+secret's binding. It carries no secret value. A header for a sleeping imp
 adds the warm move, the snapshot's meta, the VM's identity and the guest's link, and no DNS answer:
 the receiver resolves its own names. The header lists the checkpoints that the history carries,
 oldest first, each with its label, its time and its disk length. The receiver refuses a warm header
@@ -202,9 +200,10 @@ aborts the ticket and frees the imp. That wait is the sender's own, and it ends 
 first-read deadline, which runs from the open call. `moves.send` over a set waits for the commit and
 answers `{ ticketId, phase: 'committed' }`; `moves.status` adds
 `set: { ticketId, phase, outcome, peer }` on the sender while a set move runs, and
-`receive: { ticketId, peer }` on the receiver's staged imp. `impz move` uses a set move when the
-source reports `moveSets`, the imp is running, stopped or sleeping, and the command has no `--stop`;
-a target with `IMP_MOVE_SETS` off refuses it.
+`receive: { ticketId, peer }` on the receiver's staged imp. `impz move` moves every imp over a set,
+and refuses a source that does not report `moveSets`. With `--stop`, it stops the imp first, so the
+imp moves cold. A host with `IMP_MOVE_SETS` set to `false` refuses every move, as a sender and as a
+receiver.
 
 ## Constraints
 
@@ -245,15 +244,14 @@ a target with `IMP_MOVE_SETS` off refuses it.
 
 - **The sender decides.** One host writes the outcome, so a lost accept, a lost answer or a restart
   on either side never leaves two runnable copies, or no host with the imp's files.
-- **A move is a publish and a fetch.** While the `peer` repository is behind its setting, as the
-  [artifacts design](./artifacts.md#open-questions) says, a move uses the move stream, which sends a
-  disk and memory over one long request.
+- **A move is a publish and a fetch.** The receiver fetches the set from the sender's `peer`
+  repository, so a cut fetch resumes, and no long request carries a whole disk.
 
 ## Builder decides
 
 - The retry backoff for `ask`.
-- How `imp-ops/moves` is rewritten over `ArtifactSets`. The ticket table, `require-move-ticket` and
-  the warm-host checks stay.
+- How `imp-ops/moves` is rewritten over `ArtifactSets`. The ticket table and the warm-host checks
+  stay.
 
 ## Out of scope
 

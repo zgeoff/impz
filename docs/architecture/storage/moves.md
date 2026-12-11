@@ -9,23 +9,14 @@ copy, so a lost reply can delay cleanup without letting both hosts run the imp.
 sequenceDiagram
     participant S as Source
     participant D as Destination
-    alt Move over a set
-        S->>D: Open a ticket
-        D->>S: Fetch and verify the set
-        D->>D: Stage the imp
-        D->>S: Accept
-        S->>S: Record moved
-        S-->>D: Report the outcome
-        D->>D: Commit the staged imp
-        D->>S: Done
-    else Direct stream
-        S->>D: Stream under a receive ticket
-        D->>D: Stage the imp and verify the stream as it arrives
-        D-->>S: Return the receipt
-        S->>S: Check the receipt and mark moved
-        S->>D: Commit
-        D-->>S: Confirm the committed imp
-    end
+    S->>D: Open a ticket
+    D->>S: Fetch and verify the set
+    D->>D: Stage the imp
+    D->>S: Accept
+    S->>S: Record moved
+    S-->>D: Report the outcome
+    D->>D: Commit the staged imp
+    D->>S: Done
     S->>S: Remove the source copy
 ```
 
@@ -44,13 +35,14 @@ replayed requests. For a ticketed call, the peer must also present the ticket se
 host named on the ticket. After authentication, the receiving host signs each reply, including
 refusals, so its peer can verify which host replied and which request it answered.
 
-The CLI uses the source's `IMP_MOVE_SETS` setting to choose a set move for a running, stopped or
-sleeping imp. The destination can refuse to open a ticket when its setting is off. The hosts can
-finish moves on tickets that were open when the setting changed. The CLI uses the direct stream with
-`impz move --stop`, which can end leases to move the imp without its memory. A set move stops a
-running imp only if its leases allow it. Both paths refuse an imp with public exposure.
+Every move goes over an artifact set, for a running, stopped or sleeping imp. `IMP_MOVE_SETS` is on
+by default, and a host with it set to `false` refuses every move, as the source and as the
+destination. The hosts can finish moves on tickets that were open when the setting changed. With
+`impz move --stop`, the CLI stops the imp first, which can end its leases, so the imp moves without
+its memory. Without `--stop`, the source stops a running imp only if its leases allow it. A move
+refuses an imp with public exposure.
 
-For a set move, `POST /move/open` checks the destination name and host label, the offered disk
+`POST /move/open` checks the destination name and host label, the offered disk
 format and available space. The destination also limits how many live tickets each peer can hold and
 how many the host can hold in total. Keep the disk's logical length separate from its storage budget
 so a sparse disk can fit even when its length exceeds free space. The destination takes a bounded
@@ -67,7 +59,7 @@ restart. It drops an unclaimed ticket when the first-read deadline passes.
 
 ## Verifying the copy
 
-For a set move, the source serves blobs within the ticket's set. Check the index's checkpoint count
+The source serves blobs within the ticket's set. Check the index's checkpoint count
 and disk lengths against the ticket before fetching blobs listed in the index. Keep the fetched
 checkpoint history within the ticket's space limit. The destination verifies the signed index and
 checks the fetched bytes against their declared sizes and digests. The destination can reuse an
@@ -77,25 +69,22 @@ for a conflict with a local imp. The destination checks that the disk length mat
 that the rounded length fits the ticket's limit. The destination records the ticket when it creates
 the imp, so a retry can find that ticket's copy and leave other tickets' copies alone.
 
-In a set move, the source sends the image's identity. Either host can lack the image. The source
+The source sends the image's identity. Either host can lack the image. The source
 carries the imp's credential grants in the header and leaves its leases behind. Seal the checkpoint
 deltas before opening the ticket. Replay the deltas oldest first on one working disk so checkpoints
 share unchanged blocks. Before retrying an interrupted replay, remove the ticket's partial
 checkpoints and working disk. Release the checkpoint history only after replay finishes so you can
-skip replay on a retry if you no longer hold the history. For a direct stream, require the image on
-the source. The stream can supply a missing image and carry checkpoints and grants. The source
-checks the destination's advertised capabilities before streaming.
+skip replay on a retry if you no longer hold the history.
 
-The destination of a set move restores the grants only when it trusts the source with `--grants`
-(`is_grants_kept` on the trusted issuer, which migration 077 adds). The call that starts a set move
-goes to the source alone, so a destination that restored grants unasked would let a caller on the
-source attach the destination's own secrets by name. A stream needs no such opt-in, because
-`moves.receive` is a call on the destination by someone who may manage it. The create step reads the
+The destination restores the grants only when it trusts the source with `--grants`
+(`is_grants_kept` on the trusted issuer, which migration 077 adds). The call that starts a move goes
+to the source alone, so a destination that restored grants unasked would let a caller on the source
+attach the destination's own secrets by name. The create step reads the
 trusted issuer that the ticket names, and the settle step reads it again on each try of the commit,
 because the owner may turn `--grants` off at any time before the imp commits. When the issuer keeps
 no grants, or is no longer trusted, either step removes the staged imp's grants and logs each one as
-`grant <secret> not kept: <reason>`. Otherwise the destination restores the grants by the same rules
-as a stream: a scoped grant is skipped when the destination's secret has another binding. A grant
+`grant <secret> not kept: <reason>`. Otherwise the destination restores each grant by its secret's name,
+and skips a scoped grant when the destination's secret has another binding. A grant
 write replaces the one before it, so a rerun after a restart leaves the same grants, and the grant
 rows go with the staged imp when an abort removes it.
 
@@ -112,7 +101,7 @@ drive under its hash, the destination verifies the hash. A committed warm copy s
 memory available for the next wake. See [Guest lifecycle](../guests/lifecycle.md) for wake and
 [Guest networking](../network/guest-networking.md) for the guest link.
 
-## The source's outcome for a set move
+## The source's outcome
 
 The source records completed blob reads while the ticket is unexpired. On `accept`, the source can
 count an artifact that the destination reused in full, even if the destination read some of its
@@ -137,19 +126,9 @@ request for cleanup before removing its copy, so a restart can finish an interru
 If verification fails before accept, the destination asks the source to abort. If the abort reply is
 lost, the destination holds the fetched artifacts while it retries.
 
-## The destination's commit for a direct stream
+## Moves from an older impd
 
-The destination stages the imp while receiving the stream. It checks the signed parts, frame order
-and file digests before issuing a receipt. The destination signs the receipt with the ticket secret.
-The source checks the imp identity, file hashes and byte counts in the receipt against what it sent.
-It saves the receipt and marks the imp `moved` before requesting commit. Keep that receipt across a
-restart. The source removes its copy only after it verifies that the destination's signed commit
-reply identifies the same imp as the saved receipt. If the destination reissues a ticket for a copy
-still awaiting commit, the source can resume the move without resending the disk.
-
-For a staged imp, the destination settles commit and abort under the same imp lock. On commit, the
-destination makes the ticket's staged copy runnable. If it receives an abort for a committed ticket,
-it replies with that outcome so the source can finish safely. If the stream failed before the source
-received a receipt and may have reached the destination, keep the move mark on the source imp until
-a signed abort reply confirms abort or returns HTTP status `401`. Once the source records the
-receipt and marks the imp `moved`, a missing ticket leaves the outcome unresolved.
+Migration 078 ends a move that an impd from before set moves had under way on its direct stream. The
+source takes the mark off its imp, which stays as the move found it, and logs a warning when the
+commit had already gone out, since the destination may hold the imp too. The destination deletes the
+stream's ticket, so its next start removes the staged imp that no ticket holds.

@@ -71,7 +71,7 @@ Choose the kind by the boundary that the code under test reaches:
   plays, such as
   [`makeStubImpdWithNewReason`](../../../../packages/client/src/test-utils/make-stub-impd-with-new-reason.ts)
   or
-  [`makeStubOlderMoveTarget`](../../../../packages/daemon/src/test-utils/imp-ops/make-stub-older-move-target.ts).
+  [`makeStubImpdWithoutFeature`](../../../../packages/client/src/test-utils/make-stub-impd-without-feature.ts).
 - **Stub binaries on a temporary `PATH`** replace the commands that the shell scripts in `scripts/`
   and `deploy/` run. Each stub logs its calls to one file and answers from a script that the test
   gives it.

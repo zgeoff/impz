@@ -10,7 +10,7 @@ one host at a time: the current host, or the one `--host` names. Three commands 
 that host turns the boot away. `impz ls --all` lists the imps on all of them. `impz move` calls the
 source and the target in turn, and takes an imp from one host to another over the tailnet: a stopped
 one cold, a sleeping one with its memory. [Moves](../architecture/storage/moves.md) covers the
-stream and the tickets.
+protocol and the tickets.
 
 Placement and `impz ls --all` run in the CLI, never in impd. Each saved host has its own token, and
 no impd holds another's, so the API of each impd stays one host's. The dashboard shows one host.
@@ -49,11 +49,10 @@ another host.
   nothing else, so a call without `--grants` turns it off. A name that holds another key or another
   URL, or an issuer that another name holds, fails with `CONFLICT`: untrust first. A key rotation is
   not built yet.
-- For moves over artifact sets ([`IMP_MOVE_SETS`](./configuration.md)), on both hosts give `--url`
-  the other host's impd address on the tailnet, such as `http://100.64.0.7:7070`. The source calls
-  the target to open the move, and the target reads the set from the source. Write a bare http or
-  https origin. impd refuses a move to a URL that is not a literal tailnet address, and to a host
-  trusted with no URL.
+- For moves, on both hosts give `--url` the other host's impd address on the tailnet, such as
+  `http://100.64.0.7:7070`. The source calls the target to open the move, and the target reads the
+  set from the source. Write a bare http or https origin. impd refuses a move to a URL that is not a
+  literal tailnet address, and to a host trusted with no URL.
 - A host refuses to trust its own key.
 - A key document has exactly `kty`, `crv`, `x`, `alg`, `use` and `kid`. A private `d`, another
   member, another key type, or an `x` that is not the unpadded base64url of 32 bytes is refused.
@@ -176,16 +175,16 @@ scope hides, not one that is absent.
 During a [move](#moves) the imp shows on both hosts, and the NOTE column says which side each row
 is:
 
-| Mark        | Where      | Until                                                      |
-| ----------- | ---------- | ---------------------------------------------------------- |
-| `sending`   | The source | The receipt, an abort, or a failed send                    |
-| `moved`     | The source | The commit, when the source destroys its copy, or an abort |
-| `receiving` | The target | The commit, when the mark comes off, or an abort           |
+| Mark        | Where      | Until                                                  |
+| ----------- | ---------- | ------------------------------------------------------ |
+| `sending`   | The source | The target's accept, an abort, or a failed start       |
+| `moved`     | The source | The target's `done`, when the source destroys its copy |
+| `receiving` | The target | The commit, when the mark comes off, or an abort       |
 
 ## Moves
 
 ```sh
-impz move dev big-box            # dev, stopped, from the current host to the saved host big-box
+impz move dev big-box            # dev, running or stopped, from the current host to the saved host big-box
 impz move dev big-box            # dev, sleeping: with its memory, when big-box can load it
 impz move dev big-box --stop     # stop it first if it runs or sleeps, ending its leases: a cold move
 impz --host small move dev big-box   # from a host other than the current one
@@ -194,29 +193,25 @@ impz --host small move dev big-box   # from a host other than the current one
 Before it calls any host, `impz move` checks that each host trusts the other, and prints the
 `impz host trust` commands for each missing side, and `impz host untrust` first for a host that
 holds another key under the other's issuer. The check asks each host whether it trusts the other's
-key, so the token that may move the one imp is enough for it. Trust each host once, as
-[Trusting a host](#trusting-a-host) says. The CLI needs a saved host on both sides: a `manage` token
-for the imp on the source, and a `manage` token with no imp patterns on the target, since a receive
-takes in an image and grants. A move goes in four steps:
+key, so the token that may move the one imp is enough for it. Trust each host once, with its URL, as
+[Trusting a host](#trusting-a-host) says. The CLI needs a saved host on both sides, and a `manage`
+token for the imp on the source. `impz move` refuses a source whose impd does not report `moveSets`:
+upgrade both hosts to the same release first. A move goes in five steps:
 
-1. The source marks the imp `sending` and counts its data.
-2. The target checks that it has no imp with the same host label and room for twice the data, then
-   issues a ticket.
-3. The source streams the image (when the target lacks it), each checkpoint and the disk. The target
-   writes them to an imp of the same ID, marked `receiving`, and answers with a signed receipt of
-   every file's sha256.
-4. The source checks the receipt and marks the imp `moved`. It removes the imp's per-imp tailnet
-   name, asks the target to commit, then destroys its own copy.
+1. The source stops the imp if it runs, marks it `sending`, and asks the target to open the move.
+2. The target checks that it has no imp with the same host label and room for the imp's data, then
+   answers with a ticket.
+3. The source publishes the imp's disk, its checkpoints and, for a sleeping imp, its memory as an
+   artifact set. The target fetches the set and writes an imp of the same ID, marked `receiving`.
+4. The target accepts. The source records the move, marks its copy `moved`, removes the imp's
+   per-imp tailnet name, and answers `moved`.
+5. The target commits its copy, and tells the source, which destroys its own.
 
-With [`IMP_MOVE_SETS`](./configuration.md) on for both hosts, a running, stopped or sleeping imp
-moves as an artifact set in one call, with no `--stop`; a sleeping imp takes its memory and wakes on
-the target with its processes running. On each host, trust the other with a URL
-(`impz host trust --url`). `impz move` moves the imp over a set when the source reports `moveSets`
-and the command has no `--stop`. A target with the setting off refuses the move. The source aborts a
-move that the target does not start reading within 30 minutes.
+`moves.send` waits for the commit. A host with [`IMP_MOVE_SETS`](./configuration.md) set to `false`
+refuses every move, as the source and as the target. The source aborts a move that the target does
+not start reading within 30 minutes.
 
-A move over a set keeps no lease. It keeps the imp's grants only when the target trusts the source
-with `--grants` (`impz host trust <name> --key <file> --grants`, with the same `--url` as before
+A move keeps no lease. It keeps the imp's grants only when the target trusts the source with `--grants` (`impz host trust <name> --key <file> --grants`, with the same `--url` as before
 when the host has one), because the call that moves an imp goes to the source alone, and nobody on
 the target has agreed to it. Without `--grants` the target keeps no grant and logs each one as
 `not kept`: grant the imp's secrets again on the target. With `--grants` the target matches each
@@ -227,8 +222,8 @@ it lacks, and a scoped grant whose GitHub App secret differs from the source's, 
 names mean the same as yours, and whose imps you let bring their grants here. A grant stays visible
 in `impz grants` on the target, and you can revoke it there.
 
-`impz explain <name>` shows a move over a set on a `move` line, while the move holds the imp and
-after it aborts. On the source, the line reads
+`impz explain <name>` shows a move on a `move` line, while the move holds the imp and after it
+aborts. On the source, the line reads
 `ticket <id>, phase <phase>, outcome <moved|aborted|pending>, to <host>`. The outcome stays
 `pending` until the target accepts or the source aborts. On the target, the staged copy's line reads
 `receiving from <host> (ticket <id>)`. Each line names the other host by its issuer.
@@ -249,68 +244,37 @@ holds no lock on storage for its length: other imps, backups and `impz gc` go on
 | A warm move: the memory and the slot                           | A warm move: the source's broker CA (see below)                             |
 | The disk, with everything in it (services too)                 | Open connections and sessions: they end                                     |
 | Each checkpoint, its label and time (with a new ID) (2)        | Secret values: they never leave a host                                      |
-| The egress policy                                              | Grants of a secret the target has no secret by that name for                |
-| Grants, for each secret the target has by the same name (1)    | The audit logs and the event history                                        |
-| A template copy's owed identity reset                          | Public exposure: a public imp does not move                                 |
-| The last 4 cold boots, so a client knows what ended its output | Leases from `leases.*`, with `--stop` (see below)                           |
-| Live leases and holds, each with the time it had left (1)      |                                                                             |
+| The egress policy                                              | Grants, when the target does not trust the source with `--grants`           |
+| Grants, when the target trusts the source with `--grants` (1)  | Leases and holds: they stay behind, and go with the source's copy           |
+| A template copy's owed identity reset                          | The audit logs and the event history                                        |
+| The last 4 cold boots, so a client knows what ended its output | Public exposure: a public imp does not move                                 |
 
-(1) Not kept in a move over an artifact set, except grants, which a target keeps only when it trusts
-the source with `--grants`.
+(1) With `--grants`, the target keeps each grant whose secret it holds by the same name, and logs
+each grant it skips, as [Moves](#moves) says.
 
 (2) A pin does not move: a pinned checkpoint stays kept on the source. To keep a moved checkpoint on
-the target, pin it again there. A move over an artifact set refuses an imp with more than 4096
-checkpoints, and a target on an impd too old to take checkpoints refuses the move.
+the target, pin it again there. A move refuses an imp with more than 4096 checkpoints.
 
-The image goes by digest, as files. A target with the digest uses its own; one without it gets the
-image in the stream and files it under a digest of what arrived, never the source's claim: the
-source's digest names an OCI config the target cannot check against a built rootfs. The digest of
-what arrived depends only on the image's content, so every host that receives the same image files
-it under the same digest. A source that sends the image records that digest from its own send, and a
-move back to it finds its own image by either digest and sends no image. When the target has an
-image by that name with another digest, the moved image's name gets a `-<8 hex>` suffix. A
+A move sends no image, because the set carries the whole disk. A target without the image takes the
+imp anyway, and the imp keeps the image's name and digest with no copy of the image on that host. A
 [template](./templates.md) stays a template, with the name of the imp it came from.
-
-A move over an artifact set sends no image, because the set carries the whole disk. A target without
-the image takes the imp anyway, and the imp keeps the image's name and digest with no copy of the
-image on that host.
 
 ### Leases
 
-A move carries the imp's live [leases](./leases.md) and holds. On the target, each one keeps the
-time it had left when the source built the stream, counted from when the target reads the stream's
-header, so the two hosts' clocks need not agree. One that ends while the disk streams is left out.
-The target writes the leases after the disk arrives, and shows them on the `receiving` imp from then
-on. Its idle loop and governor respect them once it commits, and the commit emits `ImpChanged` with
-reason `held` for an imp with a live lease.
-
-- `impz move --stop` of a running or sleeping imp ends its leases from `leases.*`, as `impz stop`
-  does: it passes `force`. Without `force`, `moves.prepare` with `stop` fails with `LEASED` before
-  it stops anything. A hold and a legacy hold go along either way.
-- A move ends the leases only once the imp is stopped and marked. A prepare that fails before that
-  keeps them, and a running imp it stopped runs again.
-- A warm move, and a cold move of a stopped imp, stop nothing, so they never meet `LEASED`.
-- While the imp is marked, every lease call on it fails with `MOVING`, so nobody can renew a lease
-  during a long stream. Release or renew one before the move if it would end too soon.
-- An owner keeps its lease on the target by its principal. A tailnet node, a tailnet user and a key
-  are the same identity there and can renew it; the target's root counts as the source's. A token's
-  ID exists on one host only: its lease protects the imp until it ends, its owner gets
-  `LEASE_NOT_HELD` on a renew, and can acquire a new lease with a token of the target.
-- A target from before moving leases would drop them. The source refuses to send an imp with any
-  live lease to it, a hold or a legacy hold too, before any byte goes: upgrade the target, or
-  release the leases. A source from before moving leases sends none, and the target logs that the
-  imp arrives unleased: upgrade the source too.
-- A running imp that `--stop` stopped runs again after such a refusal, without the leases its stop
-  ended. A sleeping imp that `--stop` stopped stays stopped: its memory is gone.
+A move carries no [lease](./leases.md) and no hold. The source refuses to stop a running imp with a
+live lease, and fails the move with `LEASED`. `impz move --stop` stops the imp first and ends its
+leases from `leases.*`, as `impz stop` does: it passes `force`. A stopped or sleeping imp moves with
+its leases left behind on the source, where they go with the source's copy. Take a new lease on the
+target after the move.
 
 ### Warm moves
 
 A sleeping imp moves with its memory, and wakes on the target where it left off: its processes, its
 tmpfs and its page cache stay. The snapshot holds the host it was taken on, so the target must match
-it. `impz move` checks on the source, the target checks again at the ticket and at the stream, and a
-wake checks the CPU as it does on any host ([moves](../architecture/storage/moves.md#saved-memory)).
-Otherwise the move is refused, and the message names each fact that differs; `impz move --stop`
-moves the imp cold instead.
+it. The target checks at the open and again against the memory it fetched, and a wake checks the CPU
+as it does on any host ([moves](../architecture/storage/moves.md#saved-memory)). Otherwise the move
+is refused, and the message names each fact that differs; `impz move --stop` moves the imp cold
+instead.
 
 | The target must have                                  | Why                                                                                                                                                                                                                                                                                                   |
 | ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -341,63 +305,46 @@ end, as at any sleep.
 | `https://<label>.<domain>`                 | Ends. It follows the target's domain, when the target has one.                                                                            |
 | `https://<prefix><label>.<tailnet>.ts.net` | Comes back: the target takes the per-imp name after the commit.                                                                           |
 
-The source removes the per-imp name before it asks the target to commit, so the two hosts never both
-serve it. A failed removal does not stop the commit. The target's pass then finds the service still
-the source's and fails the name (`exists and this host does not own it`); the source's next pass
-removes it and the target's next takes it, so the name comes back within two passes, at most 20
+The source removes the per-imp name before it answers the target's accept, so the two hosts never
+both serve it. A failed removal does not stop the commit. The target's pass then finds the service
+still the source's and fails the name (`exists and this host does not own it`); the source's next
+pass removes it and the target's next takes it, so the name comes back within two passes, at most 20
 minutes ([per-imp names](./tailscale.md#what-impd-does)).
 
 ### Tickets
 
 A ticket is the target's one-time secret for the one move. It names the imp, its project and its
 byte count, and the one host that may use it. It travels in the `Imp-Move-Ticket` header, never the
-URL, and the source's key signs each request that carries it. Its lifetime:
-
-| Use            | Good for                                                                                |
-| -------------- | --------------------------------------------------------------------------------------- |
-| The stream     | Once. It must start within 10 minutes of the ticket; each part within 60 s of the last. |
-| A set          | The target must start reading the set within 30 minutes of the ticket.                  |
-| The commit     | 24 hours after the receipt. A commit the target made already answers the same.          |
-| A fresh ticket | `impz move --resume` asks the target for one; it is good for the commit only.           |
+URL, and each request that carries it is signed. The target must start reading the set within 30
+minutes of the ticket, and the ticket expires 24 hours after it was issued.
 
 ### When a move fails
 
-Before the receipt, the imp stays on the source, though a `--stop` move may have stopped it
-([leases](#leases)). The target removes what it wrote, and once it confirms, the source takes its
-mark off. `impz move` says so; run it again. A target that does not confirm (it is down, or the
-network is) leaves the mark on, with the error in `moves.status`: run
-`impz move <name> <host> --abort` once it is back.
+Before the target accepts, the imp stays on the source, though a `--stop` move may have stopped it.
+The target removes what it fetched, and the source takes its mark off. A source that stopped a
+running imp leaves it stopped. `impz move` says so; run it again. Run
+`impz move <name> <host> --abort` to end a move under way: the source records the abort, and the
+target drops its copy. Once the target has accepted, the move finishes: an abort answers that the
+target committed the imp.
 
-The send runs in the source impd, not in the CLI. An `impz move` stopped with Ctrl-C leaves it to
-finish by itself: `impz ls --json` shows the mark until it does, and a second `impz move` gets
-`MOVING` meanwhile. `impz move --abort` ends it instead.
+The move runs in the source and target impds, not in the CLI. An `impz move` stopped with Ctrl-C
+leaves it to finish by itself: `impz ls --json` shows the mark until it does, and a second
+`impz move` fails meanwhile.
 
-After the receipt, both hosts hold the imp and neither may wake it, until a commit or an abort:
-
-```sh
-impz move dev big-box --resume   # a fresh ticket from big-box, then the commit
-impz move dev big-box --abort    # big-box drops its copy, and dev stays here
-```
-
-An abort the target answers with its commit finishes the move instead: the target's copy is live, so
-the source's goes. A source impd that restarts undoes a send cut short and retries the commit of one
-the target verified. A target impd that restarts removes a stream cut short and stream tickets never
-used. It carries a move over a set on from where it stopped, and drops a set ticket that no read
-began by its deadline. A verified copy waits on the target until the source commits or aborts it.
+An impd that restarts carries a move on from where it stopped. The source alone decides whether the
+imp moved, so a restart on either host never leaves two runnable copies, or none
+([moves design](../design/moves.md)).
 
 ### Limits
 
-- Moves run over the tailnet only. The source refuses a peer URL that is not a literal tailnet
-  address, and the target refuses a peer that the connected socket does not show on the tailnet. The
-  tailnet ACL must let `tag:imp` reach `tag:imp` on the API port ([ACL](#the-acl)).
-- In a stream move, the imp must be stopped, or sleeping on a host the target matches
-  ([warm moves](#warm-moves)). Move a running imp with `--stop`, cold, or run `impz sleep` first to
-  keep its memory. A move over an artifact set stops a running imp itself.
+- Moves run over the tailnet only. impd refuses a peer URL that is not a literal tailnet address,
+  and each host refuses a peer that the connected socket does not show on the tailnet. The tailnet
+  ACL must let `tag:imp` reach `tag:imp` on the API port ([ACL](#the-acl)).
 - The imp must be tailnet-only. The credential and DNS record of a
   [public imp](./https.md#public-imps) belong to the source's domain, so `impz move` refuses it: run
   `impz unexpose`, move it, then `impz expose` on the target. A marked imp refuses `impz expose` and
   `impz unexpose` with `MOVING`.
-- Between two ZFS hosts the disk goes as `zfs send` streams; any other pair sends files
+- Between two ZFS hosts the disk goes as a `zfs send` stream; any other pair sends the disk file
   ([ZFS](../architecture/storage/artifacts.md#artifact-sets)). Either way the checkpoints get new
   IDs on the target.
 - A host holds one imp for each host label, and two hosts can each have a `dev`. A move refuses an
