@@ -23,7 +23,11 @@ import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/cr
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
-import { removeTrustedIssuer } from '../../platform/db/list-trusted-issuers';
+import {
+  readTrustedIssuer,
+  removeTrustedIssuer,
+  writeTrustedIssuer,
+} from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
@@ -878,6 +882,13 @@ test('it moves no lease, and logs it without a count of grants', async () => {
 
 test('it keeps no grant, and logs each one with the fix, when the target trusts the sender without --grants', async () => {
   const logs = captureImpdLogs();
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
 
   const ctx = await setupTest();
 
@@ -885,15 +896,28 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
 
   const created = await ctx.createStopped('dev');
 
+  const key = buildMockGithubAppKey().privateKeyPem;
+
   for (const side of [ctx.source, ctx.target]) {
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
     await side.broker.addSecret({ name: 'claude', kind: 'anthropic', value: 'sk-ant-real' });
+
+    await side.broker.addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: key,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
   }
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'claude', null, {
     filter: { methods: ['POST'], paths: ['/v1/messages'] },
+  });
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
@@ -906,10 +930,13 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
 
   expect(notKept).toStrictEqual([
     expect.stringContaining(
-      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz host trust source --grants on this host, or grant again',
+      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
     expect.stringContaining(
-      'WARNING impd.move imp=dev grant claude not kept: host source is trusted without --grants; run impz host trust source --grants on this host, or grant again',
+      'WARNING impd.move imp=dev grant claude not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+    ),
+    expect.stringContaining(
+      'WARNING impd.move imp=dev grant app not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
     ),
   ]);
 });
@@ -1035,7 +1062,10 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
   const app = createStubGithubAppEndpoint();
 
   network.use(app.handler);
-  app.issue('ghs_one', () => Date.now() + 3_600_000);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
 
   await ctx.stockImages();
   await ctx.createStopped('dev');
@@ -1093,6 +1123,44 @@ test('it leaves each grant once when impd restarts after the create step wrote t
     { secret: 'gh', filter: null, scope: null },
     { secret: 'npm', filter: null, scope: null },
   ]);
+});
+
+test('it leaves no grant when impd restarts after the first grant and the target then stops trusting the sender with --grants', async () => {
+  const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'grants' });
+
+  const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
+
+  await ctx.stockImages();
+  await ctx.createStopped('dev');
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
+    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+  }
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  const sourceKey = await ctx.sourceApp.client.hosts.readKey();
+  const trusted = await readTrustedIssuer(ctx.target.db, sourceKey.issuer);
+
+  invariant(trusted);
+
+  await writeTrustedIssuer(ctx.target.db, { ...trusted, isGrantsKept: false }, () => ({
+    action: 'update',
+  }));
+
+  await ctx.target.restartImpd();
+
+  const sent = await sending;
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect(grants).toStrictEqual([]);
 });
 
 test('it leaves no grant row on the target when the sender aborts the move', async () => {

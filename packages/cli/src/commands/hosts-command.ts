@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { HostKeySchema, TrustedHostNameSchema, readHostKeyThumbprint } from '@impz/api';
+import {
+  HostKeySchema,
+  TrustedHostNameSchema,
+  TrustedHostSchema,
+  readHostKeyThumbprint,
+} from '@impz/api';
 import type { HostKey } from '@impz/api';
 import { ORPCError, readErrorStatus, requireFeatures } from '@impz/client';
 import { jsonArg } from '../args/name-arg';
@@ -172,13 +177,14 @@ const trustCommand = defineCommand({
         ].join('\n'),
       );
 
-      const trusted = await client.hosts.trust({
+      const answer = await client.hosts.trust({
         name,
         key,
         ...(ctx.values.url !== undefined && { url: ctx.values.url }),
         ...(ctx.values.grants === true && { isGrantsKept: true }),
       });
 
+      const trusted = TrustedHostSchema.parse(answer);
       const shown = ctx.values.json === true ? formatJson(trusted) : formatTrustedHosts([trusted]);
 
       io.print(shown);
@@ -214,7 +220,10 @@ const trustedCommand = defineCommand({
     runAction(ctx.extensions.impz, async (client) => {
       await requireFeatures(client, { hostTrust: 'list no trusted host' });
 
-      const hosts = await client.hosts.list();
+      // an older impd omits a field the schema defaults, such as isGrantsKept
+      const listed = await client.hosts.list();
+
+      const hosts = listed.map((host) => TrustedHostSchema.parse(host));
 
       ctx.extensions.impz.io.print(formatOutput(hosts, ctx.values.json, formatTrustedHosts));
     }),

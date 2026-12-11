@@ -1,5 +1,6 @@
 import { readTrustedIssuer } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { removeImpGrants } from '../../platform/db/remove-imp-grants';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpGrants } from '../imp-grants';
 import { createGrants } from './create-grants';
@@ -18,8 +19,12 @@ export async function createSetGrants(
   if (sender?.isGrantsKept !== true) {
     const reason =
       sender === null
-        ? 'the sender is not a trusted host here; trust it with impz host trust <name> --grants, or grant again'
-        : `host ${sender.name} is trusted without --grants; run impz host trust ${sender.name} --grants on this host, or grant again`;
+        ? 'the sender is not a trusted host here; trust it with impz host trust <name> --key <file> --grants, or grant again'
+        : `host ${sender.name} is trusted without --grants; run impz host trust ${sender.name} --key <file> --grants on this host, repeating its --url if it has one, or grant again`;
+
+    // a rerun after a restart may find grants that an earlier run wrote while the host trusted
+    // the sender with --grants
+    await removeImpGrants(deps.db, header.imp.id);
 
     for (const secret of listGrantSecrets(header.imp)) {
       logNotKept(header.imp.name, secret, reason);

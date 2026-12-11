@@ -590,6 +590,25 @@ test('#host trust --grants sets isGrantsKept, and #host trusted shows it with an
   });
 });
 
+test('#host trusted --json fills isGrantsKept as false for an impd that omits it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
+
+  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
+    withoutFields: { 'hosts/list': ['isGrantsKept'] },
+  });
+
+  const json = await runCLIInProcess({
+    args: ['host', 'trusted', '--json'],
+    env: { ...ctx.env, IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  const shape = z.array(z.object({ isGrantsKept: z.boolean() }));
+
+  expect(shape.parse(JSON.parse(json.stdout))).toStrictEqual([{ isGrantsKept: false }]);
+});
+
 test('#host trust without --grants turns isGrantsKept off again', async () => {
   const ctx = await setupTest();
 

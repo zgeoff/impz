@@ -247,7 +247,7 @@ export async function createMoveHosts(
     name: 'source',
     key: sourceKey.key,
     url: SOURCE_URL,
-    isGrantsKept: options.isGrantsKept ?? false,
+    ...(options.isGrantsKept !== undefined && { isGrantsKept: options.isGrantsKept }),
   });
 
   await source.client.hosts.trust({ name: 'target', key: targetKey.key, url: TARGET_URL });
