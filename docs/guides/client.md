@@ -253,9 +253,9 @@ rule when you ask whether an identity manages every imp.
 An older impd has no `hosts` calls, so each fails as an unknown procedure. Call `requireFeatures`
 for `hostTrust` before you call one.
 
-An older impd takes a `moves.send` that only the move stream knew, and refuses `to`. Call
-`requireFeatures` for `moveSets` before you move an imp, and trust each host on the other, with its
-URL, first ([hosts guide](./hosts.md#trusting-a-host)).
+An older impd refuses `to` on `moves.send`. Call `requireFeatures` for `moveSets` before you move an
+imp, and trust each host on the other, with its URL, first
+([hosts guide](./hosts.md#trusting-a-host)).
 
 An older impd drops `project` and `labels` unread, so a create or fork makes an imp outside the
 project you named, and an update changes nothing of the two. Call `requireFeatures` for `projects`
