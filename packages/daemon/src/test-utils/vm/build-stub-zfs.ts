@@ -89,6 +89,11 @@ export function buildStubZfs(options: FakeZfsOptions) {
       snapshots.set(to, snapshot);
     }
 
+    // a snapshot's files go with it, so a clone of it after the rename starts with them
+    if (existsSync(buildStashDir(from))) {
+      renameSync(buildStashDir(from), buildStashDir(to));
+    }
+
     for (const dataset of datasets.values()) {
       if (dataset.origin === from) {
         dataset.origin = to;

@@ -39,7 +39,7 @@ export async function requireSetHeader(
     db: ImpDatabase;
     parts: Pick<
       SetMoveReceiveParts,
-      'imps' | 'now' | 'config' | 'dataDir' | 'readIdentity' | 'readWarmHost'
+      'imps' | 'now' | 'config' | 'dataDir' | 'readIdentity' | 'readWarmHost' | 'storage'
     >;
   }>,
   row: Readonly<MoveTicketRow>,
@@ -65,7 +65,10 @@ export async function requireSetHeader(
     throw new MoveHeaderRefusedError('CONFLICT', `this host has no image ${header.image.digest}`);
   }
 
-  const disk = await readMoveDisk(deps.db, progress.artifactIds);
+  const disk = await readMoveDisk(
+    { db: deps.db, storage: deps.parts.storage },
+    progress.artifactIds,
+  );
 
   if (typeof disk === 'string') {
     throw new MoveHeaderRefusedError('BAD_REQUEST', disk);

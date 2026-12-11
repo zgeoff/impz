@@ -1,5 +1,5 @@
 import { MoveOpenReplySchema } from '@impz/api';
-import type { MoveOpen, MoveOpenReply } from '@impz/api';
+import type { MoveOpenReply, MoveOpenRequest } from '@impz/api';
 import { formatValidationIssues } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -32,7 +32,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
 export async function openMoveOnPeer(
   deps: PeerDeps & Readonly<{ ranges: Pick<PeerRanges, 'isAllowed'> }>,
   target: Readonly<OpenTarget>,
-  input: Readonly<MoveOpen>,
+  input: Readonly<MoveOpenRequest>,
 ): Promise<MoveOpenReply> {
   if (target.url === null) {
     throw new ImpdError('PRECONDITION_FAILED', {

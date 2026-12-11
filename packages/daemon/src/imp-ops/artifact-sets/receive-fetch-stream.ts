@@ -20,7 +20,7 @@ interface FetchStream {
 export async function receiveFetchStream(
   streams: StorageBackend['streams'],
   fetch: Readonly<FetchStream>,
-  source: Readonly<{ signal: AbortSignal; repository: ArtifactRepository }>,
+  source: Readonly<{ signal: AbortSignal; repository: Pick<ArtifactRepository, 'openBlob'> }>,
 ): Promise<void> {
   const layer = fetch.layer;
 

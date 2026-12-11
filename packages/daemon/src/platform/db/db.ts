@@ -281,6 +281,7 @@ export interface MoveTickets {
   commit_until: number | null;
   committed_at: number | null;
   disk_bytes: number | null;
+  format: Generated<"disk" | "zfs-stream">;
   id: string;
   imp_id: string | null;
   issued_at: number;
@@ -294,6 +295,7 @@ export interface MoveTickets {
   set_secret: string | null;
   slot: number | null;
   stream_by: number;
+  stream_bytes: number | null;
   stream_used_at: number | null;
   warm: string | null;
 }

@@ -165,6 +165,7 @@ export {
 } from './schemas/move-offer-schema';
 
 export {
+  MoveFormatSchema,
   MoveOpenReplySchema,
   MoveOpenSchema,
   MoveOpenWarmSchema,
@@ -172,10 +173,12 @@ export {
 
 export type {
   MoveCommitReply,
+  MoveFormat,
   MoveOffer,
   MoveOfferReply,
   MoveOpen,
   MoveOpenReply,
+  MoveOpenRequest,
   MoveOpenWarm,
 } from './schemas/move-offer-schema';
 

@@ -13,8 +13,12 @@ export function buildStubZfsStorage(
   const moduleVersion = options.moduleVersion ?? '2.4.4';
   const made: { pool: StubZfs | null } = { pool: null };
 
+  // An impd that restarts makes its storage again on the same pool, as a real restart finds its
+  // datasets where it left them.
   const createStorage = (dataDir: string): StorageBackend => {
-    const zfs = buildStubZfs({ root, rootDir: dataDir });
+    const zfs = made.pool ?? buildStubZfs({ root, rootDir: dataDir });
+
+    zfs.restart();
 
     made.pool = zfs;
 

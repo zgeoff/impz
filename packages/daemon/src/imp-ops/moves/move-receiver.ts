@@ -117,7 +117,7 @@ export interface MoveReceiverDeps {
   readonly dataDir: string;
   readonly storage: Pick<
     StorageBackend,
-    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots' | 'openStage'
+    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots' | 'openStage' | 'streams'
   >;
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'commitStaged'>;
@@ -518,6 +518,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
             dataDir: deps.dataDir,
             readWarmHost: deps.readWarmHost,
             isMemoryReceivable: deps.config.guestNetns !== null && deps.config.jailerBin !== null,
+            isStreamReceivable: deps.storage.streams !== undefined,
             now: deps.now,
           },
           { caller, claim, input },

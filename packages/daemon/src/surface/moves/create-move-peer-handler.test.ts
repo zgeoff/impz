@@ -103,6 +103,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
         ticket: 'id.secret',
         firstReadByMs: NOW_MS + 1_800_000,
         needsSystemDrive: false,
+        format: 'disk',
       }),
     ),
     ...overrides,
@@ -360,13 +361,18 @@ test('it hands a signed open call to the receiver with the caller, the nonce and
 
   expect({ status: response.status, body }).toStrictEqual({
     status: 200,
-    body: { ticket: 'id.secret', firstReadByMs: ctx.nowMs + 1_800_000, needsSystemDrive: false },
+    body: {
+      ticket: 'id.secret',
+      firstReadByMs: ctx.nowMs + 1_800_000,
+      needsSystemDrive: false,
+      format: 'disk',
+    },
   });
 
   expect(ctx.calls.open).toHaveBeenCalledExactlyOnceWith(
     { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
     { nonce: expect.any(String), createdAtMs: expect.any(Number) },
-    { name: 'web', project: null, bytes: 4096, diskBytes: 8192 },
+    { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
   );
 });
 

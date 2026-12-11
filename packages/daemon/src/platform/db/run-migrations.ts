@@ -76,6 +76,7 @@ import { MIGRATION_070_ADD_TICKET_REISSUED_FROM } from './migrations/migration-0
 import { MIGRATION_071_ADD_SYSTEM_DRIVE_ARTIFACTS } from './migrations/migration-071-add-system-drive-artifacts';
 import { MIGRATION_072_ADD_SET_TICKET_WARM } from './migrations/migration-072-add-set-ticket-warm';
 import { MIGRATION_073_ADD_BROKER_AUDIT_DETAIL } from './migrations/migration-073-add-broker-audit-detail';
+import { MIGRATION_074_ADD_SET_TICKET_FORMAT } from './migrations/migration-074-add-set-ticket-format';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -153,6 +154,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '071_add_system_drive_artifacts': MIGRATION_071_ADD_SYSTEM_DRIVE_ARTIFACTS,
   '072_add_set_ticket_warm': MIGRATION_072_ADD_SET_TICKET_WARM,
   '073_add_broker_audit_detail': MIGRATION_073_ADD_BROKER_AUDIT_DETAIL,
+  '074_add_set_ticket_format': MIGRATION_074_ADD_SET_TICKET_FORMAT,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

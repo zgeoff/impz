@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -1333,7 +1333,8 @@ test.each([1.5, 2.5])(
   },
 );
 
-test('it moves an imp between two zfs hosts, and the target holds its disk where a zfs imp keeps it', async () => {
+test('it moves an imp between two zfs hosts as a zfs-stream, and the target holds the same disk where a zfs imp keeps it', async () => {
+  const logs = captureImpdLogs();
   const sourceZfs = buildStubZfsStorage('tank/a');
   const targetZfs = buildStubZfsStorage('tank/b');
 
@@ -1346,13 +1347,52 @@ test('it moves an imp between two zfs hosts, and the target holds its disk where
   await createZfsUbuntuImage(ctx.target);
 
   const created = await ctx.createStopped('dev');
+
+  const sentDisk = readFileSync(ctx.source.storage.resolveImpPaths(created.id).disk);
+
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
   const disk = ctx.target.storage.resolveImpPaths(created.id).disk;
 
-  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect({ sent, isSame: readFileSync(disk).equals(sentDisk) }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    isSame: true,
+  });
+
   expect(disk).toEndWith('/rootfs.ext4');
-  expect(existsSync(disk)).toBeTrue();
+  expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as zfs-stream/v.test(line));
+});
+
+test.each([
+  ['a zfs host to an xfs host', 'zfs', 'xfs'],
+  ['an xfs host to a zfs host', 'xfs', 'zfs'],
+] as const)('it moves an imp from %s with its disk as a file', async (_label, from, to) => {
+  const logs = captureImpdLogs();
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  const ctx = await setupTest({
+    source: from === 'zfs' ? { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) } : {},
+    target: to === 'zfs' ? { createStorage: (dataDir) => targetZfs.createStorage(dataDir) } : {},
+  });
+
+  await (from === 'zfs' ? createZfsUbuntuImage(ctx.source) : createUbuntuImage(ctx.source));
+  await (to === 'zfs' ? createZfsUbuntuImage(ctx.target) : createUbuntuImage(ctx.target));
+
+  const created = await ctx.createStopped('dev');
+
+  const sentDisk = readFileSync(ctx.source.storage.resolveImpPaths(created.id).disk);
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  const disk = ctx.target.storage.resolveImpPaths(created.id).disk;
+
+  expect({ sent, isSame: readFileSync(disk).equals(sentDisk) }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    isSame: true,
+  });
+
+  expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as disk/v.test(line));
 });
 
 test('it holds the room of the received disk from the fetch until the imp is created', async () => {
@@ -1702,6 +1742,62 @@ test.each(
 
     expect(ctx.commits).toStrictEqual(['dev']);
     expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  },
+);
+
+test.each(
+  (
+    [
+      { kind: MOVE_RECEIVE_KIND, name: 'fetch' },
+      ...['stage', 'commit', 'release'].map((name) => ({ kind: ARTIFACT_FETCH_KIND, name })),
+    ] as const
+  ).flatMap((step) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ step, moment })),
+  ),
+)(
+  'it finishes a move between two zfs hosts with the disk of its zfs-stream when impd restarts at the $moment of its $step.kind $step.name step',
+  async (row) => {
+    const killer = buildOperationKiller({ stopAt: 1, moment: row.moment, step: row.step });
+    const sourceZfs = buildStubZfsStorage('tank/a');
+    const targetZfs = buildStubZfsStorage('tank/b');
+
+    const ctx = await setupTest({
+      source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+      target: {
+        createStorage: (dataDir) => targetZfs.createStorage(dataDir),
+        wrapDatabase: killer.wrap,
+      },
+    });
+
+    await createZfsUbuntuImage(ctx.source);
+    await createZfsUbuntuImage(ctx.target);
+
+    const created = await ctx.createStopped('dev');
+
+    const sentDisk = readFileSync(ctx.source.storage.resolveImpPaths(created.id).disk);
+    const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+    await killer.stopped;
+
+    await ctx.target.restartImpd();
+
+    const sent = await sending;
+
+    const disk = readFileSync(ctx.target.storage.resolveImpPaths(created.id).disk);
+
+    expect({ sent, isSame: disk.equals(sentDisk) }).toStrictEqual({
+      sent: { ticketId: expect.any(String), phase: 'committed' },
+      isSame: true,
+    });
+
+    await ctx.waitForCommitted(created.id);
+
+    expect(
+      targetZfs
+        .readPool()
+        .listDatasets()
+        .filter((name) => name.includes('/fetch-')),
+    ).toStrictEqual([]);
   },
 );
 

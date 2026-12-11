@@ -49,6 +49,7 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
     dataDir,
     readWarmHost: () => host,
     isMemoryReceivable: true,
+    isStreamReceivable: false,
     now: () => NOW_MS,
     ...overrides,
   };
@@ -56,7 +57,9 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
   let nonceCount = 0;
 
   const open = (
-    input: { name?: string; bytes?: number; diskBytes?: number; warm?: MoveOpen['warm'] } = {},
+    input: Partial<
+      Pick<MoveOpen, 'name' | 'bytes' | 'diskBytes' | 'warm' | 'formats' | 'streamBytes'>
+    > = {},
     nonce?: string,
   ) => {
     nonceCount += 1;
@@ -69,6 +72,8 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
         project: null,
         bytes: input.bytes ?? 4096,
         diskBytes: input.diskBytes ?? 4096,
+        formats: input.formats ?? ['disk'],
+        ...(input.streamBytes !== undefined && { streamBytes: input.streamBytes }),
         ...(input.warm !== undefined && { warm: input.warm }),
       },
     });
@@ -140,6 +145,7 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
       ticket: `${id}.${secret}`,
       firstReadByMs: ctx.nowMs + 30 * 60 * 1000,
       needsSystemDrive: false,
+      format: 'disk',
     },
     tickets: [
       expect.objectContaining({
@@ -156,9 +162,66 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
         peer_issuer: ctx.sender.issuer,
         project: null,
         stream_by: ctx.nowMs + 30 * 60 * 1000,
+        format: 'disk',
+        stream_bytes: null,
       }),
     ],
   });
+});
+
+test('it picks the stream that a sender offers on a host that receives streams, and holds room for its bound', async () => {
+  const asked: number[] = [];
+
+  const ctx = await setupTest({
+    isStreamReceivable: true,
+    diskBudget: {
+      checkRoom: (bytes) => {
+        asked.push(bytes);
+
+        return Promise.resolve();
+      },
+    },
+  });
+
+  const reply = await ctx.open({ formats: ['disk', 'zfs-stream'], streamBytes: 70_000_000 });
+  const tickets = await ctx.readTickets();
+
+  expect({ format: reply.format, asked, tickets }).toStrictEqual({
+    format: 'zfs-stream',
+    asked: [70_000_000],
+    tickets: [
+      expect.objectContaining({
+        bytes: 70_000_000,
+        format: 'zfs-stream',
+        stream_bytes: 70_000_000,
+      }),
+    ],
+  });
+});
+
+test('it picks the disk file on a host that receives no streams, though the sender offers one', async () => {
+  const ctx = await setupTest();
+  const reply = await ctx.open({ formats: ['disk', 'zfs-stream'], streamBytes: 70_000_000 });
+  const tickets = await ctx.readTickets();
+
+  expect({ format: reply.format, tickets }).toStrictEqual({
+    format: 'disk',
+    tickets: [expect.objectContaining({ bytes: 4096, format: 'disk', stream_bytes: null })],
+  });
+});
+
+test('it refuses a move that offers only a stream on a host that receives none, and writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const opened = ctx.open({ formats: ['zfs-stream'], streamBytes: 70_000_000 });
+
+  expect(opened).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  await opened.catch(() => {});
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([]);
 });
 
 test('it admits a sparse disk whose data fits the room though its length twice over does not', async () => {
