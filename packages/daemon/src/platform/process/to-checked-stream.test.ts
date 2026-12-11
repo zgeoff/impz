@@ -1,5 +1,7 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { createStreamRunner } from './create-stream-runner';
+import type { StreamedCommand } from './create-stream-runner';
 import { toCheckedStream } from './to-checked-stream';
 
 test('it passes the output of a command that exits zero', async () => {
@@ -41,6 +43,17 @@ test('it starts the command only when the body is first read', async () => {
     });
   });
 
+  // a stream made later pulls after any pull of the body would have run
+  const laterPull = Promise.withResolvers<void>();
+
+  void new ReadableStream({
+    pull: () => {
+      laterPull.resolve();
+    },
+  });
+
+  await laterPull.promise;
+
   const beforeRead = [...started];
 
   await new Response(body).text();
@@ -74,7 +87,7 @@ test('it stops the command when the reader cancels the body after a read', async
   expect(stopped).toStrictEqual(['stopped']);
 });
 
-test('it stops a command that starts after the reader cancelled the body', async () => {
+test('it stops a command whose handle arrives after the reader cancelled the body, before the cancel resolves', async () => {
   const stopped: string[] = [];
   const starting = Promise.withResolvers<void>();
   const opening = Promise.withResolvers<void>();
@@ -101,11 +114,68 @@ test('it stops a command that starts after the reader cancelled the body', async
 
   await starting.promise;
 
-  await reader.cancel();
+  const cancelling = reader.cancel();
 
   opening.resolve();
 
-  await waitFor(() => {
-    expect(stopped).toStrictEqual(['stopped']);
+  await cancelling;
+
+  expect(stopped).toStrictEqual(['stopped']);
+});
+
+test('it stops a running command at once when the reader cancels while its output is pending', async () => {
+  const runner = createStreamRunner();
+  const commands: StreamedCommand[] = [];
+
+  const body = toCheckedStream(() => {
+    const command = runner.readFrom(['sleep', '30']);
+
+    commands.push(command);
+
+    onTestFinished(() => command.stop());
+
+    return Promise.resolve(command);
   });
+
+  const reader = body.getReader();
+  const reading = reader.read();
+
+  await waitFor(() => {
+    expect(commands).toBeArrayOfSize(1);
+  });
+
+  await reader.cancel();
+
+  const read = await reading;
+
+  expect(read).toStrictEqual({ done: true, value: undefined });
+  expect(commands[0]?.done).resolves.toBeUndefined();
+});
+
+test('it stops the command when cancelling its output rejects', async () => {
+  const stopped: string[] = [];
+
+  const body = toCheckedStream(() =>
+    Promise.resolve({
+      stdout: new ReadableStream<Uint8Array>({
+        start: (controller) => {
+          controller.enqueue(new Uint8Array(4));
+        },
+        cancel: () => Promise.reject(new Error('the pipe is gone')),
+      }),
+      done: new Promise<void>(() => {}),
+      stop: () => {
+        stopped.push('stopped');
+
+        return Promise.resolve();
+      },
+    }),
+  );
+
+  const reader = body.getReader();
+
+  await reader.read();
+  await Promise.allSettled([reader.cancel()]);
+
+  expect(stopped).toStrictEqual(['stopped']);
 });

@@ -5550,6 +5550,138 @@ test('#streams.receive cancels the stream it was given when its staging dataset 
   expect(cancelled).toStrictEqual(['cancelled']);
 });
 
+test('#streams.receive cancels the stream it was given at once when zfs recv fails while a read of it is pending', async () => {
+  const ctx = setupTest();
+
+  const backend = createZfsBackend({
+    dataDir: ctx.dataDir,
+    root: 'tank/imp',
+    run: ctx.fake.run,
+    readMounts: ctx.fake.readMounts,
+    readModuleVersion: () => '2.4.4',
+    streams: {
+      ...ctx.fake.streams,
+      writeTo: async (_argv, input) => {
+        const reader = input.getReader();
+
+        await reader.read();
+
+        void reader.read();
+        throw new Error('cannot receive: out of space');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => backend.waitForReclaim());
+
+  await backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const cancelled: string[] = [];
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    pull: () => new Promise<void>(() => {}),
+    cancel: () => {
+      cancelled.push('cancelled');
+    },
+  });
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow('cannot receive: out of space');
+
+  await received.catch(() => {});
+
+  expect(cancelled).toStrictEqual(['cancelled']);
+});
+
+test('#streams.receive removes its staging when zfs recv fails and cancelling the stream it was given rejects', async () => {
+  const ctx = setupTest();
+
+  const backend = createZfsBackend({
+    dataDir: ctx.dataDir,
+    root: 'tank/imp',
+    run: ctx.fake.run,
+    readMounts: ctx.fake.readMounts,
+    readModuleVersion: () => '2.4.4',
+    streams: {
+      ...ctx.fake.streams,
+      writeTo: async (_argv, input) => {
+        await input.getReader().read();
+
+        throw new Error('cannot receive: out of space');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => backend.waitForReclaim());
+
+  await backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    cancel: () => Promise.reject(new Error('the sender is gone')),
+  });
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow('cannot receive: out of space');
+
+  await received.catch(() => {});
+  await backend.waitForReclaim();
+
+  expect(ctx.fake.listDatasets().filter((name) => name.includes('fetch-'))).toStrictEqual([]);
+});
+
 test('#dropUnnamed keeps an artifact dataset that no row names unless it takes orphans', async () => {
   const ctx = setupTest();
 

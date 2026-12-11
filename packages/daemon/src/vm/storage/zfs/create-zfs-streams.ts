@@ -1,6 +1,7 @@
 import { lstatSync, readdirSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { join } from 'node:path';
+import type { ReadableStreamDefaultReader } from 'node:stream/web';
 import type { StreamRunner } from '../../../platform/process/create-stream-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isStorageKey } from '../is-storage-key';
@@ -105,23 +106,39 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
     },
 
     receive: async (request, body) => {
-      const chunks = body[Symbol.asyncIterator]();
+      const reader = body.getReader();
 
-      // every refusal cancels the body, so its sender stops
+      // Every refusal cancels the body at once, even while a read of it is pending, so its sender
+      // stops. The refusal says why, whatever the cancel does.
+      const cancelBody = async (reason: unknown): Promise<void> => {
+        await reader.cancel(reason).catch((error: unknown) => {
+          logger.warning('cancelling the stream of {artifactId} failed: {error}', {
+            artifactId: request.artifactId,
+            error,
+          });
+        });
+      };
+
       if (!isStorageKey(request.artifactId) || !isStorageKey(request.stageKey)) {
-        await chunks.return?.();
+        const error = new Error(`zfs: ${request.artifactId} cannot name a received dataset`);
 
-        throw new Error(`zfs: ${request.artifactId} cannot name a received dataset`);
+        await cancelBody(error);
+
+        throw error;
       }
 
-      const head = await readHead(chunks);
+      const head = await readHead(reader);
 
       const beginRefusal = pickSendBeginRefusal(head);
 
       if (beginRefusal !== null) {
-        await chunks.return?.();
+        const error = new Error(
+          `zfs: refused the stream of ${request.artifactId}: ${beginRefusal}`,
+        );
 
-        throw new Error(`zfs: refused the stream of ${request.artifactId}: ${beginRefusal}`);
+        await cancelBody(error);
+
+        throw error;
       }
 
       try {
@@ -129,9 +146,10 @@ export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
         await ctx.removeMount(ctx.buildCheckDir(request.stageKey));
         await ctx.removeArtifact(request.stageKey);
 
-        await receiveInto(request, prependChunk(head, chunks));
+        await receiveInto(request, prependChunk(head, reader));
       } catch (error) {
-        await chunks.return?.();
+        await cancelBody(error);
+
         await ctx.removeArtifact(request.stageKey);
 
         throw error;
@@ -175,12 +193,12 @@ function toEntryKind(stat: Readonly<Stats>): RootEntry['kind'] {
 }
 
 // the first bytes of a body, up to the length of a begin record or its end
-async function readHead(chunks: AsyncIterator<Uint8Array>): Promise<Uint8Array> {
+async function readHead(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<Uint8Array> {
   const read: Uint8Array[] = [];
   let length = 0;
 
   while (length < SEND_RECORD_BYTES) {
-    const next = await chunks.next();
+    const next = await reader.read();
 
     if (next.done === true) {
       break;
@@ -197,9 +215,9 @@ async function readHead(chunks: AsyncIterator<Uint8Array>): Promise<Uint8Array> 
 // the head that was read, then the rest of the body
 function prependChunk(
   head: Uint8Array,
-  chunks: AsyncIterator<Uint8Array>,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
 ): ReadableStream<Uint8Array> {
-  const state = { isHeadSent: false };
+  const state = { isHeadSent: false, isCancelled: false };
 
   return new ReadableStream<Uint8Array>({
     pull: async (controller) => {
@@ -211,7 +229,12 @@ function prependChunk(
         return;
       }
 
-      const next = await chunks.next();
+      const next = await reader.read();
+
+      // a cancel ends the pending read, and the body never reached its end
+      if (state.isCancelled) {
+        return;
+      }
 
       if (next.done === true) {
         controller.close();
@@ -221,8 +244,10 @@ function prependChunk(
 
       controller.enqueue(next.value);
     },
-    cancel: async () => {
-      await chunks.return?.();
+    cancel: async (reason) => {
+      state.isCancelled = true;
+
+      await reader.cancel(reason);
     },
   });
 }
