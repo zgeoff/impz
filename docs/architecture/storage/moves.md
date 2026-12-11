@@ -36,8 +36,8 @@ host named on the ticket. After authentication, the receiving host signs each re
 refusals, so its peer can verify which host replied and which request it answered.
 
 Every move goes over an artifact set, for a running, stopped or sleeping imp. `IMP_MOVE_SETS` is on
-by default, and a host with it set to `false` refuses every move, as the source and as the
-destination. The hosts can finish moves on tickets that were open when the setting changed. With
+by default, and a host with it set to `false` refuses to start or open a move, as the source and as
+the destination. A move whose ticket was open before the change still finishes. With
 `impz move --stop`, the CLI stops the imp first, which can end its leases, so the imp moves without
 its memory. Without `--stop`, the source stops a running imp only if its leases allow it. A move
 refuses an imp with public exposure.

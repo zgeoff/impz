@@ -273,9 +273,9 @@ you send either. An impd with `grantScopes` refuses a grant of a `github-app` se
 `scope`, and `grants.details` returns each grant's `scope`, which is `null` only for a secret of
 another kind.
 
-An older impd drops `isGrantsKept` on `hosts.trust` unread, so it trusts the host without it, and it
-restores no grant of an imp that a host moves to it over an artifact set. Call `requireFeatures` for
-`trustGrants` before you send `isGrantsKept`.
+An impd without `trustGrants` refuses `isGrantsKept` on `hosts.trust` with `BAD_REQUEST`, as it
+refuses any field it does not define, and trusts nothing. Call `requireFeatures` for `trustGrants`
+before you send `isGrantsKept`.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

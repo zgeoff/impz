@@ -7,10 +7,10 @@ Each imp host runs its own impd, with its own imps, images, networks, tokens and
 saves each host (`impz login`, `impz host ls`, [configuration](./configuration.md#cli)) and calls
 one host at a time: the current host, or the one `--host` names. Three commands reach more than one.
 `impz new --place` creates an imp on the host that scores the most free RAM, or on the next one when
-that host turns the boot away. `impz ls --all` lists the imps on all of them. `impz move` calls the
-source and the target in turn, and takes an imp from one host to another over the tailnet: a stopped
-one cold, a sleeping one with its memory. [Moves](../architecture/storage/moves.md) covers the
-protocol and the tickets.
+that host turns the boot away. `impz ls --all` lists the imps on all of them. `impz move` checks
+that the source and the target trust each other, then asks the source to move the imp over the
+tailnet: a stopped one cold, a sleeping one with its memory.
+[Moves](../architecture/storage/moves.md) covers the protocol and the tickets.
 
 Placement and `impz ls --all` run in the CLI, never in impd. Each saved host has its own token, and
 no impd holds another's, so the API of each impd stays one host's. The dashboard shows one host.
@@ -66,9 +66,10 @@ another host.
 - A restore of the database onto the same host brings back the trust list as of the copy
   ([operations](./operations.md#restore)).
 
-The commands need an impd with the `hostTrust` feature, and a move needs `signedMoves` on both
-hosts. `--grants` needs the `trustGrants` feature on the host that trusts: against an older impd the
-CLI refuses it and sends nothing. An older impd that receives a set restores no grant.
+The commands need an impd with the `hostTrust` feature, and a move needs `signedMoves` on both hosts
+and `moveSets` on the source. `--grants` needs the `trustGrants` feature on the host that trusts:
+against an older impd the CLI refuses it and sends nothing. An older impd that receives a set
+restores no grant.
 
 ## Placement
 

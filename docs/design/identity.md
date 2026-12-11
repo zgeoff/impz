@@ -462,8 +462,8 @@ interface TrustedIssuer {
 ```
 
 - impd signs every request to a peer with HTTP Message Signatures (RFC 9421). The signature covers
-  the method, the target URI, `Content-Digest` of the body, the `Imp-Move-Ticket` header, a
-  `created` time and a nonce.
+  the method, the target URI, `Content-Digest` when the request has a body, the `Imp-Move-Ticket`
+  header when the request carries one, a `created` time and a nonce.
 - The receiver hashes the body as it reads it, and commits nothing whose hash differs from
   `Content-Digest`.
 - The peer signs its response. The response signature covers the status, the response's

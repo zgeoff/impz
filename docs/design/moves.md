@@ -80,13 +80,14 @@ record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
 
 ### Opening a move over a set
 
-The sender opens the move. The sender's start stops the imp, marks it `sending`, and calls
-`POST /move/open` on the receiver, a signed call with no ticket that carries the imp's name, its
-project, the bytes of data its disk holds, and the length of its disk. The receiver answers a set
-ticket and the time by which its first read must begin, 30 minutes after the call. The sender
-captures the disk as a `move-disk` artifact, publishes it as the set `move/<ticketId>` to its `peer`
-repository, and records its own ticket last. The ticket is the sender's record from then on: no undo
-of the start touches the imp or the set once it exists.
+The sender opens the move. The sender's start stops a running imp (a sleeping imp stays asleep and
+moves warm, as below), marks it `sending`, and calls `POST /move/open` on the receiver, a signed
+call with no ticket that carries the imp's name, its project, the bytes of data its disk holds, and
+the length of its disk. The receiver answers a set ticket and the time by which its first read must
+begin, 30 minutes after the call. The sender captures the disk as a `move-disk` artifact, publishes
+it as the set `move/<ticketId>` to its `peer` repository, and records its own ticket last. The
+ticket is the sender's record from then on: no undo of the start touches the imp or the set once it
+exists.
 
 Between two ZFS hosts, the set carries the disk as a `zfs send` stream in place of the disk file. A
 ZFS sender's `seal` step estimates the stream of the stopped disk with `zfs send -nP`, and the
@@ -101,7 +102,7 @@ stream.
 
 The set carries the imp's checkpoints as one `checkpoint-history` artifact, on every pair of
 backends. The sender's `seal` step diffs each checkpoint against the one before it, oldest first, in
-1 MiB blocks, writes one delta per checkpoint as a layer of the history, and hashes the history
+16 KiB units, writes one delta per checkpoint as a layer of the history, and hashes the history
 before the `open`, as it hashes a sleep artifact. A delta lists each changed 16 KiB block as data,
 or as a hole where the whole block is now zeros, as [Artifacts](./artifacts.md#the-oci-layout) says.
 The sender refuses an imp with more than 4096 checkpoints. The `open` call carries the number of
