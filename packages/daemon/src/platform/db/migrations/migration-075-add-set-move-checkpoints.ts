@@ -8,25 +8,11 @@ import type { NoTables } from './no-tables';
 // that a move over a set carries: how many, the bytes of their deltas, and the longest disk of any.
 export const MIGRATION_075_ADD_SET_MOVE_CHECKPOINTS: Migration = {
   async up(db: Kysely<NoTables>) {
-    await sql`
-      ALTER TABLE move_tickets ADD COLUMN "checkpoints" integer NOT NULL DEFAULT 0
-        check (checkpoints >= 0)
-    `.execute(db);
-
-    await sql`
-      ALTER TABLE move_tickets ADD COLUMN "checkpoint_bytes" integer NOT NULL DEFAULT 0
-        check (checkpoint_bytes >= 0)
-    `.execute(db);
-
-    await sql`
-      ALTER TABLE move_tickets ADD COLUMN "max_checkpoint_disk_bytes" integer NOT NULL DEFAULT 0
-        check (max_checkpoint_disk_bytes >= 0)
-    `.execute(db);
-
     await sql`PRAGMA foreign_keys = OFF`.execute(db);
 
     try {
       await db.transaction().execute(async (trx) => {
+        await addTicketCheckpoints(trx);
         await rebuildArtifacts(trx);
 
         const violations = await sql`PRAGMA foreign_key_check`.execute(trx);
@@ -42,6 +28,23 @@ export const MIGRATION_075_ADD_SET_MOVE_CHECKPOINTS: Migration = {
     }
   },
 };
+
+async function addTicketCheckpoints(trx: Kysely<NoTables>): Promise<void> {
+  await sql`
+    ALTER TABLE move_tickets ADD COLUMN "checkpoints" integer NOT NULL DEFAULT 0
+      check (checkpoints >= 0)
+  `.execute(trx);
+
+  await sql`
+    ALTER TABLE move_tickets ADD COLUMN "checkpoint_bytes" integer NOT NULL DEFAULT 0
+      check (checkpoint_bytes >= 0)
+  `.execute(trx);
+
+  await sql`
+    ALTER TABLE move_tickets ADD COLUMN "max_checkpoint_disk_bytes" integer NOT NULL DEFAULT 0
+      check (max_checkpoint_disk_bytes >= 0)
+  `.execute(trx);
+}
 
 async function rebuildArtifacts(trx: Kysely<NoTables>): Promise<void> {
   await sql`

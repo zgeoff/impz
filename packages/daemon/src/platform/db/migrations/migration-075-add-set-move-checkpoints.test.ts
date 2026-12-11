@@ -63,6 +63,26 @@ test('it keeps each artifact and its tag from migration 074, and lets a checkpoi
   });
 });
 
+test('it runs again after a run that failed to rebuild the artifacts left nothing of itself', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '074_add_set_ticket_format');
+  await runSql(db, 'CREATE TABLE artifacts_rebuilt (id text)');
+
+  const failed = runMigrations(db);
+
+  expect(failed).rejects.toThrow('artifacts_rebuilt already exists');
+
+  await Promise.allSettled([failed]);
+
+  await runSql(db, 'DROP TABLE artifacts_rebuilt');
+  await runMigrations(db);
+
+  const tickets = await runSql(db, 'SELECT checkpoints FROM move_tickets');
+
+  expect(tickets).toStrictEqual([]);
+});
+
 test('it refuses a ticket with a negative count of checkpoints', async () => {
   const db = createUnmigratedDatabase();
 
