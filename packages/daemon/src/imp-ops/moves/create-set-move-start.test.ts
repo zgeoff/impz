@@ -377,6 +377,52 @@ test.each(['before-commit', 'after-commit'] as const)(
   },
 );
 
+test('it removes the files of a history named at its key when the seal fails before the history’s row', async () => {
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+          renameArtifact: async (from, to) => {
+            await backend.renameArtifact(from, to);
+
+            if (to.startsWith('ch-')) {
+              throw new Error('impd stopped after the rename');
+            }
+          },
+        };
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('impd stopped after the rename');
+
+  await Promise.allSettled([started]);
+
+  const histories = await ctx.source.storage.readArtifactKeys('ch-');
+
+  expect(histories).toStrictEqual([]);
+});
+
 test('it opens the move on the receiver only once the checkpoints’ history is sealed', async () => {
   const seal = { isEntered: false, isOpenedFirst: false };
   const released = Promise.withResolvers<void>();
