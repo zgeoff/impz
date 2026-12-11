@@ -9,7 +9,10 @@ to reach it, so the two hosts can move imps between them. Trust moves nothing by
   the public key.
 - trust: a host is trusted under one name, with one key and one URL. impd refuses another key, or
   the same key with another URL, under a trusted name.
-- list: `impz host trusted` lists the trusted hosts, with each one's issuer, thumbprint and URL.
+- grants: `impz host trust <name> --grants` makes the host keep the grants of an imp that the named
+  host moves here over a set; trusting again without it turns that off.
+- list: `impz host trusted` lists the trusted hosts, with each one's issuer, thumbprint, URL and
+  whether it keeps grants.
 - untrust: `impz host untrust <name>` removes it.
 
 ## How a user reaches it
@@ -29,8 +32,9 @@ bun verify terminal type --text 'impz host trusted'
 bun verify terminal press enter
 ```
 
-- In the action's `data`, see the peer listed with its URL, what impd answered to each refusal, and
-  no `wv-peer` left at the end. Then see `impz host trusted` without it.
+- In the action's `data`, see the peer listed with its URL, `grantsKept` as `[true, false]`, what
+  impd answered to each refusal, and no `wv-peer` left at the end. Then see `impz host trusted`
+  without it.
 
 ## Gotchas
 
