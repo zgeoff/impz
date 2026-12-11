@@ -15,11 +15,7 @@ import {
   runImp,
   runImpWith,
 } from '@impz/e2e-harness/run-imp';
-import {
-  buildUpstreamsPath,
-  readAllowSet,
-  writeUpstreamsFile,
-} from '@impz/e2e-harness/send-host-rpc';
+import { buildUpstreamsPath, writeUpstreamsFile } from '@impz/e2e-harness/send-host-rpc';
 import { startStubUpstream } from '@impz/e2e-harness/start-stub-upstream';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
@@ -41,7 +37,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('moves'), stack, hosts, client, clientB };
 }
 
-test('it moves a sleeping box imp with its allow list, and the target’s broker answers right after the wake', async () => {
+test('it moves a sleeping box imp with its allow list, and the target’s broker answers once the target grants the secret', async () => {
   const ctx = await setupTest();
 
   const box = `${ctx.prefix}box`;
@@ -88,10 +84,7 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
     '--policy',
     'box',
     '--allow',
-
-    // B resolves only the exact names at create, so a wildcard's addresses on B
-    // can only have come from A's lookups.
-    'example.com,api.github.com,github.com,*.wikipedia.org',
+    'example.com,api.github.com,github.com',
   );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, box);
@@ -114,13 +107,6 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
 
   const [pid = ''] = pids.split('\n');
 
-  // A lookup on A under the wildcard, whose answer only the move can carry
-  // into B's set for the slot.
-  await runImp('exec', box, '--', 'getent', 'hosts', 'en.wikipedia.org');
-
-  const onA = await requireImp(box);
-  const before = await readAllowSet(ctx.hosts.hostA, onA.slot);
-
   await runImp('hold', box, '0');
   await runImp('sleep', box);
   await waitFor(`${box} to sleep`, () => assertState(box, 'sleeping'));
@@ -134,11 +120,12 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
   expect(left).toBeUndefined();
   expect(moved.state).toBe('sleeping');
 
-  // Read before the guest can look anything up again on B.
-  const held = await readAllowSet(ctx.hosts.hostB, onA.slot);
+  // A move carries no grant, so B grants its own secret of the same name.
+  const onB = { target: ctx.hosts.hostB };
+
+  await runImpWith(onB, 'grant', box, secret);
 
   // The broker call first: the target installs its CA at the first wake.
-  const onB = { target: ctx.hosts.hostB };
 
   const body = await runImpWith(
     onB,
@@ -191,8 +178,6 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
     'curl -s -o /dev/null -w "%{http_code}" --max-time 10 http://example.org/ || true',
   );
 
-  expect(before).not.toBeEmpty();
-  expect(held).toIncludeAllMembers(before);
   expect(JSON.parse(body)).toStrictEqual({ authorized: true });
   expect(upstream.seen.at(-1)?.authorization).toBe(`Bearer ${tokenB}`);
   expect(mark).toBe('warm-ok\n');

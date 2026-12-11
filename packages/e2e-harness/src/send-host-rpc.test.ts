@@ -4,17 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
-import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
-import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
+import { createStubBin } from '@zgeoff/testing/bin';
 import { createInstance } from './instance';
 import {
   buildUpstreamsPath,
   parseHostListing,
-  parseNftSetAddresses,
   parseRpcAnswer,
-  readAllowSet,
   readJailOwners,
 } from './send-host-rpc';
 
@@ -90,52 +87,6 @@ test('#parseHostListing keeps the rows and imps that name the imp on each host',
     rows: ['a     e2e-mv-seen stopped  sending'],
     imps: [{ host: 'a', name: 'e2e-mv-seen', move: 'sending' }],
   });
-});
-
-test('#parseNftSetAddresses reads the IPv4 elements of a set', () => {
-  const listed = [
-    'table inet imp_egress {',
-    '\tset allow4 {',
-    '\t\ttype ipv4_addr',
-    '\t\telements = { 93.184.215.14, 140.82.112.5,',
-    '\t\t\t     140.82.112.6 }',
-    '\t}',
-    '}',
-  ].join('\n');
-
-  expect(parseNftSetAddresses(listed)).toStrictEqual([
-    '93.184.215.14',
-    '140.82.112.5',
-    '140.82.112.6',
-  ]);
-});
-
-test('#parseNftSetAddresses reads a set without elements as none', () => {
-  expect(parseNftSetAddresses('table inet imp_egress {\n\tset allow4 {\n\t}\n}')).toStrictEqual([]);
-});
-
-test('#readAllowSet reads the addresses of the slot’s allow set in the host’s container', async () => {
-  const ctx = await setupTest();
-
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\n${String.raw`printf 'table inet imp_egress {\n\tset allow7 {\n\t\telements = { 93.184.215.14, 140.82.112.5 }\n\t}\n}\n'`}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
-
-  const host = createInstance({
-    container: 'imp-e2e-mv-b',
-    dataDir: ctx.directoryPath,
-    network: 'n',
-    ip: '10.100.0.11',
-  });
-
-  const allowed = await readAllowSet(host, 7);
-
-  const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
-
-  expect(allowed).toStrictEqual(['93.184.215.14', '140.82.112.5']);
-  expect(calls).toBe('docker exec imp-e2e-mv-b nft list set inet imp_egress allow7\n');
 });
 
 test('#readJailOwners reads the jail uid, then the owners of the disk and the tap, in the host’s container', async () => {

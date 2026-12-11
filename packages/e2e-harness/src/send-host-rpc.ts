@@ -46,12 +46,6 @@ export function parseHostListing(table: string, json: string, name: string): Hos
   return { rows, imps: body.imps.filter((imp) => imp.name === name) };
 }
 
-export function parseNftSetAddresses(listed: string): readonly string[] {
-  const elements = /elements = \{(?<list>[^\}]*)\}/v.exec(listed)?.groups?.['list'] ?? '';
-
-  return [...elements.matchAll(/\d+\.\d+\.\d+\.\d+/gv)].map((match) => match[0]);
-}
-
 export async function sendHostRpc(
   target: DevInstance,
   path: string,
@@ -119,15 +113,6 @@ export async function writeUpstreamsFile(
       upstreams: { 'github.com': upstream.origin, 'api.github.com': upstream.origin },
     }),
   );
-}
-
-export async function readAllowSet(target: DevInstance, slot: number): Promise<readonly string[]> {
-  const listed = await runInContainer(
-    ['nft', 'list', 'set', 'inet', 'imp_egress', `allow${String(slot)}`],
-    target,
-  );
-
-  return parseNftSetAddresses(listed.stdout);
 }
 
 export async function readJailOwners(
