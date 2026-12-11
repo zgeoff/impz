@@ -121,6 +121,10 @@ interface FetchRequest {
   // Takes the set's move-disk as a `zfs send` stream, received into a dataset under this quota,
   // whose disk image has this length. A fetch without it refuses a set that carries a stream.
   readonly stream?: { readonly quotaBytes: number; readonly diskBytes: number };
+
+  // The checkpoint history the set must carry: its layer count, and the most bytes its layers
+  // declare. A fetch without it refuses a set that carries a history.
+  readonly history?: { readonly layers: number; readonly maxBytes: number };
 }
 
 // The artifacts a fetch holds, and the annotations of the index that named them

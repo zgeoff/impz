@@ -49,7 +49,10 @@ export async function createStagedImp(
       isRoomHeld: deps.holds.isHeld(row.id),
       id: header.imp.id,
       name: header.imp.name,
-      image: await parts.images.resolveImage(checked.imageName),
+      image:
+        'kind' in checked.image
+          ? checked.image
+          : await parts.images.resolveImage(checked.image.name),
       ...(header.imp.clonedDigest !== undefined && {
         imageDigest: header.imp.clonedDigest,
       }),

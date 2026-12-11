@@ -1,9 +1,11 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
@@ -128,6 +130,23 @@ async function setupTest(
       behaviour.onOpen = hook;
     },
 
+    // changes the ticket that the receiver opens, as soon as it has opened it
+    updateOpenedTicket: (fields: Parameters<typeof updateMoveTicket>[2]) => {
+      behaviour.onOpen = async (path, forward) => {
+        const response = await forward();
+
+        if (path === '/move/open') {
+          const body: unknown = await response.clone().json();
+
+          const [ticketId = ''] = MoveOpenReplySchema.parse(body).ticket.split('.');
+
+          await updateMoveTicket(hosts.target.db, ticketId, fields);
+        }
+
+        return response;
+      };
+    },
+
     // The receiver's call of that name is answered, and the answer never arrives, once each. The
     // nth blob read is `blob:<n>`, counting from 0.
     dropRepliesOnce: (...dropped: readonly string[]) => {
@@ -235,6 +254,26 @@ async function setupTest(
       await createUbuntuImage(hosts.source);
       await createUbuntuImage(hosts.target);
     },
+
+    // each checkpoint of the imp on that host, oldest first, with the hash of its disk
+    readCheckpointDisks: async (host: 'source' | 'target', impId: string) => {
+      const impd = hosts[host];
+
+      const checkpoints = await listCheckpoints(impd.db, impId);
+
+      return Promise.all(
+        checkpoints.toReversed().map(async (checkpoint) => {
+          const path = await impd.storage.openPart(checkpoint.storageKey, 'disk');
+
+          return {
+            label: checkpoint.label,
+            createdAt: checkpoint.createdAt,
+            diskBytes: checkpoint.diskBytes,
+            sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
+          };
+        }),
+      );
+    },
     readSenderCalls: () => calls.filter((call) => call !== 'index' && call !== 'blob'),
     countFetchHolds: async () => {
       const held = await hosts.target.db
@@ -338,15 +377,37 @@ test('it moves a running imp with its project and labels, and runs it on the tar
   expect(left).toBeUndefined();
 });
 
-test('it refuses a set whose image the target lacks, aborts it, and leaves the imp on the sender', async () => {
+test('it moves an imp to a host that lacks its image, which records the image by name and digest and holds no image artifact', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.source);
 
-  const image = await ctx.source.images.resolveImage('ubuntu');
-  const created = await ctx.source.imps.createImp({ name: 'dev', image, diskMib: 1 });
+  const created = await ctx.createStopped('dev');
 
-  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const moved = await readImpById(ctx.target.db, created.id);
+
+  expect({
+    imageName: moved?.imageName,
+    imageDigest: moved?.imageDigest,
+    imageArtifactId: moved?.imageArtifactId,
+  }).toStrictEqual({
+    imageName: 'ubuntu',
+    imageDigest: 'sha256:ubuntu',
+    imageArtifactId: null,
+  });
+});
+
+test('it refuses a set whose header names another imp than its ticket, aborts it, and leaves the imp on the sender', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  ctx.updateOpenedTicket({ name: 'renamed' });
 
   const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
     () => 'sent',
@@ -399,10 +460,11 @@ test('it sends abort for a header it refuses while it still holds the fetched co
     return forward();
   });
 
-  // the target lacks the image, so its check of the header refuses
-  await createUbuntuImage(ctx.source);
+  await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
+
+  ctx.updateOpenedTicket({ name: 'renamed' });
 
   const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
     () => 'sent',
@@ -432,9 +494,10 @@ test('it logs the step and the reason of a refused set with its ticket, which th
 
   const ctx = await setupTest();
 
-  await createUbuntuImage(ctx.source);
-
+  await ctx.stockImages();
   await ctx.createStopped('dev');
+
+  ctx.updateOpenedTicket({ name: 'renamed' });
 
   const ticketId = await ctx.sourceApp.client.moves
     .send({ name: 'dev', to: ctx.targetIssuer })
@@ -448,7 +511,7 @@ test('it logs the step and the reason of a refused set with its ticket, which th
     expect(logs).toSatisfyAny(
       (line: string) =>
         line.includes(`move over a set ${ticketId} failed at its check step`) &&
-        line.includes('this host has no image sha256:ubuntu'),
+        line.includes('the ticket is for renamed, not dev'),
     );
 
     expect(logs).toSatisfyAny((line: string) =>
@@ -479,9 +542,11 @@ test('it keeps the fetched copy of a refused set while the abort reply is lost',
     return forward();
   });
 
-  await createUbuntuImage(ctx.source);
+  await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
+
+  ctx.updateOpenedTicket({ name: 'renamed' });
 
   await ctx.sourceApp.client.moves
     .send({ name: 'dev', to: ctx.targetIssuer })
@@ -842,11 +907,13 @@ test('it asks first after a restart between its accept record and the accept, an
 test('it finishes the abort of a refused set when impd restarts as the abort is sent, and drops the copy after the sender aborted', async () => {
   const ctx = await setupTest();
 
-  await createUbuntuImage(ctx.source);
+  await ctx.stockImages();
 
   const parked = ctx.parkFirst('abort');
 
   const created = await ctx.createStopped('dev');
+
+  ctx.updateOpenedTicket({ name: 'renamed' });
 
   const sending = Promise.allSettled([
     ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
@@ -2155,11 +2222,11 @@ test('it frees the imp and drops the copy when impd restarts after the outcome o
 
   const ctx = await setupTest({ killers: [killer] });
 
-  // the target lacks the image, so it refuses the set and aborts
-  await createUbuntuImage(ctx.source);
+  await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
 
+  ctx.updateOpenedTicket({ name: 'renamed' });
   void ctx.sendMove('dev');
 
   await killer.stopped;
@@ -2303,10 +2370,11 @@ test('it ends the move with one outcome when the last reply of its ask is lost a
 test('it frees the imp with one outcome when the last reply of its abort is lost once', async () => {
   const ctx = await setupTest();
 
-  await createUbuntuImage(ctx.source);
+  await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
 
+  ctx.updateOpenedTicket({ name: 'renamed' });
   ctx.dropRepliesOnce('abort');
 
   await ctx.sendMove('dev');
@@ -2489,3 +2557,186 @@ test('it reports the ticket and the sender of the staged imp in the status of it
     set: undefined,
   });
 });
+
+test.each([
+  ['an xfs host to an xfs host', 'xfs', 'xfs'],
+  ['a zfs host to a zfs host', 'zfs', 'zfs'],
+  ['a zfs host to an xfs host', 'zfs', 'xfs'],
+  ['an xfs host to a zfs host', 'xfs', 'zfs'],
+] as const)(
+  'it moves an imp from %s with its checkpoints in order, each with the disk it had',
+  async (_label, from, to) => {
+    const sourceZfs = buildStubZfsStorage('tank/a');
+    const targetZfs = buildStubZfsStorage('tank/b');
+
+    const ctx = await setupTest({
+      source:
+        from === 'zfs' ? { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) } : {},
+      target: to === 'zfs' ? { createStorage: (dataDir) => targetZfs.createStorage(dataDir) } : {},
+    });
+
+    await (from === 'zfs' ? createZfsUbuntuImage(ctx.source) : createUbuntuImage(ctx.source));
+    await (to === 'zfs' ? createZfsUbuntuImage(ctx.target) : createUbuntuImage(ctx.target));
+
+    const created = await ctx.createStopped('dev', 2);
+
+    const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+    writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 1));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+    writeFileSync(disk, Buffer.concat([Buffer.alloc(1024 ** 2), Buffer.alloc(1024 ** 2, 2)]));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+    writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 3));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+    const sentCheckpoints = await ctx.readCheckpointDisks('source', created.id);
+
+    await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+    await ctx.waitForCommitted(created.id);
+
+    const received = await ctx.readCheckpointDisks('target', created.id);
+
+    expect(received).toStrictEqual(sentCheckpoints);
+  },
+);
+
+test.each([
+  {
+    case: 'counts more checkpoints than its header lists',
+    fields: { checkpoints: 3 },
+    reason: 'the header lists 2 checkpoints, and the ticket counts 3',
+  },
+  {
+    case: 'allows a shorter checkpoint disk than its header lists',
+    fields: { max_checkpoint_disk_bytes: 4096 },
+    reason: "a checkpoint's disk takes 1048576 bytes, over the 4096 that the ticket allows",
+  },
+])(
+  'it refuses a set whose ticket $case before it reads a blob, and leaves the imp on the sender',
+  async (row) => {
+    const logs = captureImpdLogs();
+
+    const ctx = await setupTest();
+
+    await ctx.stockImages();
+
+    const created = await ctx.createStopped('dev');
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+    ctx.updateOpenedTicket(row.fields);
+
+    await ctx.sendMove('dev');
+    await ctx.waitForAborted(created.id);
+
+    expect({
+      blobs: ctx.calls.filter((call) => call === 'blob'),
+      checkpoints: await ctx.readCheckpointDisks('source', created.id),
+    }).toStrictEqual({ blobs: [], checkpoints: [expect.anything(), expect.anything()] });
+
+    expect(logs).toSatisfyAny((line: string) => line.includes(row.reason));
+  },
+);
+
+test('it refuses a set whose checkpoints declare more bytes than its ticket allows before it stages them', async () => {
+  const logs = captureImpdLogs();
+
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  ctx.updateOpenedTicket({ checkpoint_bytes: 100 });
+
+  await ctx.sendMove('dev');
+  await ctx.waitForAborted(created.id);
+
+  const staged = await runSql(
+    ctx.target.db,
+    "SELECT kind FROM artifacts WHERE kind IN ('move-disk', 'checkpoint-history')",
+  );
+
+  expect(staged).toStrictEqual([]);
+
+  expect(logs).toSatisfyAny((line: string) =>
+    line.includes('bytes of checkpoints, over the 100 that the fetch allows'),
+  );
+});
+
+test('it moves an imp with 64 checkpoints, past the 64 artifacts that a bounded fetch takes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  for (let count = 0; count < 64; count += 1) {
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+  }
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  await ctx.waitForCommitted(created.id);
+
+  const received = await ctx.readCheckpointDisks('target', created.id);
+
+  expect(received).toBeArrayOfSize(64);
+});
+
+test.each(
+  (['fetch', 'create', 'replay'] as const).flatMap((name) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ name, moment })),
+  ),
+)(
+  'it finishes the move with every checkpoint and one owner when impd restarts at the $moment of its $name step',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: row.moment,
+      step: { kind: MOVE_RECEIVE_KIND, name: row.name },
+    });
+
+    const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+
+    await ctx.stockImages();
+
+    const created = await ctx.createStopped('dev');
+
+    const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+    writeFileSync(disk, Buffer.alloc(1024 ** 2, 1));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+    writeFileSync(disk, Buffer.alloc(1024 ** 2, 2));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+    const sentCheckpoints = await ctx.readCheckpointDisks('source', created.id);
+
+    const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+    await killer.stopped;
+
+    await ctx.target.restartImpd();
+
+    await sending;
+
+    await ctx.waitForCommitted(created.id);
+
+    const received = await ctx.readCheckpointDisks('target', created.id);
+
+    expect(received).toStrictEqual(sentCheckpoints);
+    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  },
+);

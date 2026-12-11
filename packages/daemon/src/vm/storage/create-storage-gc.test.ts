@@ -8,9 +8,11 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../network/broker/secrets/secret-files';
 import { createImage } from '../../platform/db/create-image';
+import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { runChecked } from '../../platform/process/run-command';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -72,6 +74,26 @@ test('it lists what a sweep would drop and keep in a dry run, and removes nothin
   });
 
   expect(existsSync(done.directory)).toBeTrue();
+});
+
+test('it spares the working disk of a set ticket that carries checkpoints while the ticket lives, and drops the one of a ticket that is gone', async () => {
+  const ctx = await setupTest();
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ id: 'live', kind: 'set', checkpoints: 2, checkpoint_bytes: 4096 }),
+  );
+
+  await mkdir(buildTestVmPaths(ctx.dataDir, 'replay-live').runDir, { recursive: true });
+  await mkdir(buildTestVmPaths(ctx.dataDir, 'replay-gone').runDir, { recursive: true });
+
+  const swept = await ctx.client.system.gc({ orphans: true });
+
+  expect({
+    dropped: swept.dropped.map((orphan) => orphan.id),
+    kept: swept.kept?.map((orphan) => orphan.id),
+    isLiveThere: existsSync(buildTestVmPaths(ctx.dataDir, 'replay-live').directory),
+  }).toStrictEqual({ dropped: ['replay-gone'], kept: [], isLiveThere: true });
 });
 
 test('it removes what a destroy left and keeps an imp no row names', async () => {

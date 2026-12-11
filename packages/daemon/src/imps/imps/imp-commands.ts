@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { formatImpRef, parseImpRef } from '@impz/api';
 import type { EgressPolicy, Imp, ImpAttributes, ImpKind, ImpRef, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import {
   listCheckpoints,
@@ -9,6 +10,7 @@ import {
   readCheckpointDetails,
 } from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
+import type { AbsentImage } from '../../platform/db/image-record';
 import { isStagedFor } from '../../platform/db/is-staged-for';
 import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -37,12 +39,15 @@ import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 import { requireFreeName } from './require-free-name';
 import { requireProjectImpName } from './require-project-imp-name';
+import { resolveDiskBytes } from './resolve-disk-bytes';
 import { updateImp } from './update-imp';
 import type { ImpUpdate } from './update-imp';
 
 interface CreateImpInput {
   readonly name?: string | undefined;
-  readonly image: ImageRecord;
+
+  // an absent image only with `prepareDisk`, which brings the whole disk
+  readonly image: ImageRecord | AbsentImage;
   readonly vcpus?: number | undefined;
   readonly memoryMib?: number | undefined;
 
@@ -216,6 +221,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     createImp: async (input) => {
       const received = performance.now();
       const image = input.image;
+      const held = 'kind' in image ? null : image;
 
       if (input.name !== undefined) {
         requireProjectImpName(input.name, input.project ?? null);
@@ -228,7 +234,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         context.egress.requirePolicy(input.policy);
       }
 
-      const diskBytes = await resolveDiskBytes(context, input, image);
+      const diskBytes = await resolveDiskBytes(context, input, held);
 
       const memoryMib = input.memoryMib ?? context.config.defaultMemoryMib;
       const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);
@@ -236,7 +242,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
       // A template's disk holds its source's machine-id and SSH host keys.
       const isIdentityResetPending =
-        input.isIdentityResetPending ?? (image.source === 'imp' && input.prepareDisk === undefined);
+        input.isIdentityResetPending ?? (held?.source === 'imp' && input.prepareDisk === undefined);
 
       const writeRecord = () =>
         createImpRecord(
@@ -303,11 +309,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         const createDiskCopy = async () => {
           await (
             input.prepareDisk ??
-            ((impId) =>
-              context.storage.createImpDisk(impId, {
+            ((impId) => {
+              invariant(held !== null, 'an imp of an absent image brings its own disk');
+
+              return context.storage.createImpDisk(impId, {
                 kind: 'artifact',
-                key: image.storageKey,
-              }))
+                key: held.storageKey,
+              });
+            })
           )(imp.id);
 
           timing.cloneMs = Math.round(performance.now() - started);
@@ -608,31 +617,6 @@ async function removeImpFiles(
 
   rmSync(paths.directory, { recursive: true, force: true });
   rmSync(paths.snapshotDir, { recursive: true, force: true });
-}
-
-async function resolveDiskBytes(
-  context: ImpHost & ImpVms,
-  input: CreateImpInput,
-  image: ImageRecord,
-): Promise<number | undefined> {
-  const requested = input.diskMib === undefined ? undefined : input.diskMib * MIB;
-
-  if (input.prepareDisk !== undefined || input.memoryFork !== undefined) {
-    return requested;
-  }
-
-  const diskPath = await context.storage.openPart(image.storageKey, 'disk');
-
-  const floor = readFileBytes(diskPath);
-
-  if (requested !== undefined && requested < floor) {
-    const what =
-      image.source === 'imp' ? `template ${image.name}'s disk` : "the image's filesystem";
-
-    throw buildDiskTooSmallError(requested, floor, what);
-  }
-
-  return requested ?? Math.max(context.config.defaultDiskBytes, floor);
 }
 
 async function growStoppedFilesystem(context: ImpHost & ImpVms, name: string, disk: string) {
