@@ -27,6 +27,9 @@ export async function seedPidReleaseImp(
   await sql`ALTER TABLE move_tickets DROP COLUMN warm`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN format`.execute(db);
   await sql`ALTER TABLE move_tickets DROP COLUMN stream_bytes`.execute(db);
+  await sql`ALTER TABLE move_tickets DROP COLUMN checkpoints`.execute(db);
+  await sql`ALTER TABLE move_tickets DROP COLUMN checkpoint_bytes`.execute(db);
+  await sql`ALTER TABLE move_tickets DROP COLUMN max_checkpoint_disk_bytes`.execute(db);
   await sql`ALTER TABLE move_sends DROP COLUMN peer_issuer`.execute(db);
   await sql`ALTER TABLE secrets DROP COLUMN github_app`.execute(db);
   await sql`ALTER TABLE grants DROP COLUMN scope`.execute(db);

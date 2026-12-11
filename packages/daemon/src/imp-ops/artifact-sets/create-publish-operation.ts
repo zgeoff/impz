@@ -18,6 +18,7 @@ import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operati
 import { requireFileParts } from '../../vm/storage/artifacts/require-file-parts';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
+import { toPartMediaType } from '../../vm/storage/artifacts/to-part-media-type';
 import type { Artifact, ArtifactService, PartHash } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -33,7 +34,6 @@ import {
   ARTIFACT_PUBLISH_KIND,
 } from './constants';
 import { putBlobIfMissing } from './put-blob-if-missing';
-import { toPartMediaType } from './to-part-media-type';
 import { toSha256Digest } from './to-sha256-digest';
 import { toStreamForm } from './to-stream-form';
 import { toTextStream } from './to-text-stream';

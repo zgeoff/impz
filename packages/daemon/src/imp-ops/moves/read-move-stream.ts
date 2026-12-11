@@ -256,7 +256,10 @@ export async function readMoveStream(
       throw new MoveRequestError('BAD_REQUEST', 'the stream has data after END');
     }
   } catch (error) {
-    await removeStagedImp(deps, { id: header.imp.id, name: header.imp.name, ticketId: row.id });
+    // the stream's own error is the one to throw; the sweep removes a cut-short imp again
+    await Promise.allSettled([
+      removeStagedImp(deps, { id: header.imp.id, name: header.imp.name, ticketId: row.id }),
+    ]);
 
     throw error;
   } finally {

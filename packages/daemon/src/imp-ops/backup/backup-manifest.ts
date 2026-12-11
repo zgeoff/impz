@@ -34,6 +34,10 @@ const ManifestImpSchema = z
 
     // Optional, so a manifest from before it restores with the image's digest.
     clonedDigest: z.string().optional(),
+
+    // The name of an image the host held no copy of, set in place of an image digest: the imp
+    // restores with its whole disk and no image.
+    absentImageName: z.string().optional(),
     vcpus: z.int(),
     memoryMib: z.int(),
     maxMemoryMib: z.int().nullable().optional(),

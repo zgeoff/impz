@@ -154,6 +154,10 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
   const tickets = createTicketIssuer(deps);
 
+  // A failure is logged, and the sweep finds the imp with no ticket and removes it again.
+  const removeStaged = (staged: Parameters<typeof removeStagedImp>[1]) =>
+    Promise.allSettled([removeStagedImp(deps, staged)]);
+
   const offer = async (
     caller: PeerCaller,
     offered: z.output<typeof MoveOfferSchema>,
@@ -450,7 +454,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       return { isCommitted: true, impId };
     }
 
-    await removeStagedImp(deps, { id: impId, name: checked.row.name, ticketId: checked.row.id });
+    await removeStaged({ id: impId, name: checked.row.name, ticketId: checked.row.id });
 
     getImpdLogger('move').with({ imp: checked.row.name }).info('aborted by the source');
 
@@ -552,7 +556,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
           row.committed_at !== null && row.commit_until !== null && deps.now() > row.commit_until;
 
         if (isCutShort && row.imp_id !== null) {
-          await removeStagedImp(deps, { id: row.imp_id, name: row.name, ticketId: row.id });
+          await removeStaged({ id: row.imp_id, name: row.name, ticketId: row.id });
         }
 
         if (isCutShort || isUnused || isSpent) {
@@ -572,7 +576,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
           imp.moveTicketId === null ? namedImpIds.has(imp.id) : ticketIds.has(imp.moveTicketId);
 
         if (imp.moveState === 'receiving' && !isTicketed) {
-          await removeStagedImp(deps, { id: imp.id, name: imp.name, ticketId: imp.moveTicketId });
+          await removeStaged({ id: imp.id, name: imp.name, ticketId: imp.moveTicketId });
         }
       }
 

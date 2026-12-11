@@ -100,11 +100,22 @@ The sender's capture hashes one send of the move-disk's `@base`, and fails when 
 the bound. Its publish carries only the part the receiver picked. Read
 [the storage doc](../architecture/storage/moves.md#zfs) for how the receiver takes the stream.
 
+The set carries the imp's checkpoints as one `checkpoint-history` artifact, on every pair of
+backends. The sender's `seal` step diffs each checkpoint against the one before it, oldest first, in
+1 MiB blocks, writes one delta per checkpoint as a layer of the history, and hashes the history
+before the `open`, as it hashes a sleep artifact. A delta lists each changed 16 KiB block as data,
+or as a hole where the whole block is now zeros, as [Artifacts](./artifacts.md#the-oci-layout) says.
+The sender refuses an imp with more than 4096 checkpoints. The `open` call carries the number of
+checkpoints, the bytes of the history, and the largest disk length among them, and the ticket
+records all three. A pin never travels: a pinned checkpoint stays kept on the sender.
+
 The receiver needs room for the disk's data once on either backend, because the imp's disk is a
 clone of the fetched disk that shares its blocks: a reflink on XFS, a ZFS clone on ZFS. It never
-asks room for a sparse disk's full length. The open checks that room and holds none. The receiver
-holds the room once, from its fetch through the imp's creation, so no step fails for room that the
-move itself holds. The fetch refuses a set whose data would pass the room.
+asks room for a sparse disk's full length. A history needs twice its bytes: once for the fetched
+deltas, and once for the checkpoints the receiver rebuilds from them. The open checks that room and
+holds none. The receiver holds the room once, from its fetch through the imp's creation and the
+replay of its checkpoints, so no step fails for room that the move itself holds. The fetch refuses a
+set whose data would pass the room.
 
 The receiver holds the ticket's secret, so it can present it when it fetches the set. A cold set
 ticket reserves no slot, because only a warm move needs one. The receiver learns that the set is
@@ -134,17 +145,23 @@ The sender's index of the set carries the imp's header in the annotation `dev.im
 name, project, ID, settings, boots and the byte length of its disk. It carries no grant, so neither
 the secrets' names nor their filters leave the sender. A header for a sleeping imp adds the warm
 move, the snapshot's meta, the VM's identity and the guest's link, and no DNS answer: the receiver
-resolves its own names. The receiver refuses a warm header on a cold ticket, and a cold header on a
-warm one. The receiver runs one durable operation per set ticket, `move-receive`, with these steps:
+resolves its own names. The header lists the checkpoints that the history carries, oldest first,
+each with its label, its time and its disk length. The receiver refuses a warm header on a cold
+ticket, and a cold header on a warm one. The receiver runs one durable operation per set ticket,
+`move-receive`, with these steps:
 
 1. Claim the ticket: read the sender's index until the set appears in it, then mark the ticket
    claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
    passed.
 2. Fetch the set, with the ticket's disk length as the limit on the size that the set declares.
+   Before any blob opens, refuse a set whose history's layer count differs from the ticket's
+   checkpoint count, whose header lists other checkpoints than the history, whose layers pass the
+   ticket's history bytes, or whose largest checkpoint disk passes the ticket's.
 3. Check the header against the ticket and this host: the name, the project, a free host label, no
-   imp of the same ID, the image present, and a disk whose length matches the set's disk and fits
-   the ticket's disk length. On a refusal, send `abort` to the sender, and keep the copy until the
-   sender answers `aborted`. For a warm set, also require exactly one `sleep` artifact and the
+   imp of the same ID, and a disk whose length matches the set's disk and fits the ticket's disk
+   length. A host that lacks the imp's image still takes the imp, which records the image by its
+   name and digest. On a refusal, send `abort` to the sender, and keep the copy until the sender
+   answers `aborted`. For a warm set, also require exactly one `sleep` artifact and the
    `system-drive` artifact that the ticket asked for, and check the memory that the wake will read,
    never the header's copy: the sleep artifact's own meta, with no fork, the lengths and the drive's
    SHA-256 that the ticket approved, the drive path this host derives from that SHA-256, the slot
@@ -156,10 +173,16 @@ warm one. The receiver runs one durable operation per set ticket, `move-receive`
    SHA-256, write the guest link and the VM identity with this host's own drive path, and tag the
    fetched sleep artifact as the imp's sleep memory. Skip every lease, and log that grants do not
    travel, without naming any.
-5. Accept, then ask until the sender answers. Commit the imp on a `moved` answer (a warm imp lands
+5. Replay the history. On a working disk of the ticket's own, started empty, apply each delta in
+   turn, checking each record, and capture a checkpoint of the imp after each one, with the label
+   and time from the header and a new ID. Then release the fetched set. When a rerun finds the
+   fetched set still held, it drops the checkpoints and the working disk an earlier run left, and
+   starts again. When it finds the set released, it skips the replay, because an earlier run
+   finished it.
+6. Accept, then ask until the sender answers. Commit the imp on a `moved` answer (a warm imp lands
    `sleeping`, with its trust pending, and its first wake restores the memory with the agent socket
    of this host), and drop it on an `aborted` one.
-6. After `moved`, tell the sender `done`. After either outcome, remove the ticket.
+7. After `moved`, tell the sender `done`. After either outcome, remove the ticket.
 
 Each step after the claim acts only on the imp whose row records its ticket. Two tickets can name
 one imp ID, and neither removes or commits the other's copy. A restart repeats the steps up to the

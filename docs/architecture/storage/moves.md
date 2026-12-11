@@ -85,17 +85,28 @@ offers one. A `zfs-stream` ticket keeps the stream's bound in `stream_bytes`. It
 that bound in place of the disk's data, and the fetch holds the bound as the quota of its staging
 dataset. Migration 074 adds `format` and `stream_bytes`.
 
+A set ticket for an imp with checkpoints records their number in `checkpoints`, the history's bytes
+in `checkpoint_bytes`, and the largest checkpoint disk in `max_checkpoint_disk_bytes`. Its `bytes`
+counts `checkpoint_bytes` twice, and the fetch's bound counts it once. Migration 076 adds the three
+columns.
+
 ## The receiver's operation
 
 The receiver runs one durable operation, `move-receive`, for each set ticket, with the ticket's ID
 as its parameter. The step results hold the claim time, the artifact IDs of the fetch and its index
 annotations, and the outcome. The fetch holds its artifacts under `set:move-receive/<ticketId>`
-until the create step takes the disk artifact for the imp and releases the rest. The undo of each
-step before the accept sends `abort`, waits for the sender's `aborted`, and only then removes what
-the step made. A step that may have accepted leaves the staged imp and the ticket for `ask` to
-settle. The reconciler `move-receive` starts an operation for each set ticket that has none, on each
-run. After a restart, impd resumes each open `move-receive` operation in the background once its
-move service is built, so a receiver that waits on its sender never holds up the start of impd.
+until the `replay` step after the create releases them. The create takes the disk artifact for the
+imp, and releases only the disk's share of the room the ticket holds. The `replay` step keeps the
+room of twice `checkpoint_bytes` that the fetch took. After a restart it removes the working disk
+and the checkpoints that the cut run left, then takes `checkpoint_bytes` once, since the fetched
+deltas already take theirs on disk. It applies each delta to a working disk named
+`replay-<ticketId>`, which the storage sweep keeps while the ticket lives, and captures each result
+as a checkpoint held by the imp. The undo of each step before the accept sends `abort`, waits for
+the sender's `aborted`, and only then removes what the step made. A step that may have accepted
+leaves the staged imp and the ticket for `ask` to settle. The reconciler `move-receive` starts an
+operation for each set ticket that has none, on each run. After a restart, impd resumes each open
+`move-receive` operation in the background once its move service is built, so a receiver that waits
+on its sender never holds up the start of impd.
 
 ## The sender's tickets
 
@@ -154,9 +165,9 @@ host, and one host still has its files. Read the [moves design](../../design/mov
 and the rules these cuts test.
 
 - **The sender's start, before `record`:** a restart fails the `move-start` operation and undoes its
-  steps, so the imp stays on the sender with no mark, set or captured disk. If `open` already ran,
-  the receiver's ticket stays until its first-read deadline, and then the receiver drops it, because
-  no set was ever readable.
+  steps, so the imp stays on the sender with its checkpoints, and with no mark, set, captured disk
+  or checkpoint history. If `open` already ran, the receiver's ticket stays until its first-read
+  deadline, and then the receiver drops it, because no set was ever readable.
 - **The sender's `record`:** the step resolves from the ticket's row. When the row was written, the
   start succeeds, whichever side of the step's own commit the cut fell, and the receiver then
   carries the move to its commit.
@@ -169,8 +180,12 @@ and the rules these cuts test.
   `committed`. A repeated `abort` or `done` gets the same answer again. Startup finishes a `done`
   whose imp removal ran and whose `done_at` did not.
 - **The receiver's operations:** a restart reruns each step of `move-receive` and of its fetch up to
-  the `accept`, and those steps undo their work when the move is given up. From the `accept` on, the
-  receiver asks the sender first, and acts only on its answer.
+  the `accept`, and those steps undo their work when the move is given up. A rerun of `replay` drops
+  the checkpoints an earlier run made, and starts from an empty working disk. A run releases the
+  fetch's hold on the history only after its checkpoints are made, so a rerun that finds that hold
+  gone skips the replay. An undo whose removal of the staged imp fails throws, so the next run or
+  recovery tries it again. From the `accept` on, the receiver asks the sender first, and acts only
+  on its answer.
 - **A delayed `accept`:** an `accept` that reaches the sender after the receiver restarted and asked
   takes the outcome as any other call does, since the first writer wins. The sender records one
   outcome, and only the host it names runs the imp.

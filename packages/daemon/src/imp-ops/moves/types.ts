@@ -82,7 +82,10 @@ export type StreamOutcome = { readonly receipt: Receipt } | { readonly error: Er
 // impd has built them
 export interface SetMoveReceiveParts {
   readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'lockImpId' | 'requireFreeName'>;
-  readonly storage: Pick<StorageBackend, 'kind' | 'createImpDisk' | 'resolveImpPaths' | 'openPart'>;
+  readonly storage: Pick<
+    StorageBackend,
+    'kind' | 'createImpDisk' | 'removeImpDisk' | 'resolveImpPaths' | 'openPart'
+  >;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
 
   // what a warm move needs of this host

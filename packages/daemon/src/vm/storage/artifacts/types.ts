@@ -15,9 +15,15 @@ export type ArtifactKind =
   | 'sleep'
   | 'boot-template'
   | 'move-disk'
-  | 'system-drive';
+  | 'system-drive'
 
-export type PartName = (typeof PART_NAMES)[number];
+  // every checkpoint that a move over a set carries, one `delta-<i>` part each, oldest first
+  | 'checkpoint-history';
+
+// the layer of a checkpoint history that holds the blocks its checkpoint changed
+export type DeltaPart = `delta-${number}`;
+
+export type PartName = (typeof PART_NAMES)[number] | DeltaPart;
 
 // the parts that are a file in the artifact's folder
 export type FilePart = Exclude<PartName, 'zfs-stream'>;
@@ -127,7 +133,7 @@ export interface CreateArtifactRequest {
 
 // The files of an artifact that its caller wrote into a staged folder
 export interface CommitStagedRequest {
-  readonly kind: 'sleep' | 'boot-template';
+  readonly kind: 'sleep' | 'boot-template' | 'checkpoint-history';
   readonly origin: { readonly impId: string } | null;
 
   // the durable operation that wrote the folder: a second commit under it finds the first

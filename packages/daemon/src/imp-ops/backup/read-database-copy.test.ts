@@ -72,6 +72,7 @@ test('it copies the user imps and leaves out image builders', async () => {
       id: dev.id,
       name: newDev.name,
       imageId: image.id,
+      imageName: image.name,
       imageDigest: 'sha256:cloned',
       state: 'creating',
       vcpus: 2,

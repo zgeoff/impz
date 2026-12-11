@@ -14,11 +14,11 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { AnnotationsSchema } from './annotations-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { createFetchOperation } from './create-fetch-operation';
-import type { FetchParams } from './create-fetch-operation';
 import { createLocalPeerRepository } from './create-local-peer-repository';
 import type { PeerCall, PeerTarget } from './create-peer-repository';
 import { createPublishOperation } from './create-publish-operation';
 import type { PublishParams } from './create-publish-operation';
+import type { FetchParams } from './fetch-params-schema';
 import { removeSetIndex } from './remove-set-index';
 import { SetDescriptorSchema } from './set-descriptor-schema';
 import type {
@@ -221,6 +221,8 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         maxBytes: request.maxBytes ?? null,
         roomBytes: request.roomBytes ?? null,
         stream: request.stream ?? null,
+        history: request.history ?? null,
+        indexDigest: request.indexDigest ?? null,
       }).finally(() => {
         heldRooms.delete(requestId);
       });

@@ -4,6 +4,7 @@ import type { ConvertFns, Symbols } from 'bun:ffi';
 const CORE_SYMBOLS = {
   ioctl: { args: [FFIType.i32, FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
   lseek: { args: [FFIType.i32, FFIType.i64, FFIType.i32], returns: FFIType.i64 },
+  fallocate: { args: [FFIType.i32, FFIType.i32, FFIType.i64, FFIType.i64], returns: FFIType.i32 },
 
   // addresses go as plain integers: an address that mmap returned never passes a pointer argument's
   // type without a cast

@@ -58,7 +58,10 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
 
   const open = (
     input: Partial<
-      Pick<MoveOpen, 'name' | 'bytes' | 'diskBytes' | 'warm' | 'formats' | 'streamBytes'>
+      Pick<
+        MoveOpen,
+        'name' | 'bytes' | 'diskBytes' | 'warm' | 'formats' | 'streamBytes' | 'checkpointBytes'
+      >
     > = {},
     nonce?: string,
   ) => {
@@ -73,6 +76,9 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
         bytes: input.bytes ?? 4096,
         diskBytes: input.diskBytes ?? 4096,
         formats: input.formats ?? ['disk'],
+        checkpoints: input.checkpointBytes === undefined ? 0 : 2,
+        checkpointBytes: input.checkpointBytes ?? 0,
+        maxCheckpointDiskBytes: input.checkpointBytes === undefined ? 0 : 4096,
         ...(input.streamBytes !== undefined && { streamBytes: input.streamBytes }),
         ...(input.warm !== undefined && { warm: input.warm }),
       },
@@ -257,6 +263,46 @@ test('it checks room for the data once, since the imp disk clones the fetched di
   await ctx.open({ bytes: 4096, diskBytes: 1024 ** 3 });
 
   expect(asked).toStrictEqual([4096]);
+});
+
+test('it refuses a move with room to fetch its checkpoints but not to replay them, and writes nothing', async () => {
+  const ctx = await setupTest({
+    diskBudget: {
+      checkRoom: (bytes) =>
+        bytes > 6 * 1024 ** 2 ? Promise.reject(new Error('no room')) : Promise.resolve(),
+    },
+  });
+
+  const refusal: unknown = await ctx
+    .open({ bytes: 1024 ** 2, checkpointBytes: 4 * 1024 ** 2 })
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+  const tickets = await ctx.readTickets();
+
+  expect({ refusal, tickets }).toStrictEqual({
+    refusal: expect.objectContaining({ code: 'DISK_FULL' }),
+    tickets: [],
+  });
+});
+
+test('it records the checkpoints of a move and counts their deltas twice in its bytes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.open({ bytes: 1024 ** 2, checkpointBytes: 3 * 1024 ** 2 });
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([
+    expect.objectContaining({
+      bytes: 7 * 1024 ** 2,
+      checkpoints: 2,
+      checkpoint_bytes: 3 * 1024 ** 2,
+      max_checkpoint_disk_bytes: 4096,
+    }),
+  ]);
 });
 
 test('it refuses with a fixed text when the setting is off, and writes nothing', async () => {

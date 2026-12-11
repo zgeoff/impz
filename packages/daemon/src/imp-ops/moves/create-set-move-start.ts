@@ -22,6 +22,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { ImpOpsConfig } from '../imp-ops-config';
@@ -31,6 +32,7 @@ import { buildPublicError } from './build-public-error';
 import type { SendTickets } from './create-send-tickets';
 import { encodeMoveHeader } from './encode-move-header';
 import { haltRunning } from './halt-running';
+import { holdCheckpointHistory } from './hold-checkpoint-history';
 import { holdSetWarm } from './hold-set-warm';
 import { logSkipped } from './log-skipped';
 import { countDataBytes } from './move-frames';
@@ -38,15 +40,18 @@ import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_START_KIND } from './move-start-kind';
 import { openMoveOnPeer } from './open-move-on-peer';
 import type { PeerSigner } from './peer-signer';
-import { readMoveHeader } from './read-move-header';
 import type { MoveHeaderDeps } from './read-move-header';
-import { readSetWarmHeader } from './read-set-warm-header';
+import { readSetMoveHeader } from './read-set-move-header';
 import { SetWarmPlanSchema, readSetWarmPlan } from './read-set-warm-plan';
+import { releaseMoveSet } from './release-move-set';
+import { removeCheckpointHistory } from './remove-checkpoint-history';
 import { requireFreshMoveTicket } from './require-fresh-move-ticket';
 import { roundToBlocks } from './round-to-blocks';
+import { SealedHistorySchema } from './sealed-history-schema';
 import type { PeerDeps } from './send-to-peer';
 import { settleMoveOperations } from './settle-move-operations';
 import { toResult } from './to-result';
+import { writeCheckpointHistory } from './write-checkpoint-history';
 import { writeMoveStreamDigest } from './write-move-stream-digest';
 
 // A start whose ticket could not be recorded this long before the receiver's first-read deadline
@@ -82,6 +87,9 @@ const ProgressSchema = z.object({
   streamEstimateBytes: z.int().nonnegative().optional(),
   format: MoveFormatSchema.optional(),
   streamBytes: z.int().positive().optional(),
+
+  // the checkpoints that the set carries, as one history artifact of deltas that the seal wrote
+  history: SealedHistorySchema.optional(),
 });
 
 type Progress = z.infer<typeof ProgressSchema>;
@@ -109,12 +117,16 @@ export interface SetMoveStartParts {
 
 interface SetMoveStartDeps {
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'resolveImpPaths' | 'streams'>;
+  readonly storage: Pick<
+    StorageBackend,
+    'resolveImpPaths' | 'streams' | 'openMoveSource' | 'writeArtifactTree' | 'removeArtifact'
+  >;
   readonly artifacts: Pick<
     ArtifactService,
-    'createArtifact' | 'holdArtifact' | 'releaseArtifact' | 'waitForSeals'
+    'createArtifact' | 'holdArtifact' | 'releaseArtifact' | 'waitForSeals' | 'commitStaged'
   >;
   readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
+  readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
   readonly readParts: () => SetMoveStartParts;
 
   // the operation runner, which exists before startup recovery runs, and so before the parts
@@ -174,24 +186,6 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
   const settleOperations = (holder: string): Promise<void> =>
     settleMoveOperations({ db: deps.db, findRunner: deps.findRunner }, holder);
-
-  const releaseHeld = async (ticketId: string): Promise<void> => {
-    const holder = `set:move/${ticketId}` as const;
-
-    await settleOperations(holder);
-
-    await deps.sets.releaseSet(`move/${ticketId}`);
-
-    const held = await deps.db
-      .selectFrom('artifact_holders')
-      .select('artifact_id')
-      .where('holder', '=', holder)
-      .execute();
-
-    for (const row of held) {
-      await deps.artifacts.releaseArtifact(row.artifact_id, { holder });
-    }
-  };
 
   const definition = defineOperation<StartParams, ImpTransaction>({
     kind: MOVE_START_KIND,
@@ -290,29 +284,38 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
         },
       },
 
-      // Waits for the seal of the memory that the set carries, before the receiver hears of the move:
-      // hashing it takes as long as it takes, and the receiver's first-read deadline runs from its
-      // open. A host that sends streams estimates the stream of the stopped disk.
+      // Seals the memory and the checkpoints' deltas before the open, since the receiver's
+      // first-read deadline runs from its open. A host that sends streams estimates one here.
       seal: {
         onRestart: 'fail',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
             const progress = await readProgress(ctx.operationId);
 
+            // the undo record is on record before the history's staging, so a cut drops it
+            await ctx.writeUndo({});
+
             if (progress.warm !== undefined) {
               await deps.artifacts.waitForSeals([progress.warm.sleepArtifactId], ctx.signal);
             }
 
-            const streams = deps.storage.streams;
+            const history = await writeCheckpointHistory(deps, ctx);
+            const estimate = await deps.storage.streams?.estimateDisk(ctx.params.impId);
 
-            if (streams === undefined) {
-              return toResult(progress);
-            }
-
-            const estimate = await streams.estimateDisk(ctx.params.impId);
-
-            return toResult({ ...progress, streamEstimateBytes: estimate });
+            return toResult({
+              ...progress,
+              ...(history !== undefined && { history }),
+              ...(estimate !== undefined && { streamEstimateBytes: estimate }),
+            });
           }),
+
+        undo: async (ctx) => {
+          const isTicketed = await readHasSendTicket(ctx.params.impId);
+
+          if (!isTicketed) {
+            await removeCheckpointHistory(deps, ctx.operationId);
+          }
+        },
       },
 
       // The receiver's ticket outlives a failed start by its first-read deadline and then expires.
@@ -396,6 +399,15 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             const holder = `set:move/${progress.ticketId}` as const;
 
+            // the set's holder keeps the history from here, as it keeps the disk
+            if (progress.history !== undefined) {
+              await holdCheckpointHistory(deps.artifacts, {
+                artifactId: progress.history.artifactId,
+                holder,
+                operationId: ctx.operationId,
+              });
+            }
+
             // the memory of a sleeping imp is its own artifact, which the set holds as it is
             const drive =
               progress.warm === undefined
@@ -426,7 +438,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           const isTicketed = await readHasSendTicket(ctx.params.impId);
 
           if (progress.ticketId !== undefined && !isTicketed) {
-            await releaseHeld(progress.ticketId);
+            await releaseMoveSet(deps, progress.ticketId);
           }
         },
       },
@@ -453,21 +465,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             await logSkipped({ db: deps.db, grants: parts.grants }, imp, parts.now());
 
-            const warm = await readSetWarmHeader(deps, parts, imp, progress);
-
-            const header = await readMoveHeader(
-              { db: deps.db, grants: parts.grants, egress: parts.egress },
-              imp,
-              {
-                isImageIncluded: false,
-                streams: null,
-                warm: warm?.header ?? null,
-                version: warm?.version ?? 1,
-                isCheckpointsKept: false,
-                isGrantsKept: false,
-                leases: undefined,
-              },
-            );
+            const header = await readSetMoveHeader(deps, parts, imp, progress);
 
             await deps.sets.publishSet({
               name: `move/${progress.ticketId}`,
@@ -476,6 +474,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 progress.artifactId,
                 ...(progress.warm === undefined ? [] : [progress.warm.sleepArtifactId]),
                 ...(progress.driveArtifactId === undefined ? [] : [progress.driveArtifactId]),
+                ...(progress.history === undefined ? [] : [progress.history.artifactId]),
               ],
               holder: `set:move/${progress.ticketId}`,
               annotations: { [MOVE_HEADER_ANNOTATION]: JSON.stringify(encodeMoveHeader(header)) },

@@ -18,7 +18,10 @@ import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
 const CopyImpSchema = z.object({
   id: z.string(),
   name: z.string(),
-  imageId: z.string(),
+
+  // null for an imp that came with its whole disk to a host that holds no copy of its image
+  imageId: z.string().nullable(),
+  imageName: z.string().nullable(),
   imageDigest: z.string(),
   state: z.string(),
   vcpus: z.int(),
@@ -117,7 +120,8 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
   try {
     const imps = copy
       .query(
-        `SELECT id, name, COALESCE(image_artifact_id, image_id) AS imageId, image_digest AS imageDigest, state, vcpus,
+        `SELECT id, name, COALESCE(image_artifact_id, image_id) AS imageId, image_name AS imageName,
+           image_digest AS imageDigest, state, vcpus,
            memory_mib AS memoryMib,
            max_memory_mib AS maxMemoryMib, http_port AS httpPort, egress_policy AS egressPolicy,
            egress_allow AS egressAllow, disk_bytes AS diskBytes,

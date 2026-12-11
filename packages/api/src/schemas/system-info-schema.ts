@@ -179,6 +179,7 @@ const BadArtifactSchema = z.object({
     'boot-template',
     'move-disk',
     'system-drive',
+    'checkpoint-history',
   ]),
 
   // an image's or template's name tag, a checkpoint's label in its imp's scope, else null

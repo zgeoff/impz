@@ -158,6 +158,7 @@ export { movePeerContract } from './contract/move-peer-contract';
 export { moveOpenContract } from './contract/move-open-contract';
 
 export {
+  MAX_MOVED_CHECKPOINTS,
   MoveCommitReplySchema,
   MoveOfferReplySchema,
   MoveOfferSchema,

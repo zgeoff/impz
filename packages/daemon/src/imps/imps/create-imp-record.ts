@@ -3,6 +3,7 @@ import { countSlots } from '../../host-net/net/derive-slot-address';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import { updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
+import type { AbsentImage } from '../../platform/db/image-record';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -63,13 +64,17 @@ export async function createImpRecord(
   context: ImpHost & ImpClock & ImpVms & Pick<ImpDisk, 'artifacts'>,
   id: string,
   input: NewImpInput,
-  image: ImageRecord,
+  image: ImageRecord | AbsentImage,
 ): Promise<ImpRecord> {
   const cpu = resolveCpuSettings(input, null, context.host.hostCpus);
 
   const name = await resolveImpName(context, input.name, input.project ?? null);
 
-  const artifactId = input.imageArtifactId === undefined ? image.id : input.imageArtifactId;
+  // an absent image has no artifact to hold, and no use to record
+  const imageIds = 'kind' in image ? [] : [image.id];
+
+  const artifactId =
+    input.imageArtifactId === undefined ? (imageIds[0] ?? null) : input.imageArtifactId;
 
   const createRecord = () =>
     createImpInFreeSlot(
@@ -135,7 +140,7 @@ export async function createImpRecord(
         // The hold and the image's use commit with the row, after the caller's check, so the
         // artifact cannot go between the two, and a refused create leaves the image's use as it was.
         onInserted: async (trx, created) => {
-          await updateImageUse(trx, 'id', [image.id], context.now());
+          await updateImageUse(trx, 'id', imageIds, context.now());
 
           const hold = async (heldId: string, holder: ArtifactHolder): Promise<void> => {
             const held = await context.artifacts.holdArtifact(heldId, { holder }, trx);

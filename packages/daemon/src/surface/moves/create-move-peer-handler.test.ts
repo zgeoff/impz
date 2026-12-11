@@ -346,7 +346,43 @@ test.each([
   expect(ctx.calls.commit).not.toHaveBeenCalled();
 });
 
-test('it hands a signed open call to the receiver with the caller, the nonce and the input', async () => {
+test('it hands a signed open call to the receiver with the checkpoints that the set carries', async () => {
+  const ctx = await setupTest();
+
+  await ctx.respond(
+    ctx.buildRequest({
+      step: 'open',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        name: 'web',
+        project: null,
+        bytes: 4096,
+        diskBytes: 8192,
+        formats: ['disk'],
+        checkpoints: 3,
+        checkpointBytes: 3 * 1024 ** 2,
+        maxCheckpointDiskBytes: 8192,
+      }),
+    }),
+  );
+
+  expect(ctx.calls.open).toHaveBeenCalledExactlyOnceWith(
+    { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
+    { nonce: expect.any(String), createdAtMs: expect.any(Number) },
+    {
+      name: 'web',
+      project: null,
+      bytes: 4096,
+      diskBytes: 8192,
+      formats: ['disk'],
+      checkpoints: 3,
+      checkpointBytes: 3 * 1024 ** 2,
+      maxCheckpointDiskBytes: 8192,
+    },
+  );
+});
+
+test('it hands a signed open call to the receiver with the caller, the nonce and the input, and no checkpoints from a sender that sends none', async () => {
   const ctx = await setupTest();
 
   const response = await ctx.respond(
@@ -378,7 +414,16 @@ test('it hands a signed open call to the receiver with the caller, the nonce and
   expect(ctx.calls.open).toHaveBeenCalledExactlyOnceWith(
     { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
     { nonce: expect.any(String), createdAtMs: expect.any(Number) },
-    { name: 'web', project: null, bytes: 4096, diskBytes: 8192, formats: ['disk'] },
+    {
+      name: 'web',
+      project: null,
+      bytes: 4096,
+      diskBytes: 8192,
+      formats: ['disk'],
+      checkpoints: 0,
+      checkpointBytes: 0,
+      maxCheckpointDiskBytes: 0,
+    },
   );
 });
 

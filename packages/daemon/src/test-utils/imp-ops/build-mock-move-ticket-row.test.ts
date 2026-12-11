@@ -24,6 +24,9 @@ test('it builds a default move ticket row', () => {
     warm: null,
     format: 'disk',
     stream_bytes: null,
+    checkpoints: 0,
+    checkpoint_bytes: 0,
+    max_checkpoint_disk_bytes: 0,
   });
 });
 
@@ -45,6 +48,9 @@ test('it applies overrides on top of the defaults', () => {
     project: 'forge',
     format: 'zfs-stream',
     stream_bytes: 4096,
+    checkpoints: 2,
+    checkpoint_bytes: 2 * 1024 ** 2,
+    max_checkpoint_disk_bytes: 1024 ** 3,
   });
 
   expect(row).toStrictEqual({
@@ -69,6 +75,9 @@ test('it applies overrides on top of the defaults', () => {
     warm: null,
     format: 'zfs-stream',
     stream_bytes: 4096,
+    checkpoints: 2,
+    checkpoint_bytes: 2 * 1024 ** 2,
+    max_checkpoint_disk_bytes: 1024 ** 3,
   });
 });
 

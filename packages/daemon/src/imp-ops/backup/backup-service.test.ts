@@ -21,6 +21,7 @@ import invariant from 'tiny-invariant';
 import { createTemplateService } from '../../imps/images/template-service';
 import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
 import { createNetworkService } from '../../network/networks/network-service';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
@@ -504,6 +505,50 @@ test('#runBackup records the digest an imp cloned from beside the image digest a
     imageDigest: 'sha256:base',
     clonedDigest: 'sha256:older',
   });
+});
+
+test('#runBackup records an imp whose image this host holds no copy of by its image’s name and digest', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.imps.createImp({
+    name: 'dev',
+    image: { kind: 'absent', name: 'gone', digest: 'sha256:gone', arch: readHostGuestArch() },
+    diskMib: 1,
+    prepareDisk: (impId) => ctx.storage.createImpDisk(impId, { kind: 'empty' }),
+  });
+
+  const run = await backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+
+  expect({ imp: manifest.imps[0], images: manifest.images }).toMatchObject({
+    imp: { name: 'dev', imageDigest: '', absentImageName: 'gone', clonedDigest: 'sha256:gone' },
+    images: [],
+  });
+});
+
+test('#restoreBackup restores an imp whose image this host holds no copy of, with its image’s name and digest', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.imps.createImp({
+    name: 'dev',
+    image: { kind: 'absent', name: 'gone', digest: 'sha256:gone', arch: readHostGuestArch() },
+    diskMib: 1,
+    prepareDisk: (impId) => ctx.storage.createImpDisk(impId, { kind: 'empty' }),
+  });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await backups.restoreBackup({ name: 'dev' });
+
+  const restored = await readImpByName(ctx.db, 'dev');
+
+  expect(restored).toMatchObject({ imageName: 'gone', imageDigest: 'sha256:gone' });
 });
 
 test('#restoreBackup gives the restored imp the digest it cloned from', async () => {

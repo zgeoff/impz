@@ -37,11 +37,15 @@ import {
   readMoveReceiveProgress,
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
-import { countTicketLengths, readTicketWarm } from './move-ticket-warm';
 import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
+import { removeReplayDisk } from './remove-replay-disk';
 import { removeStagedImp } from './remove-staged-imp';
+import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
+import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
+import { runSetMoveReplay } from './run-set-move-replay';
+import { toReplayHoldKey } from './to-replay-hold-key';
 import type { SetMoveReceiveParts } from './types';
 import { writeSetWarm } from './write-set-warm';
 
@@ -54,7 +58,7 @@ const SENDER_TICKET_TTL_MS = 24 * 60 * 60 * 1000;
 
 interface SetMoveReceiveDeps {
   readonly db: ImpDatabase;
-  readonly artifacts: Pick<ArtifactService, 'releaseArtifact' | 'holdArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'releaseArtifact' | 'holdArtifact' | 'createArtifact'>;
   readonly sets: Pick<ArtifactSets, 'fetchSet'>;
   readonly readParts: () => SetMoveReceiveParts;
 }
@@ -271,6 +275,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const row = await readMoveTicket(deps.db, ctx.params.ticketId);
 
           readRoomHolds().release(ctx.params.ticketId);
+          readRoomHolds().release(toReplayHoldKey(ctx.params.ticketId));
 
           if (!mayHaveAccepted && row !== undefined) {
             await sendAbort(deps.readParts(), row);
@@ -297,38 +302,28 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             await ctx.writeUndo({});
 
-            // One room, of the disk's data, holds the move from here to the imp's creation, which
-            // clones the staged disk and shares its blocks. No step in between checks against it,
-            // so the hold's own data never refuses the move.
-            await readRoomHolds().reserve(row.id, row.bytes);
+            const indexDigest = await requireOfferedHistory(
+              { db: deps.db, parts },
+              row,
+              target,
+              ctx.signal,
+            );
+
+            // The disk's room holds from here to the imp's creation, which clones the staged disk.
+            // The checkpoints' room, twice their deltas, holds through their replay.
+            const historyBytes = row.checkpoint_bytes;
+
+            await readRoomHolds().reserve(row.id, row.bytes - 2 * historyBytes);
+            await readRoomHolds().reserve(toReplayHoldKey(row.id), 2 * historyBytes);
 
             logger.with({ imp: row.name }).info('fetching set move/{ticketId} as {format}', {
               ticketId: row.id,
               format: row.format,
             });
 
-            const streamBytes = row.format === 'zfs-stream' ? row.stream_bytes : null;
-            const diskBytes = row.disk_bytes ?? row.bytes;
-
-            const fetched = await deps.sets.fetchSet({
-              name: `move/${row.id}`,
-              repository: {
-                kind: 'peer',
-                url: target.url,
-                issuer: target.issuer,
-                ticketId: row.id,
-              },
-              holder: `set:move-receive/${row.id}`,
-              tags: 'drop',
-
-              // The set declares the disk's length, which a sparse disk's data stays far under, or
-              // its stream's bound, and the lengths of the memory and the drive that the ticket
-              // approved. A stream's quota holds its room, and the files take the rest.
-              maxBytes: countTicketLengths(streamBytes ?? diskBytes, readTicketWarm(row)),
-              roomBytes: row.bytes - (streamBytes ?? 0),
-              isRoomHeld: true,
-              ...(streamBytes !== null && { stream: { quotaBytes: streamBytes, diskBytes } }),
-            });
+            const fetched = await deps.sets.fetchSet(
+              resolveMoveFetchRequest(row, target, indexDigest),
+            );
 
             return {
               result: {
@@ -354,6 +349,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           }
 
           readRoomHolds().release(ctx.params.ticketId);
+          readRoomHolds().release(toReplayHoldKey(ctx.params.ticketId));
 
           if (!mayHaveAccepted) {
             await releaseFetchedSet(deps, ctx.params.ticketId);
@@ -407,9 +403,6 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
-            // the imp holds the disk's artifact now, so the fetch's holds can go
-            await releaseFetchedSet(deps, row.id);
-
             return { result: progress };
           }),
 
@@ -426,6 +419,39 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             });
           }
         },
+      },
+
+      // A failure leaves the staged imp to the create's undo, which destroys it with what the
+      // replay made of its checkpoints. The replay's undo removes its working disk.
+      replay: {
+        onRestart: 'rerun',
+        run: (ctx) =>
+          logFailure('replay', ctx.params.ticketId, async () => {
+            const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
+            const row = await requireRow(ctx.params.ticketId);
+
+            const header = requireParsedHeader(progress, row);
+
+            await ctx.writeUndo({});
+
+            await runSetMoveReplay(
+              {
+                db: deps.db,
+                artifacts: deps.artifacts,
+                parts: deps.readParts(),
+                holds: readRoomHolds(),
+              },
+              row,
+              { progress, header },
+            );
+
+            // the imp holds the disk and its checkpoints now, so the fetch's holds can go
+            await releaseFetchedSet(deps, row.id);
+
+            return { result: progress };
+          }),
+
+        undo: (ctx) => removeReplayDisk(deps.readParts().storage, ctx.params.ticketId),
       },
 
       // From here the receiver acts only on the sender's answer. The undo record, written before

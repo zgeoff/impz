@@ -51,10 +51,13 @@ export async function writeStagedArtifact(
 
       const body = await staging.repository.openBlob(blob, staging.signal);
 
-      // a vmstate file is small and dense; the memory and the disk are mostly zeros
+      // The memory and the disk are mostly zeros. A vmstate file is small and dense, and a delta
+      // holds only the data its checkpoint changed.
+      const part = item.config.parts[at];
+
       await writeBlobFile(join(directory, file), blob, body, {
         signal: staging.signal,
-        isSparse: item.config.parts[at] !== 'vmstate',
+        isSparse: part === 'disk' || part === 'mem',
         onWrite: (offset, length) => {
           staging.countWrite({ file: `${key}/${file}`, offset, length });
         },

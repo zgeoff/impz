@@ -1,6 +1,9 @@
+import type { ImageRecord } from '../../platform/db/create-image';
+import type { AbsentImage } from '../../platform/db/image-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import type { GuestLink } from '../../platform/db/slot-lease';
+import type { Artifact } from '../../vm/storage/artifacts/types';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { buildOfferedDigests } from './build-offered-digests';
 import type { MoveHeader } from './move-header';
@@ -8,8 +11,10 @@ import { MoveHeaderRefusedError } from './move-header-refused-error';
 import type { MoveReceiveProgress } from './move-receive-progress';
 import { parseSetHeader } from './parse-set-header';
 import { pickDiskRefusal } from './pick-disk-refusal';
+import { pickHistoryRefusal } from './pick-history-refusal';
 import { pickSetWarmRefusal } from './pick-set-warm-refusal';
 import { readMoveDisk } from './read-move-disk';
+import { readMoveHistory } from './read-move-history';
 import { readSetWarmFacts } from './read-set-warm-facts';
 import type { SetWarmDeps } from './read-set-warm-facts';
 import { requireHeaderFree } from './require-header-free';
@@ -25,15 +30,19 @@ interface CheckedSet {
     readonly driveKey: string | undefined;
   };
 
-  // the image that the header names, as this host holds it
-  readonly imageName: string;
+  // the image that the header names, as this host holds it, or its name, digest and architecture
+  // when this host holds no copy: the set carries the whole disk
+  readonly image: ImageRecord | AbsentImage;
   readonly diskKey: string;
   readonly diskId: string;
+
+  // the checkpoints' history, when the set carries one
+  readonly history: Artifact | undefined;
 }
 
-// Checks the header of the set that was fetched, so it is the header whose artifacts this host
-// holds: every check of a stream's header, the image, and the disk's size against the set's disk
-// and the ticket. Throws a refusal that names the check that failed.
+// Checks the fetched set's header against the artifacts this host holds and the ticket: every
+// check of a stream's header, the disk's size, and the checkpoints. Throws a refusal that names
+// the check that failed.
 export async function requireSetHeader(
   deps: Readonly<{
     db: ImpDatabase;
@@ -61,10 +70,6 @@ export async function requireSetHeader(
     deps.parts.now(),
   );
 
-  if (image === undefined) {
-    throw new MoveHeaderRefusedError('CONFLICT', `this host has no image ${header.image.digest}`);
-  }
-
   const disk = await readMoveDisk(
     { db: deps.db, storage: deps.parts.storage },
     progress.artifactIds,
@@ -84,11 +89,30 @@ export async function requireSetHeader(
     throw new MoveHeaderRefusedError('BAD_REQUEST', refusal);
   }
 
+  const history = await readMoveHistory(deps.db, progress.artifactIds);
+
+  const historyRefusal = pickHistoryRefusal(header.checkpoints, row);
+  const layers = history?.parts.length ?? 0;
+
+  if (historyRefusal !== null || layers !== row.checkpoints) {
+    throw new MoveHeaderRefusedError(
+      'BAD_REQUEST',
+      historyRefusal ??
+        `the set carries ${String(layers)} checkpoints, and the ticket counts ${String(row.checkpoints)}`,
+    );
+  }
+
   const checked = {
     header,
-    imageName: image.name,
+    image: image ?? {
+      kind: 'absent' as const,
+      name: header.image.name,
+      digest: header.image.digest,
+      arch: header.image.arch,
+    },
     diskKey: disk.artifact.storageKey,
     diskId: disk.artifact.id,
+    history,
   };
 
   if (header.warm === null) {

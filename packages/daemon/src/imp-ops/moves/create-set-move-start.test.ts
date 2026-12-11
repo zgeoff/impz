@@ -1,5 +1,17 @@
 import { expect, test } from 'bun:test';
-import { copyFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { join } from 'node:path';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
@@ -231,12 +243,16 @@ test.each(
   },
 );
 
-test('it publishes the set with the header of the imp in its index, with no checkpoints and no image', async () => {
+test('it publishes the set with the header of the imp in its index, with its checkpoints and no image', async () => {
   const ctx = await setupTest();
   const created = await ctx.createImp('dev');
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
-  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'before' });
+
+  const checkpoint = await ctx.sourceApp.client.checkpoints.create({
+    name: 'dev',
+    label: 'before',
+  });
 
   const started = await ctx.startMove('dev');
 
@@ -260,10 +276,394 @@ test('it publishes the set with the header of the imp in its index, with no chec
     warm: header.warm,
   }).toStrictEqual({
     imp: { id: created.id, name: 'dev', project: null },
-    checkpoints: [],
+    checkpoints: [
+      { label: 'before', createdAt: new Date(checkpoint.createdAt), diskBytes: expect.any(Number) },
+    ],
     image: false,
     streams: null,
     warm: null,
+  });
+});
+
+test('it carries the checkpoints oldest first as one history of deltas, which the set holds, and counts them in the ticket', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+
+  const started = await ctx.startMove('dev');
+
+  const histories = await runSql(
+    ctx.source.db,
+    "SELECT a.parts, h.holder FROM artifacts a JOIN artifact_holders h ON h.artifact_id = a.id WHERE a.kind = 'checkpoint-history'",
+  );
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${started.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({
+    histories,
+    manifests: index.manifests.length,
+    ticket: {
+      checkpoints: ticket?.checkpoints,
+      checkpointBytes: ticket?.checkpoint_bytes,
+      maxDiskBytes: ticket?.max_checkpoint_disk_bytes,
+    },
+  }).toStrictEqual({
+    histories: [{ parts: '["delta-0","delta-1"]', holder: `set:move/${started.ticketId}` }],
+    manifests: 2,
+
+    // each delta holds 2 MiB of data and two 13-byte record headers, so it rounds up to 3 MiB
+    ticket: { checkpoints: 2, checkpointBytes: 6 * 1024 ** 2, maxDiskBytes: 2 * 1024 ** 2 },
+  });
+});
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it keeps the checkpoints and leaves no history when impd restarts at the %s of the seal',
+  async (moment) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment,
+      step: { kind: 'move-start', name: 'seal' },
+    });
+
+    const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
+    const created = await ctx.createImp('dev');
+
+    await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+    writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+    void Promise.allSettled([ctx.startMove('dev')]);
+
+    await killer.stopped;
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await waitFor(async () => {
+      const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+      expect(operation?.state).toBe('failed');
+    });
+
+    await runArtifactRetention(ctx.source);
+
+    const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+
+    const histories = await runSql(
+      ctx.source.db,
+      "SELECT id FROM artifacts WHERE kind = 'checkpoint-history'",
+    );
+
+    const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+    expect({
+      labels: checkpoints.map((checkpoint) => checkpoint.label),
+      histories,
+      staged,
+    }).toStrictEqual({
+      labels: ['kept'],
+      histories: [],
+      staged: [],
+    });
+  },
+);
+
+test('it refuses a move whose checkpoints’ history would pass the room above the disk reserve, and keeps the checkpoints', async () => {
+  // the host's free bytes, less those of each file in a folder that an artifact is written into,
+  // as a real disk's free bytes fall while the history is written
+  const room = { availableBytes: 1024 ** 4 };
+
+  const written = new Set<string>();
+
+  const ctx = await setupTest({
+    source: {
+      env: { IMP_DISK_RESERVE_GIB: '1' },
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+          writeArtifactTree: (key, write) =>
+            backend.writeArtifactTree(key, (directory) => {
+              written.add(directory);
+
+              return write(directory);
+            }),
+        };
+      },
+      boundaries: {
+        readDiskSpace: () => {
+          const files = [...written]
+            .filter((directory) => existsSync(directory))
+            .flatMap((directory) => readdirSync(directory).map((name) => join(directory, name)));
+
+          const writtenBytes = files.reduce((sum, path) => sum + statSync(path).size, 0);
+
+          return Promise.resolve({
+            usedBytes: 0,
+            availableBytes: room.availableBytes - writtenBytes,
+          });
+        },
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // each delta takes 1 MiB and a header: the room holds one, and not both
+  room.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('not enough free disk');
+
+  await Promise.allSettled([started]);
+
+  const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+  const received = await ctx.readReceived();
+  const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+  expect({
+    labels: checkpoints.map((checkpoint) => checkpoint.label),
+    received,
+    staged,
+  }).toStrictEqual({ labels: ['two', 'one'], received: [], staged: [] });
+});
+
+test('it starts a move whose checkpoints’ history fits the room above the disk reserve', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = await ctx.startMove('dev');
+
+  expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
+test('it starts a move whose two equal checkpoints’ history fits the room above the disk reserve', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // the first delta takes 1 MiB and a header, and the second, of an unchanged disk, takes nothing
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = await ctx.startMove('dev');
+
+  expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
+test('it reads the disk usage a few times, not once per changed block, as it writes a history that changes 200 blocks', async () => {
+  const reads = { count: 0 };
+
+  const ctx = await setupTest({
+    source: {
+      boundaries: {
+        readDiskSpace: () => {
+          reads.count += 1;
+
+          return Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 });
+        },
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  truncateSync(disk, 200 * 1024 ** 2);
+
+  const handle = openSync(disk, 'r+');
+
+  for (const block of Array.from({ length: 200 }, (_, index) => index)) {
+    writeSync(handle, Buffer.from([1]), 0, 1, block * 1024 ** 2);
+  }
+
+  closeSync(handle);
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const before = reads.count;
+
+  await ctx.startMove('dev');
+
+  expect(reads.count - before).toBeLessThanOrEqual(10);
+});
+
+test('it removes the files of a history named at its key when the seal fails before the history’s row', async () => {
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+          renameArtifact: async (from, to) => {
+            await backend.renameArtifact(from, to);
+
+            if (to.startsWith('ch-')) {
+              throw new Error('impd stopped after the rename');
+            }
+          },
+        };
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('impd stopped after the rename');
+
+  await Promise.allSettled([started]);
+
+  const histories = await ctx.source.storage.readArtifactKeys('ch-');
+
+  expect(histories).toStrictEqual([]);
+});
+
+test('it opens the move on the receiver only once the checkpoints’ history is sealed', async () => {
+  const seal = { isEntered: false, isOpenedFirst: false };
+  const released = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        const reads = { history: 0 };
+
+        return {
+          ...backend,
+
+          // the commit reads the history's one part first, and the seal reads it next
+          openPart: async (key, part) => {
+            if (key.startsWith('ch-')) {
+              reads.history += 1;
+
+              if (reads.history > 1) {
+                seal.isEntered = true;
+
+                await released.promise;
+              }
+            }
+
+            return backend.openPart(key, part);
+          },
+        };
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const started = ctx.startMove('dev');
+
+  await waitFor(() => {
+    expect(seal.isEntered).toBeTrue();
+  });
+
+  seal.isOpenedFirst = await waitFor(
+    async () => {
+      const received = await ctx.readReceived();
+
+      expect(received).toBeArrayOfSize(1);
+
+      return true;
+    },
+    { timeoutMs: 1000 },
+  ).catch(() => false);
+
+  released.resolve();
+
+  const result = await started;
+
+  expect({ started: result, isOpenedFirst: seal.isOpenedFirst }).toStrictEqual({
+    started: { ticketId: expect.any(String), phase: 'open' },
+    isOpenedFirst: false,
   });
 });
 
@@ -510,10 +910,12 @@ test('it leaves the imp sending and the set published when every undo runs after
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
     storage: ctx.source.storage,
+    diskBudget: ctx.source.diskBudget,
     artifacts: {
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
       holdArtifact: () => Promise.reject(new Error('an undo holds nothing')),
       waitForSeals: () => Promise.reject(new Error('an undo waits for no seal')),
+      commitStaged: () => Promise.reject(new Error('an undo commits nothing')),
       releaseArtifact: (id) => {
         released.push(id);
 
@@ -971,6 +1373,7 @@ test.each([
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
     storage: ctx.source.storage,
+    diskBudget: ctx.source.diskBudget,
     artifacts: {
       createArtifact: () => {
         calls.push('createArtifact');
@@ -979,6 +1382,7 @@ test.each([
       },
       holdArtifact: () => Promise.reject(new Error('stop')),
       waitForSeals: () => Promise.reject(new Error('stop')),
+      commitStaged: () => Promise.reject(new Error('stop')),
       releaseArtifact: () => Promise.resolve(),
     },
     sets: {

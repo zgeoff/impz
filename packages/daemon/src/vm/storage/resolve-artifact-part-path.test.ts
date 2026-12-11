@@ -28,11 +28,13 @@ test('#resolveArtifactPartPath picks the root filesystem when no disk was captur
   expect(resolveArtifactPartPath(ctx.directory, 'disk')).toBe(join(ctx.directory, 'rootfs.ext4'));
 });
 
-test.each([{ part: 'vmstate' as const }, { part: 'mem' as const }])(
-  '#resolveArtifactPartPath picks the file of the $part part',
-  (row) => {
-    const directory = '/artifacts/sl-0193';
+test.each([
+  { part: 'vmstate' as const },
+  { part: 'mem' as const },
+  { part: 'delta-0' as const },
+  { part: 'delta-12' as const },
+])('#resolveArtifactPartPath picks the file of the $part part', (row) => {
+  const directory = '/artifacts/sl-0193';
 
-    expect(resolveArtifactPartPath(directory, row.part)).toBe(`${directory}/${row.part}`);
-  },
-);
+  expect(resolveArtifactPartPath(directory, row.part)).toBe(`${directory}/${row.part}`);
+});

@@ -243,6 +243,7 @@ export function createImpdImps(
     storage: deps.storage,
     artifacts,
     sets: artifactSets,
+    diskBudget: parts.storage.diskBudget,
     readParts: () => {
       invariant(moveStartHolder.parts, 'a move started before the moves were built');
 

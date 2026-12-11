@@ -218,8 +218,9 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         .map((imp) => ({
           id: imp.id,
           name: imp.name,
-          imageDigest: digests.get(imp.imageId) ?? '',
+          imageDigest: imp.imageId === null ? '' : (digests.get(imp.imageId) ?? ''),
           clonedDigest: imp.imageDigest,
+          absentImageName: imp.imageId === null ? (imp.imageName ?? '') : undefined,
           vcpus: imp.vcpus,
           memoryMib: imp.memoryMib,
           maxMemoryMib: imp.maxMemoryMib,

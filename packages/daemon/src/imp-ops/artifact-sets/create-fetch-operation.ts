@@ -1,7 +1,5 @@
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
-import { isRecord } from '@zgeoff/std';
-import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -10,6 +8,7 @@ import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation
 import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
+import { toPartMediaType } from '../../vm/storage/artifacts/to-part-media-type';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
@@ -25,6 +24,8 @@ import {
   ANNOTATION_ARTIFACT_TAGS,
   ARTIFACT_FETCH_KIND,
 } from './constants';
+import { FetchParamsSchema } from './fetch-params-schema';
+import type { FetchParams } from './fetch-params-schema';
 import { FetchPlanSchema } from './fetch-plan-schema';
 import type { FetchPlan } from './fetch-plan-schema';
 import { isFetchableArtifactID } from './is-fetchable-artifact-id';
@@ -32,61 +33,14 @@ import { makeRoomCounter } from './make-room-counter';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
 import { receiveFetchStream } from './receive-fetch-stream';
+import { requireHistoryWithin } from './require-history-within';
 import { requireTakenParts } from './require-taken-parts';
 import { MAX_BOUNDED_MANIFESTS, requireWithinBounds } from './require-within-bounds';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
-import { toPartMediaType } from './to-part-media-type';
+import { toIndexDigest } from './to-index-digest';
 import type { ArtifactRepository, FetchRepository } from './types';
 import { writeStagedArtifact } from './write-staged-artifact';
-
-const FetchRepositorySchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('registry') }),
-  z.object({
-    kind: z.literal('peer'),
-    url: z.string(),
-    issuer: z.string(),
-
-    // the ID of the ticket whose secret every read of the peer presents, read afresh at each dial
-    ticketId: z.string(),
-  }),
-]);
-
-const FetchParamsFieldsSchema = z.object({
-  requestId: z.string(),
-  name: z.string(),
-  repository: FetchRepositorySchema,
-  holder: z.string(),
-  tags: z.enum(['keep', 'drop']),
-
-  // the byte limit of the set, kept with the params so a restart enforces the same one
-  maxBytes: z.int().nonnegative().nullable().default(null),
-
-  // the most room the staging holds, kept with the params as the limit is; null holds what the
-  // fresh layers declare
-  roomBytes: z.int().nonnegative().nullable().default(null),
-
-  // The move-disk as a `zfs send` stream, received under this quota, whose disk image has this
-  // length. Null takes no stream, and refuses a set that carries one.
-  stream: z
-    .object({ quotaBytes: z.int().positive(), diskBytes: z.int().positive() })
-    .nullable()
-    .default(null),
-});
-
-// Params that an older impd stored name the registry as `repositoryKind`, and no peer was ever
-// stored that way.
-const FetchParamsSchema = z.preprocess((value) => {
-  if (isRecord(value) && 'repositoryKind' in value && !('repository' in value)) {
-    const { repositoryKind, ...rest } = value;
-
-    return { ...rest, repository: { kind: repositoryKind } };
-  }
-
-  return value;
-}, FetchParamsFieldsSchema);
-
-export type FetchParams = z.infer<typeof FetchParamsFieldsSchema>;
 
 type StagedStep = FetchPlan['artifacts'][number];
 
@@ -154,6 +108,13 @@ export function createFetchOperation(
 
     if (!parsedIndex.success) {
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} is not a valid index`);
+    }
+
+    if (params.indexDigest !== null && toIndexDigest(index) !== params.indexDigest) {
+      throw new ArtifactSetError(
+        'SET_INVALID',
+        `set ${params.name} is not the index that its caller checked`,
+      );
     }
 
     const described = [];
@@ -230,6 +191,7 @@ export function createFetchOperation(
     }
 
     requireWithinBounds(params.name, params.maxBytes, described);
+    requireHistoryWithin(params.name, params.history, described);
 
     // the staging dataset is the operation's own, so it holds one stream
     if (described.filter((item) => item.config.parts.includes('zfs-stream')).length > 1) {

@@ -1,12 +1,11 @@
 import type { Impd } from '@impz/daemon/host/impd/create-impd';
-import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
 
 type CreateImpInput = Parameters<Impd['imps']['createImp']>[0];
 
 // A test names the image, or leaves it to the default, and the stand-in resolves it as the
 // imps.create route does.
 export type SeedImpInput = Omit<CreateImpInput, 'image'> & {
-  readonly image?: string | ImageRecord | undefined;
+  readonly image?: string | CreateImpInput['image'] | undefined;
 };
 
 export type SeedImps<T extends Pick<Impd['imps'], 'createImp'>> = Omit<T, 'createImp'> & {
