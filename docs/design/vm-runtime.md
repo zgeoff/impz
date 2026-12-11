@@ -65,13 +65,18 @@ type LaunchPlan = Placement & {
   readonly lease: SlotLease;
   readonly readOnlyFiles: readonly string[];
   readonly pages: 'host' | 'huge' | 'transparent';
-} & (
-  | { readonly kind: 'boot' }
-  | { readonly kind: 'restore'; readonly restore: RestorePlan }
-);
-type GuestBoot = Pick<BootPlan,
-  'arch' | 'kernelPath' | 'systemDrivePath' | 'hostname' |
-  'vcpus' | 'memoryMib' | 'maxMemoryMib' | 'dns' | 'isIdentityReset'
+} & ({ readonly kind: 'boot' } | { readonly kind: 'restore'; readonly restore: RestorePlan });
+type GuestBoot = Pick<
+  BootPlan,
+  | 'arch'
+  | 'kernelPath'
+  | 'systemDrivePath'
+  | 'hostname'
+  | 'vcpus'
+  | 'memoryMib'
+  | 'maxMemoryMib'
+  | 'dns'
+  | 'isIdentityReset'
 >;
 type Disk = { readonly path: string; readonly bytes: number };
 type RestorePlan = {
@@ -105,10 +110,10 @@ Give the backend restore inputs at launch so Firecracker can start its page hand
   and read the attachment again for load. Resolve Firecracker paths, page handler settings and
   cgroup handles in the Firecracker adapter. On Linux, read the jail UID from stored inputs when
   recovering old steps.
-- Write the group record before spawn. Look it up by VM ID even when the imp row has no VM ID.
-  Prove the owner and process identity before probing, adopting or stopping a live group. When
-  the backend cannot prove that a recorded process belongs to the group or that it exited, fail
-  discovery for that group, keep its record and resource charge, and block fallback.
+- Write the group record before spawn. Look it up by VM ID even when the imp row has no VM ID. Prove
+  the owner and process identity before probing, adopting or stopping a live group. When the backend
+  cannot prove that a recorded process belongs to the group or that it exited, fail discovery for
+  that group, keep its record and resource charge, and block fallback.
 - Preserve the distinction between a launched group that still needs a load and a group that can
   resume. Keep the current recovery rules for each step. Stop an unresponsive group before retrying
   its launch. Leave a running VM alone on resume.
@@ -127,15 +132,16 @@ Give the backend restore inputs at launch so Firecracker can start its page hand
 
 ## Decisions
 
-- Keep one runtime for lifecycle order, recovery and fallback. Choose the backend in the
-  impd composition root.
+- Keep one runtime for lifecycle order, recovery and fallback. Choose the backend in the impd
+  composition root.
 - Represent unavailable features with `null` on `VmRuntime`. Leave `hotplug` and `templates`
   unavailable on `vz`. Use adapter calls to expose supported fields on `VmRuntime`.
 
 ## Memory forks
 
-Leave `forks` unavailable on `vz` until a restore onto a cloned disk at another path works and
-the [restart checks](#constraints) pass. See [memory forks in the imp lifecycle](../architecture/guests/lifecycle.md#forks-and-checkpoint-rollback)
+Leave `forks` unavailable on `vz` until a restore onto a cloned disk at another path works and the
+[restart checks](#constraints) pass. See
+[memory forks in the imp lifecycle](../architecture/guests/lifecycle.md#forks-and-checkpoint-rollback)
 for the current implementation.
 
 ## Builder decides

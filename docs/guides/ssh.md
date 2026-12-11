@@ -1,14 +1,14 @@
 # Connect to an imp over SSH
 
-Use a key with access to the imp to open a shell, connect an editor, or transfer files over SSH.
-Use the imp's name as the SSH user and verify the gateway's host key on your first connection.
-Use a remote forward when a program in the imp needs to reach a service on your machine.
+Use a key with access to the imp to open a shell, connect an editor, or transfer files over SSH. Use
+the imp's name as the SSH user and verify the gateway's host key on your first connection. Use a
+remote forward when a program in the imp needs to reach a service on your machine.
 
 ## Set up
 
-1. If your key already has access, skip to step 2. To grant SSH access to imps outside projects
-   with names matching `dev-*`, run the command below with host-wide `manage` access. If you lack
-   that access, ask the host owner to bind your key. For an imp in a project,
+1. If your key already has access, skip to step 2. To grant SSH access to imps outside projects with
+   names matching `dev-*`, run the command below with host-wide `manage` access. If you lack that
+   access, ask the host owner to bind your key. For an imp in a project,
    [grant access to that project](./tokens.md).
 
    ```sh
@@ -117,9 +117,9 @@ until they close. See [authorization](../architecture/access/authorization.md) a
    sticky bit. Symlinks stay symlinks. Hard links become separate files. Uploads turn all-zero
    blocks into holes. Downloads write the zeros. Check warnings for skipped sockets, devices, and
    FIFOs even if the command succeeds. If extraction refuses an entry, check which entries reached
-   the destination. Check any destination symlink before copying. You can copy to a
-   directory through a symlink in the destination path. Extraction refuses to write through symlinks
-   inside the copy tree.
+   the destination. Check any destination symlink before copying. You can copy to a directory
+   through a symlink in the destination path. Extraction refuses to write through symlinks inside
+   the copy tree.
 
 For a large tree of text over a slow link, run a compressed transfer from a shell with pipeline
 failure reporting enabled. Run this from the local directory where you want the `site` tree. You

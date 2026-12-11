@@ -28,8 +28,8 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    bun run test
    ```
 
-2. Run the checks for the area you changed. If a check skips, rerun it in an environment that
-   can test your changes.
+2. Run the checks for the area you changed. If a check skips, rerun it in an environment that can
+   test your changes.
 
    | Change                                                                  | Command                                                                                                                           | What to check                                                                                                                                 |
    | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -42,8 +42,8 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    | Workflows or Dockerfiles                                                | `actionlint`, `bun run ci:check-workflows`, or the zizmor and hadolint steps in [pull request CI](../../.github/workflows/pr.yml) | Use the CI config and linter pins.                                                                                                            |
    | NixOS                                                                   | `nix fmt -- --check .` and the [NixOS tests](../guides/nixos.md#test-it)                                                          | Use KVM for the VM test.                                                                                                                      |
 
-3. For a Go change, run `gofmt -l .` and `go vet ./...` from the changed Go module. Expect
-   gofmt to print no filenames and vet to pass. Run `go test ./...` in a changed host module or
+3. For a Go change, run `gofmt -l .` and `go vet ./...` from the changed Go module. Expect gofmt to
+   print no filenames and vet to pass. Run `go test ./...` in a changed host module or
    `scripts/test-go.sh` from the root for the guest agent's race tests.
 4. Run the [dashboard checks](#dashboard-tests) for UI changes. Run the
    [end-to-end harness](#end-to-end-tests) for lifecycle, guest agent or host changes.
@@ -220,9 +220,9 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    | `sleep`      | Ensure the imp is awake.                                                                      | Force it to sleep.              |
 
 3. Use client percentiles to compare round-trip latency and `impd p50` to compare daemon durations
-   from events. Inspect `arrange` failures separately from errors in the timed requests. For
-   sleep, find the median memory file size in the table. Check the cleanup errors to see which
-   guests remain.
+   from events. Inspect `arrange` failures separately from errors in the timed requests. For sleep,
+   find the median memory file size in the table. Check the cleanup errors to see which guests
+   remain.
 4. To compare builds, alternate repeated runs on the same host. Match the guest image, memory,
    concurrency and delays. Check boot-template readiness, huge-page pool space and awake guest
    counts in the reports. Warm both builds the same way or start both cold. When measuring wake from

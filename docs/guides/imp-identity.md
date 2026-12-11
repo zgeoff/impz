@@ -2,8 +2,8 @@
 
 If your service keeps state for each imp, use imp identity to tell which imp called. Check the
 service credential and verify the signed `Imp-Identity` header before using the caller's imp ID.
-Give each impd its own issuer. Load replacement keys in your service before a planned switch.
-Read how the broker forwards requests and what the signed header covers in
+Give each impd its own issuer. Load replacement keys in your service before a planned switch. Read
+how the broker forwards requests and what the signed header covers in
 [request admission and forwarding](../architecture/network/guest-credentials.md#request-admission-and-forwarding).
 
 ## Set up the service and grant access
@@ -38,8 +38,8 @@ Read how the broker forwards requests and what the signed header covers in
 
    Reject the request if verification returns `null`. For an accepted request, key your state by
    `imp.issuer` and `imp.id`. If you write a verifier in another language, follow the checks in
-   `packages/client/src/identity/`. Include the key retirement check. Reject requests with
-   multiple identity headers.
+   `packages/client/src/identity/`. Include the key retirement check. Reject requests with multiple
+   identity headers.
 
 4. Add the service credential with `--identity`, then grant it to the imp. For a static secret with
    a separate origin, pass the token in `TASKS_TOKEN` and set `--upstream`.
@@ -51,9 +51,9 @@ Read how the broker forwards requests and what the signed header covers in
    ```
 
    Use `--upstream` only with a static secret. For an [OAuth secret](./connectors.md#oauth-secrets),
-   include `--identity` when you add the secret and use the service hostname directly. To change
-   the identity setting on an existing secret, use `--replace --rebind`. Grant access again to each
-   imp that still needs it because rebinding revokes all grants for that secret.
+   include `--identity` when you add the secret and use the service hostname directly. To change the
+   identity setting on an existing secret, use `--replace --rebind`. Grant access again to each imp
+   that still needs it because rebinding revokes all grants for that secret.
 
 5. Call the service from the imp. Substitute a route that requires verified identity.
 

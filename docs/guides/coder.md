@@ -44,6 +44,6 @@ example before sharing it.
    ```
 
    If Claude Code asks to use the API key, approve the request. Send a prompt and check that Claude
-   replies. If Claude Code asks you to sign in, check the Claude grant and start a fresh shell.
-   If you cannot push or create a pull request after cloning the repository, check the GitHub
-   token's write permissions.
+   replies. If Claude Code asks you to sign in, check the Claude grant and start a fresh shell. If
+   you cannot push or create a pull request after cloning the repository, check the GitHub token's
+   write permissions.

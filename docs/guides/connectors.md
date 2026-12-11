@@ -62,9 +62,9 @@ guest a placeholder when they need one. For how the broker sends requests to the
    a secret delegation list, use another credential to fork. See
    [authorization](../architecture/access/authorization.md).
 2. After `impz fork`, read its warnings and run `impz grants <fork> --filters`. If you fork with a
-   `manage` grant on `all`, impd copies the source's current grants, including filters and repository
-   scopes. If you fork with limited `manage` access, you get a fork without the source's grants.
-   Impd can create the fork even if it fails to copy the grants.
+   `manage` grant on `all`, impd copies the source's current grants, including filters and
+   repository scopes. If you fork with limited `manage` access, you get a fork without the source's
+   grants. Impd can create the fork even if it fails to copy the grants.
 3. Add any missing grants the fork needs with an authorized credential. Check the list before you
    start work in the fork.
 
@@ -148,7 +148,8 @@ For an API key, run `impz secret add claude --preset anthropic`. Then
    fails, check the key, installation and permissions before trying again.
 
 2. Grant the imp access to the repositories it needs. Use repository names from the installation's
-   account and omit the account name. Use `--repos all` only if the imp needs the entire installation.
+   account and omit the account name. Use `--repos all` only if the imp needs the entire
+   installation.
 
    ```sh
    impz grant dev repo-reader --repos seed-catalog
@@ -166,8 +167,8 @@ For an API key, run `impz secret add claude --preset anthropic`. Then
 
    For a repository with commits, expect its refs. When impd successfully mints a test token, it
    verifies the installation as a whole. If the repository request fails, check the scope and the
-   installation's access to that repository. If impd fails to mint a token, look for `mint-failed` in
-   `impz audit dev --kind refused`.
+   installation's access to that repository. If impd fails to mint a token, look for `mint-failed`
+   in `impz audit dev --kind refused`.
 
 ## Rotate or rebind
 
@@ -198,12 +199,12 @@ For an API key, run `impz secret add claude --preset anthropic`. Then
 
 1. After a checkpoint restore, check the current grants. Impd keeps the grants the host has now.
 2. After a [backup restore](./backups.md), look for skipped grants in the restore report. After a
-   move, look in the destination's impd logs. In either case, list the destination's
-   grants with `--filters`. When you restore a backup, you can recreate a grant you
-   revoked after taking the backup. Check the destination secret before restoring access to a skipped
-   grant. Impd can skip a scoped GitHub App grant if the destination secret's binding differs. If you
-   restore a backup that predates repository scopes, you can restore access to the entire GitHub App
-   installation. Check the restored scope before starting work.
+   move, look in the destination's impd logs. In either case, list the destination's grants with
+   `--filters`. When you restore a backup, you can recreate a grant you revoked after taking the
+   backup. Check the destination secret before restoring access to a skipped grant. Impd can skip a
+   scoped GitHub App grant if the destination secret's binding differs. If you restore a backup that
+   predates repository scopes, you can restore access to the entire GitHub App installation. Check
+   the restored scope before starting work.
 3. After restoring the host database, check revocations again because you can bring back grants you
    revoked. Check OAuth secrets for `needs_login` if the provider has already rotated a restored
    refresh token.

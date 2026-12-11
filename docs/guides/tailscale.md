@@ -29,8 +29,8 @@ name for each imp and have no domain to use, set up per-imp names once you can r
    `IMP_TAILSCALE_AUTHKEY_FILE` to the path of the key file inside the container.
 
    Choose a distinct `IMP_TAILSCALE_HOSTNAME` for each host. If you use a different tag, set
-   `IMP_TAILSCALE_TAGS` and use that tag in both the key and the policy. Set these variables in
-   your [host settings](./install.md#change-host-settings).
+   `IMP_TAILSCALE_TAGS` and use that tag in both the key and the policy. Set these variables in your
+   [host settings](./install.md#change-host-settings).
 
 3. Start the host. Run `impz info` against the host to find its tailnet IP and name. Keep the
    Tailscale state on disk so you can reuse the same node when you restart the host.
@@ -106,8 +106,8 @@ the name, choose a different prefix. Changing the prefix changes the service URL
 1. Grant your peers access to the host tag in Headscale's policy. Create a pre-auth key with that
    tag and [give the host the key](#join-the-host).
 2. Set `IMP_TAILSCALE_LOGIN_SERVER` to your Headscale URL and `IMP_TAILSCALE_TAGS` to the tag on the
-   key. Start the host and check `impz info` for its tailnet IP. When you switch control servers, use
-   a key from the destination server before restarting the host.
+   key. Start the host and check `impz info` for its tailnet IP. When you switch control servers,
+   use a key from the destination server before restarting the host.
 3. Fetch the imp's port URL from a Headscale peer and check that the imp answers. Use port URLs or
    [your own domain](./https.md) with Headscale.
 

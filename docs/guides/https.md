@@ -13,9 +13,8 @@ reach an imp from the internet, [publish that imp](#public-imps) after you set u
    with Zone Read and DNS Edit permissions limited to your domain's zone. Keep the token private
    because anyone with the token can change any DNS record in that zone.
 3. Add the settings below to the root-only host env file, `/etc/imp/imp-host.env`, and
-   [save the token in a file](#the-token-in-a-file). On NixOS, set the domain and provider
-   in `services.imp.settings` and use
-   [`services.imp.dnsApiTokenFile`](./nixos.md#the-dns-api-token).
+   [save the token in a file](#the-token-in-a-file). On NixOS, set the domain and provider in
+   `services.imp.settings` and use [`services.imp.dnsApiTokenFile`](./nixos.md#the-dns-api-token).
 
    ```sh
    IMP_DOMAIN=imp.example.com
@@ -55,8 +54,8 @@ the name. impd leaves that record in place.
 
 If the host has no tailnet, use your existing CLI connection to publish the imp.
 
-1. Set `IMP_PUBLIC_IP` to the IPv4 address that visitors use to reach the host from the internet.
-   If the host is behind a router, forward TCP ports 443 and 80 to the host.
+1. Set `IMP_PUBLIC_IP` to the IPv4 address that visitors use to reach the host from the internet. If
+   the host is behind a router, forward TCP ports 443 and 80 to the host.
 2. Publish the container's public listeners. With the systemd unit and the default listener ports,
    add the line below to `/etc/imp/imp-host.env`. On NixOS, set
    [`services.imp.publicPorts`](./nixos.md#what-it-sets) to `[ "443:7443" "80:7480" ]`. If you
@@ -75,9 +74,9 @@ If the host has no tailnet, use your existing CLI connection to publish the imp.
    access from the internet. The command prints no public credential in that mode.
 4. From outside your tailnet, request the printed URL and check that the app responds. If you used
    the default auth mode, send the bearer token in the `Authorization` header. The imp's own DNS
-   record takes precedence over the tailnet wildcard, so you reach the public listener through
-   that name even from the tailnet. If you connect directly to the tailnet listener, you can still
-   reach the imp without its public credential. See
+   record takes precedence over the tailnet wildcard, so you reach the public listener through that
+   name even from the tailnet. If you connect directly to the tailnet listener, you can still reach
+   the imp without its public credential. See
    [how the wake proxy handles public requests](../architecture/network/guest-networking.md#wake-proxy).
 5. To take the imp private again, run `impz unexpose web`. The public listener stops forwarding new
    requests to the imp even while a resolver still has the public DNS record cached.
@@ -99,8 +98,8 @@ If the host has no tailnet, use your existing CLI connection to publish the imp.
   domain delegates to Cloudflare and that Cloudflare's nameservers answer for
   `_acme-challenge.imp.example.com` during the attempt. After you fix the cause, wait for the retry
   reported in the logs. impd keeps the retry delay across restarts and keeps serving a stored
-  certificate even if it expired. If impd has no certificate, use its original API endpoint to
-  check status while the HTTPS and redirect listeners wait.
+  certificate even if it expired. If impd has no certificate, use its original API endpoint to check
+  status while the HTTPS and redirect listeners wait.
 - **You cannot reach the public URL after `impz expose`.** Check whether the imp's name resolves to
   the public IPv4 address you set. If you got a DNS warning, impd has marked the imp public. After
   you fix the DNS problem, impd will retry the record. If the address is right, check the firewall

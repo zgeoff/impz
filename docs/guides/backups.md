@@ -14,10 +14,10 @@ separately so you can put them back during recovery. See the
    can open the repository if you lose the host. Anyone who can read the repository can decrypt its
    backups with the password.
 3. Set `IMP_BACKUP_DATABASE=true` if you want whole-host recovery to bring back named tokens, their
-   SSH keys and connector secret definitions. The database copy includes token hashes and can include
-   metadata for imps created with `impz new --no-backup`. Use `--no-backup` when an imp's disk and
-   checkpoints must stay out of the repository. Forks of that imp inherit the exclusion, and impd
-   refuses to make a template from that imp.
+   SSH keys and connector secret definitions. The database copy includes token hashes and can
+   include metadata for imps created with `impz new --no-backup`. Use `--no-backup` when an imp's
+   disk and checkpoints must stay out of the repository. Forks of that imp inherit the exclusion,
+   and impd refuses to make a template from that imp.
 4. If you manage retention from another machine, set `IMP_BACKUP_FORGET=false` so only that machine
    handles retention. For S3, you can restrict the host's key to deleting objects under the
    repository's `locks/` prefix. Run retention with a separate key that can delete backup data.
@@ -40,8 +40,8 @@ separately so you can put them back during recovery. See the
    backup includes a database copy, wait until after the restore to fill in the values. If you add a
    secret before the restore, impd assigns the secret a new generation. Restored tokens that could
    grant the original secret cannot grant the new one.
-4. Run `impz backup restore --all --at <utc-time>` with the time of your chosen restore point. If the
-   destination already has imps, add `--merge` only when you mean to keep them alongside the
+4. Run `impz backup restore --all --at <utc-time>` with the time of your chosen restore point. If
+   the destination already has imps, add `--merge` only when you mean to keep them alongside the
    restored imps. Resolve name or host-label clashes before you retry. Review the output for
    excluded imps and grants that impd skipped. If the restore fails, check which imps and access
    records came back before you retry. impd can write some records before a later step fails.
@@ -50,12 +50,12 @@ separately so you can put them back during recovery. See the
    with `impz token rm <name>`, even if the restore failed after importing tokens.
 6. For each restored secret, supply its value with `impz secret add <name> --replace`, using the
    original kind and rules. Keep the same [binding](./connectors.md#rotate-or-rebind) so existing
-   grants and token permissions still work. impd can restore grants you revoked after the
-   backup. Review the [restored grants](./connectors.md#restores) and revoke those grants again
-   before starting workloads.
+   grants and token permissions still work. impd can restore grants you revoked after the backup.
+   Review the [restored grants](./connectors.md#restores) and revoke those grants again before
+   starting workloads.
 7. Run `impz start <name>` for each imp you need. Each imp boots from disk, even if it was asleep at
-   backup time. If you used OAuth, [register your clients and enroll a passkey](./mcp.md#sign-in)
-   on the replacement host to sign in again. If impd managed retention, turn it back on.
+   backup time. If you used OAuth, [register your clients and enroll a passkey](./mcp.md#sign-in) on
+   the replacement host to sign in again. If impd managed retention, turn it back on.
 
 ## Restore one imp
 

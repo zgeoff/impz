@@ -87,8 +87,8 @@ Before calling `loadMemory`, verify that the helper is bound to that lease.
   machine identifier and compatible device configuration.
 - Put the hardware UUID and macOS build in `MemoryIdentity.hostBuild`. If either differs, report the
   saved memory as incompatible before loading it and follow the runtime's fresh-boot rules. When
-  moving to another Mac, [carry the disk](../../architecture/storage/moves.md#saved-memory) and
-  boot fresh.
+  moving to another Mac, [carry the disk](../../architecture/storage/moves.md#saved-memory) and boot
+  fresh.
 - Preserve the encrypted save bytes because
   [punching holes reclaimed no space in the spike](../spikes/vz-save-restore/results.md#check-8-zero-pages-in-a-save-file).
 

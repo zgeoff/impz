@@ -46,9 +46,9 @@ interface VzGroup {
 
 - Select the macOS adapter in `createImpdHost`. Keep cgroup setup and operations on the Linux path.
 - Use the helper's guest `footprintMib` for `readVmRam`, `readResidentRam` and `readUnsharedRamMib`.
-  Charge a running guest for its measured footprint, even after the balloon reduces guest RAM.
-  If the swap check before release shows that the footprint undercounts guest RAM, charge at least
-  the configured RAM. Exclude the helper's CPU and memory usage.
+  Charge a running guest for its measured footprint, even after the balloon reduces guest RAM. If
+  the swap check before release shows that the footprint undercounts guest RAM, charge at least the
+  configured RAM. Exclude the helper's CPU and memory usage.
 - For `readVmMemory`, read stats once and map `footprintMib` to `ramMib` and `residentMib` to
   `rssMib`. Use the helper's guest `cpuTicks` for CPU time.
 - Report `null` for `cgroups`, `memoryLimit`, `hostLoad`, `threads`, `hugePages` and `ksm`. Keep

@@ -134,8 +134,8 @@ GitHub CLI.
 ## Make a template from an imp
 
 1. Prepare a source imp with the software and settings you want each copy to start with. Use an imp
-   that participates in backups. For example, boot an imp from the imported Ubuntu image and
-   install the compiler.
+   that participates in backups. For example, boot an imp from the imported Ubuntu image and install
+   the compiler.
 
    ```sh
    impz new tools-source --image tools-v1

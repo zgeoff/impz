@@ -7,8 +7,8 @@ dataset.
 
 ## Install and check the host
 
-1. Use a host with KVM. For ZFS, use a kernel that supports ZFS and create or import the pool
-   before starting impz. On a reinstall, reuse the pool's existing `networking.hostId`. Leave
+1. Use a host with KVM. For ZFS, use a kernel that supports ZFS and create or import the pool before
+   starting impz. On a reinstall, reuse the pool's existing `networking.hostId`. Leave
    `services.imp.zfs.importPool` enabled unless another part of your configuration imports the pool
    at boot. If you reuse an existing dataset, check that it has `mountpoint=legacy` and leave it for
    the container to mount.
@@ -120,8 +120,8 @@ paths to secret files.
    Use literal `KEY=value` lines in `environmentFile`. Quotes stay in the value and variables do not
    expand. For [backups](./backups.md#set-up-and-check-a-backup), put the restic password in
    `backupPasswordFile` and the repository and its credentials in `environmentFile`. If you set
-   `backupPasswordFile` and the file is missing or empty, backups are disabled. If
-   `environmentFile` is unreadable, `imp-host` fails to start.
+   `backupPasswordFile` and the file is missing or empty, backups are disabled. If `environmentFile`
+   is unreadable, `imp-host` fails to start.
 
 3. Apply the paths with your next rebuild. To apply changes to the environment file, backup password
    or Tailscale key later, run `sudo systemctl restart imp-host`. The module reads the source files
@@ -187,8 +187,8 @@ ranges can still pass.
 1. Before reinstalling, record `networking.hostId`, `services.imp.zfs.pool` and
    `services.imp.zfs.root`. Save the secret files separately so you can restore them outside the
    store.
-2. If you format the pool's disks, you lose the imps and host state on the pool. Exclude those
-   disks from any formatting step. If you use disko, leave those disks out of the reinstall layout.
+2. If you format the pool's disks, you lose the imps and host state on the pool. Exclude those disks
+   from any formatting step. If you use disko, leave those disks out of the reinstall layout.
 3. Reuse the recorded settings and restore the secret files before starting impz. The module imports
    the existing pool if it manages the import. Reuse the same dataset to keep the daemon database
    with the imps and preserve the default Tailscale state.

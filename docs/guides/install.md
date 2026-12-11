@@ -87,8 +87,8 @@ bootstrap removes the firewall table and service it installed.
    `IPv6AcceptRA=yes`. Once the client keeps the route with forwarding enabled, rerun with
    `--ipv6 on --ra-handled`.
 3. Check the default route on the host and with `podman exec imp-host ip -6 route show default`. If
-   the host relies on adverts, check again after the original route would have expired. If you
-   later disable guest IPv6 with `--ipv6 off`, imps with an IPv6 prefix must boot cold. See
+   the host relies on adverts, check again after the original route would have expired. If you later
+   disable guest IPv6 with `--ipv6 off`, imps with an IPv6 prefix must boot cold. See
    [guest networking](../architecture/network/guest-networking.md#inside-link-and-outside-addresses).
 
 ### Test it
@@ -103,11 +103,10 @@ these steps as root from the archive's top directory.
 1. [Verify the release](#verify-release-artifacts). Pull the versioned release image from
    `ghcr.io/zgeoff/imp-host`. Set `IMP_HOST_IMAGE` to override the unit's release tag.
 2. Mount a reflink-enabled XFS filesystem at `/var/lib/imp` and add the mount to `/etc/fstab` with
-   `nosuid`. The release image requires reflink on XFS. If you need to create the filesystem,
-   choose a device you can erase. Run `mkfs.xfs -m reflink=1 <device>` to erase it and create the
-   filesystem. If you use ZFS, load the host module and prepare a dataset with
-   `mountpoint=legacy`. In the next step, set `IMP_STORAGE_BACKEND=zfs` and set `IMP_ZFS_ROOT` to
-   that dataset.
+   `nosuid`. The release image requires reflink on XFS. If you need to create the filesystem, choose
+   a device you can erase. Run `mkfs.xfs -m reflink=1 <device>` to erase it and create the
+   filesystem. If you use ZFS, load the host module and prepare a dataset with `mountpoint=legacy`.
+   In the next step, set `IMP_STORAGE_BACKEND=zfs` and set `IMP_ZFS_ROOT` to that dataset.
 3. Copy the env template. Review its RAM budget and add a Tailscale key only if you want to join a
    tailnet.
 
@@ -225,8 +224,8 @@ If an [image add or build](./images.md) fails while fetching the builder, check 
 
 ### Reserve huge pages
 
-1. Check that the host has `/dev/userfaultfd`. Size the pool for the fixed-memory imps you expect
-   to be awake at once. Leave room for a boot template for the largest of those imps. Follow the
+1. Check that the host has `/dev/userfaultfd`. Size the pool for the fixed-memory imps you expect to
+   be awake at once. Leave room for a boot template for the largest of those imps. Follow the
    [guest memory guide](../architecture/guests/memory.md#huge-pages-and-priority-ram) to budget
    ordinary RAM outside the pool.
 2. Reserve the pool on the host. For 8 GiB, reserve 4096 pages of 2 MiB. On NixOS, set

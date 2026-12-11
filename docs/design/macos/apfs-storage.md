@@ -1,8 +1,8 @@
 # macOS APFS storage
 
-Add an unprivileged APFS adapter for [saved disks and memory](../../architecture/storage/artifacts.md).
-Clone disks when capturing artifacts, creating imps, restoring disks and making backups. Check the
-ext4 writer before shipping.
+Add an unprivileged APFS adapter for
+[saved disks and memory](../../architecture/storage/artifacts.md). Clone disks when capturing
+artifacts, creating imps, restoring disks and making backups. Check the ext4 writer before shipping.
 
 ## Shape
 

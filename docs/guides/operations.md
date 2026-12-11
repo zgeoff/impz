@@ -168,9 +168,9 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    or receiving `Position`. Avoid resuming from a snapshot row because you can skip the rest of the
    snapshot.
 3. To replay events, reconnect to `client.events.stream` with
-   `{ after: last.seq, logId: last.logId }`. If you have no cursor, omit `after`. On `Reset`,
-   clear the cursor. In either case, clear the old view and rebuild from the snapshot.
-   See [cursors and snapshots](../architecture/state/events.md#cursors-and-snapshots).
+   `{ after: last.seq, logId: last.logId }`. If you have no cursor, omit `after`. On `Reset`, clear
+   the cursor. In either case, clear the old view and rebuild from the snapshot. See
+   [cursors and snapshots](../architecture/state/events.md#cursors-and-snapshots).
 
 ## Find who made a change
 

@@ -29,10 +29,10 @@ published. Follow the recovery steps if tagging or publishing fails.
    required fields becoming optional as breaks for programs that read the CLI's JSON. Check
    additions too, such as a required API input or a new enum value in CLI output. The line check can
    pass additions that break callers.
-3. Put `!` before the colon in a breaking PR's title, as in
-   `feat!: remove the legacy status field`. Expect the check to accept the marked change and
-   release-please to propose a breaking version after squash merge. If you use a
-   `BEGIN_COMMIT_OVERRIDE` block, mark the commit in that block as breaking too.
+3. Put `!` before the colon in a breaking PR's title, as in `feat!: remove the legacy status field`.
+   Expect the check to accept the marked change and release-please to propose a breaking version
+   after squash merge. If you use a `BEGIN_COMMIT_OVERRIDE` block, mark the commit in that block as
+   breaking too.
 
 When you write a program that reads `impz --json`, rely on the fields and commands in
 `packages/cli/json-output-schema.json`. Within a major version, keep the documented names, types and
@@ -57,8 +57,8 @@ JSON modes, including `impz ls --all --json`, as free to change.
 If the release App cannot tag the release PR's merge commit, check the job log and the intervening
 commits. Follow these steps if a workflow change landed after the release PR merged.
 
-1. On the merged release PR, replace `autorelease: pending` with `autorelease: tagged`.
-   Expect release-please to skip the abandoned version.
+1. On the merged release PR, replace `autorelease: pending` with `autorelease: tagged`. Expect
+   release-please to skip the abandoned version.
 2. Merge a commit with `Release-As: <next version>` in its message footer. Expect a new release PR.
    Use the next patch version for a stable release.
 3. Merge the new release PR and hold other pushes until its main run finishes. Expect a tag at the
@@ -68,9 +68,9 @@ commits. Follow these steps if a workflow change landed after the release PR mer
 
 1. Find the run on `main` for the tagged commit. If a later push replaced the waiting run, ship the
    next release. Only the tagged commit's run can publish the missing artifacts.
-2. If the tagged commit's run failed for a transient reason, rerun its failed jobs.
-   The asset upload can resume when the uploaded files match the build. The image and npm jobs keep
-   existing version tags and package versions.
+2. If the tagged commit's run failed for a transient reason, rerun its failed jobs. The asset upload
+   can resume when the uploaded files match the build. The image and npm jobs keep existing version
+   tags and package versions.
 3. If the workflow, sources or published files need a correction, merge the fix and ship a new
    version. If you still have no release PR, use a `Release-As:` footer.
 4. If you rerun an older candidate, check each enabled package's `next` tag afterward. If publishing

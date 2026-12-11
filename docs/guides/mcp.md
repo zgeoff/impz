@@ -75,12 +75,11 @@ open a new session.
 2. If you use the release unit, append `-p 127.0.0.1:7071:7071` to `IMP_PUBLIC_PORTS` in
    `/etc/imp/imp-host.env`. Restart `imp-host`. On NixOS, add `"127.0.0.1:7071:7071"` to
    `services.imp.publicPorts` and apply the configuration.
-3. Configure your TLS reverse proxy to send all requests for that origin to
-   `http://127.0.0.1:7071` so discovery, sign-in and MCP use the same public listener. Preserve the
-   request's `Host` header and disable caching. Check that
-   `/.well-known/oauth-protected-resource/mcp` returns metadata for your public `/mcp` URL. If
-   discovery fails, check that the public listener is running and that your proxy preserves the
-   public `Host` header.
+3. Configure your TLS reverse proxy to send all requests for that origin to `http://127.0.0.1:7071`
+   so discovery, sign-in and MCP use the same public listener. Preserve the request's `Host` header
+   and disable caching. Check that `/.well-known/oauth-protected-resource/mcp` returns metadata for
+   your public `/mcp` URL. If discovery fails, check that the public listener is running and that
+   your proxy preserves the public `Host` header.
 
 ### Sign in
 
@@ -109,9 +108,9 @@ with that grant gets `401`.
 
 ### Service clients
 
-1. To connect a job without user sign-in, store a random client secret in the job's secret store.
-   In the file named by `IMP_MCP_SERVICE_TOKEN_FILE`, put the lowercase SHA-256 hex digest of the
-   whole secret and the scopes the job needs.
+1. To connect a job without user sign-in, store a random client secret in the job's secret store. In
+   the file named by `IMP_MCP_SERVICE_TOKEN_FILE`, put the lowercase SHA-256 hex digest of the whole
+   secret and the scopes the job needs.
 
    ```json
    {
@@ -123,8 +122,8 @@ with that grant gets `401`.
    ```
 
 2. In the file named by `IMP_MCP_SERVICE_CLIENTS_FILE`, add the same client name and its imp
-   patterns. Give impd read access to both files and restart impd to load them. If you leave a client
-   out of the second file, that client can get a token but receives `401` on `/mcp`.
+   patterns. Give impd read access to both files and restart impd to load them. If you leave a
+   client out of the second file, that client can get a token but receives `401` on `/mcp`.
 
    ```json
    { "clients": { "test-runner": { "imps": ["trial-*"] } } }

@@ -125,9 +125,9 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
 - Give impd's dedicated user sole access to the socket directory with mode `0700`. Admit control and
   dial connections from that user. Check process identities by PID and PID version from
   `LOCAL_PEERTOKEN`.
-- When composing impd or replacing the forwarder, send the current forwarder's identity from impd
-  to the helpers over their control connection. Send the identity to the broker and resolver
-  listeners too.
+- When composing impd or replacing the forwarder, send the current forwarder's identity from impd to
+  the helpers over their control connection. Send the identity to the broker and resolver listeners
+  too.
 - Read the helper's identity from its control connection before binding it to a current lease. Pass
   the descriptor once to that helper. If delivery fails, rebind and discard the old pair.
 - In the broker and resolver, authenticate the forwarder before reading the header. Match the slot,
@@ -164,9 +164,9 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
   enforcement ready.
 - When the forwarder exits, restart it, sync leases and rebind running helpers. Swap the live NIC to
   the replacement descriptor and apply the policy before restoring traffic.
-- On a Mac, restart the forwarder while a guest runs. Check that the guest keeps its boot ID. On
-  the replacement attachment, check that the forwarder still enforces the policy and that the
-  guest can still reach the same destinations.
+- On a Mac, restart the forwarder while a guest runs. Check that the guest keeps its boot ID. On the
+  replacement attachment, check that the forwarder still enforces the policy and that the guest can
+  still reach the same destinations.
 - Run the frame parser fuzz test in CI before shipping macOS support.
 
 ## Decisions
@@ -196,5 +196,5 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
 ## Open questions
 
 - Is `imp-net` fast enough to ship? Run a guest-to-host `iperf3` test and a large download. Repeat
-  both with the same guest on the NAT attachment and compare the results. Leave the target unset
-  and hold the release until the owner decides.
+  both with the same guest on the NAT attachment and compare the results. Leave the target unset and
+  hold the release until the owner decides.

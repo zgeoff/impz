@@ -29,8 +29,8 @@ Use two existing imps named `web` and `db` on the same host. If you use more tha
    with `impz new web --net lab`. If impz warns about broader egress, the join succeeded. Remove the
    imp from `lab` if you need to block that extra access.
 
-4. Run `impz hold db 15m` to wake `db` and keep it awake while you connect. For a single
-   connection, run `impz wake db` to wake `db` without a hold.
+4. Run `impz hold db 15m` to wake `db` and keep it awake while you connect. For a single connection,
+   run `impz wake db` to wake `db` without a hold.
 
 5. Look up `db` from inside `web` with the guest's DNS resolver.
 

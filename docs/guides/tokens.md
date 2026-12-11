@@ -43,14 +43,14 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    ```
 
    When you use `--grantable`, keep every grant scoped to selected imps. You cannot delegate secrets
-   with even one `read:all` grant. If you sign in with a token that has a delegation list, you cannot
-   fork or move an imp, even when the entries are stale.
+   with even one `read:all` grant. If you sign in with a token that has a delegation list, you
+   cannot fork or move an imp, even when the entries are stale.
 
 2. Sign in with the new token. On an existing matching imp, run
    `impz grant preview-web artifact-key`. Run `impz grants preview-web` to check the grant.
-3. After you [rebind the secret](./connectors.md#rotate-or-rebind), run `impz token ls --json` as the
-   host owner. Find the secret under `staleGrantable`. Impd removes the secret's grants from every
-   imp when you rebind it.
+3. After you [rebind the secret](./connectors.md#rotate-or-rebind), run `impz token ls --json` as
+   the host owner. Find the secret under `staleGrantable`. Impd removes the secret's grants from
+   every imp when you rebind it.
 4. As host owner, restore delegation with
    `impz token set preview-deployer --grantable artifact-key`. Pass the whole list each time. Have
    the client use the same token to grant the secret again where needed. If you omit a name, impd
@@ -76,8 +76,8 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    ```
 
    Check for `fern-web` in `impz image ls`. If impd refuses the import, check the image name against
-   the grant and the reference against the prefix. You cannot authorize a pull with a tag alone.
-   You can pin or unpin a held image when its name and stored reference match. See
+   the grant and the reference against the prefix. You cannot authorize a pull with a tag alone. You
+   can pin or unpin a held image when its name and stored reference match. See
    [image storage](./images.md#evict-images-under-storage-pressure).
 
 3. As host owner, run `impz token set fern-publisher --image-ref-prefix ''` to withdraw permission
@@ -115,8 +115,8 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    ```
 
    Impd uses the first matching rule. Put any catch-all rule (`"match":"*"`) last. Match a tagged
-   device by its tag. With these rules, CI can use `exec` on matching imps outside any project. If impd
-   fails to start after the change, check its log for errors in the rules.
+   device by its tag. With these rules, CI can use `exec` on matching imps outside any project. If
+   impd fails to start after the change, check its log for errors in the rules.
 
 2. From a separate tailnet device that matches a rule, open `/ui/` at impd's tailnet address in a
    private browser window. You should reach the dashboard without entering a token. To check the CLI

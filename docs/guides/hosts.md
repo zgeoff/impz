@@ -1,9 +1,9 @@
 # Place and move imps between hosts
 
 Save each host in the CLI so you can see where your imps run and choose where to place new ones.
-Before you move an imp, give the hosts access to each other over the tailnet and register their
-keys on both sides. Use a cold move to transfer the disk. Use a warm move to transfer the disk and
-saved memory.
+Before you move an imp, give the hosts access to each other over the tailnet and register their keys
+on both sides. Use a cold move to transfer the disk. Use a warm move to transfer the disk and saved
+memory.
 
 ## Save your hosts
 
@@ -14,8 +14,7 @@ saved memory.
 ## The ACL
 
 Before you register the hosts' keys, allow each host to reach the other's impd API port. If both
-hosts use the `tag:imp` tag and port `7070`, add this rule to your
-[tailnet ACL](./tailscale.md).
+hosts use the `tag:imp` tag and port `7070`, add this rule to your [tailnet ACL](./tailscale.md).
 
 ```json
 { "action": "accept", "src": ["tag:imp"], "dst": ["tag:imp:7070"] }
@@ -26,11 +25,11 @@ Keep any access from the CLI and allow connections in both directions on each ho
 ## Trusting a host
 
 1. Run `impz --host <host> host key` for each host. Verify the issuer and thumbprint against the
-   values from the host you intend to trust. Use the thumbprint to verify the key and the issuer
-   to verify the host's identity.
+   values from the host you intend to trust. Use the thumbprint to verify the key and the issuer to
+   verify the host's identity.
 2. Add each verified key to the other host. Use a host-wide manage token on each host. Use a literal
-   tailnet IP address and port in each peer's API origin. The commands below use the saved host names
-   `cedar` and `flint`.
+   tailnet IP address and port in each peer's API origin. The commands below use the saved host
+   names `cedar` and `flint`.
 
    ```sh
    impz --host cedar host key | impz --host flint host trust cedar --key - --url http://100.64.0.7:7070
@@ -44,9 +43,9 @@ Keep any access from the CLI and allow connections in both directions on each ho
 
 To keep credential grants when you move an imp, add `--grants` to the trust command on the
 destination. Use this flag only when you trust the source to grant access to the destination's
-secrets. Because the destination matches secrets by name, check what each matching secret can
-access there before you use the flag. To move imps without keeping their grants, repeat the trust
-command without `--grants`.
+secrets. Because the destination matches secrets by name, check what each matching secret can access
+there before you use the flag. To move imps without keeping their grants, repeat the trust command
+without `--grants`.
 
 ## One view
 
@@ -63,8 +62,8 @@ command without `--grants`.
 2. Run `impz new <name> --place`. The CLI tries the eligible host with the most free RAM. It tries
    another host only if the host it just tried refuses the request because it would exceed the RAM
    budget.
-3. If the request fails, check the reported host for the imp before retrying. A lost reply can
-   leave the imp there.
+3. If the request fails, check the reported host for the imp before retrying. A lost reply can leave
+   the imp there.
 
 Check for the name yourself if you can't reach a host or a restricted saved token could hide the
 imp. The CLI checks for the same imp name on hosts that answer.
@@ -75,8 +74,8 @@ Before you move an imp, [configure tailnet access](#the-acl) and
 [register both hosts' keys](#trusting-a-host). If a host has `IMP_MOVE_SETS=false`, set it to
 `true`. Before stopping an imp, the CLI checks that both hosts support moves over artifact sets and
 trust each other. If the imp is public, run `impz --host <source> unexpose <imp>`. You can
-[expose it again](./https.md#public-imps) on the destination after the move. You can move an imp to a
-host that lacks its original image because the move transfers the imp's disk.
+[expose it again](./https.md#public-imps) on the destination after the move. You can move an imp to
+a host that lacks its original image because the move transfers the imp's disk.
 
 ### Cold moves
 
