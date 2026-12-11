@@ -159,7 +159,7 @@ test('#createTarHeaderScanner passes over a PAX header over 1 MiB and finds the 
 });
 
 test('#createTarHeaderScanner refuses an archive of more user attributes than its limit', () => {
-  const scanner = createTarHeaderScanner({ maxAttributeBytes: 1024 ** 2 });
+  const scanner = createTarHeaderScanner({ attributeLimitBytes: 1024 ** 2 });
 
   const archive = buildTarArchive(
     Array.from({ length: 2 }, (_unused, index) => ({

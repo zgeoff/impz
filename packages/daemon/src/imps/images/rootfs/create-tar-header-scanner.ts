@@ -11,11 +11,11 @@ export interface TarHeaderScanner {
 // the bytes of user attributes that the scan holds so far, and the most it may hold
 interface RetainedBytes {
   bytes: number;
-  readonly maxBytes: number;
+  readonly limitBytes: number;
 }
 
 interface TarHeaderScannerOptions {
-  readonly maxAttributeBytes?: number;
+  readonly attributeLimitBytes?: number;
 }
 
 // The user attributes that an archive holds for its files are kept in memory until the image is
@@ -29,7 +29,7 @@ export function createTarHeaderScanner(options: TarHeaderScannerOptions = {}): T
 
   const retained: RetainedBytes = {
     bytes: 0,
-    maxBytes: options.maxAttributeBytes ?? MAX_ATTRIBUTE_BYTES,
+    limitBytes: options.attributeLimitBytes ?? MAX_ATTRIBUTE_BYTES,
   };
 
   return {
@@ -227,9 +227,9 @@ function* readEntry(
     0,
   );
 
-  if (retained.bytes > retained.maxBytes) {
+  if (retained.bytes > retained.limitBytes) {
     throw new ImpdError('BAD_REQUEST', {
-      message: `the image's tar holds more than ${String(retained.maxBytes / 1024 ** 2)} MiB of user attributes`,
+      message: `the image's tar holds more than ${String(retained.limitBytes / 1024 ** 2)} MiB of user attributes`,
     });
   }
 
