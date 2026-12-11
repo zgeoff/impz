@@ -254,6 +254,8 @@ await impd.grants.add({
   a whole restore over one grant.
 - A restore skips a scoped grant, and reports it skipped, when its scope holds a key or a kind this
   impd doesn't know. The key could narrow the scope, and dropping it would restore the grant wider.
+- Ship any change to the shape of a stored grant scope with a migration. An older impd then refuses
+  the database at start, so it never reads a scope it would widen.
 
 **Clients**
 
