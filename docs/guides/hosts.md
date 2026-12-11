@@ -211,16 +211,17 @@ upgrade both hosts to the same release first. A move goes in five steps:
 refuses every move, as the source and as the target. The source aborts a move that the target does
 not start reading within 30 minutes.
 
-A move keeps no lease. It keeps the imp's grants only when the target trusts the source with `--grants` (`impz host trust <name> --key <file> --grants`, with the same `--url` as before
-when the host has one), because the call that moves an imp goes to the source alone, and nobody on
-the target has agreed to it. Without `--grants` the target keeps no grant and logs each one as
-`not kept`: grant the imp's secrets again on the target. With `--grants` the target matches each
-grant to its own secret by name, so a plain grant lands on whatever secret of that name the target
-holds, even one that reaches more hosts than the source's secret did. It skips a grant whose secret
-it lacks, and a scoped grant whose GitHub App secret differs from the source's, and logs each as
-`not kept`. Grant that secret again on the target. Pass `--grants` only for a host whose secret
-names mean the same as yours, and whose imps you let bring their grants here. A grant stays visible
-in `impz grants` on the target, and you can revoke it there.
+A move keeps no lease. It keeps the imp's grants only when the target trusts the source with
+`--grants` (`impz host trust <name> --key <file> --grants`, with the same `--url` as before when the
+host has one), because the call that moves an imp goes to the source alone, and nobody on the target
+has agreed to it. Without `--grants` the target keeps no grant and logs each one as `not kept`:
+grant the imp's secrets again on the target. With `--grants` the target matches each grant to its
+own secret by name, so a plain grant lands on whatever secret of that name the target holds, even
+one that reaches more hosts than the source's secret did. It skips a grant whose secret it lacks,
+and a scoped grant whose GitHub App secret differs from the source's, and logs each as `not kept`.
+Grant that secret again on the target. Pass `--grants` only for a host whose secret names mean the
+same as yours, and whose imps you let bring their grants here. A grant stays visible in
+`impz grants` on the target, and you can revoke it there.
 
 `impz explain <name>` shows a move on a `move` line, while the move holds the imp and after it
 aborts. On the source, the line reads
