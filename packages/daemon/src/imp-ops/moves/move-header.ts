@@ -81,6 +81,10 @@ const ImpSchema = z
     // A list of its own, so a target that predates scopes drops a scoped grant rather than grant
     // the whole installation. The reader takes fields it doesn't know, as the header is stored data.
     scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
+
+    // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret; the
+    // target then refuses a github-app secret for them instead of granting every repo
+    grantsScoped: z.boolean().default(false),
     isIdentityResetPending: z.boolean(),
     isDiskGrowPending: z.boolean().default(false),
     isBackedUp: z.boolean().default(true),

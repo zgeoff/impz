@@ -2183,6 +2183,78 @@ test('#addGrant gives a github-app grant restored from before scopes every repo'
   ]);
 });
 
+test('#restoreBackup skips a grant without a scope, and says so, when its secret is now a github-app secret', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+
+  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'deploy');
+  await scoped.backups.runBackup();
+  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'deploy');
+  await ctx.broker.deleteSecret('deploy');
+
+  await ctx.broker.addSecret({
+    name: 'deploy',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+
+  expect(grants).toStrictEqual([]);
+
+  expect(result.skippedGrants).toStrictEqual([
+    { imp: 'back', secret: 'deploy', reason: expect.toInclude('needs a scope') },
+  ]);
+});
+
+test('#restoreBackup gives a grant from a manifest before scopes every repo of a github-app secret', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+
+  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_value' });
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'deploy');
+
+  const run = await scoped.backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      ...manifest,
+      imps: manifest.imps.map((imp) => {
+        const { grantsScoped: _dropped, scopedGrants: _alsoDropped, ...older } = imp;
+
+        return older;
+      }),
+    }),
+  );
+
+  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'deploy');
+  await ctx.broker.deleteSecret('deploy');
+
+  await ctx.broker.addSecret({
+    name: 'deploy',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+
+  const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'back' });
+
+  expect(grants).toStrictEqual([
+    { secret: 'deploy', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
+  ]);
+});
+
 test('#restoreBackup regrants a restored imp by name and skips a secret that is gone', async () => {
   const ctx = await setupTest();
 

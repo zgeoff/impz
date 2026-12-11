@@ -2420,6 +2420,44 @@ test('it leaves a scoped grant behind, and logs it, when the target’s secret i
   expect(lines.join('\n')).toContain('app');
 });
 
+test('it leaves a grant without a scope behind, and logs it, when the target’s secret of that name is a github-app secret', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_one', () => Date.now() + 3_600_000);
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.source.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_real' });
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'deploy');
+
+  await ctx.target.broker.addSecret({
+    name: 'deploy',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const lines = captureImpdLogs();
+
+  const status = await ctx.runMove('dev');
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(grants).toStrictEqual([]);
+
+  expect(lines).toContainEqual(
+    expect.stringContaining(
+      'WARNING impd.move imp=dev grant deploy not kept: secret deploy is a github-app secret, so its grant needs a scope',
+    ),
+  );
+});
+
 test('it keeps the owed identity reset of a template copy, and its template stays a template', async () => {
   const ctx = await setupTest();
 

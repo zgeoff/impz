@@ -256,6 +256,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
                 ]
               : [];
           }),
+          grantsScoped: true,
           identityResetPending: imp.identityResetPending === 1,
           owner:
             imp.ownerIss === null || imp.ownerSub === null

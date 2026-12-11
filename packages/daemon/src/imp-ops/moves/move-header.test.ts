@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { MoveHeaderSchema } from './move-header';
 
-test('it fills the defaults of a cold header from a source before boots, leases, warm moves, grant filters or received digests', () => {
+test('it fills the defaults of a cold header from a source before boots, leases, warm moves, grant filters, grant scopes or received digests', () => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,
     imp: {
@@ -43,6 +43,7 @@ test('it fills the defaults of a cold header from a source before boots, leases,
       grants: [],
       filteredGrants: [],
       scopedGrants: [],
+      grantsScoped: false,
       isIdentityResetPending: false,
       isDiskGrowPending: false,
       isBackedUp: true,
@@ -197,6 +198,7 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       egress: { mode: 'box', allow: ['github.com'] },
       grants: ['gh-token'],
       filteredGrants: [{ secret: 'model', filter: { methods: ['POST'], paths: ['/v1/messages'] } }],
+      grantsScoped: true,
       isIdentityResetPending: true,
       isDiskGrowPending: true,
       isBackedUp: false,
@@ -292,6 +294,7 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       grants: ['gh-token'],
       filteredGrants: [{ secret: 'model', filter: { methods: ['POST'], paths: ['/v1/messages'] } }],
       scopedGrants: [],
+      grantsScoped: true,
       isIdentityResetPending: true,
       isDiskGrowPending: true,
       isBackedUp: false,

@@ -33,11 +33,27 @@ test('it restores a grant from before scopes as one that takes every repo of a g
   await restoreGrants({ grants: ctx.grants }, ctx.imp, {
     grants: ['npm'],
     filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'] } }],
+    grantsScoped: false,
   });
 
   expect(ctx.calls).toStrictEqual([
     { secret: 'npm', options: { filter: undefined, isUnscopedRestore: true } },
     { secret: 'gh', options: { filter: { methods: ['GET'] }, isUnscopedRestore: true } },
+  ]);
+});
+
+test('it restores a grant without a scope from 9.0.0 as one that a github-app secret refuses', async () => {
+  const ctx = setupTest();
+
+  await restoreGrants({ grants: ctx.grants }, ctx.imp, {
+    grants: ['npm'],
+    filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'] } }],
+    grantsScoped: true,
+  });
+
+  expect(ctx.calls).toStrictEqual([
+    { secret: 'npm', options: { filter: undefined, isUnscopedRestore: false } },
+    { secret: 'gh', options: { filter: { methods: ['GET'] }, isUnscopedRestore: false } },
   ]);
 });
 
@@ -47,6 +63,7 @@ test('it restores a scoped grant with its scope and the binding of the source se
   await restoreGrants({ grants: ctx.grants }, ctx.imp, {
     grants: [],
     filteredGrants: [],
+    grantsScoped: true,
     scopedGrants: [
       {
         secret: 'app',
@@ -81,6 +98,7 @@ test('it reports each grant that a restore refuses, and goes on with the rest', 
   const skipped = await restoreGrants({ grants: ctx.grants }, ctx.imp, {
     grants: ['npm'],
     filteredGrants: [],
+    grantsScoped: true,
     scopedGrants: [
       {
         secret: 'app',

@@ -58,6 +58,10 @@ const ManifestImpSchema = z
     // grant the whole installation. The reader takes fields it doesn't know: a manifest is stored
     // data.
     scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
+
+    // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret; a
+    // restore then refuses a github-app secret for them instead of granting every repo
+    grantsScoped: z.boolean().default(false),
     identityResetPending: z.boolean().default(false),
 
     // a manifest from before owners restores an imp with none
