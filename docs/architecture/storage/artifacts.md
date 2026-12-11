@@ -223,7 +223,7 @@ bytes.
 - The config blob, `application/vnd.impz.artifact.config.v1+json`, holds the kind, the part names,
   the parent's digest (or null) and `meta`.
 - Each part is one uncompressed layer, `application/vnd.impz.part.<part>.v1`, with the part's size
-  and sha256.
+  and sha256. Every `delta-<n>` part shares the one type `application/vnd.impz.part.disk-delta.v1`.
 
 A `disk` part is the raw ext4 image on every backend. It is `disk.ext4` for a captured imp disk, and
 `rootfs.ext4` for a disk that a tar built.

@@ -77,7 +77,8 @@ interface CreateArtifactRequest {
 
 // `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list of
 // an imp's checkpoints shows it. `system-drive` is the guest's system drive that a warm move sends to
-// a host that lacks it: one `disk` part, whose meta holds the drive's SHA-256.
+// a host that lacks it: one `disk` part, whose meta holds the drive's SHA-256. `checkpoint-history`
+// is an imp's checkpoints that a move sends: one delta part per checkpoint, oldest first.
 type ArtifactKind =
   | 'image'
   | 'template'
@@ -85,8 +86,9 @@ type ArtifactKind =
   | 'sleep'
   | 'boot-template'
   | 'move-disk'
-  | 'system-drive';
-type PartName = 'disk' | 'vmstate' | 'mem';
+  | 'system-drive'
+  | 'checkpoint-history';
+type PartName = 'disk' | 'vmstate' | 'mem' | `delta-${number}`;
 
 interface Artifact {
   readonly id: string; // a UUIDv7 with the kind's prefix, unique across hosts; migrated IDs carry over
@@ -166,6 +168,12 @@ An artifact is one OCI image manifest:
   stream's exact length. Only a move between two ZFS hosts publishes it, as
   [Moves](./moves.md#opening-a-move-over-a-set) says. The stream form is a manifest of its own, so
   its digest differs from the `disk` form's.
+- Each `delta-<n>` part of a `checkpoint-history` is a layer of the one type
+  `application/vnd.impz.part.disk-delta.v1`. A delta is a run of little-endian records, each an
+  offset (u64), a length (u32) and a kind (u8): data, followed by its bytes, or zero, which punches
+  a hole. Offsets and lengths are 4 KiB aligned, and a length runs from 4 KiB to 1 MiB. The records
+  rise strictly, never overlap, and end within the checkpoint's disk length. A history has no
+  parent.
 
 The manifest holds no ID, no time and no retention, so the same bytes get the same digest on any
 host.
@@ -273,10 +281,11 @@ interface ArtifactRepository {
 ### Fetch
 
 - A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
-  `checkpoint`, `move-disk` or `system-drive`, and `vmstate` and `mem` for a `sleep` or
-  `boot-template`. It refuses a set whose artifact has other parts with `SET_INVALID`. A fetch for a
-  `zfs-stream` move ticket instead takes the `move-disk`'s one `zfs-stream` part. Every other fetch
-  refuses a set that carries a `zfs-stream` part, before `zfs recv` sees a byte.
+  `checkpoint`, `move-disk` or `system-drive`, `vmstate` and `mem` for a `sleep` or `boot-template`,
+  and `delta-0` up to one less than its layer count for a `checkpoint-history`. It refuses a set
+  whose artifact has other parts with `SET_INVALID`. A fetch for a `zfs-stream` move ticket instead
+  takes the `move-disk`'s one `zfs-stream` part. Every other fetch refuses a set that carries a
+  `zfs-stream` part, before `zfs recv` sees a byte.
 - It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
   size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
   no holes.
