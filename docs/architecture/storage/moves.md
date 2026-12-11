@@ -129,6 +129,8 @@ lost, the destination holds the fetched artifacts while it retries.
 ## Moves from an older impd
 
 Migration 078 ends a move that an impd from before set moves had under way on its direct stream. The
-source takes the mark off its imp, which stays as the move found it, and logs a warning when the
-commit had already gone out, since the destination may hold the imp too. The destination deletes the
-stream's ticket, so its next start removes the staged imp that no ticket holds.
+source takes the mark off its imp, which stays as the move found it. When the commit had already
+gone out, the destination may hold the imp too, so the source marks its imp `moved` instead, which
+refuses a start, and logs a warning that names the `impz move --abort` command that keeps this copy
+once the operator has checked the destination. The destination deletes the stream's ticket, so its
+next start removes the staged imp that no ticket holds.

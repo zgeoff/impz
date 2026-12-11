@@ -26,21 +26,27 @@ export const MIGRATION_078_END_STREAM_MOVES: Migration = {
     `.execute(db);
 
     for (const send of StreamSendRowsSchema.parse(sends.rows)) {
-      await sql`
-        UPDATE imps SET move_state = NULL, move_ticket_id = NULL WHERE id = ${send.imp_id}
-      `.execute(db);
+      const name = send.name ?? send.imp_id;
 
-      // after its commit went out, the receiver may have kept the imp too
+      // After its commit went out, the receiver may have kept the imp too, so a `moved` mark
+      // refuses a start of this copy until the operator checks the target and aborts the move.
       if (send.step === 'sent') {
+        await sql`
+          UPDATE imps SET move_state = 'moved', move_ticket_id = NULL WHERE id = ${send.imp_id}
+        `.execute(db);
+
         logger
-          .with({ imp: send.name ?? send.imp_id })
+          .with({ imp: name })
           .warning(
-            'the upgrade ended its move after the commit went out: check the target, which may hold it too',
+            'the upgrade ended its move after the commit went out, and the target may hold it too: check the target, then run impz move {name} <host> --abort here to keep this copy',
+            { name },
           );
       } else {
-        logger
-          .with({ imp: send.name ?? send.imp_id })
-          .info('the upgrade ended its move, and it stays here');
+        await sql`
+          UPDATE imps SET move_state = NULL, move_ticket_id = NULL WHERE id = ${send.imp_id}
+        `.execute(db);
+
+        logger.with({ imp: name }).info('the upgrade ended its move, and it stays here');
       }
     }
 

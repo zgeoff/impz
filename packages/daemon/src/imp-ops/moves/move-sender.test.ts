@@ -161,6 +161,26 @@ test('it lets an imp start again once an abort takes off a mark that no ticket h
   expect(started.state).toBe('running');
 });
 
+test('it keeps a moved mark that no ticket holds after a restart, refuses a start, and lets an abort take it off', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.markImp();
+
+  await updateImpMove(ctx.source.db, created.id, 'moved');
+
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  await expect(ctx.sourceApp.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
+    code: 'MOVING',
+  });
+
+  await ctx.sourceApp.client.moves.abort({ name: 'dev' });
+
+  const started = await ctx.sourceApp.client.imps.start({ name: 'dev' });
+
+  expect(started.state).toBe('running');
+});
+
 test('#abort refuses a caller whose guard fails, and leaves the imp marked', async () => {
   const ctx = await setupTest();
 

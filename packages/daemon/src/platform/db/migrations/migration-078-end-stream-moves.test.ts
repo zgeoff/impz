@@ -32,6 +32,39 @@ test('it ends a stream send from migration 077, and the imp stays here as it was
   });
 });
 
+test('it keeps the move mark on an imp whose commit went out from migration 077, so neither copy starts unasked', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '077_add_trusted_host_grants');
+
+  await runSql(
+    db,
+    `INSERT INTO imps (id, name, vcpus, memory_mib, slot, ip, created_at, last_active_at, state,
+       move_state)
+     VALUES ('i_sent', 'web', 1, 256, 1, '10.0.0.1', 1, 1, 'stopped', 'sending'),
+       ('i_moved', 'db', 1, 256, 2, '10.0.0.2', 1, 1, 'stopped', 'moved')`,
+  );
+
+  await runSql(
+    db,
+    `INSERT INTO move_sends (imp_id, total_bytes, created_at, step, halted)
+     VALUES ('i_sent', 1, 1, 'sent', 0), ('i_moved', 1, 1, 'sent', 0)`,
+  );
+
+  await runMigrations(db);
+
+  const imps = await runSql(db, 'SELECT id, move_state, move_ticket_id FROM imps ORDER BY id');
+  const sends = await runSql(db, 'SELECT imp_id FROM move_sends');
+
+  expect({ imps, sends }).toStrictEqual({
+    imps: [
+      { id: 'i_moved', move_state: 'moved', move_ticket_id: null },
+      { id: 'i_sent', move_state: 'moved', move_ticket_id: null },
+    ],
+    sends: [],
+  });
+});
+
 test('it drops a stream ticket from migration 077, leaves its staged imp with no ticket, and keeps a set ticket', async () => {
   const db = createUnmigratedDatabase();
 
