@@ -216,27 +216,27 @@ An impd before 9.0.0 drops an input field it does not know, and the call succeed
 send only the fields your impd defines. Check its features before you send a field that a later impd
 added:
 
-| Field                                                           | Feature             | Since  |
-| --------------------------------------------------------------- | ------------------- | ------ |
-| `grantable` on `tokens.create`                                  | `grantableTokens`   | 0.27.0 |
-| `rebind` on `secrets.add` (`replace`)                           | `secretRebind`      | 0.27.0 |
-| `require` on `openExec`                                         | `execRequire`       | 0.30.0 |
-| `secretFiles`, `removeSecretFiles` on `system.gc`               | `secretFilesGc`     | 0.31.0 |
-| `id` on `imps.destroy`                                          | `destroyIdCheck`    | 6.10.0 |
-| `identity.jwks`, `identity.stageKey`                            | `secretIdentity`    | 6.12.0 |
-| `images.alias`, `images.unalias`                                | `imageAliases`      | 7.8.0  |
-| `generation` on a secret, `staleGrantable` on a token           | `secretGenerations` | 8.9.0  |
-| `generation`, and `filter: null`, on `grants.add`               | `secretGenerations` | 8.9.0  |
-| `generations` on `tokens.update`                                | `secretGenerations` | 8.9.0  |
-| `create` on `images.alias`                                      | `secretGenerations` | 8.9.0  |
-| `grants` on `tokens.create`, and on a token                     | `tokenGrants`       | 9.0.0  |
-| `hosts.readKey`, `list`, `trust` and `untrust`                  | `hostTrust`         | 9.0.0  |
-| `to` on `moves.send`, and its answer `{ ticketId, phase }`      | `moveSets`          | 9.0.0  |
-| `project`, `labels` on `imps.create`, `imps.fork`               | `projects`          | 9.0.0  |
-| `project`, `labels` on `imps.update`                            | `projects`          | 9.0.0  |
-| `memory` on `imps.fork`                                         | `memoryForks`       | 9.0.0  |
-| `scope` on `grants.add`, `permissions` on a `github-app` secret | `grantScopes`       | 9.0.0  |
-| `isGrantsKept` on `hosts.trust`                                 | `trustGrants`       | 9.0.0  |
+| Field                                                                        | Feature             | Since  |
+| ---------------------------------------------------------------------------- | ------------------- | ------ |
+| `grantable` on `tokens.create`                                               | `grantableTokens`   | 0.27.0 |
+| `rebind` on `secrets.add` (`replace`)                                        | `secretRebind`      | 0.27.0 |
+| `require` on `openExec`                                                      | `execRequire`       | 0.30.0 |
+| `secretFiles`, `removeSecretFiles` on `system.gc`                            | `secretFilesGc`     | 0.31.0 |
+| `id` on `imps.destroy`                                                       | `destroyIdCheck`    | 6.10.0 |
+| `identity.jwks`, `identity.stageKey`                                         | `secretIdentity`    | 6.12.0 |
+| `images.alias`, `images.unalias`                                             | `imageAliases`      | 7.8.0  |
+| `generation` on a secret, `staleGrantable` on a token                        | `secretGenerations` | 8.9.0  |
+| `generation`, and `filter: null`, on `grants.add`                            | `secretGenerations` | 8.9.0  |
+| `generations` on `tokens.update`                                             | `secretGenerations` | 8.9.0  |
+| `create` on `images.alias`                                                   | `secretGenerations` | 8.9.0  |
+| `grants` on `tokens.create`, and on a token                                  | `tokenGrants`       | 9.0.0  |
+| `hosts.readKey`, `list`, `trust` and `untrust`                               | `hostTrust`         | 9.0.0  |
+| `to` as a trusted host on `moves.send`, and its answer `{ ticketId, phase }` | `moveSets`          | 9.0.0  |
+| `project`, `labels` on `imps.create`, `imps.fork`                            | `projects`          | 9.0.0  |
+| `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
+| `memory` on `imps.fork`                                                      | `memoryForks`       | 9.0.0  |
+| `scope` on `grants.add`, `permissions` on a `github-app` secret              | `grantScopes`       | 9.0.0  |
+| `isGrantsKept` on `hosts.trust`                                              | `trustGrants`       | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
@@ -253,8 +253,9 @@ rule when you ask whether an identity manages every imp.
 An older impd has no `hosts` calls, so each fails as an unknown procedure. Call `requireFeatures`
 for `hostTrust` before you call one.
 
-An older impd refuses `to` on `moves.send`. Call `requireFeatures` for `moveSets` before you move an
-imp, and trust each host on the other, with its URL, first
+An older impd reads `to` on `moves.send` as the target's URL and needs a `ticket` from the target
+beside it, so it refuses `{ name, to }` with `BAD_REQUEST` and moves nothing. Call `requireFeatures`
+for `moveSets` before you move an imp, and trust each host on the other, with its URL, first
 ([hosts guide](./hosts.md#trusting-a-host)).
 
 An older impd drops `project` and `labels` unread, so a create or fork makes an imp outside the
