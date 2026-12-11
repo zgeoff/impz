@@ -3,9 +3,11 @@ import type { ImpQueries } from '../../platform/db/open-database';
 import type { ServedBlob } from './build-served-blobs';
 import { collectIndexArtifactIDs } from './collect-index-artifact-ids';
 import { readServedBlobs } from './read-served-blobs';
+import { toStreamForm } from './to-stream-form';
 import type { OciIndex } from './types';
 
-// The artifacts that a set's index names, whose manifest digest the index lists.
+// The artifacts that a set's index names, each in the form whose manifest digest the index lists:
+// as sealed, or a move-disk as its `zfs-stream` form.
 export async function readSetArtifacts(
   db: ImpQueries,
   index: Readonly<OciIndex>,
@@ -20,7 +22,12 @@ export async function readSetArtifacts(
 
   const listed = new Set(index.manifests.map((entry) => entry.digest));
 
-  return rows.filter((row) => row.digest !== null && listed.has(row.digest));
+  return rows.flatMap((row) =>
+    [row, toStreamForm(row)].filter(
+      (form): form is ArtifactRow =>
+        form !== null && form.digest !== null && listed.has(form.digest),
+    ),
+  );
 }
 
 // The blobs of a set's closure: each manifest that the index names, its config and its parts,

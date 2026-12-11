@@ -3,6 +3,7 @@ import type { JsonValue } from '@impz/durable';
 import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
+import type { PART_NAMES } from './constants';
 
 // `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list
 // of an imp's checkpoints shows it. `system-drive` is the system drive that a warm move sends to a
@@ -16,7 +17,10 @@ export type ArtifactKind =
   | 'move-disk'
   | 'system-drive';
 
-export type PartName = 'disk' | 'vmstate' | 'mem';
+export type PartName = (typeof PART_NAMES)[number];
+
+// the parts that are a file in the artifact's folder
+export type FilePart = Exclude<PartName, 'zfs-stream'>;
 
 export type ArtifactHolder =
   | `imp:${string}`
@@ -129,7 +133,7 @@ export interface CommitStagedRequest {
   // the durable operation that wrote the folder: a second commit under it finds the first
   readonly operationId: string;
   readonly stageKey: string;
-  readonly parts: readonly PartName[];
+  readonly parts: readonly FilePart[];
   readonly meta: JsonValue;
   readonly tag?: Tag;
   readonly holder?: ArtifactHolder;

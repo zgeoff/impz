@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -17,6 +18,7 @@ import {
   createZfsUbuntuImage,
   setupMoveHosts,
 } from '../../test-utils/imp-ops/create-move-hosts';
+import type { FetchHook } from '../../test-utils/imp-ops/create-move-hosts';
 import { requireOneMoveOwner } from '../../test-utils/imp-ops/require-one-move-owner';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
@@ -50,6 +52,9 @@ async function setupTest(
 
     // each kills the sender's impd in turn, as the killer of the next impd that starts
     killers?: readonly OperationKiller[];
+
+    // sees each call that the sender makes to the receiver, in place of the test's open hook
+    hook?: FetchHook;
   }> = {},
 ) {
   const calls: string[] = [];
@@ -74,10 +79,12 @@ async function setupTest(
     target: { ...options.target, env: { ...options.target?.env, IMP_MOVE_SETS: 'true' } },
     ...(options.isShared !== undefined && { isShared: options.isShared }),
     moveTimeoutMs: 30_000,
-    hook: (request, forward) =>
-      behaviour.onOpen === null
-        ? forward()
-        : behaviour.onOpen(new URL(request.url).pathname, () => forward()),
+    hook:
+      options.hook ??
+      ((request, forward) =>
+        behaviour.onOpen === null
+          ? forward()
+          : behaviour.onOpen(new URL(request.url).pathname, () => forward())),
     receiverHook: (request, forward) => {
       const path = new URL(request.url).pathname;
 
@@ -1333,7 +1340,8 @@ test.each([1.5, 2.5])(
   },
 );
 
-test('it moves an imp between two zfs hosts, and the target holds its disk where a zfs imp keeps it', async () => {
+test('it moves an imp between two zfs hosts as a zfs-stream, and the target holds the same disk where a zfs imp keeps it', async () => {
+  const logs = captureImpdLogs();
   const sourceZfs = buildStubZfsStorage('tank/a');
   const targetZfs = buildStubZfsStorage('tank/b');
 
@@ -1346,13 +1354,149 @@ test('it moves an imp between two zfs hosts, and the target holds its disk where
   await createZfsUbuntuImage(ctx.target);
 
   const created = await ctx.createStopped('dev');
+
+  const sentDisk = readFileSync(ctx.source.storage.resolveImpPaths(created.id).disk);
+
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
   const disk = ctx.target.storage.resolveImpPaths(created.id).disk;
 
-  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect({ sent, isSame: readFileSync(disk).equals(sentDisk) }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    isSame: true,
+  });
+
   expect(disk).toEndWith('/rootfs.ext4');
-  expect(existsSync(disk)).toBeTrue();
+  expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as zfs-stream/v.test(line));
+});
+
+test.each([
+  ['its rename out of staging', 'zfs rename tank/b/artifacts/fetch-'],
+  ['its mount at its own key, after the rename', 'mount -t zfs tank/b/artifacts/md-'],
+])(
+  'it leaves no received dataset or snapshot on a zfs target whose commit of the stream fails at %s',
+  async (_label, failedCommand) => {
+    const sourceZfs = buildStubZfsStorage('tank/a');
+    const targetZfs = buildStubZfsStorage('tank/b');
+
+    const ctx = await setupTest({
+      source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+      target: { createStorage: (dataDir) => targetZfs.createStorage(dataDir) },
+    });
+
+    await createZfsUbuntuImage(ctx.source);
+    await createZfsUbuntuImage(ctx.target);
+
+    await ctx.createStopped('dev');
+
+    const pool = targetZfs.readPool();
+
+    const before = new Set([...pool.listDatasets(), ...pool.listSnapshots()]);
+
+    pool.failOnce((command) => command.startsWith(failedCommand));
+
+    await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).catch(() => {});
+
+    await waitFor(() => {
+      const after = [...pool.listDatasets(), ...pool.listSnapshots()];
+
+      expect(after.filter((name) => !before.has(name))).toStrictEqual([]);
+    });
+  },
+);
+
+test('it refuses a set that carries a zfs-stream for a ticket of the disk file before zfs recv runs, and leaves the imp on the sender', async () => {
+  const logs = captureImpdLogs();
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  // the target sees the disk file offered alone and picks it, and the sender reads a pick of the
+  // stream, so it publishes the stream for a ticket of the file
+  const ctx = await setupTest({
+    source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+    target: { createStorage: (dataDir) => targetZfs.createStorage(dataDir) },
+    hook: async (request, forward, hosts) => {
+      if (!request.url.endsWith('/move/open')) {
+        return forward();
+      }
+
+      const offered: unknown = await request.clone().json();
+
+      const { streamBytes: _streamBytes, ...open } = MoveOpenSchema.parse(offered);
+
+      const headers = new Headers(request.headers);
+
+      headers.delete('content-length');
+
+      const answer = await forward(
+        new Request(request.url, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ ...open, formats: ['disk'] }),
+        }),
+      );
+
+      const reply: unknown = await answer.json();
+
+      return hosts.signAnswer(
+        Response.json({ ...MoveOpenReplySchema.parse(reply), format: 'zfs-stream' }),
+      );
+    },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  const created = await ctx.createStopped('dev');
+
+  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
+    () => 'sent',
+    () => 'refused',
+  );
+
+  const kept = await readImpById(ctx.source.db, created.id);
+
+  expect({
+    answer,
+    moveState: kept?.moveState,
+    receives: targetZfs.readPool().commands.filter((command) => command.startsWith('zfs recv')),
+  }).toStrictEqual({ answer: 'refused', moveState: null, receives: [] });
+
+  expect(logs).toSatisfyAny((line: string) =>
+    /carries a zfs-stream part, which this fetch does not take/v.test(line),
+  );
+});
+
+test.each([
+  ['a zfs host to an xfs host', 'zfs', 'xfs'],
+  ['an xfs host to a zfs host', 'xfs', 'zfs'],
+] as const)('it moves an imp from %s with its disk as a file', async (_label, from, to) => {
+  const logs = captureImpdLogs();
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  const ctx = await setupTest({
+    source: from === 'zfs' ? { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) } : {},
+    target: to === 'zfs' ? { createStorage: (dataDir) => targetZfs.createStorage(dataDir) } : {},
+  });
+
+  await (from === 'zfs' ? createZfsUbuntuImage(ctx.source) : createUbuntuImage(ctx.source));
+  await (to === 'zfs' ? createZfsUbuntuImage(ctx.target) : createUbuntuImage(ctx.target));
+
+  const created = await ctx.createStopped('dev');
+
+  const sentDisk = readFileSync(ctx.source.storage.resolveImpPaths(created.id).disk);
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  const disk = ctx.target.storage.resolveImpPaths(created.id).disk;
+
+  expect({ sent, isSame: readFileSync(disk).equals(sentDisk) }).toStrictEqual({
+    sent: { ticketId: expect.any(String), phase: 'committed' },
+    isSame: true,
+  });
+
+  expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as disk/v.test(line));
 });
 
 test('it holds the room of the received disk from the fetch until the imp is created', async () => {
@@ -1702,6 +1846,62 @@ test.each(
 
     expect(ctx.commits).toStrictEqual(['dev']);
     expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  },
+);
+
+test.each(
+  (
+    [
+      { kind: MOVE_RECEIVE_KIND, name: 'fetch' },
+      ...['stage', 'commit', 'release'].map((name) => ({ kind: ARTIFACT_FETCH_KIND, name })),
+    ] as const
+  ).flatMap((step) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ step, moment })),
+  ),
+)(
+  'it finishes a move between two zfs hosts with the disk of its zfs-stream when impd restarts at the $moment of its $step.kind $step.name step',
+  async (row) => {
+    const killer = buildOperationKiller({ stopAt: 1, moment: row.moment, step: row.step });
+    const sourceZfs = buildStubZfsStorage('tank/a');
+    const targetZfs = buildStubZfsStorage('tank/b');
+
+    const ctx = await setupTest({
+      source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+      target: {
+        createStorage: (dataDir) => targetZfs.createStorage(dataDir),
+        wrapDatabase: killer.wrap,
+      },
+    });
+
+    await createZfsUbuntuImage(ctx.source);
+    await createZfsUbuntuImage(ctx.target);
+
+    const created = await ctx.createStopped('dev');
+
+    const sentDisk = readFileSync(ctx.source.storage.resolveImpPaths(created.id).disk);
+    const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+    await killer.stopped;
+
+    await ctx.target.restartImpd();
+
+    const sent = await sending;
+
+    const disk = readFileSync(ctx.target.storage.resolveImpPaths(created.id).disk);
+
+    expect({ sent, isSame: disk.equals(sentDisk) }).toStrictEqual({
+      sent: { ticketId: expect.any(String), phase: 'committed' },
+      isSame: true,
+    });
+
+    await ctx.waitForCommitted(created.id);
+
+    expect(
+      targetZfs
+        .readPool()
+        .listDatasets()
+        .filter((name) => name.includes('/fetch-')),
+    ).toStrictEqual([]);
   },
 );
 

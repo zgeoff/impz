@@ -302,9 +302,13 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             // so the hold's own data never refuses the move.
             await readRoomHolds().reserve(row.id, row.bytes);
 
-            logger.with({ imp: row.name }).info('fetching set move/{ticketId}', {
+            logger.with({ imp: row.name }).info('fetching set move/{ticketId} as {format}', {
               ticketId: row.id,
+              format: row.format,
             });
+
+            const streamBytes = row.format === 'zfs-stream' ? row.stream_bytes : null;
+            const diskBytes = row.disk_bytes ?? row.bytes;
 
             const fetched = await deps.sets.fetchSet({
               name: `move/${row.id}`,
@@ -317,11 +321,13 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               holder: `set:move-receive/${row.id}`,
               tags: 'drop',
 
-              // the set declares the disk's length, which a sparse disk's data stays far under, and
-              // the lengths of the memory and the drive that the ticket approved
-              maxBytes: countTicketLengths(row.disk_bytes ?? row.bytes, readTicketWarm(row)),
-              roomBytes: row.bytes,
+              // The set declares the disk's length, which a sparse disk's data stays far under, or
+              // its stream's bound, and the lengths of the memory and the drive that the ticket
+              // approved. A stream's quota holds its room, and the files take the rest.
+              maxBytes: countTicketLengths(streamBytes ?? diskBytes, readTicketWarm(row)),
+              roomBytes: row.bytes - (streamBytes ?? 0),
               isRoomHeld: true,
+              ...(streamBytes !== null && { stream: { quotaBytes: streamBytes, diskBytes } }),
             });
 
             return {

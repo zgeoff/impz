@@ -69,15 +69,21 @@ from one it has not reached yet, so the receiver's accept is what says its fetch
 
 A receiver's `move_tickets` row has a `kind`: `stream` for a ticket that `moves.receive` mints, and
 `set` for one that a signed `POST /move/open` mints. A set ticket keeps its secret in `set_secret`,
-because the receiver presents it on its later fetch, and has no imp and no slot. Its `bytes` is the
-data that the move transfers, which sets the room the open call asks of the host, and its
-`disk_bytes` is the length of the imp's disk, which bounds the set's declared size and the header's
-disk. Its `stream_by` is the first-read deadline that the open call answered, and the
-`move-ticket-expiry` reconciler removes a set ticket that no read began by then. The stream routes
-refuse a set ticket as unknown, and the stream's claim takes only a `stream` ticket. The open call
-writes the nonce, checks that the signing key is still trusted, counts the live set tickets and
-inserts the row in one transaction. Migration 067 adds `kind` and `set_secret`, and the `url` of
-`trusted_issuers`. Migration 068 adds `disk_bytes`.
+because the receiver presents it on its later fetch, and has no imp. A cold set ticket has no slot,
+and a warm one reserves the sender's slot. Its `bytes` is the data that the move transfers, which
+sets the room the open call asks of the host, and its `disk_bytes` is the length of the imp's disk,
+which bounds the set's declared size and the header's disk. Its `stream_by` is the first-read
+deadline that the open call answered, and the `move-ticket-expiry` reconciler removes a set ticket
+that no read began by then. The stream routes refuse a set ticket as unknown, and the stream's claim
+takes only a `stream` ticket. The open call writes the nonce, checks that the signing key is still
+trusted, counts the live set tickets and inserts the row in one transaction. Migration 067 adds
+`kind` and `set_secret`, and the `url` of `trusted_issuers`. Migration 068 adds `disk_bytes`.
+
+A set ticket's `format` is the form of the disk that the receiver picked at open: `disk` for the
+disk file, or `zfs-stream` for a `zfs send` stream, which a ZFS receiver picks when the sender
+offers one. A `zfs-stream` ticket keeps the stream's bound in `stream_bytes`. Its `bytes` counts
+that bound in place of the disk's data, and the fetch holds the bound as the quota of its staging
+dataset. Migration 074 adds `format` and `stream_bytes`.
 
 ## The receiver's operation
 
@@ -290,3 +296,18 @@ disk's first stream is full, so no other imp's data goes along.
 each stream's last frame until its hash matches, and a stream that fails its hash never reaches the
 pool whole. Every other pair of backends sends files: a ZFS source mounts read-only clones of its
 snapshots, as a backup does, and a ZFS target writes files over an empty disk dataset.
+
+A move over a set between two ZFS hosts carries the disk as one full `zfs send` of the move-disk's
+`@base`, with no flags, as [the moves design](../../design/moves.md#opening-a-move-over-a-set) sets
+out. Each read of that blob runs the send again from the same snapshot, which lives as long as the
+artifact. The receiver checks the stream's begin record before `zfs recv` reads a byte, and refuses
+anything but one full stream of one filesystem. It makes a staging dataset named for the fetch, with
+the ticket's bound as its quota, and receives the stream into a child of it with `zfs recv -u`
+alone. As the stream move's target does, the fetch holds back the stream's end until its length and
+digest match.
+
+After the receive, the receiver refuses a child that is not one filesystem with one snapshot,
+`@base`, whose root holds a regular `rootfs.ext4` of the disk's length and at most the image's
+`config.json` beside it. A refusal or an undo destroys the staging dataset with all it holds. The
+commit renames the child to the artifact's dataset, and a fetch that a restart reruns receives the
+stream again from nothing.

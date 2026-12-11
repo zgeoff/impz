@@ -426,6 +426,28 @@ test('#buildStubZfs destroys a dataset and every snapshot on it under -r', async
   expect(fake.listSnapshots()).toStrictEqual([]);
 });
 
+test('#buildStubZfs destroys a dataset with its child datasets and their snapshots under -r', async () => {
+  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
+
+  await fake.run(['zfs', 'create', 'tank/imp/a']);
+  await fake.run(['zfs', 'create', 'tank/imp/a/b']);
+  await fake.run(['zfs', 'snapshot', 'tank/imp/a/b@one']);
+
+  const result = await fake.run(['zfs', 'destroy', '-r', 'tank/imp/a']);
+
+  expect(result).toStrictEqual({ exitCode: 0, stdout: '', stderr: '' });
+  expect(fake.listDatasets()).toStrictEqual(['tank/imp']);
+  expect(fake.listSnapshots()).toStrictEqual([]);
+});
+
+test('#buildStubZfs creates a dataset with the properties of its -o arguments', async () => {
+  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
+
+  await fake.run(['zfs', 'create', '-o', 'quota=1048576', 'tank/imp/a']);
+
+  expect(fake.readProperty('tank/imp/a', 'quota')).toBe('1048576');
+});
+
 test('#buildStubZfs refuses a recursive destroy of a dataset whose snapshot has clones', async () => {
   const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
 

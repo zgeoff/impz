@@ -11,6 +11,7 @@ import { buildArtifactManifest } from './build-artifact-manifest';
 import { buildPartDigests } from './build-part-digests';
 import { buildSealRetryAtMs } from './build-seal-retry-at-ms';
 import { pickNextSealId } from './pick-next-seal-id';
+import { requireFileParts } from './require-file-parts';
 import { runPartHashes } from './run-part-hashes';
 import type { RunPartHashes } from './run-part-hashes';
 import { toArtifact } from './to-artifact';
@@ -102,7 +103,9 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
       const artifact = toArtifact(row);
 
       const paths = await Promise.all(
-        artifact.parts.map((part) => deps.storage.openPart(artifact.storageKey, part)),
+        requireFileParts(artifact.id, artifact.parts).map((part) =>
+          deps.storage.openPart(artifact.storageKey, part),
+        ),
       );
 
       const hashes = await hashParts(paths, signal);

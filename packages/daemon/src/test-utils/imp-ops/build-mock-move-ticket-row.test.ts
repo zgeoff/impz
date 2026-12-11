@@ -22,6 +22,8 @@ test('it builds a default move ticket row', () => {
     disk_bytes: null,
     reissued_from: null,
     warm: null,
+    format: 'disk',
+    stream_bytes: null,
   });
 });
 
@@ -41,6 +43,8 @@ test('it applies overrides on top of the defaults', () => {
     slot: 2,
     peer_issuer: 'host:abc',
     project: 'forge',
+    format: 'zfs-stream',
+    stream_bytes: 4096,
   });
 
   expect(row).toStrictEqual({
@@ -63,6 +67,8 @@ test('it applies overrides on top of the defaults', () => {
     disk_bytes: null,
     reissued_from: null,
     warm: null,
+    format: 'zfs-stream',
+    stream_bytes: 4096,
   });
 });
 

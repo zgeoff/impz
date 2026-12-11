@@ -1,4 +1,4 @@
-import { formatImpRef } from '@impz/api';
+import { MoveFormatSchema, formatImpRef } from '@impz/api';
 import type { MoveOpenReply, WarmHost } from '@impz/api';
 import { defineOperation, readOpenOperations, readOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner } from '@impz/durable';
@@ -25,6 +25,7 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { ImpOpsConfig } from '../imp-ops-config';
+import { buildMoveOpenRequest } from './build-move-open-request';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
 import type { SendTickets } from './create-send-tickets';
@@ -46,6 +47,7 @@ import { roundToBlocks } from './round-to-blocks';
 import type { PeerDeps } from './send-to-peer';
 import { settleMoveOperations } from './settle-move-operations';
 import { toResult } from './to-result';
+import { writeMoveStreamDigest } from './write-move-stream-digest';
 
 // A start whose ticket could not be recorded this long before the receiver's first-read deadline
 // is undone: the receiver may be out of time before the sender is ready.
@@ -74,6 +76,12 @@ const ProgressSchema = z.object({
   // whether the receiver asked for the system drive, and the artifact that holds it
   needsSystemDrive: z.boolean().optional(),
   driveArtifactId: z.string().optional(),
+
+  // what a `zfs send` of the stopped disk takes by its estimate, on a host that sends streams, and
+  // the form of the disk the receiver picked, with the bound it approved for a stream
+  streamEstimateBytes: z.int().nonnegative().optional(),
+  format: MoveFormatSchema.optional(),
+  streamBytes: z.int().positive().optional(),
 });
 
 type Progress = z.infer<typeof ProgressSchema>;
@@ -101,7 +109,7 @@ export interface SetMoveStartParts {
 
 interface SetMoveStartDeps {
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
+  readonly storage: Pick<StorageBackend, 'resolveImpPaths' | 'streams'>;
   readonly artifacts: Pick<
     ArtifactService,
     'createArtifact' | 'holdArtifact' | 'releaseArtifact' | 'waitForSeals'
@@ -284,7 +292,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
       // Waits for the seal of the memory that the set carries, before the receiver hears of the move:
       // hashing it takes as long as it takes, and the receiver's first-read deadline runs from its
-      // open.
+      // open. A host that sends streams estimates the stream of the stopped disk.
       seal: {
         onRestart: 'fail',
         run: (ctx) =>
@@ -295,7 +303,15 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               await deps.artifacts.waitForSeals([progress.warm.sleepArtifactId], ctx.signal);
             }
 
-            return toResult(progress);
+            const streams = deps.storage.streams;
+
+            if (streams === undefined) {
+              return toResult(progress);
+            }
+
+            const estimate = await streams.estimateDisk(ctx.params.impId);
+
+            return toResult({ ...progress, streamEstimateBytes: estimate });
           }),
       },
 
@@ -324,24 +340,16 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               });
             }
 
+            const request = buildMoveOpenRequest(imp, {
+              ...progress,
+              bytes: progress.bytes,
+              diskBytes: progress.diskBytes,
+            });
+
             const reply: MoveOpenReply = await openMoveOnPeer(
               { ...parts.peer, ranges: parts.ranges },
               { issuer: host.issuer, url: host.url },
-              {
-                name: imp.name,
-                project: imp.project,
-                bytes: progress.bytes,
-                diskBytes: progress.diskBytes,
-                ...(progress.warm !== undefined && {
-                  warm: {
-                    move: progress.warm.move,
-                    vmstateBytes: progress.warm.vmstateBytes,
-                    memBytes: progress.warm.memBytes,
-                    memDataBytes: progress.warm.memDataBytes,
-                    systemDrive: progress.warm.systemDrive,
-                  },
-                }),
-              },
+              request,
             );
 
             const ticket = await requireFreshMoveTicket(deps.db, host.issuer, reply.ticket);
@@ -352,6 +360,8 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               secretSha256: ticket.secretSha256,
               firstReadByMs: reply.firstReadByMs,
               needsSystemDrive: reply.needsSystemDrive,
+              format: reply.format,
+              ...(reply.format === 'zfs-stream' && { streamBytes: request.streamBytes }),
             });
           }),
       },
@@ -397,6 +407,12 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                     driveSha256: progress.warm.systemDrive.sha256,
                     isDriveNeeded: progress.needsSystemDrive === true,
                   });
+
+            if (progress.format === 'zfs-stream') {
+              invariant(progress.streamBytes !== undefined, 'the open recorded the stream bound');
+
+              await writeMoveStreamDigest(deps, created.artifact, progress.streamBytes, ctx.signal);
+            }
 
             return toResult({
               ...progress,
@@ -463,6 +479,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               ],
               holder: `set:move/${progress.ticketId}`,
               annotations: { [MOVE_HEADER_ANNOTATION]: JSON.stringify(encodeMoveHeader(header)) },
+              streamIds: progress.format === 'zfs-stream' ? [progress.artifactId] : [],
             });
 
             return {};

@@ -1,0 +1,253 @@
+import { lstatSync, readdirSync } from 'node:fs';
+import type { Stats } from 'node:fs';
+import { join } from 'node:path';
+import type { ReadableStreamDefaultReader } from 'node:stream/web';
+import type { StreamRunner } from '../../../platform/process/create-stream-runner';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { isStorageKey } from '../is-storage-key';
+import type { ArtifactStreams, StorageBackend, StreamReceive } from '../storage-backend';
+import type { ZfsKeys } from './create-zfs-keys';
+import { pickReceivedDatasetRefusal } from './pick-received-dataset-refusal';
+import { pickReceivedRootRefusal } from './pick-received-root-refusal';
+import type { RootEntry } from './pick-received-root-refusal';
+import { SEND_RECORD_BYTES, pickSendBeginRefusal } from './pick-send-begin-refusal';
+import { buildReceiveArgv, buildSendArgv } from './zfs-commands';
+import type { ZfsCommands, ZfsEntry } from './zfs-commands';
+
+interface ZfsStreamContext {
+  readonly zfs: ZfsCommands;
+  readonly streams: StreamRunner;
+  readonly keys: Pick<ZfsKeys, 'buildArtifactName' | 'buildArtifactDir' | 'readOrigin'>;
+  readonly heldSnapshots: Set<string>;
+  readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly listAll: () => Promise<ZfsEntry[]>;
+  readonly setupMount: (name: string, directory: string, isReadOnly?: boolean) => Promise<void>;
+  readonly removeMount: (directory: string) => Promise<void>;
+  readonly removeMountDir: (directory: string) => void;
+  readonly removeArtifact: StorageBackend['removeArtifact'];
+  readonly buildDiskName: (impId: string) => string;
+
+  // where a received dataset is mounted, read-only, while its root is checked
+  readonly buildCheckDir: (stageKey: string) => string;
+}
+
+export function createZfsStreams(ctx: ZfsStreamContext): ArtifactStreams {
+  const logger = getImpdLogger('zfs');
+
+  // The staging dataset under its quota, and the stream received into its child as `@base`. Its
+  // `-u` leaves the dataset unmounted, and it takes no other flag: no property, no other name.
+  const receiveInto = async (
+    request: Readonly<StreamReceive>,
+    body: ReadableStream<Uint8Array>,
+  ): Promise<void> => {
+    const staging = ctx.keys.buildArtifactName(request.stageKey);
+    const child = `${staging}/${request.artifactId}`;
+
+    await ctx.runSerial(() => ctx.zfs.create(staging, { quota: String(request.quotaBytes) }));
+    await ctx.streams.writeTo(buildReceiveArgv(`${child}@base`, null), body);
+
+    const entries = await ctx.runSerial(ctx.listAll);
+
+    const datasetRefusal = pickReceivedDatasetRefusal(entries, staging, child);
+
+    if (datasetRefusal !== null) {
+      throw new Error(`zfs: refused the stream of ${request.artifactId}: ${datasetRefusal}`);
+    }
+
+    const root = await readRoot(child, ctx.buildCheckDir(request.stageKey));
+
+    const rootRefusal = pickReceivedRootRefusal(root, request.diskBytes);
+
+    if (rootRefusal !== null) {
+      throw new Error(`zfs: refused the stream of ${request.artifactId}: ${rootRefusal}`);
+    }
+  };
+
+  // the root's entries as lstat sees them, from a read-only mount that is gone once they are read
+  const readRoot = async (child: string, directory: string): Promise<RootEntry[]> => {
+    await ctx.runSerial(() => ctx.setupMount(child, directory, true));
+
+    try {
+      return readdirSync(directory).map((name) => {
+        const stat = lstatSync(join(directory, name));
+
+        return { name, kind: toEntryKind(stat), sizeBytes: stat.size };
+      });
+    } finally {
+      await ctx.runSerial(() => ctx.removeMount(directory));
+
+      ctx.removeMountDir(directory);
+    }
+  };
+
+  return {
+    estimateDisk: async (impId) => {
+      const snapshot = `${ctx.buildDiskName(impId)}@mv-${Bun.randomUUIDv7()}`;
+
+      await ctx.runSnapshot(() => ctx.zfs.snapshot(snapshot));
+
+      // the sweep removes a move snapshot that no running move holds
+      ctx.heldSnapshots.add(snapshot);
+
+      try {
+        return await ctx.zfs.estimateSend(snapshot, null);
+      } finally {
+        ctx.heldSnapshots.delete(snapshot);
+
+        await ctx.runSerial(() => ctx.zfs.destroyDeferred(snapshot));
+      }
+    },
+
+    openSend: async (key) => {
+      const base = await ctx.runSerial(() => ctx.keys.readOrigin(key));
+
+      return ctx.streams.readFrom(buildSendArgv(base, null));
+    },
+
+    receive: async (request, body) => {
+      const reader = body.getReader();
+
+      // Every refusal cancels the body at once, even while a read of it is pending, so its sender
+      // stops. The refusal says why, whatever the cancel does.
+      const cancelBody = async (reason: unknown): Promise<void> => {
+        await reader.cancel(reason).catch((error: unknown) => {
+          logger.warning('cancelling the stream of {artifactId} failed: {error}', {
+            artifactId: request.artifactId,
+            error,
+          });
+        });
+      };
+
+      if (!isStorageKey(request.artifactId) || !isStorageKey(request.stageKey)) {
+        const error = new Error(`zfs: ${request.artifactId} cannot name a received dataset`);
+
+        await cancelBody(error);
+
+        throw error;
+      }
+
+      const head = await readHead(reader);
+
+      const beginRefusal = pickSendBeginRefusal(head);
+
+      if (beginRefusal !== null) {
+        const error = new Error(
+          `zfs: refused the stream of ${request.artifactId}: ${beginRefusal}`,
+        );
+
+        await cancelBody(error);
+
+        throw error;
+      }
+
+      try {
+        // a rerun starts from nothing
+        await ctx.removeMount(ctx.buildCheckDir(request.stageKey));
+        await ctx.removeArtifact(request.stageKey);
+
+        await receiveInto(request, prependChunk(head, reader));
+      } catch (error) {
+        await cancelBody(error);
+
+        await ctx.removeArtifact(request.stageKey);
+
+        throw error;
+      }
+
+      logger.info('received the stream of {artifactId} into staging', {
+        artifactId: request.artifactId,
+      });
+    },
+
+    commit: (stageKey, artifactId) =>
+      ctx.runSerial(async () => {
+        const staged = `${ctx.keys.buildArtifactName(stageKey)}/${artifactId}`;
+        const target = ctx.keys.buildArtifactName(artifactId);
+
+        const entries = await ctx.listAll();
+
+        const names = new Set(entries.map((entry) => entry.name));
+
+        if (names.has(staged)) {
+          await ctx.zfs.rename(staged, target);
+        } else if (!names.has(target)) {
+          throw new Error(`zfs: no received stream of ${artifactId} to commit`);
+        }
+
+        await ctx.setupMount(target, ctx.keys.buildArtifactDir(artifactId));
+      }),
+  };
+}
+
+function toEntryKind(stat: Readonly<Stats>): RootEntry['kind'] {
+  if (stat.isFile()) {
+    return 'file';
+  }
+
+  if (stat.isSymbolicLink()) {
+    return 'symlink';
+  }
+
+  return stat.isDirectory() ? 'directory' : 'other';
+}
+
+// the first bytes of a body, up to the length of a begin record or its end
+async function readHead(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<Uint8Array> {
+  const read: Uint8Array[] = [];
+  let length = 0;
+
+  while (length < SEND_RECORD_BYTES) {
+    const next = await reader.read();
+
+    if (next.done) {
+      break;
+    }
+
+    read.push(next.value);
+
+    length += next.value.byteLength;
+  }
+
+  return Buffer.concat(read);
+}
+
+// the head that was read, then the rest of the body
+function prependChunk(
+  head: Uint8Array,
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+): ReadableStream<Uint8Array> {
+  const state = { isHeadSent: false, isCancelled: false };
+
+  return new ReadableStream<Uint8Array>({
+    pull: async (controller) => {
+      if (!state.isHeadSent) {
+        state.isHeadSent = true;
+
+        controller.enqueue(head);
+
+        return;
+      }
+
+      const next = await reader.read();
+
+      // a cancel ends the pending read, and the body never reached its end
+      if (state.isCancelled) {
+        return;
+      }
+
+      if (next.done) {
+        controller.close();
+
+        return;
+      }
+
+      controller.enqueue(next.value);
+    },
+    cancel: async (reason) => {
+      state.isCancelled = true;
+
+      await reader.cancel(reason);
+    },
+  });
+}

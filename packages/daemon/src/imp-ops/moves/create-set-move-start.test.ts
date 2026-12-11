@@ -129,6 +129,108 @@ test('it opens the ticket for the data of a disk that a zfs host keeps in its da
   });
 });
 
+test('it offers a zfs host its disk as a zfs-stream bounded by the estimate, and records the stream beside the disk', async () => {
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  const ctx = await setupTest({
+    source: { createStorage: sourceZfs.createStorage },
+    target: { createStorage: targetZfs.createStorage },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const started = await ctx.startMove('dev');
+  const [ticket] = await ctx.readReceived();
+
+  const layers = await runSql(
+    ctx.source.db,
+    "SELECT json_extract(part_digests, '$.parts.zfs-stream.sizeBytes') AS streamBytes FROM artifacts WHERE kind = 'move-disk'",
+  );
+
+  expect({ format: ticket?.format, streamBytes: ticket?.stream_bytes, layers }).toStrictEqual({
+    format: 'zfs-stream',
+    streamBytes: Math.ceil(1_048_576 * 1.1) + 64 * 1024 * 1024,
+    layers: [{ streamBytes: expect.toSatisfy((bytes: number) => bytes > 312) }],
+  });
+
+  expect(started).toMatchObject({ phase: 'open' });
+});
+
+test.each(
+  (['seal', 'open', 'capture', 'publish'] as const).flatMap((name) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ name, moment })),
+  ),
+)(
+  'it leaves a zfs imp stopped with no set, no disk and no move snapshot when impd restarts at the $moment of its $name step',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: row.moment,
+      step: { kind: 'move-start', name: row.name },
+    });
+
+    const sourceZfs = buildStubZfsStorage('tank/a');
+    const targetZfs = buildStubZfsStorage('tank/b');
+
+    const ctx = await setupTest({
+      source: { createStorage: sourceZfs.createStorage, wrapDatabase: killer.wrap },
+      target: { createStorage: targetZfs.createStorage },
+    });
+
+    await createZfsUbuntuImage(ctx.source);
+    await createZfsUbuntuImage(ctx.target);
+
+    await ctx.createImp('dev');
+    await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+    void Promise.allSettled([ctx.startMove('dev')]);
+
+    await killer.stopped;
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await waitFor(async () => {
+      const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+      expect(operation?.state).toBe('failed');
+    });
+
+    await runArtifactRetention(ctx.source);
+
+    const imp = await ctx.readImp('dev');
+    const sets = await ctx.readSets();
+    const holders = await ctx.readHolders();
+    const disks = await ctx.readSourceDisks();
+
+    const moveSnapshots = sourceZfs
+      .readPool()
+      .listSnapshots()
+      .filter((name) => name.includes('@mv-'));
+
+    expect({
+      state: imp?.state,
+      moveState: imp?.moveState,
+      sets,
+      holders,
+      disks,
+      moveSnapshots,
+    }).toStrictEqual({
+      state: 'stopped',
+      moveState: null,
+      sets: [],
+      holders: [],
+      disks: [],
+      moveSnapshots: [],
+    });
+  },
+);
+
 test('it publishes the set with the header of the imp in its index, with no checkpoints and no image', async () => {
   const ctx = await setupTest();
   const created = await ctx.createImp('dev');
@@ -762,6 +864,41 @@ test('it refuses a ticket id that the peer chose and this host uses already, and
     disks: 1,
     sentFirst: started.ticketId,
     sentSecond: undefined,
+  });
+});
+
+test('it refuses a reply that picks a form of the disk this host did not offer, and leaves the imp stopped', async () => {
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      const answer = await forward();
+
+      if (!request.url.endsWith('/move/open')) {
+        return answer;
+      }
+
+      const body: unknown = await answer.clone().json();
+
+      const reply = MoveOpenReplySchema.parse(body);
+
+      return hosts.signAnswer(Response.json({ ...reply, format: 'zfs-stream' }));
+    },
+  });
+
+  await ctx.createImp('web');
+
+  const starting = ctx.startMove('web');
+
+  expect(starting).rejects.toThrow(
+    `${ctx.targetIssuer} picked zfs-stream, which this host did not offer`,
+  );
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('web');
+
+  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
   });
 });
 

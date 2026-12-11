@@ -61,6 +61,9 @@ const COLUMN_OVERRIDES = {
   'move_tickets.kind': new GenericExpressionNode('Generated', [
     new UnionExpressionNode([new LiteralNode('stream'), new LiteralNode('set')]),
   ]),
+  'move_tickets.format': new GenericExpressionNode('Generated', [
+    new UnionExpressionNode([new LiteralNode('disk'), new LiteralNode('zfs-stream')]),
+  ]),
   'tokens.scope': new IdentifierNode('Scope'),
 };
 

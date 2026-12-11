@@ -20,6 +20,28 @@ test('it refuses to hand back a pool before the storage is made', () => {
   );
 });
 
+test('it makes the storage again on the same pool, as an impd that restarts finds its datasets', async () => {
+  const ctx = await setupTest();
+
+  const zfs = buildStubZfsStorage('tank/imp');
+  const first = zfs.createStorage(ctx.dataDir);
+
+  await first.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const pool = zfs.readPool();
+
+  zfs.createStorage(ctx.dataDir);
+
+  expect(zfs.readPool()).toBe(pool);
+});
+
 test('it makes the storage on a pool under the root it was given', async () => {
   const ctx = await setupTest();
 

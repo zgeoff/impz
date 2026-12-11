@@ -79,6 +79,10 @@ interface PublishRequest {
   // publish never drops it, even when it fails, so the caller drops it at the end of the set's life.
   readonly holder: ArtifactHolder;
   readonly annotations: Readonly<Record<string, string>>;
+
+  // The move-disk artifacts that the set carries as their `zfs-stream` part, whose digest the
+  // capture recorded, in place of their disk. Only a ZFS host publishes one.
+  readonly streamIds?: readonly string[];
 }
 
 // the index's tag and digest, and the artifacts it names
@@ -113,6 +117,10 @@ interface FetchRequest {
   // The caller holds `roomBytes` for the fetch, so the fetch holds none of its own while this
   // process runs it. A fetch that a restart reruns holds its own.
   readonly isRoomHeld?: boolean;
+
+  // Takes the set's move-disk as a `zfs send` stream, received into a dataset under this quota,
+  // whose disk image has this length. A fetch without it refuses a set that carries a stream.
+  readonly stream?: { readonly quotaBytes: number; readonly diskBytes: number };
 }
 
 // The artifacts a fetch holds, and the annotations of the index that named them

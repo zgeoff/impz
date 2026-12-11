@@ -117,7 +117,7 @@ test('it carries the owner, project and labels of a running imp over a set, and 
   expect(before.owner).toBeDefined();
 });
 
-test('it moves a stopped imp over a set, with the file written before it stopped', async () => {
+test('it moves a stopped imp between two zfs hosts as a zfs-stream, with the file written before it stopped', async () => {
   const ctx = await setupTest();
 
   const name = `${ctx.prefix}stopped`;
@@ -139,13 +139,17 @@ test('it moves a stopped imp over a set, with the file written before it stopped
   await writeGuestFile(name, '/root/kept', 'stopped-ok');
   await runImp('stop', name);
 
+  const sentAt = new Date();
+
   const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
   const left = await readImp(name);
+  const logB = await readImpdLogSince(sentAt, ctx.hosts.hostB);
 
-  expect({ out: out.includes(`${name}: moved to ${HOST_B}`), left }).toStrictEqual({
-    out: true,
-    left: undefined,
-  });
+  expect({
+    out: out.includes(`${name}: moved to ${HOST_B}`),
+    left,
+    isStream: new RegExp(`imp=${name} fetching set move/\\S+ as zfs-stream`, 'v').test(logB),
+  }).toStrictEqual({ out: true, left: undefined, isStream: true });
 
   await runImpWith({ target: ctx.hosts.hostB }, 'start', name);
 

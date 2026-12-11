@@ -35,7 +35,7 @@ async function setupTest() {
       openMoveOnPeer(
         { fetch, signer: source.signer, ranges: buildPeerRanges(null) },
         { issuer: target.issuer, url },
-        { name: 'web', project: null, bytes: 1, diskBytes: 1 },
+        { name: 'web', project: null, bytes: 1, diskBytes: 1, formats: ['disk'] },
       ),
   };
 }

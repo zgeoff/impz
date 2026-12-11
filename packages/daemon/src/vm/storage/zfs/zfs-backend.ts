@@ -24,6 +24,7 @@ import { createZfsCheckpoints } from './create-zfs-checkpoints';
 import { createZfsKeys } from './create-zfs-keys';
 import { createZfsMoves } from './create-zfs-moves';
 import { createZfsReclaim } from './create-zfs-reclaim';
+import { createZfsStreams } from './create-zfs-streams';
 import { createZfsSweep } from './create-zfs-sweep';
 import { createZfsUsage } from './create-zfs-usage';
 import {
@@ -128,6 +129,16 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
   };
 
+  const removeMountsUnder = async (name: string): Promise<void> => {
+    for (const [directory, source] of parseZfsMounts(readMounts())) {
+      if (source.startsWith(`${name}/`)) {
+        await zfs.unmount(directory);
+
+        removeMountDir(directory);
+      }
+    }
+  };
+
   const removeDataset = async (name: string): Promise<void> => {
     const retired = `${datasets.retired}/${Bun.randomUUIDv7()}`;
 
@@ -223,6 +234,23 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       removeMountDir(buildStagingDir(staged.name));
     }
   };
+
+  const artifacts = createZfsArtifacts({
+    zfs,
+    keys,
+    runSerial,
+    runSnapshot,
+    listAll,
+    setupMount,
+    removeMount,
+    removeMountDir,
+    removeMountsUnder,
+    removeDataset,
+    startReclaim: reclaim.startReclaim,
+    buildDiskName,
+    artifactsDataset: datasets.artifacts,
+    writeToDisk: deps.writeToDisk ?? writeToDisk,
+  });
 
   const sweep = createZfsSweep({
     zfs,
@@ -418,20 +446,22 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       disksDataset: datasets.disks,
     }),
 
-    ...createZfsArtifacts({
+    ...artifacts,
+
+    streams: createZfsStreams({
       zfs,
+      streams,
       keys,
+      heldSnapshots,
       runSerial,
       runSnapshot,
       listAll,
       setupMount,
       removeMount,
       removeMountDir,
-      removeDataset,
-      startReclaim: reclaim.startReclaim,
+      removeArtifact: artifacts.removeArtifact,
       buildDiskName,
-      artifactsDataset: datasets.artifacts,
-      writeToDisk: deps.writeToDisk ?? writeToDisk,
+      buildCheckDir: (stageKey) => join(deps.dataDir, 'staging', `check-${stageKey}`),
     }),
 
     ...createZfsBackups({

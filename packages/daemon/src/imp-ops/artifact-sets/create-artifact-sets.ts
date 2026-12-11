@@ -193,6 +193,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         artifactIds: [...request.artifactIds],
         holder: request.holder,
         annotations: { ...request.annotations },
+        streamIds: [...(request.streamIds ?? [])],
       });
 
       return SetDescriptorSchema.parse(result);
@@ -219,6 +220,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         tags: request.tags,
         maxBytes: request.maxBytes ?? null,
         roomBytes: request.roomBytes ?? null,
+        stream: request.stream ?? null,
       }).finally(() => {
         heldRooms.delete(requestId);
       });

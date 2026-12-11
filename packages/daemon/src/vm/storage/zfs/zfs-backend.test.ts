@@ -23,6 +23,7 @@ import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { buildStubMoveStream } from '../../../test-utils/imp-ops/build-stub-move-stream';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
+import { buildMockSendBegin } from '../../../test-utils/vm/build-mock-send-begin';
 import { StubZfsCrashError, buildStubZfs } from '../../../test-utils/vm/build-stub-zfs';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
@@ -4031,10 +4032,16 @@ test('#receiveMoveSnapshots destroys each clone before its origin, whatever the 
   });
 
   const streams = [
-    buildStubMoveStream(new Blob([JSON.stringify({ guid: 'g-one', baseGuid: null })]).stream()),
-    buildStubMoveStream(new Blob([JSON.stringify({ guid: 'g-two', baseGuid: 'g-one' })]).stream(), {
-      failAtEnd: new Error('the sum does not match'),
-    }),
+    buildStubMoveStream(
+      new Blob([buildMockSendBegin(), JSON.stringify({ guid: 'g-one', baseGuid: null })]).stream(),
+    ),
+    buildStubMoveStream(
+      new Blob([
+        buildMockSendBegin({ fromGuid: 1n }),
+        JSON.stringify({ guid: 'g-two', baseGuid: 'g-one' }),
+      ]).stream(),
+      { failAtEnd: new Error('the sum does not match') },
+    ),
   ];
 
   expect(
@@ -5431,6 +5438,248 @@ test('#dropUnnamed removes the staging dataset of an operation that ended and ke
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
   ).toStrictEqual([`tank/imp/artifacts/new-${runningOperation}`]);
+});
+
+test('#dropUnnamed with orphans removes the stream staging of a fetch that ended and keeps a running one', async () => {
+  const ctx = setupTest();
+  const deadOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+  const runningOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef9';
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = ctx.backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  for (const operationId of [deadOperation, runningOperation]) {
+    const document = JSON.stringify({
+      guid: `g-${operationId}`,
+      baseGuid: null,
+      files: { 'rootfs.ext4': 'ZGlzaw==' },
+    });
+
+    await streams.receive(
+      {
+        stageKey: `fetch-${operationId}-`,
+        artifactId: 'md-1',
+        quotaBytes: 64 * 1024 * 1024,
+        diskBytes: 4,
+      },
+      new Blob([buildMockSendBegin(), document]).stream(),
+    );
+  }
+
+  const swept = await ctx.backend.dropUnnamed(
+    {
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set([runningOperation]),
+      templateKeys: new Set(),
+    },
+    { isDryRun: false, isOrphans: true },
+  );
+
+  await ctx.backend.waitForReclaim();
+
+  expect(swept).toStrictEqual({
+    dropped: [{ kind: 'artifact', id: `fetch-${deadOperation}-` }],
+    kept: [],
+  });
+
+  expect(ctx.fake.listDatasets().filter((name) => name.includes('fetch-'))).toStrictEqual([
+    `tank/imp/artifacts/fetch-${runningOperation}-`,
+    `tank/imp/artifacts/fetch-${runningOperation}-/md-1`,
+  ]);
+});
+
+test('#streams.receive cancels the stream it was given when its staging dataset cannot be made', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = ctx.backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const cancelled: string[] = [];
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    cancel: () => {
+      cancelled.push('cancelled');
+    },
+  });
+
+  ctx.fake.failOnce((command) => command.startsWith('zfs create'));
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow(/zfs create/v);
+
+  await received.catch(() => {});
+
+  expect(cancelled).toStrictEqual(['cancelled']);
+});
+
+test('#streams.receive cancels the stream it was given at once when zfs recv fails while a read of it is pending', async () => {
+  const ctx = setupTest();
+
+  const backend = createZfsBackend({
+    dataDir: ctx.dataDir,
+    root: 'tank/imp',
+    run: ctx.fake.run,
+    readMounts: ctx.fake.readMounts,
+    readModuleVersion: () => '2.4.4',
+    streams: {
+      ...ctx.fake.streams,
+      writeTo: async (_argv, input) => {
+        const reader = input.getReader();
+
+        await reader.read();
+
+        void reader.read();
+        throw new Error('cannot receive: out of space');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => backend.waitForReclaim());
+
+  await backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const cancelled: string[] = [];
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    pull: () => new Promise<void>(() => {}),
+    cancel: () => {
+      cancelled.push('cancelled');
+    },
+  });
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow('cannot receive: out of space');
+
+  await received.catch(() => {});
+
+  expect(cancelled).toStrictEqual(['cancelled']);
+});
+
+test('#streams.receive removes its staging when zfs recv fails and cancelling the stream it was given rejects', async () => {
+  const ctx = setupTest();
+
+  const backend = createZfsBackend({
+    dataDir: ctx.dataDir,
+    root: 'tank/imp',
+    run: ctx.fake.run,
+    readMounts: ctx.fake.readMounts,
+    readModuleVersion: () => '2.4.4',
+    streams: {
+      ...ctx.fake.streams,
+      writeTo: async (_argv, input) => {
+        await input.getReader().read();
+
+        throw new Error('cannot receive: out of space');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => backend.waitForReclaim());
+
+  await backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    cancel: () => Promise.reject(new Error('the sender is gone')),
+  });
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow('cannot receive: out of space');
+
+  await received.catch(() => {});
+  await backend.waitForReclaim();
+
+  expect(ctx.fake.listDatasets().filter((name) => name.includes('fetch-'))).toStrictEqual([]);
 });
 
 test('#dropUnnamed keeps an artifact dataset that no row names unless it takes orphans', async () => {

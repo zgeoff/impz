@@ -48,25 +48,42 @@ export const MoveOpenWarmSchema = z.strictObject({
 
 export type MoveOpenWarm = z.infer<typeof MoveOpenWarmSchema>;
 
-// What a sender asks of a receiver to open a move over a set: the imp's name, the project it sits
-// in, the bytes of data the move transfers, and the length of the disk, which a sparse disk holds
-// far less than. A move with the imp's memory adds its warm part, and its bytes count the memory.
-export const MoveOpenSchema = z.strictObject({
-  name: NameSchema,
-  project: ProjectNameSchema.nullable(),
-  bytes: z.int().nonnegative(),
-  diskBytes: z.int().positive(),
-  warm: MoveOpenWarmSchema.optional(),
-});
+// The forms a set can carry a disk in: its image as a file, or a `zfs send` stream of its dataset,
+// which only a ZFS host sends or receives.
+export const MoveFormatSchema = z.enum(['disk', 'zfs-stream']);
+
+export type MoveFormat = z.infer<typeof MoveFormatSchema>;
+
+// What a sender asks of a receiver to open a move over a set: the imp, the bytes of data the move
+// transfers, the length of the disk, a warm move's memory, which its bytes count, and the forms of
+// the disk the sender can send, with the most bytes a stream can take.
+export const MoveOpenSchema = z
+  .strictObject({
+    name: NameSchema,
+    project: ProjectNameSchema.nullable(),
+    bytes: z.int().nonnegative(),
+    diskBytes: z.int().positive(),
+    warm: MoveOpenWarmSchema.optional(),
+    formats: z.array(MoveFormatSchema).min(1),
+    streamBytes: z.int().positive().optional(),
+  })
+  .refine((open) => !open.formats.includes('zfs-stream') || open.streamBytes !== undefined, {
+    message: 'a move that offers a zfs-stream gives its streamBytes',
+    path: ['streamBytes'],
+  });
 
 export type MoveOpen = z.infer<typeof MoveOpenSchema>;
 
-// The ticket that the receiver minted, when it drops the ticket unless it has read the set, and
-// whether the set must carry the system drive of a warm move
+// what a sender writes, before the receiver's parse fills in its defaults
+export type MoveOpenRequest = z.input<typeof MoveOpenSchema>;
+
+// The ticket that the receiver minted, when it drops the ticket unless it has read the set,
+// whether the set must carry the system drive of a warm move, and the form of the disk it picked
 export const MoveOpenReplySchema = z.object({
   ticket: z.string(),
   firstReadByMs: z.int().nonnegative(),
   needsSystemDrive: z.boolean().default(false),
+  format: MoveFormatSchema,
 });
 
 export type MoveOpenReply = z.infer<typeof MoveOpenReplySchema>;

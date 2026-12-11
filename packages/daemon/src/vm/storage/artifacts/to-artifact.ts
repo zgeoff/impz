@@ -1,8 +1,9 @@
 import * as z from 'zod';
 import type { ArtifactRow } from '../../../platform/db/artifact-row';
+import { PART_NAMES } from './constants';
 import type { Artifact } from './types';
 
-const PartsSchema = z.array(z.enum(['disk', 'vmstate', 'mem']));
+const PartsSchema = z.array(z.enum(PART_NAMES));
 const MetaSchema = z.json();
 
 export function toArtifact(row: Readonly<ArtifactRow>): Artifact {

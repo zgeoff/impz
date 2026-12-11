@@ -15,6 +15,18 @@ test.each([
     expected: { staging: [], unknown: [] },
   },
   {
+    name: 'the zfs-stream staging of a fetch whose operation runs',
+    keys: ['fetch-01a23d77-ae04-73ab-9ed9-a7fc5be64ef8-'],
+    live: { artifactKeys: [], open: ['01a23d77-ae04-73ab-9ed9-a7fc5be64ef8'] },
+    expected: { staging: [], unknown: [] },
+  },
+  {
+    name: 'the zfs-stream staging of a fetch whose operation ended',
+    keys: ['fetch-01a23d77-ae04-73ab-9ed9-a7fc5be64efa-'],
+    live: { artifactKeys: [], open: [] },
+    expected: { staging: ['fetch-01a23d77-ae04-73ab-9ed9-a7fc5be64efa-'], unknown: [] },
+  },
+  {
     name: 'a staging of an operation that ended',
     keys: [
       'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa',

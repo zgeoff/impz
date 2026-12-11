@@ -17,6 +17,7 @@ import { MOVE_TICKET_PREFIX } from './build-ticket-header';
 import { MoveRequestError } from './move-request-error';
 import type { MoveTicketWarm } from './move-ticket-warm';
 import type { PeerSigner } from './peer-signer';
+import { pickSetMoveFormat } from './pick-set-move-format';
 import { collectWarmMismatches } from './read-warm-host';
 import { requireSigningKey } from './require-signing-key';
 import { roundToBlocks } from './round-to-blocks';
@@ -41,6 +42,9 @@ export interface OpenSetMoveDeps {
   // whether this host runs guests in a jail and a namespace, which a guest restored from received
   // memory needs
   readonly isMemoryReceivable: boolean;
+
+  // whether this host can receive a disk as a `zfs send` stream, which only a ZFS backend can
+  readonly isStreamReceivable: boolean;
   readonly now: () => number;
 }
 
@@ -69,12 +73,17 @@ export async function openSetMove(
     call.input.warm === undefined ? null : requireWarm(deps, call.input, call.input.warm);
 
   const driveBytes = warm?.isDriveNeeded === true ? roundToBlocks(warm.driveBytes) : 0;
+  const picked = pickSetMoveFormat(deps.isStreamReceivable, call.input);
+
+  if (picked === null) {
+    throw refuse('format', `this host takes none of the forms [${call.input.formats.join(', ')}]`);
+  }
 
   // The fetch stages the disk's data once, and the imp's disk is a clone of the staged file on
   // either backend, which shares its blocks, so the move needs room for its data once. The check
   // holds nothing: the receive holds that room from its fetch through the imp's creation.
   try {
-    await deps.diskBudget.checkRoom(call.input.bytes + driveBytes);
+    await deps.diskBudget.checkRoom(picked.bytes + driveBytes);
   } catch (error) {
     throw refuse('room', getErrorMessage(error), error);
   }
@@ -115,8 +124,10 @@ export async function openSetMove(
       kind: 'set',
       set_secret: created.secret,
       name: call.input.name,
-      bytes: call.input.bytes + driveBytes,
+      bytes: picked.bytes + driveBytes,
       disk_bytes: call.input.diskBytes,
+      format: picked.format,
+      stream_bytes: picked.streamBytes,
       imp_id: null,
       issued_at: at,
       stream_by: at + SET_FIRST_READ_MS,
@@ -150,15 +161,17 @@ export async function openSetMove(
     );
   }
 
-  getImpdLogger('move').info('opened a move over a set for {name} from {issuer}', {
+  getImpdLogger('move').info('opened a move over a set for {name} from {issuer} as {format}', {
     name: call.input.name,
     issuer: call.caller.issuer,
+    format: picked.format,
   });
 
   return {
     ticket: created.text,
     firstReadByMs: outcome.firstReadByMs,
     needsSystemDrive: warm?.isDriveNeeded ?? false,
+    format: picked.format,
   };
 }
 
@@ -168,6 +181,7 @@ const REFUSALS = {
   room: ['DISK_FULL', 'this host has no room for this move'],
   many: ['TOO_MANY_REQUESTS', 'this host holds too many open moves'],
   nonce: ['UNAUTHORIZED', 'this request cannot be used'],
+  format: ['PRECONDITION_FAILED', 'this host takes the disk in none of the forms offered'],
 } as const;
 
 type Refusal = keyof typeof REFUSALS;

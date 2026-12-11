@@ -19,7 +19,6 @@ import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ArtifactManifestSchema } from './artifact-manifest-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { collectParentsFirst } from './collect-parents-first';
-import { collectPartFiles } from './collect-part-files';
 import {
   ANNOTATION_ARTIFACT_ID,
   ANNOTATION_ARTIFACT_KIND,
@@ -32,6 +31,8 @@ import { isFetchableArtifactID } from './is-fetchable-artifact-id';
 import { makeRoomCounter } from './make-room-counter';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
+import { receiveFetchStream } from './receive-fetch-stream';
+import { requireTakenParts } from './require-taken-parts';
 import { MAX_BOUNDED_MANIFESTS, requireWithinBounds } from './require-within-bounds';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
@@ -64,6 +65,13 @@ const FetchParamsFieldsSchema = z.object({
   // the most room the staging holds, kept with the params as the limit is; null holds what the
   // fresh layers declare
   roomBytes: z.int().nonnegative().nullable().default(null),
+
+  // The move-disk as a `zfs send` stream, received under this quota, whose disk image has this
+  // length. Null takes no stream, and refuses a set that carries one.
+  stream: z
+    .object({ quotaBytes: z.int().positive(), diskBytes: z.int().positive() })
+    .nullable()
+    .default(null),
 });
 
 // Params that an older impd stored name the registry as `repositoryKind`, and no peer was ever
@@ -86,7 +94,12 @@ interface FetchOperationDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<
     StorageBackend,
-    'writeArtifactTree' | 'renameArtifact' | 'removeArtifact' | 'openPart' | 'readArtifactKeys'
+    | 'writeArtifactTree'
+    | 'renameArtifact'
+    | 'removeArtifact'
+    | 'openPart'
+    | 'readArtifactKeys'
+    | 'streams'
   >;
   readonly artifacts: () => Pick<ArtifactService, 'waitForSeals'>;
   readonly now: () => number;
@@ -184,7 +197,7 @@ export function createFetchOperation(
 
       const config = ArtifactConfigSchema.parse(JSON.parse(configText));
 
-      collectPartFiles(id, config.kind, config.parts);
+      requireTakenParts(id, config.kind, config.parts, params.stream !== null);
 
       const matchesLayers =
         manifest.layers.length === config.parts.length &&
@@ -217,6 +230,11 @@ export function createFetchOperation(
     }
 
     requireWithinBounds(params.name, params.maxBytes, described);
+
+    // the staging dataset is the operation's own, so it holds one stream
+    if (described.filter((item) => item.config.parts.includes('zfs-stream')).length > 1) {
+      throw new ArtifactSetError('SET_INVALID', `set ${params.name} carries more than one stream`);
+    }
 
     if (new Set(described.map((item) => item.id)).size !== described.length) {
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} names an artifact twice`);
@@ -297,16 +315,20 @@ export function createFetchOperation(
     }
 
     const fresh = described.filter((item) => !existing.has(item.id));
+    const freshFiles = fresh.filter((item) => !item.config.parts.includes('zfs-stream'));
+    const freshStream = fresh.find((item) => item.config.parts.includes('zfs-stream'));
 
-    const freshBytes = fresh.reduce(
+    const freshBytes = freshFiles.reduce(
       (sum, item) => sum + item.layers.reduce((layerSum, layer) => layerSum + layer.size, 0),
       0,
     );
 
     const allocated = new Map<string, number>();
 
-    // refuses before the first byte lands when the files would eat into the host's reserve
-    const roomBytes = Math.min(params.roomBytes ?? freshBytes, freshBytes);
+    // refuses before the first byte lands when the files, or a stream's quota, would eat into the reserve
+    const roomBytes =
+      Math.min(params.roomBytes ?? freshBytes, freshBytes) +
+      (freshStream === undefined ? 0 : (params.stream?.quotaBytes ?? 0));
 
     // a room the caller names is less than the layers declare, so their data must stay within it
     const staging = {
@@ -316,12 +338,25 @@ export function createFetchOperation(
     };
 
     const stageFresh = async (): Promise<void> => {
-      for (const item of fresh) {
+      for (const item of freshFiles) {
         const key = toFetchStageKey(operationId, item.id);
 
         const stagedBytes = await writeStagedArtifact(deps.storage, key, item, staging);
 
         allocated.set(item.id, stagedBytes);
+      }
+
+      if (freshStream !== undefined) {
+        await receiveFetchStream(
+          deps.storage.streams,
+          {
+            operationId,
+            artifactId: freshStream.id,
+            layer: freshStream.layers[0],
+            bounds: params.stream,
+          },
+          staging,
+        );
       }
     };
 
@@ -451,15 +486,20 @@ export function createFetchOperation(
       }
     };
 
+    const streams = deps.storage.streams;
+
     try {
       for (const artifact of plan.artifacts) {
         const isInserted = artifact.isNew ? await insertRow(artifact) : false;
 
         if (isInserted) {
-          // the row comes first, so a fetch that lost the race never touches the winner's files
-          await deps.storage.renameArtifact(toFetchStageKey(operationId, artifact.id), artifact.id);
-
+          // The row comes first, so a fetch that lost the race never touches the winner's files,
+          // and the key counts as moved first, since a move can fail after its rename.
           moved.push(artifact.id);
+
+          await (artifact.parts.includes('zfs-stream') && streams !== undefined
+            ? streams.commit(toFetchStagePrefix(operationId), artifact.id)
+            : deps.storage.renameArtifact(toFetchStageKey(operationId, artifact.id), artifact.id));
 
           if (artifact.parentId !== null) {
             await hold(artifact.parentId, `artifact:${artifact.id}`);

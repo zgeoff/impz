@@ -1,5 +1,7 @@
 import * as z from 'zod';
 import type { StreamRunner } from '../../platform/process/create-stream-runner';
+import { SEND_RECORD_BYTES } from '../../vm/storage/zfs/pick-send-begin-refusal';
+import { buildMockSendBegin } from './build-mock-send-begin';
 import type { FakeDataset, FakeSnapshot } from './build-stub-zfs';
 
 interface StubZfsStreamContext {
@@ -8,13 +10,25 @@ interface StubZfsStreamContext {
   readonly state: { txg: number };
   readonly commands: string[];
   readonly findSnapshotsOf: (dataset: string) => string[];
+
+  // the snapshot's top-level files, by name, as base64
+  readonly readSnapshotFiles: (snapshot: string) => Record<string, string>;
+  readonly writeReceivedFiles: (snapshot: string, files: Readonly<Record<string, string>>) => void;
 }
 
-const FakeStreamSchema = z.object({ guid: z.string(), baseGuid: z.string().nullable() });
+const FakeStreamSchema = z.object({
+  guid: z.string(),
+  baseGuid: z.string().nullable(),
+  files: z.record(z.string(), z.string()).default({}),
+});
 
+// A fake stream is a real begin record, so a check of it passes as it does a real full or
+// incremental stream, then a JSON document of the snapshot and its files. The document's last byte
+// stands for the end record: the receive commits once the document parses.
 export function buildStubZfsStreams(ctx: StubZfsStreamContext): StreamRunner {
   const openSend = (argv: readonly string[]) => {
-    const snapshot = ctx.snapshots.get(argv.at(-1) ?? '');
+    const name = argv.at(-1) ?? '';
+    const snapshot = ctx.snapshots.get(name);
     const baseIndex = argv.indexOf('-i');
     const base = baseIndex === -1 ? null : ctx.snapshots.get(argv[baseIndex + 1] ?? '');
 
@@ -22,9 +36,15 @@ export function buildStubZfsStreams(ctx: StubZfsStreamContext): StreamRunner {
       throw new Error(`fake zfs: ${argv.join(' ')}: no such snapshot`);
     }
 
-    const stream = { guid: snapshot.guid, baseGuid: base?.guid ?? null };
+    const stream = {
+      guid: snapshot.guid,
+      baseGuid: base?.guid ?? null,
+      files: ctx.readSnapshotFiles(name),
+    };
 
-    return Response.json(stream).body ?? new ReadableStream();
+    const begin = buildMockSendBegin({ fromGuid: base === null ? 0n : 1n });
+
+    return new Blob([begin, JSON.stringify(stream)]).stream();
   };
 
   const runReceive = (argv: readonly string[], stream: z.infer<typeof FakeStreamSchema>) => {
@@ -67,6 +87,8 @@ export function buildStubZfsStreams(ctx: StubZfsStreamContext): StreamRunner {
       deferDestroy: false,
       guid: stream.guid,
     });
+
+    ctx.writeReceivedFiles(`${dataset}@${snapshotName}`, stream.files);
   };
 
   return {
@@ -81,14 +103,12 @@ export function buildStubZfsStreams(ctx: StubZfsStreamContext): StreamRunner {
     writeTo: async (argv, input) => {
       ctx.commands.push(argv.join(' '));
 
-      const decoder = new TextDecoder();
-
-      const read = { text: '', isCommitted: false };
+      const read = { bytes: Buffer.alloc(0), isCommitted: false };
 
       for await (const chunk of input) {
-        read.text += decoder.decode(chunk, { stream: true });
+        read.bytes = Buffer.concat([read.bytes, chunk]);
 
-        const stream = read.isCommitted ? undefined : readFakeStream(read.text);
+        const stream = read.isCommitted ? undefined : readFakeStream(read.bytes);
 
         if (stream !== undefined) {
           runReceive(argv, stream);
@@ -104,9 +124,9 @@ export function buildStubZfsStreams(ctx: StubZfsStreamContext): StreamRunner {
   };
 }
 
-function readFakeStream(text: string): z.infer<typeof FakeStreamSchema> | undefined {
+function readFakeStream(bytes: Buffer): z.infer<typeof FakeStreamSchema> | undefined {
   try {
-    return FakeStreamSchema.parse(JSON.parse(text));
+    return FakeStreamSchema.parse(JSON.parse(bytes.subarray(SEND_RECORD_BYTES).toString()));
   } catch {
     return undefined;
   }
