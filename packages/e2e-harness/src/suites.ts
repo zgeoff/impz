@@ -198,7 +198,6 @@ export const SUITES: readonly Suite[] = [
       'moves-backend',
       'moves-cold',
       'moves-leases',
-      'moves-abort',
       'moves-place',
       'moves-list',
       'moves-warm-open',

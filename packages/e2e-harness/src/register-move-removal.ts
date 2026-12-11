@@ -13,9 +13,9 @@ export function registerMoveRemoval(
   hosts: Readonly<MoveHostClients>,
   name: string,
 ): void {
-  // impd answers an abort of a move the target already committed by destroying the source's
-  // copy, so the imp can live on the target even when `impz move` never returned. The stack
-  // runs the last removal first, and runs each one when another throws.
+  // A move keeps running when its call drops, so the imp can live on the target even when
+  // `impz move` never returned. The stack runs the last removal first, and runs each one when
+  // another throws.
   registerRemoval(stack, keep, () => removeImpIfPresent(hosts.target, name));
   registerRemoval(stack, keep, () => removeImpIfPresent(hosts.source, name));
 }

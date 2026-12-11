@@ -77,14 +77,6 @@ export async function listLeasesOn(target: DevInstance, name: string): Promise<M
   return z.array(LeaseSchema).parse(answer.body);
 }
 
-export async function startMoveSend(target: DevInstance, name: string): Promise<void> {
-  const answer = await sendHostRpc(target, 'moves/prepare', { name, targetStorage: 'xfs' });
-
-  if (!answer.ok) {
-    throw new Error(`moves/prepare for ${name} failed: ${JSON.stringify(answer.body)}`);
-  }
-}
-
 export async function writeBothHostsConfig(
   hosts: Readonly<MoveHosts>,
   directory: string,

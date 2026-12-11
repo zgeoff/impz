@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
-import { createUbuntuImage } from '@impz/daemon/test-utils';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
@@ -17,7 +16,6 @@ import {
   parseRpcAnswer,
   readAllowSet,
   readJailOwners,
-  startMoveSend,
 } from './send-host-rpc';
 
 async function setupTest() {
@@ -114,64 +112,6 @@ test('#parseNftSetAddresses reads the IPv4 elements of a set', () => {
 
 test('#parseNftSetAddresses reads a set without elements as none', () => {
   expect(parseNftSetAddresses('table inet imp_egress {\n\tset allow4 {\n\t}\n}')).toStrictEqual([]);
-});
-
-test('#startMoveSend marks the imp sending on the source host', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.harness);
-
-  // dev.sh's token command reads the host's token through docker exec.
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\necho ${ctx.rootToken}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
-
-  await ctx.client.imps.create({ name: 'e2e-mv-seen' });
-  await ctx.client.imps.stop({ name: 'e2e-mv-seen' });
-
-  const host = {
-    ...createInstance({
-      container: 'imp-e2e-a',
-      dataDir: ctx.directoryPath,
-      network: 'n',
-      ip: '127.0.0.1',
-    }),
-    apiUrl: ctx.apiUrl,
-  };
-
-  await startMoveSend(host, 'e2e-mv-seen');
-
-  const imp = await ctx.client.imps.get({ name: 'e2e-mv-seen' });
-
-  expect(imp.move).toBe('sending');
-});
-
-test('#startMoveSend rejects with the host’s error when the source refuses the move', async () => {
-  const ctx = await setupTest();
-
-  // dev.sh's token command reads the host's token through docker exec.
-  createStubBin(ctx.directoryPath, 'docker', {
-    script: `#!/bin/bash\necho ${ctx.rootToken}`,
-  });
-
-  updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
-
-  const host = {
-    ...createInstance({
-      container: 'imp-e2e-a',
-      dataDir: ctx.directoryPath,
-      network: 'n',
-      ip: '127.0.0.1',
-    }),
-    apiUrl: ctx.apiUrl,
-  };
-
-  expect(startMoveSend(host, 'e2e-mv-none')).rejects.toThrowWithMessage(
-    Error,
-    /^moves\/prepare for e2e-mv-none failed: .*"code":"NOT_FOUND"/v,
-  );
 });
 
 test('#readAllowSet reads the addresses of the slot’s allow set in the host’s container', async () => {

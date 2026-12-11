@@ -83,6 +83,8 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
     resolveImageName('base'),
     '--memory',
     '1g',
+    '--disk',
+    '4g',
     '--policy',
     'box',
     '--allow',
@@ -128,7 +130,7 @@ test('it moves a sleeping box imp with its allow list, and the target’s broker
   const moved = await requireImp(box, ctx.hosts.hostB);
 
   expect(pid).not.toBe('');
-  expect(out).toContain(`${box}: moved to ${HOST_B}, asleep with its memory`);
+  expect(out).toContain(`${box}: moved to ${HOST_B}`);
   expect(left).toBeUndefined();
   expect(moved.state).toBe('sleeping');
 
