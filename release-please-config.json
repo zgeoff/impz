@@ -8,6 +8,9 @@
   "bootstrap-sha": "213072feb7336ce2069273370cccdf42ae900cc6",
   "packages": {
     ".": {
+      "versioning": "prerelease",
+      "prerelease": true,
+      "prerelease-type": "rc",
       "extra-files": [
         { "type": "json", "path": "packages/api/package.json", "jsonpath": "$.version" },
         { "type": "json", "path": "packages/cli/package.json", "jsonpath": "$.version" },

@@ -40,8 +40,10 @@ ships nothing.
   `npm publish <tarball> --ignore-scripts` for each version that npm lacks and that the release tag
   at the run's commit names. It installs nothing and runs no package code while it holds the token.
   It publishes `@impz/client`, and `@impz/testing` and `@impz/pulumi` once their variables are set.
-  It publishes every version under `latest`, so a rerun of an old run puts an older version there;
-  rerun the newest run last.
+  It publishes a release candidate under `next` and any other version under `latest`. A rerun of an
+  old run puts an older candidate under `next`. After one, move `next` back with
+  `npm dist-tag add @impz/client@<newest candidate> next`, and the same for each other package. A
+  rerun of the newest run skips a version npm holds, so it leaves `next` alone.
 
 When a newer push replaced the run of the tagged commit, which [the main run](./development.md#ci)
 allows, that commit has no build, so the release keeps no assets, its images stay untagged and npm
@@ -93,6 +95,28 @@ A `refactor:`, `docs:`, `test:` or `chore:` commit opens no release PR, so it re
 a later `feat:` or `fix:` lands. To release such commits sooner, merge a commit whose message ends
 with the footer `Release-As: <version>`, such as `Release-As: 4.2.1`. release-please then opens the
 release PR for that version.
+
+## Prereleases
+
+While `release-please-config.json` sets prerelease mode on the root component, the release PR
+proposes a release candidate of the pending version, such as `9.0.0-rc` and then `9.0.0-rc.1`. Merge
+it to ship that candidate: the run of the tagged commit ships it like any release, with every
+package, binary, image and deploy script at the candidate's version, so its client and its impd
+agree. A candidate moves no `latest`:
+
+- The run publishes each npm package under the `next` dist-tag.
+- `images` tags `imp-host` and `imp-base` with the candidate's version. It moves `imp-host:latest`,
+  and `tap` updates the Homebrew formula, only for GitHub's latest release. GitHub marks the
+  candidate as a prerelease and never makes a prerelease its latest release, so both stay on the
+  last full release.
+- The deploy scripts and the guides on `main` name the candidate's image until the full release.
+
+After a candidate ships, check that `npm view @impz/client dist-tags` shows it under `next` and the
+last full release under `latest`.
+
+To turn prerelease mode on or off, or to ship the full release, follow
+[Prereleases](https://github.com/zgeoff/tools/blob/main/docs/architecture/prereleases.md) in
+zgeoff/tools.
 
 ## A release that fails to tag
 
@@ -216,13 +240,13 @@ brew install --formula /tmp/impz.rb && brew test impz    # on a machine with bre
 The jobs after `release` are safe to run again: `images` leaves a version tag that exists, and
 `npm-publish` skips a version npm holds. Release files are the exception: a release gets all its
 files or the main run goes red, and the fix is to ship the next release. When you rerun more than
-one run, rerun the newest last, because `npm-publish` puts what it publishes under `latest`. A rerun
-runs the workflow and the step scripts of its own commit. When a job failed for a cause outside the
-repo, such as an outage, rerun the failed `images`, `tap` or `npm-publish` job of the run of the
-tagged commit. When the cause is in the workflow or a step script, push the fix to `main`. `images`,
-`tap` and `npm-publish` act only in the run of the commit that the release tags, so what they failed
-to publish stays missing until the next release, which ships with the fix. A fix to the sources
-needs a new release.
+one run, rerun the newest last, because `npm-publish` puts what it publishes under `latest` or
+`next`. A rerun runs the workflow and the step scripts of its own commit. When a job failed for a
+cause outside the repo, such as an outage, rerun the failed `images`, `tap` or `npm-publish` job of
+the run of the tagged commit. When the cause is in the workflow or a step script, push the fix to
+`main`. `images`, `tap` and `npm-publish` act only in the run of the commit that the release tags,
+so what they failed to publish stays missing until the next release, which ships with the fix. A fix
+to the sources needs a new release.
 
 ## A version tag that names another image
 
