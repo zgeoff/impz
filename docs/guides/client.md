@@ -17,8 +17,8 @@ need its output after the session ends or the imp cold boots. The examples use a
   If impd returns HTTP 401, check the host and token. Use `readErrorStatus(error)` to read the
   status from a client error.
 
-Use `project/name` to select an imp in a project. When your script already has the imp's ID, use it
-to keep referring to the same imp after a rename.
+Use `project/name` to select an imp in a project. If your script has the imp's ID, use the ID to
+keep referring to the same imp after a rename.
 
 ### Features
 
@@ -43,9 +43,9 @@ that accepts a memory fork can still refuse it if the host has memory forks disa
 
 ## Run a command from the CLI
 
-1. Run `impz exec kiln -- uname -a`. Read the command's output from stdout and its errors from
-   stderr. Add `-t` when the program needs a terminal. With a terminal, Ctrl-C goes to the program
-   as a keystroke.
+1. Run `impz exec kiln -- uname -a`. Read stdout for the command's output and stderr for its errors.
+   Add `-t` when the program needs a terminal. With a terminal, Ctrl-C goes to the program as a
+   keystroke.
 2. Check the exit status. On a normal remote exit, impz returns the program's code, or `128 + n` if
    signal `n` ended it. Check stderr for CLI diagnostics, since the program can return the same
    numbers.
@@ -61,12 +61,12 @@ that accepts a memory fork can still refuse it if the host has memory forks disa
 
 ### JSON output
 
-When your script needs data from impz, pick a `--json` mode listed in the
+When your script needs data from impz, use a `--json` mode from the
 [CLI output schema](../../packages/cli/json-output-schema.json), such as `impz info --json`. Within
-a major release, rely on the names and types in the schema and on required fields being present.
-Ignore extra fields from newer servers. Modes outside the schema can change in any release. For
-example, `impz ls --all --json` has its own output and exits 3 if only some hosts respond
-successfully. See the
+a major release, rely on the schema for field names and types. Expect all required fields. Ignore
+extra fields from newer servers. Modes outside the schema can change in any release. Expect a
+different output format from `impz ls --all --json`. If only some hosts respond successfully, expect
+exit status 3. See the
 [release rules for breaking changes](../runbooks/releasing.md#breaking-changes).
 
 ## Stream a command
@@ -76,9 +76,9 @@ successfully. See the
 2. Start reading both streams together, or cancel the stream you plan to discard. If either stream
    holds more unread bytes than `maxUnreadBytes` allows, the client closes the connection and `exit`
    rejects with `OUTPUT_OVERFLOW`.
-3. Wait for `exit` along with the stream readers. A command that exits with a nonzero code still
-   resolves `exit`. If a signal ends the command, inspect `signal` because `code` is null. If the
-   command fails to start or the connection fails, `exit` rejects.
+3. Wait for `exit` along with the stream readers. The client resolves `exit` even when the command
+   exits with a nonzero code. If a signal ends the command, read `signal` because `code` is null. If
+   the command fails to start or the connection fails, `exit` rejects.
 
 In Node, wait for each local write before reading the next chunk. Close the handle to stop an
 unnamed command or to detach from a named session.
@@ -116,10 +116,10 @@ try {
 2. Press Ctrl-] to detach and leave the shell running. The CLI exits with status 0. You can also
    leave the shell running by closing the terminal.
 3. Run `impz sessions kiln` to find the session without waking the imp. Run `impz attach kiln build`
-   to see recent output and continue live. The new terminal takes over if one is attached. When the
-   CLI loses its connection after attaching, it uses a 60-second retry window. Press Ctrl-C while it
-   retries to stop waiting with status 130. After a takeover, the displaced CLI exits with
-   status 254.
+   to see recent output and continue live. When you attach from a new terminal, you take over from
+   any attached terminal. If the CLI loses its connection after attaching, it retries for up to 60
+   seconds. Press Ctrl-C while it retries to stop waiting with status 130. After a takeover, the
+   displaced CLI exits with status 254.
 4. Exit the shell when you are done, or run `impz sessions kill kiln build` to end it from another
    terminal.
 
@@ -130,10 +130,10 @@ try {
 2. Read `started.output` before counting bytes. If `continuity` is `offsets`, save
    `executionGeneration` and count the bytes you have processed from `output.offset`, excluding the
    first `output.prelude` bytes. Save the offset of the next byte you need. On exit or detach, impd
-   reports the offset after the last byte it sent. That offset can be ahead of the one you saved.
-   Close the handle when you want to detach.
-3. Reattach with the saved generation and offset. If you want to reattach only while the imp is
-   awake, use `wake: false`. In that case, `handle.started` rejects with `InvalidStateError` if the
+   reports the offset after the last byte it sent, which may be ahead of your saved offset. Close
+   the handle when you want to detach.
+3. Reattach with the saved generation and offset. To reattach only while the imp is awake, use
+   `wake: false`. In that mode, expect `handle.started` to reject with `InvalidStateError` if the
    imp needs to wake or boot. Check `sessionOffsets` with `requireFeatures` before sending
    `resumeFrom`.
 
@@ -162,10 +162,10 @@ exit, look for the old generation in the host logs. See
 
 1. If the output can contain secrets you want to keep off the host log, leave logging off.
    Otherwise, start a new session with `impz console kiln --session build --log`. Choose a fresh
-   session name if `build` is already running without a log. From TypeScript, check `sessionLog`
-   with `requireFeatures`, then add `log: true` to the named session options. Check for the
-   generation in the log list before relying on it. An older guest agent or a full live-log quota
-   can leave you without a host log.
+   session name if `build` is running without a log. From TypeScript, check `sessionLog` with
+   `requireFeatures`, then add `log: true` to the named session options. Before you rely on the log,
+   check that the log list includes the session's generation. You may have no host log if the guest
+   agent is older or you've reached the quota for live logs.
 2. Run `impz sessions logs kiln build` and choose the generation for the run you want. With read
    access, you can list log metadata. You need exec access to read or delete logs. You can list,
    read and delete logs while the imp sleeps or after it stops.
@@ -175,8 +175,8 @@ exit, look for the old generation in the host logs. See
    transcript.
 4. When you no longer need the retained output, run `impz sessions log-rm kiln build <generation>`
    to delete that generation's log. From TypeScript, call `imp.sessions.deleteLog` with the imp
-   name, session name and generation. Deleting a live log stops capture while the shell keeps
-   running.
+   name, session name and generation. If you delete a live log, you stop recording output and the
+   shell stays running.
 
 From TypeScript, get the generation with `imp.sessions.logs({ name: 'kiln', session: 'build' })`.
 Pass the chosen `executionGeneration` to each read. Supply `saveBytes` to store each page of
@@ -203,7 +203,7 @@ end, impd returns `INVALID_RESUME`. If the log for the generation has expired or
 returns `NOT_FOUND`. Check `complete` on an ended log before treating it as the full output. If
 `stopped` is `disk_full` or `imp_limit`, expect the capture to end before the session does.
 
-Host logs can hold bytes that live replay has dropped, including bytes from before a cold boot. Save
+Check the host log for bytes missing from live replay, including bytes from before a cold boot. Save
 the output elsewhere if you need it after log retention expires or the imp moves to another host.
 Check what can leave gaps in [host logs](../architecture/guests/sessions.md#host-logs).
 
@@ -211,13 +211,13 @@ Check what can leave gaps in [host logs](../architecture/guests/sessions.md#host
 
 Call `await imp.requireAwake('kiln')` when you need a running imp before a follow-up call. If impd
 is restarting, pass `retryUnavailable: { attempts, delayMs }` to retry a connection failure or
-`SERVICE_UNAVAILABLE`. When the host refuses the wake for lack of RAM, handle `RAM_BUDGET_EXCEEDED`
-before trying again. If the imp is in the error state, pass `restartError: true` only if you want to
-restart it.
+`SERVICE_UNAVAILABLE`. If the host rejects the wake request for lack of RAM, handle
+`RAM_BUDGET_EXCEEDED` before trying again. If the imp is in the error state, pass
+`restartError: true` only if you want to restart it.
 
 ## Watch events
 
-Use `watchEvents` with an `onEvent` handler and `reconnect: { delayMs }` to keep an imp view current
-across disconnects. Begin with the snapshot and apply later changes. On `Reset`, discard the old
-view and rebuild it from the next snapshot. To resume from a saved cursor, see
+To keep your view of an imp current across disconnects, use `watchEvents` with an `onEvent` handler
+and `reconnect: { delayMs }`. Begin with the snapshot and apply later changes. On `Reset`, discard
+the old view and rebuild it from the next snapshot. To resume from a saved cursor, see
 [follow and resume events](./operations.md#follow-and-resume-events).

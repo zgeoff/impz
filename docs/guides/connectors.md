@@ -13,17 +13,17 @@ guest a placeholder when they need one. For how the broker sends requests to the
    impz secret add github-token --preset github
    ```
 
-   Run `impz secret ls` to check the hosts and see which imps have the secret.
+   Check the hosts and the imps that have the secret with `impz secret ls`.
 
-2. Grant the secret to an existing imp.
+2. If the imp has a grant for another credential on any of the same hosts, revoke that grant first.
+   Separate path filters still count as a host conflict. Grant the secret to the existing imp.
 
    ```sh
    impz grant dev github-token
    impz grants dev --filters
    ```
 
-   The grant appears in the list. If the imp already has another credential for any of the same
-   hosts, revoke that grant first. Separate path filters still count as a host conflict.
+   Check that the grant appears in the list.
 
 3. From a fresh exec in an image with `gh`, check the account behind the token.
 
@@ -50,30 +50,30 @@ guest a placeholder when they need one. For how the broker sends requests to the
    impz grants dev --filters
    ```
 
-   Expect the filter in the grant list. The final `/**` includes the issues path itself. Method and
-   path filters leave query strings and GraphQL operations unrestricted within an allowed request.
+   Check the filter in the grant list. The final `/**` includes the issues path itself. Within an
+   allowed request, you can use any query string or GraphQL operation.
 
-2. Test a request the imp needs and one that should be refused. Check
-   `impz audit dev --kind refused` for the latter.
+2. Test a request the imp needs and one that the broker should refuse. Check
+   `impz audit dev --kind refused` for the refused request.
 
 ### Check grants after a fork
 
 1. Use a credential with `manage` access to both the source and destination. If your credential has
    a secret delegation list, use another credential to fork. See
    [authorization](../architecture/access/authorization.md).
-2. After `impz fork`, read its warnings and run `impz grants <fork> --filters`. With a `manage`
-   grant on `all`, impd copies the source's current grants, including filters and repository scopes.
-   A fork made with limited `manage` access starts without the source's grants. The fork can exist
-   even if grant copying fails.
+2. After `impz fork`, read its warnings and run `impz grants <fork> --filters`. If you fork with a
+   `manage` grant on `all`, impd copies the source's current grants, including filters and repository
+   scopes. If you fork with limited `manage` access, you get a fork without the source's grants.
+   Impd can create the fork even if it fails to copy the grants.
 3. Add any missing grants the fork needs with an authorized credential. Check the list before you
    start work in the fork.
 
 ## Set up a coding imp
 
 1. Build the `coder` image using the [image guide](./images.md). Start an imp with
-   `impz new dev --image coder`. Use a free imp name.
-2. For a Claude subscription, run `claude setup-token` on your own machine. Paste the token at the
-   prompt for the following command.
+   `impz new dev --image coder`. Use an imp name that is available.
+2. For a Claude subscription, run `claude setup-token` on your own machine. Run the command below and
+   paste the token when prompted.
 
    ```sh
    impz secret add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN
@@ -97,9 +97,9 @@ guest a placeholder when they need one. For how the broker sends requests to the
 
 ## Connect to a service without a public hostname
 
-1. Choose a hostname for the guest and a trusted origin that impd can reach. The guest hostname can
-   be a name you made up. Give the origin as an HTTP or HTTPS URL with an optional port. If you use
-   HTTPS, the origin's certificate must be trusted by the host.
+1. Choose a hostname for the guest and a trusted origin that impd can reach. You can make up the
+   guest hostname. Give the origin as an HTTP or HTTPS URL with an optional port. If you use HTTPS,
+   use a certificate that the host trusts.
 
    ```sh
    impz secret add inventory --kind static --hosts inventory.imp.internal \
@@ -146,8 +146,7 @@ guest a placeholder when they need one. For how the broker sends requests to the
    ```
 
    Expect the service response and an audit row. If a request with a body receives a 401, check the
-   secret before retrying. The broker can renew the token but only replays requests that have no
-   body.
+   secret before retrying. The broker can renew the token. It replays only requests without a body.
 
 ## GitHub App secrets
 
@@ -163,8 +162,8 @@ guest a placeholder when they need one. For how the broker sends requests to the
    Impd tests the key and permissions by minting a token before it saves the secret. If the test
    fails, check the key, installation and permissions before trying again.
 
-2. Grant access to the repositories the imp needs. Use bare repository names from the installation's
-   account. Use `--repos all` only if the imp needs the entire installation.
+2. Grant the imp access to the repositories it needs. Use repository names from the installation's
+   account and omit the account name. Use `--repos all` only if the imp needs the entire installation.
 
    ```sh
    impz grant dev repo-reader --repos seed-catalog
@@ -180,9 +179,10 @@ guest a placeholder when they need one. For how the broker sends requests to the
    impz exec dev --require broker -- git ls-remote https://github.com/fern-labs/seed-catalog.git
    ```
 
-   For a repository with commits, expect its refs. A successful test mint checks the installation as
-   a whole. If the repository request fails, check the scope and the installation's access to that
-   repository. For a mint failure, look for `mint-failed` in `impz audit dev --kind refused`.
+   For a repository with commits, expect its refs. When impd successfully mints a test token, it
+   verifies the installation as a whole. If the repository request fails, check the scope and the
+   installation's access to that repository. If impd fails to mint a token, look for `mint-failed` in
+   `impz audit dev --kind refused`.
 
 ## Rotate or rebind
 
@@ -195,9 +195,9 @@ guest a placeholder when they need one. For how the broker sends requests to the
    secret. Regrant it only to the imps that need the new binding, with the intended filters and
    scopes. Update any tokens that must delegate the secret, since their old delegation entries cover
    the previous binding.
-4. Check the grants and make a fresh request. If `--replace` reports `binding_changed`, check the
-   settings you supplied, including any expanded preset. Use `--rebind` only if you intend the
-   change and are ready to restore access.
+4. Check the grants and make a fresh request. If you get `binding_changed` when you use `--replace`,
+   check the settings you supplied, including any expanded preset. Use `--rebind` only if you intend
+   the change and are ready to restore access.
 
 ## Requiring the broker
 
@@ -213,14 +213,14 @@ guest a placeholder when they need one. For how the broker sends requests to the
 
 1. After a checkpoint restore, check the current grants. Impd keeps the grants the host has now.
 2. After a [backup restore](./backups.md) or a move, read the skipped-grant report and list the
-   destination's grants with `--filters`. A backup can recreate a grant you revoked after taking it.
-   Check the destination secret before restoring access to a skipped grant. A scoped GitHub App
-   grant can be skipped when the destination secret's binding differs. A backup made before
-   repository scopes can restore access to the entire GitHub App installation. Check the restored
-   scope before starting work.
-3. After restoring the host database, check revocations again. The restored database can bring back
-   grants you revoked. Check OAuth secrets for `needs_login` if the provider has already rotated a
-   restored refresh token.
+   destination's grants with `--filters`. When you restore a backup, you can recreate a grant you
+   revoked after taking the backup. Check the destination secret before restoring access to a skipped
+   grant. Impd can skip a scoped GitHub App grant if the destination secret's binding differs. If you
+   restore a backup that predates repository scopes, you can restore access to the entire GitHub App
+   installation. Check the restored scope before starting work.
+3. After restoring the host database, check revocations again because you can bring back grants you
+   revoked. Check OAuth secrets for `needs_login` if the provider has already rotated a restored
+   refresh token.
 
 ### Value files
 

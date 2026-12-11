@@ -85,12 +85,13 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
 
 - On `net/dial.sock`, send `v: 1`, `leaseId` and TCP `port` as one JSON line. Read one
   `ForwarderReply` line. On success, use the connection as the guest stream.
-- On `net/attach.sock`, send `v: 1` and `leaseId` as one JSON line. Read the `ForwarderReply` and,
-  on success, receive the socketpair descriptor as ancillary data.
+- On `net/attach.sock`, send `v: 1` and `leaseId` as one JSON line. Read the `ForwarderReply`. On
+  success, receive the socketpair descriptor as ancillary data.
 - On `net/broker.sock` and `net/resolver.sock`, send a PROXY v2 stream header before the TCP
   payload. Include the lease's outside IPv4 address and a TLV with the slot and lease ID.
-- On `net/resolver-udp.sock`, stream DNS datagrams. Prefix each one with the combined length of its
-  PROXY v2 DGRAM header and DNS payload as two big-endian bytes. Echo the header in the response.
+- On `net/resolver-udp.sock`, stream DNS datagrams. For each datagram, write the combined length of
+  the PROXY v2 DGRAM header and DNS payload as two big-endian bytes before the header. Echo the
+  header in the response.
 
 ## Constraints
 
@@ -105,13 +106,13 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
   leases from storage starting with the first policy build.
 - Capture lease IDs before queuing address-based flushes. Flush both directions for a peer pair, or
   all flows of the lease for a restrictive policy change.
-- Serialize policy rebuilds and DNS grants. Replace all grants on `apply` and use it for
-  revocations. Reject stale grants. Wait for the reply before answering DNS queries or announcing
-  new peers through DNS.
+- Serialize policy rebuilds and DNS grants. Replace all grants on `apply`. Use `apply` to revoke
+  grants. Reject stale grants. Wait for the reply before answering DNS queries or announcing new
+  peers through DNS.
 - Apply the policy atomically. Acknowledge `apply` after removing disallowed flows, pending dials,
   UDP mappings and queued frames. Use the service's rollback path if a policy or membership update
-  fails. If the result is unknown, reconnect and send current state before reporting enforcement
-  ready.
+  fails. If the result is unknown, reconnect and send the current state before reporting that
+  enforcement is ready.
 - Allow traffic only while the lease is open, its policy is installed and its attachment is active.
   Refuse boot or wake in any mode if the helper cannot attach.
 - On `slot.close` or `slot.remove`, stop delivery and drain flows, dials, grants and queued frames
@@ -124,8 +125,9 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
 - Give impd's dedicated user sole access to the socket directory with mode `0700`. Admit control and
   dial connections from that user. Check process identities by PID and PID version from
   `LOCAL_PEERTOKEN`.
-- On composition and forwarder replacement, send the current forwarder identity from impd to helpers
-  over their control connection and to broker and resolver listeners.
+- When composing impd or replacing the forwarder, send the current forwarder's identity from impd
+  to the helpers over their control connection. Send the identity to the broker and resolver
+  listeners too.
 - Read the helper's identity from its control connection before binding it to a current lease. Pass
   the descriptor once to that helper. If delivery fails, rebind and discard the old pair.
 - In the broker and resolver, authenticate the forwarder before reading the header. Match the slot,
@@ -152,7 +154,7 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
 ### Recovery and release
 
 - Start the forwarder detached and refuse all traffic. Reconnect after impd restarts. Keep the last
-  policy on disconnect and block new use of grants at their expiry.
+  policy on disconnect. Block new uses of a grant when it expires.
 - Require `sync` first on each control connection. Reject older epochs and replace the previous
   connection when `sync` succeeds. Persist the epoch across impd restarts and increment it on
   startup. Reject `apply` outside the active epoch and require increasing versions within it.
@@ -162,8 +164,9 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
   enforcement ready.
 - When the forwarder exits, restart it, sync leases and rebind running helpers. Swap the live NIC to
   the replacement descriptor and apply the policy before restoring traffic.
-- On a Mac, restart the forwarder while a guest runs. Check that the guest keeps its boot ID and
-  that policy and reachability hold on the replacement attachment.
+- On a Mac, restart the forwarder while a guest runs. Check that the guest keeps its boot ID. On
+  the replacement attachment, check that the forwarder still enforces the policy and that the
+  guest can still reach the same destinations.
 - Run the frame parser fuzz test in CI before shipping macOS support.
 
 ## Decisions
@@ -183,8 +186,8 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
 
 ## Builder decides
 
-- Source layout, gvisor-tap-vsock reuse, flow storage, and the PROXY TLV encoding shared by both
-  ends.
+- Choose the source layout, whether to reuse gvisor-tap-vsock, how to store flows, and which PROXY
+  TLV encoding both ends use.
 
 ## Out of scope
 
@@ -192,6 +195,6 @@ type ForwarderReply = { ok: true } | { ok: false; error: string };
 
 ## Open questions
 
-- Is `imp-net` fast enough to ship? Compare a guest-to-host `iperf3` run and a large download with
-  the same guest on the NAT attachment. Leave the target unset and hold release until the owner
-  decides.
+- Is `imp-net` fast enough to ship? Run a guest-to-host `iperf3` test and a large download. Repeat
+  both with the same guest on the NAT attachment and compare the results. Leave the target unset
+  and hold the release until the owner decides.

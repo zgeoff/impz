@@ -11,9 +11,9 @@ published. Follow the recovery steps if tagging or publishing fails.
    `Release-As: <version>` footer. Expect a release PR proposing that version.
 2. Check the proposed version and changelog, then merge the release PR. Hold other pushes to `main`
    until the merge commit's run finishes. Another push can replace a waiting run, and a workflow
-   change can prevent the release App from tagging the merge commit. Expect a `v<version>` tag at
-   the release PR's merge commit. A later run can create that tag. Only the tagged commit's run can
-   publish the artifacts.
+   change can prevent the release App from tagging the merge commit. During the merge commit's run
+   or a later run, expect release-please to tag the merge commit `v<version>`. Only the tagged
+   commit's run can publish artifacts.
 3. Check the tagged commit's run and the GitHub release. Expect `SHA256SUMS` and its listed files,
    the version tags for `imp-host` and `imp-base`, and the enabled npm packages at the same version.
    For the latest stable release, check `imp-host:latest` and the Homebrew formula if the tap is
@@ -29,7 +29,7 @@ published. Follow the recovery steps if tagging or publishing fails.
    required fields becoming optional as breaks for programs that read the CLI's JSON. Check
    additions too, such as a required API input or a new enum value in CLI output. The line check can
    pass additions that break callers.
-3. Put `!` before the colon in a breaking PR's title, for example
+3. Put `!` before the colon in a breaking PR's title, as in
    `feat!: remove the legacy status field`. Expect the check to accept the marked change and
    release-please to propose a breaking version after squash merge. If you use a
    `BEGIN_COMMIT_OVERRIDE` block, mark the commit in that block as breaking too.
@@ -42,12 +42,12 @@ JSON modes, including `impz ls --all --json`, as free to change.
 ## Ship a release candidate
 
 1. In `release-please-config.json`, set `versioning` to `prerelease`, `prerelease` to `true`, and
-   `prerelease-type` to `rc` under `packages["."]`. Merge the change. Release-please proposes a
-   candidate of the pending version, such as `9.0.0-rc`.
+   `prerelease-type` to `rc` under `packages["."]`. Merge the change. Expect release-please to
+   propose a candidate of the pending version, such as `9.0.0-rc`.
 2. Follow [Ship a release](#ship-a-release). Expect a GitHub prerelease and versioned images. Run
    `npm view @impz/client dist-tags` and repeat for the other enabled packages. Expect the candidate
-   under `next` and the stable version under `latest`. The stable host image's `latest` tag and the
-   Homebrew formula stay on the stable release.
+   under `next` and the stable version under `latest`. Expect the host image's `latest` tag and the
+   Homebrew formula to stay on the stable release.
 3. To ship the final version, remove the prerelease settings and merge the change with a
    `Release-As:` footer naming the final version. Expect a release PR for that version. Follow
    [Ship a release](#ship-a-release) to merge the PR and verify the release.
@@ -58,17 +58,17 @@ If the release App cannot tag the release PR's merge commit, check the job log a
 commits. Follow these steps if a workflow change landed after the release PR merged.
 
 1. On the merged release PR, replace `autorelease: pending` with `autorelease: tagged`.
-   Release-please skips the abandoned version.
+   Expect release-please to skip the abandoned version.
 2. Merge a commit with `Release-As: <next version>` in its message footer. Expect a new release PR.
    Use the next patch version for a stable release.
 3. Merge the new release PR and hold other pushes until its main run finishes. Expect a tag at the
-   new merge commit and the usual release outputs.
+   new merge commit and the artifacts listed in [Ship a release](#ship-a-release).
 
 ## A release whose jobs failed
 
 1. Find the run on `main` for the tagged commit. If a later push replaced the waiting run, ship the
    next release. Only the tagged commit's run can publish the missing artifacts.
-2. If the tagged commit has a run and the failure was transient, rerun the failed jobs on that run.
+2. If the tagged commit's run failed for a transient reason, rerun its failed jobs.
    The asset upload can resume when the uploaded files match the build. The image and npm jobs keep
    existing version tags and package versions.
 3. If the workflow, sources or published files need a correction, merge the fix and ship a new
@@ -85,9 +85,9 @@ commits. Follow these steps if a workflow change landed after the release PR mer
    `docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:<version>`. Expect one index with Linux
    amd64 and arm64 images.
 3. Verify the index by digest with
-   `gh attestation verify oci://ghcr.io/zgeoff/imp-base@<digest> -R zgeoff/impz`. Once it verifies,
-   use that index digest for the default builder image under
-   `packages/daemon/src/imps/docker-contract/`. Both architectures then use the same pin.
+   `gh attestation verify oci://ghcr.io/zgeoff/imp-base@<digest> -R zgeoff/impz`. If verification
+   succeeds, pin the default builder image to that index digest under
+   `packages/daemon/src/imps/docker-contract/` so both architectures use the same digest.
 
 ## A version tag with an unexpected image digest
 
@@ -131,10 +131,10 @@ commits. Follow these steps if a workflow change landed after the release PR mer
 
 1. For a package you have yet to publish, use a disposable checkout with dependencies installed.
    Pick a placeholder version outside the release sequence because publishing is permanent for that
-   version and CI skips versions already on npm.
+   version and CI skips versions that exist on npm.
 2. Set the version in the package manifest. For Pulumi, set the same version in
-   `packages/pulumi/sdk/package.json` in both `version` and `pulumi.version`. Pack and check the
-   package from the repository root. Use the commands for your package.
+   `packages/pulumi/sdk/package.json` in both `version` and `pulumi.version`. From the repository
+   root, use the commands for your package to pack and check it.
 
    ```sh
    tarball=$(scripts/release/pack-client.sh)
@@ -176,8 +176,8 @@ commits. Follow these steps if a workflow change landed after the release PR mer
 
 2. To check against CI, put the checksum file from the `release-assets-<sha>` artifact for the
    commit you built in `dist/`. Run
-   `scripts/release/check-release-image.sh "imp-host:$version" "$version" dist/SHA256SUMS`. The
-   check reports whether the binary versions and guest files match.
+   `scripts/release/check-release-image.sh "imp-host:$version" "$version" dist/SHA256SUMS` to check
+   whether the binary versions and guest files match.
 3. On a machine with Homebrew, use the checksum file from a published stable release to render,
    install and test the formula. Set `version` to that release's version without the leading `v`.
    Expect the installed CLI to report that version.

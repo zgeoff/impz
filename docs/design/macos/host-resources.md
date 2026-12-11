@@ -1,7 +1,7 @@
 # macOS host resources
 
-Use a macOS adapter for impd's `HostResources` interface to account for guest RAM, sample guest CPU
-and memory, and check for idle guests. Read guest process stats from the
+Use a macOS adapter for impd's `HostResources` interface. Account for guest RAM, sample the guest's
+CPU and memory use, and check for idle guests. Read guest process stats from the
 [Virtualization.framework helper](./vz-runner.md). Reserve the guest's full configured RAM before
 boot or wake. See [guest memory](../../architecture/guests/memory.md) and
 [guest lifecycle](../../architecture/guests/lifecycle.md#sleep-and-wake) for the Linux policy and
@@ -22,9 +22,9 @@ flowchart LR
 
 Use the `HostResources` and `VmMemory` types in the host resources module. Find the helper for the
 VM handle through the [VZ group record](./vz-runner.md#lifetime). Accept stats only if the reported
-guest PID matches the group's recorded process identity and that identity stays valid through the
-read. Record the configured RAM with the group before launch so the governor can charge that amount
-during recovery without an imp row.
+guest PID matches the PID in the group's recorded process identity and that identity stays valid
+through the read. Record the configured RAM with the group before launch so the governor can charge
+that amount during recovery even if the imp has no row.
 
 ```ts
 await resources.readVmRam(vm.handle); // { ramMib: 812, hugetlbMib: 0 }
@@ -46,21 +46,21 @@ interface VzGroup {
 
 - Select the macOS adapter in `createImpdHost`. Keep cgroup setup and operations on the Linux path.
 - Use the helper's guest `footprintMib` for `readVmRam`, `readResidentRam` and `readUnsharedRamMib`.
-  Charge a running guest for its measured footprint, including after a balloon shrink. If the
-  pre-release swap check shows that footprint undercounts guest RAM, use configured RAM as the
-  minimum charge. Exclude the helper's CPU and memory usage.
+  Charge a running guest for its measured footprint, even after the balloon reduces guest RAM.
+  If the swap check before release shows that the footprint undercounts guest RAM, charge at least
+  the configured RAM. Exclude the helper's CPU and memory usage.
 - For `readVmMemory`, read stats once and map `footprintMib` to `ramMib` and `residentMib` to
   `rssMib`. Use the helper's guest `cpuTicks` for CPU time.
 - Report `null` for `cgroups`, `memoryLimit`, `hostLoad`, `threads`, `hugePages` and `ksm`. Keep
   stored CPU settings. Report that impd applies no CPU limits. Log that fact once at startup.
 - Supply the macOS kernel release, available CPU count and CPU model. If the model is unavailable,
-  use the host info reader's existing unknown-CPU behavior.
+  use the host info reader's existing behavior for an unknown CPU model.
 - Return zero from `readHeadroomMib` on macOS. The governor adds the returned value to its RAM total
   to cover memory that KSM might stop sharing.
 - Reserve the full configured `memoryMib` in the governor before a boot or wake can allocate guest
-  memory, including recovery and fallback boots. Once the boot or wake commits and impd verifies a
-  guest RAM reading, replace the reservation with the running guest's RAM charge. Count each group
-  once.
+  memory. Reserve that RAM for recovery and fallback boots too. Once the boot or wake commits and
+  impd verifies a guest RAM reading, replace the reservation with the running guest's RAM charge.
+  Count each group once.
 - After a restart, restore charges for every guest that may still be alive before admitting any
   guests. Read those charges from the group records, including unresolved groups. Keep each charge
   through teardown until the runner verifies that the guest has exited.
@@ -81,20 +81,20 @@ interface VzGroup {
 
 ## Designer's calls and assumptions
 
-- After restoring a guest holding 1.5 GiB while the host was swapping, the tester measured 593 MiB
-  RSS and a 4,152 MiB footprint. Footprint stayed at 777 MiB throughout the balloon test. See the
+- The tester restored a guest holding 1.5 GiB while the host was swapping and measured 593 MiB RSS
+  and a 4,152 MiB footprint. The footprint stayed at 777 MiB throughout the balloon test. See the
   [memory accounting spike](../spikes/vz-save-restore/results.md#check-5-which-process-holds-the-guests-ram).
-  Before release, repeat the swap check with a guest whose allocation is known. Confirm that the
-  measured footprint covers that allocation.
+  Before release, repeat the swap check with a guest whose memory allocation you know. Confirm that
+  the measured footprint covers that allocation.
 
 ## Builder decides
 
-- Choose how to expose the CPU model to the host info reader and how to share or reuse helper
-  requests.
+- Decide how to pass the CPU model to the host info reader and how to share or reuse requests to the
+  helper.
 
 ## Open questions
 
-- **For the memory spike, which guest process figure falls with the balloon and still counts
-  compressed and swapped pages?** Repeat check 5 and read the internal and compressed counts from
-  `TASK_VM_INFO`. Use `phys_footprint` for RAM accounting until a measurement supports a
-  replacement.
+- **Which guest process measurement drops as the balloon reduces guest RAM and still counts
+  compressed and swapped pages?** Repeat check 5 of the memory accounting spike and read the
+  internal and compressed counts from `TASK_VM_INFO`. Use `phys_footprint` for RAM accounting until
+  a measurement supports a replacement.

@@ -1,12 +1,12 @@
 # Run a service on an imp
 
-Use `impz service` to run a process in the foreground and start it again at each boot. Point the
-imp's URL at the process. Follow the process's logs without waking the imp. For services that come
-with an image, see [how the guest starts them](../architecture/guests/boot.md#workload-container).
+Give `impz service` a command that stays in the foreground. The agent starts the process at each
+boot. Point the imp's URL at the process. Follow the process's logs without waking the imp. For
+services that come with an image, see
+[how the guest starts them](../architecture/guests/boot.md#workload-container).
 
-1. Add the service. In this example, run BusyBox on an imp named `box` to serve files from
-   `/srv/www`. If the process needs another service, have it retry the connection while that service
-   starts.
+1. Add a service that runs BusyBox on an imp named `box` to serve files from `/srv/www`. If the
+   process needs another service, have it retry the connection while that service starts.
 
    ```sh
    impz service add box web --http-port 8080 -- busybox httpd -f -p 8080 -h /srv/www
@@ -24,15 +24,15 @@ with an image, see [how the guest starts them](../architecture/guests/boot.md#wo
    ```
 
    Expect `web` to be running and the URL to serve files from `/srv/www`. If the port update failed,
-   the service definition is still saved. Run the `impz set` command from the error with a token
-   that has the [`manage` scope](./tokens.md#scopes). If the URL fails after you set the port, check
-   the service's logs.
+   the agent still has the service definition on disk. Run the `impz set` command shown in the error
+   with a token that has the [`manage` scope](./tokens.md#scopes). If the URL fails after you set
+   the port, check the service's logs.
 
    On a sleeping imp, `impz service ls` shows the list from when the imp went to sleep. If there is
    no saved list, start the imp and run `impz service ls` again.
 
-3. Read recent output to diagnose a failure. Name the service to read its log even after you remove
-   it.
+3. Read recent output to diagnose a failure. Give `impz logs` the service name even after you remove
+   the service.
 
    ```sh
    impz logs box web -n 20

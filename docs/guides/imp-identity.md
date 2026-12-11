@@ -1,9 +1,9 @@
 # Verify which imp called your service
 
-If your service keeps state for each imp, use imp identity to identify the caller. Check the service
-credential and verify the signed `Imp-Identity` header before using the caller's imp ID. Give each
-impd its own issuer. Load replacement keys in your service before a planned switch. Read how the
-broker forwards requests and what the signed header covers in
+If your service keeps state for each imp, use imp identity to tell which imp called. Check the
+service credential and verify the signed `Imp-Identity` header before using the caller's imp ID.
+Give each impd its own issuer. Load replacement keys in your service before a planned switch.
+Read how the broker forwards requests and what the signed header covers in
 [request admission and forwarding](../architecture/network/guest-credentials.md#request-admission-and-forwarding).
 
 ## Set up the service and grant access
@@ -41,8 +41,8 @@ broker forwards requests and what the signed header covers in
    [verifier's checks](../../packages/client/src/identity/verify-imp-identity.ts), including the
    retirement times, and reject requests with multiple identity headers.
 
-4. Add the service credential with `--identity`, then grant it to the imp. To use a static secret
-   with a separate origin, pass the token from `TASKS_TOKEN` and set `--upstream`.
+4. Add the service credential with `--identity`, then grant it to the imp. For a static secret with
+   a separate origin, pass the token in `TASKS_TOKEN` and set `--upstream`.
 
    ```sh
    printf '%s' "$TASKS_TOKEN" | impz secret add tasks --kind static \
@@ -51,9 +51,9 @@ broker forwards requests and what the signed header covers in
    ```
 
    Use `--upstream` only with a static secret. For an [OAuth secret](./connectors.md#oauth-secrets),
-   add `--identity` to its usual setup and use the service hostname directly. To change the identity
-   setting on an existing secret, use `--replace --rebind`. Rebinding revokes all grants for that
-   secret, so grant access again to each imp that still needs it.
+   include `--identity` when you add the secret and use the service hostname directly. To change
+   the identity setting on an existing secret, use `--replace --rebind`. Grant access again to each
+   imp that still needs it because rebinding revokes all grants for that secret.
 
 5. Call the service from the imp. Substitute a route that requires verified identity.
 
@@ -68,8 +68,8 @@ broker forwards requests and what the signed header covers in
 
 ## Replace the key
 
-1. You cannot cancel a staged switch. Choose a UTC switch time far enough ahead to update every
-   service. Set `SWITCH_AT` to that time in ISO 8601 format and stage the key.
+1. You cannot cancel a staged switch with `impz identity`. Choose a UTC switch time far enough ahead
+   to update every service. Set `SWITCH_AT` in ISO 8601 format.
 
    ```sh
    impz identity key stage --at "$SWITCH_AT" > imp-host-a.staged.jwks.json
@@ -79,12 +79,12 @@ broker forwards requests and what the signed header covers in
    time.
 
 2. Before the switch, replace the host's document in every service and confirm that each running
-   verifier loaded the replacement. Until you load the replacement in a service, that service
-   rejects requests signed with the new key.
+   verifier loaded the replacement. Expect a service to reject requests signed with the new key
+   until you load the replacement there.
 
-3. At least 60 seconds after the switch, run `impz identity jwks` again. Check that it contains only
-   the new key, then load that document in every service. Repeat the request from the imp to confirm
-   that the service accepts the new key.
+3. At least 60 seconds after the switch, run `impz identity jwks` again. Check that the document
+   contains only the new key, then load the document in every service. Repeat the request from the
+   imp to confirm that the service accepts the new key.
 
 ## Replace a key that may have leaked
 

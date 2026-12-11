@@ -28,13 +28,13 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    bun run test
    ```
 
-2. Run the checks for the area you changed. If a check skips, run it where you can test the part you
-   changed.
+2. Run the checks for the area you changed. If a check skips, rerun it in an environment that
+   can test your changes.
 
    | Change                                                                  | Command                                                                                                                           | What to check                                                                                                                                 |
    | ----------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
    | Docs or a citation to docs in code                                      | `bun run check:docs` and `bun run lint:docs`                                                                                      | Fix prose and broken links or citations.                                                                                                      |
-   | Format or exports                                                       | `bun run format:check` and `bun run deadcode`                                                                                     | If Knip flags an export used only by tests, mark it `/* @internal */` if the tests need it.                                                   |
+   | Format or exports                                                       | `bun run format:check` and `bun run deadcode`                                                                                     | If Knip flags an export that only tests use and the tests need it, mark it `/* @internal */`.                                                 |
    | Host networking                                                         | `IMP_HOST_TESTS=required bun run test:host`                                                                                       | Run where you can create network namespaces and exercise the host firewall.                                                                   |
    | ACME, Tailscale enrollment, Docker build context or the Pulumi provider | `bun run test:pebble`, `bun run test:headscale`, `bun run test:docker` or `bun run test:pulumi`                                   | Use the matching lane. Check the corresponding workflow for its tools and setup.                                                              |
    | Free-space accounting                                                   | `IMP_TEST_SMALL_FS=<mount-path> bun run test:small-fs`                                                                            | Use a small, disposable XFS mount. To create one the way CI does, use `ci:small-fs-tests` with a scratch directory in `RUNNER_TEMP` and sudo. |
@@ -42,8 +42,8 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    | Workflows or Dockerfiles                                                | `actionlint`, `bun run ci:check-workflows`, or the zizmor and hadolint steps in [pull request CI](../../.github/workflows/pr.yml) | Use the CI config and linter pins.                                                                                                            |
    | NixOS                                                                   | `nix fmt -- --check .` and the [NixOS tests](../guides/nixos.md#test-it)                                                          | Use KVM for the VM test.                                                                                                                      |
 
-3. For a Go change, run `gofmt -l .` and `go vet ./...` from the changed Go module. Expect no
-   filenames from gofmt and a clean vet run. Run `go test ./...` in a changed host module or
+3. For a Go change, run `gofmt -l .` and `go vet ./...` from the changed Go module. Expect
+   gofmt to print no filenames and vet to pass. Run `go test ./...` in a changed host module or
    `scripts/test-go.sh` from the root for the guest agent's race tests.
 4. Run the [dashboard checks](#dashboard-tests) for UI changes. Run the
    [end-to-end harness](#end-to-end-tests) for lifecycle, guest agent or host changes.
@@ -87,16 +87,21 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    IMP_TOKEN="$(scripts/dev/dev.sh token)" bun run --cwd packages/dashboard e2e
    ```
 
-   Expect Chromium to log in, create an imp, use the console, sleep and destroy the imp, and log
-   out. The test skips without `IMP_TOKEN`. Look in `packages/dashboard/.test-results` for failure
-   traces and screenshots.
+   Expect Chromium to log in, create an imp and use its console. Chromium then puts the imp to
+   sleep, destroys it and logs out. The test skips without `IMP_TOKEN`. Look in
+   `packages/dashboard/.test-results` for failure traces and screenshots.
 
 ## End-to-end tests
 
-1. Use a Linux host with Docker and working KVM. Point the harness at a disposable
-   [worktree dev instance](#worktrees). The harness can reboot or recreate the instance and start
-   fixture containers. The `--clean` option wipes the instance and the move fixtures' data. Check
-   the selected data directory before you use it.
+1. On Linux with working KVM, use a disposable dev instance. The harness can reboot or recreate the
+   instance and start fixtures. Check the data directory before using `--clean` because the flag
+   wipes the instance and move fixture data.
+
+   - Follow the [worktree setup](#worktrees) for Docker. Use Docker for suites with Docker fixtures.
+   - Without a Docker engine, load the host image into rootful Podman. Export
+     `IMP_DEV_CONTAINER_CLI=podman`, start the instance and run
+     `scripts/test-e2e.sh --only socket,podman`.
+
 2. Run `scripts/test-e2e.sh --help` for current suites, groups and settings. Use
    `scripts/test-e2e.sh --only checkpoints,sleep` to rerun specific suites or
    `scripts/test-e2e.sh --group 2` to reproduce a CI group. Run `scripts/test-e2e.sh` for the
@@ -104,11 +109,9 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    see [the suite definitions](../../packages/e2e-harness/src/suites.ts).
 3. Prepare the host and fixtures for the suites you run.
 
-   - Use the [end-to-end tailnet runbook](./e2e-tailnet.md) for Headscale. For per-imp names, set up
-     the [test tailnet](./e2e-tailnet.md#the-test-tailnet), then run
+   - For Headscale, follow the [end-to-end tailnet runbook](./e2e-tailnet.md). For per-imp names,
+     set up the [test tailnet](./e2e-tailnet.md#the-test-tailnet), then run
      `IMP_OP_VAULT=imp-e2e IMP_E2E_TAILNET_NAMES=1 scripts/test-e2e.sh --only tailnet-names`.
-   - With Podman, use the `socket,podman` suites to check a host with no Docker engine. Use Docker
-     for suites that start Docker fixtures.
    - For `scale`, leave RAM above the daemon's budget and disk space for guest memory snapshots. If
      you lower the budget and guest count, keep more imps than fit in the budget so the
      [RAM governor](../architecture/guests/memory.md#which-imps-can-sleep) puts an imp to sleep. To
@@ -150,7 +153,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    hook checks the Conventional Commit header.
 2. Push after the pre-push hook passes. The hook checks docs, formatting, types, embedded shell and
    the changes since the merge base with `origin/main`. For changed Go files it checks format and
-   runs `go vet -p 1`. For a formula change it needs Ruby. Read
+   runs `go vet -p 1`. Have Ruby available when you change the formula. Read
    [the hook configuration](../../lefthook.yml) to reproduce a failed command.
 
 ## CI
@@ -205,20 +208,21 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 1. Point `impz` at a disposable host. Benchmark guests compete for RAM with other imps and may make
    the governor sleep idle guests. Use `impz bench --help` to choose the workload. If you use a
    scoped token, grant `manage` on the benchmark's name prefix followed by `*`.
-2. Run `impz bench --json > bench.json` and save the report. The CLI times the request after
-   arranging each guest.
+2. Run `impz bench --json > bench.json` to save the report. The CLI times the request after
+   preparing each guest.
 
    | Scenario     | Before timing                                                                                 | What the client times           |
    | ------------ | --------------------------------------------------------------------------------------------- | ------------------------------- |
-   | `create`     | Remove any imp the run owns at that name.                                                     | Create and boot the imp.        |
+   | `create`     | Remove any imp the CLI created at that name during the run.                                   | Create and boot the imp.        |
    | `wake`       | Put the imp back to sleep after it wakes. For a fresh imp, put it to sleep and wake it first. | Wake the imp again.             |
    | `wake-young` | Cold-start the imp and put it to sleep.                                                       | Wake the recently booted guest. |
    | `restore`    | Ensure the imp is awake and take or reuse its checkpoint.                                     | Restore the checkpoint.         |
    | `sleep`      | Ensure the imp is awake.                                                                      | Force it to sleep.              |
 
 3. Use client percentiles to compare round-trip latency and `impd p50` to compare daemon durations
-   from events. Inspect `arrange` failures separately from errors in the timed requests. For sleep,
-   the table shows the median memory file size. Check cleanup errors for guests left behind.
+   from events. Inspect `arrange` failures separately from errors in the timed requests. For
+   sleep, find the median memory file size in the table. Check the cleanup errors to see which
+   guests remain.
 4. To compare builds, alternate repeated runs on the same host. Match the guest image, memory,
    concurrency and delays. Check boot-template readiness, huge-page pool space and awake guest
    counts in the reports. Warm both builds the same way or start both cold. When measuring wake from

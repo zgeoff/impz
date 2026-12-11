@@ -14,8 +14,8 @@ Use two existing imps named `web` and `db` on the same host. If you use more tha
 
 2. Before you join an existing network, check which imps are on it. Members can reach each other
    over IPv4. A peer with broader egress can relay traffic for a more restricted member. If your
-   token is limited to some imps, `impz net ls` shows only the members you can see. Ask the host
-   administrator to check the full membership.
+   token is limited to some imps, you see only the members your token can access when you run
+   `impz net ls`. Ask the host administrator to check the full membership.
 
 3. Add both imps to `lab`.
 
@@ -29,7 +29,7 @@ Use two existing imps named `web` and `db` on the same host. If you use more tha
    with `impz new web --net lab`. If impz warns about broader egress, the join succeeded. Remove the
    imp from `lab` if you need to block that extra access.
 
-4. Run `impz hold db 15m` to wake `db` and keep it awake while you connect. For a one-off
+4. Run `impz hold db 15m` to wake `db` and keep it awake while you connect. For a single
    connection, run `impz wake db` to wake `db` without a hold.
 
 5. Look up `db` from inside `web` with the guest's DNS resolver.
@@ -39,9 +39,9 @@ Use two existing imps named `web` and `db` on the same host. If you use more tha
    ```
 
    Expect the peer's IPv4 address. For an imp named `app/db`, look up `db--app.lab.internal`. If you
-   get `NXDOMAIN`, check the name and both memberships. Once the name resolves, connect to the
-   service at that name. If the connection fails, check that `db` is awake and that the service
-   listens on the guest network interface.
+   get `NXDOMAIN`, check the name and confirm that both imps are on `lab`. Once the name resolves,
+   use it to connect to the service. If the connection fails, check that `db` is awake and that the
+   service listens on the guest network interface.
 
 Run `impz net leave lab db` to remove `db` from `lab`. The imps lose their connections to each other
 if `lab` was their last shared network. Run `impz net rm lab` to remove the network and all its

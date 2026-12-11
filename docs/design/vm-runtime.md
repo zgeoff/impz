@@ -1,13 +1,16 @@
 # Shared VM runtime
 
-impd runs VM operations through the Firecracker runner and uses the backend for snapshot identity
-and compatibility. Move the VM operations behind the backend contract (`VmBackend`) so impd can
-run the same durable lifecycle operations on Firecracker and Virtualization.framework. Move the
-Linux calls first, then use the contract for the [`vz` adapter](./macos/vz-runner.md).
+impd runs lifecycle steps through the Firecracker runner and uses the backend contract (`VmBackend`)
+for host snapshot identity and compatibility checks.
 
-Use the [imp lifecycle](../architecture/guests/lifecycle.md) for sleep, wake, fallback and
-restart recovery. See [guest boot](../architecture/guests/boot.md) for kernel boot and
-template restores, and [artifacts](../architecture/storage/artifacts.md) for snapshot ownership.
+Add VM operations to `VmBackend` so impd can share lifecycle code across Firecracker and
+Virtualization.framework. Move the Linux calls first, then use the contract for the
+[`vz` adapter](./macos/vz-runner.md).
+
+For sleep, wake, fallback and restart recovery, see the
+[imp lifecycle](../architecture/guests/lifecycle.md). See
+[guest boot](../architecture/guests/boot.md) for kernel boot and template restores, and
+[artifacts](../architecture/storage/artifacts.md) for snapshot ownership.
 
 ## Shape
 
@@ -86,10 +89,10 @@ interface ProcessGroup {
 }
 ```
 
-Keep artifact holds and publication, lease reads, the agent handshake and guest identity claims
-in shared code. The runtime schedules disk replacement. The backend attaches the fork's disk
-before resume and attaches the template guest's disk after resume but before the parked agent
-takes its claim. Give the backend restore inputs at launch so Firecracker can start its page handler.
+Keep artifact holds and publication, lease reads, the agent handshake and guest identity claims in
+shared code. Schedule disk replacement in the runtime. In the backend, attach the fork's disk before
+resume. Attach the template guest's disk after resume and before the parked agent takes its claim.
+Give the backend restore inputs at launch so Firecracker can start its page handler.
 
 ## Constraints
 
@@ -97,7 +100,7 @@ takes its claim. Give the backend restore inputs at launch so Firecracker can st
   Give the backend the existing orphan jail cleanup, boot arguments, cgroup placement, snapshot
   preparation and diagnostics. Preserve readiness checks and lifecycle timing data. Keep host
   resource readers behind their separate interface. Choose the additional adapter calls for these
-  paths as the Linux code moves.
+  paths as you move the Linux code.
 - Carry guest resource requests and lease data into the backend. Pass the launch lease for placement
   and read the attachment again for load. Resolve Firecracker paths, page handler settings and
   cgroup handles in the Firecracker adapter. On Linux, read the jail UID from stored inputs when
@@ -107,17 +110,18 @@ takes its claim. Give the backend restore inputs at launch so Firecracker can st
   the backend cannot prove that a recorded process belongs to the group or that it exited, fail
   discovery for that group, keep its record and resource charge, and block fallback.
 - Preserve the distinction between a launched group that still needs a load and a group that can
-  resume. Keep the current recovery rules for each step. Stop an unresponsive group before
-  retrying its launch. Resume leaves a running VM alone.
+  resume. Keep the current recovery rules for each step. Stop an unresponsive group before retrying
+  its launch. Leave a running VM alone on resume.
 - When a process survives stop, raise `VmSurvivedError` with its details and keep the group record
-  for retry. A surviving group prevents fallback. Report independent cleanup failures.
+  for retry. Block fallback while the group survives. Report independent cleanup failures.
 - Keep durable operation names, step names and stored inputs and outputs readable across the Linux
   cutover. Check recovery with stored records from before the cutover, including legacy groups with
   PID files and rows that predate VM IDs.
 - Preserve Linux behaviour through the cutover. Kill impd before and after each durable step
-  commits, including after spawn and before the imp row commits. After restart, each imp has at
-  most one group and resumed sleep memory has no sleep tag. Reconcile orphan groups using the
-  same stop rules. Use Firecracker when killing impd after spawn to check real process discovery.
+  commits, including after spawn and before the imp row commits. After restart, check that each imp
+  has at most one group and that resumed sleep memory has no sleep tag. Reconcile orphan groups
+  using the same stop rules. Use Firecracker when killing impd after spawn to check real process
+  discovery.
 - Keep the wire names `firecrackerVersion` in move status and `firecracker` in `OutdatedPart`
   through the current major version.
 
@@ -126,7 +130,7 @@ takes its claim. Give the backend restore inputs at launch so Firecracker can st
 - Keep one runtime for lifecycle order, recovery and fallback. Choose the backend in the
   impd composition root.
 - Represent unavailable features with `null` on `VmRuntime`. Leave `hotplug` and `templates`
-  unavailable on `vz`. The runtime exposes those fields through adapter calls where supported.
+  unavailable on `vz`. Use adapter calls to expose supported fields on `VmRuntime`.
 
 ## Memory forks
 
@@ -136,16 +140,16 @@ for the current implementation.
 
 ## Builder decides
 
-- The adapter functions for the existing Firecracker-only housekeeping calls and the format for
-  new group records. Preserve reads of existing Firecracker records.
-- How to adapt the pid-based stand-ins in `@impz/testing` or release a major version if their API
-  must change.
+- Choose the adapter functions for the existing Firecracker-only housekeeping calls and the format
+  for new group records. Preserve reads of existing Firecracker records.
+- Decide how to adapt the pid-based stand-ins in `@impz/testing` or release a major version if their
+  API must change.
 
 ## Out of scope
 
 - See the separate designs for the [vz helper and adapter](./macos/vz-runner.md) and the shared
   [host resource readers](./macos/host-resources.md).
-- A pool of ready VMs uses the existing claim path and needs no new backend call.
+- Use the existing claim path for a pool of ready VMs. The pool needs no new backend call.
 
 ## Open questions
 

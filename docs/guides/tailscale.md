@@ -19,7 +19,7 @@ name for each imp and have no domain to use, set up per-imp names once you can r
    ```
 
    To restrict access, narrow the source and ports. Check your existing grants for broader access.
-   For moves between hosts, add the [host-to-host grant](./hosts.md#the-acl). For access to the impd
+   To move imps between hosts, add the [host-to-host grant](./hosts.md#the-acl). To access the impd
    API without a token, configure [tailnet identity](./tokens.md#tailnet-identity) separately.
 
 2. Create a non-ephemeral auth key tagged `tag:imp`. If device approval is on, pre-approve the key
@@ -29,8 +29,8 @@ name for each imp and have no domain to use, set up per-imp names once you can r
    `IMP_TAILSCALE_AUTHKEY_FILE` to the path of the key file inside the container.
 
    Choose a distinct `IMP_TAILSCALE_HOSTNAME` for each host. If you use a different tag, set
-   `IMP_TAILSCALE_TAGS` and use that tag in both the key and the policy. Find where to set these
-   variables under [host settings](./install.md#change-host-settings).
+   `IMP_TAILSCALE_TAGS` and use that tag in both the key and the policy. Set these variables in
+   your [host settings](./install.md#change-host-settings).
 
 3. Start the host. Run `impz info` against the host to find its tailnet IP and name. Keep the
    Tailscale state on disk so you can reuse the same node when you restart the host.
@@ -61,7 +61,7 @@ you have your own domain, you can [set up HTTPS on that domain](./https.md) with
 OAuth client.
 
 1. Enable MagicDNS and HTTPS certificates in the tailnet's DNS settings. Use imp names you can share
-   publicly because the certificate logs include the full names.
+   publicly because you can see the full names in the certificate logs.
    [Tailscale HTTPS certificates](https://tailscale.com/docs/how-to/set-up-https-certificates)
 2. Merge these entries into your tailnet policy to let hosts tagged `tag:imp` serve services tagged
    `tag:imp-svc` and give members access. If you use a different tag for the hosts, use that tag in
@@ -75,8 +75,8 @@ OAuth client.
    }
    ```
 
-3. Create a Tailscale OAuth client with only the Services write scope and the tag `tag:imp-svc`. The
-   credential can change any service on the tailnet. Save it to
+3. Create a Tailscale OAuth client with only the Services write scope and the tag `tag:imp-svc`.
+   Anyone with the credential can change any service on the tailnet. Save the credential to
    `/var/lib/imp/tailnet-names/oauth.json` with mode `0600`. If the host uses a different data
    directory, save the file as `tailnet-names/oauth.json` in that directory. To use another path,
    set `IMP_TAILNET_OAUTH_FILE` to the file's path inside the container.
@@ -89,10 +89,10 @@ OAuth client.
    collisions with device names or services on other hosts, set a distinct `IMP_TAILNET_NAME_PREFIX`
    such as `imp-`. If the imp is in a project, expect the service name to include the project name,
    as in `imp-web--orchard`. [Restart the host container](./operations.md#restart-the-host).
-5. Run `impz url <imp>`, then fetch the HTTPS service URL from another device on the tailnet. If the
-   URL is missing, use `impz info` to find the failure. If the peer cannot connect, check the
-   Services page for host approval and check the peer's grant to `tag:imp-svc`. If HTTP works and
-   HTTPS fails, check certificate issuance in the Tailscale logs. If the peer is on Linux with
+5. Run `impz url <imp>`, then fetch the HTTPS service URL from another device on the tailnet. If you
+   don't see the URL, check `impz info` to see what went wrong. If the peer cannot connect, check
+   the Services page for host approval and check the peer's grant to `tag:imp-svc`. If HTTP works
+   and HTTPS fails, check certificate issuance in the Tailscale logs. If the peer is on Linux with
    Tailscale 1.93 or earlier, follow the instructions to accept service routes.
    [Access Tailscale Services from other devices](https://tailscale.com/docs/features/tailscale-services#step-4-access-tailscale-services-from-other-devices)
 
@@ -106,7 +106,7 @@ the name, choose a different prefix. Changing the prefix changes the service URL
 1. Grant your peers access to the host tag in Headscale's policy. Create a pre-auth key with that
    tag and [give the host the key](#join-the-host).
 2. Set `IMP_TAILSCALE_LOGIN_SERVER` to your Headscale URL and `IMP_TAILSCALE_TAGS` to the tag on the
-   key. Start the host and check `impz info` for its tailnet IP. When switching control servers, use
+   key. Start the host and check `impz info` for its tailnet IP. When you switch control servers, use
    a key from the destination server before restarting the host.
 3. Fetch the imp's port URL from a Headscale peer and check that the imp answers. Use port URLs or
    [your own domain](./https.md) with Headscale.

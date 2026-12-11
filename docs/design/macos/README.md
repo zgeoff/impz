@@ -1,17 +1,17 @@
 # impd on macOS
 
 Run arm64 Linux imps on Apple Silicon with Apple's Virtualization.framework. Run impd under launchd
-and use the host's tailscaled. Leave the macOS installer and launchd service files for separate
-work.
+and use the host's tailscaled. Handle the macOS installer and launchd service files separately.
 
 ## Designs
 
 - Use the [vz runner](./vz-runner.md) for VM boot, sleep, wake and recovery after an impd restart.
-- Use [imp-net](./imp-net.md) to connect guests, enforce network policy and restore traffic after
-  the forwarder exits. See the [attachment contract](./imp-net.md#contracts) and the
+- Use [imp-net](./imp-net.md) to connect guests and enforce network policy. See
+  [forwarder recovery](./imp-net.md#recovery-and-release), the
+  [attachment contract](./imp-net.md#contracts) and the
   [network policy decision](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md).
-- Use [macOS host resources](./host-resources.md) for host and guest measurements and memory
-  admission.
+- Use the [macOS host resources adapter](./host-resources.md) to measure host and guest resource use
+  and check whether there is enough memory to admit a guest.
 - Use [APFS storage](./apfs-storage.md) for disk clones, artifacts and storage reporting.
 
 ## Build order
@@ -24,8 +24,8 @@ work.
    [runtime's group recovery rules](../vm-runtime.md#constraints) when adding the vz runner. Test
    durable boot, sleep and wake on a Mac with the release guest and stand-ins for the macOS host
    adapters.
-3. Wire the macOS resource readers, APFS storage and imp-net into impd. Run the designs' checks
-   together on a Mac.
+3. Integrate the macOS resource readers, APFS storage and imp-net with impd. Run the checks from
+   those designs together on a Mac.
 4. Before shipping, complete the release checks in the [imp-net](./imp-net.md#recovery-and-release),
    [host resources](./host-resources.md#designers-calls-and-assumptions) and
    [APFS storage](./apfs-storage.md#open-questions) designs. Ship once the owner accepts the

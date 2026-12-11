@@ -7,7 +7,7 @@ image name for each release so you can switch the alias back if the rollout fail
 ## Add an image
 
 1. Pick a public image with a Linux manifest for your imp host's architecture. Use a digest when you
-   need to pull the same image again. To try the workflow with Ubuntu, run:
+   need to pull the same image again. For example, add Ubuntu as `tools-v1`.
 
    ```sh
    impz image add ubuntu:24.04 --name tools-v1
@@ -43,7 +43,7 @@ image name for each release so you can switch the alias back if the rollout fail
 
 2. Put your application files and [service definition](#services) in the build context. Keep
    credentials and local caches out of the context with `.dockerignore`. If you use a
-   Dockerfile-specific ignore file, put your exclusions there because it takes precedence.
+   Dockerfile-specific ignore file, put your exclusions there because that file takes precedence.
 
 3. From the repo root, build the hello example. For your application, pass the directory containing
    your Dockerfile and files to copy. To build your own copy of the base, use
@@ -69,7 +69,7 @@ image name for each release so you can switch the alias back if the rollout fail
 ### Services
 
 For each process you want to start at boot, copy a JSON file into `/etc/imp/services.d/` in the
-image. Changing the Dockerfile's `ENTRYPOINT` or `CMD` alone leaves imp startup unchanged. For
+image. You cannot configure imp startup through the Dockerfile's `ENTRYPOINT` or `CMD` alone. For
 example, put the following in `/etc/imp/services.d/web.json` and include BusyBox and the files under
 `/srv/web` in the image.
 
@@ -79,18 +79,19 @@ example, put the following in `/etc/imp/services.d/web.json` and include BusyBox
 }
 ```
 
-Run the process in the foreground so the agent can track it. If it needs another service, have it
-retry the connection as the other service starts. See [service definitions and logs](./services.md)
-and [guest startup](../architecture/guests/boot.md#workload-container).
+Run the process in the foreground so the agent can track it. If the process needs another service,
+have the process retry the connection while that service starts. See
+[service definitions and logs](./services.md) and
+[guest startup](../architecture/guests/boot.md#workload-container).
 
 ### Isolated builds
 
 If a base image or download is available only on your private network, prepare the required files
 locally and copy them from the build context. Use a reachable public registry for external `FROM`
-images. A Docker tag on the impd host cannot supply a base to the builder. If impd rejects a
-Dockerfile with a remote `ADD` or a variable image name, copy local files and write the image
-reference literally. See [image disks](../architecture/guests/boot.md#image-disks) for the builder's
-checks and network policy.
+images. You cannot use a Docker tag on the impd host to supply the builder with a base image. If
+impd rejects a Dockerfile with a remote `ADD` or a variable image name, copy local files and write
+the image reference literally. See [image disks](../architecture/guests/boot.md#image-disks) for the
+builder's checks and network policy.
 
 If the build context is too large, exclude files that the build does not need. If the exported
 filesystem is too large, keep build-only files out of the final stage.
@@ -105,8 +106,8 @@ retrying. A copy or an image already being published can finish after the client
 Use an AMD64 imp host for this example. The Dockerfile downloads AMD64 builds of Claude Code and the
 GitHub CLI.
 
-1. From the repo root, build a local copy with Docker and scan it before you share it. The scanner
-   reads Docker's local image store and needs `jq`.
+1. From the repo root, build a local copy with Docker and scan the image before sharing it. You need
+   `jq` to run the scanner, which reads Docker's local image store.
 
    ```sh
    docker build -t coder images/examples/coder
@@ -115,8 +116,8 @@ GitHub CLI.
 
    Expect a line beginning with `check-no-secrets: ok`. The scan checks individual layers, image
    environment, and build history for the supported login files and token patterns. If it finds a
-   credential, remove it from the build inputs and rebuild from clean layers. Deleting a login in a
-   later layer leaves the earlier copy in the image. Check separately for other credentials.
+   credential, remove it from the build inputs and rebuild from clean layers. If you delete a login
+   in a later layer, the earlier layer still holds a copy. Check separately for other credentials.
 
 2. Build the same source as an imp image and boot a test imp.
 
@@ -133,7 +134,8 @@ GitHub CLI.
 ## Make a template from an imp
 
 1. Prepare a source imp with the software and settings you want each copy to start with. Use an imp
-   that participates in backups. From the imported Ubuntu image, for example:
+   that participates in backups. For example, boot an imp from the imported Ubuntu image and
+   install the compiler.
 
    ```sh
    impz new tools-source --image tools-v1
@@ -165,7 +167,7 @@ GitHub CLI.
    ```
 
    Expect the compiler version. If you set `--disk`, give the imp at least as much disk as the
-   source had when you copied it. If you use a scoped token, it needs `manage` on the original
+   source had when you copied it. If you use a scoped token, use one with `manage` on the original
    source imp. If that imp is gone, you need host-wide `manage`. See
    [image disks](../architecture/guests/boot.md#image-disks) and
    [storage artifacts](../architecture/storage/artifacts.md) for how impd saves the copy.
@@ -173,8 +175,8 @@ GitHub CLI.
 ### Identity
 
 Remove application tokens, saved logins, random seed files, and application IDs before copying the
-disk. Generate any required per-machine application state at startup. The template carries those
-files if you leave them on the source.
+disk because any of those files left on the source go into the template. Generate any required
+per-machine application state at startup.
 
 For guests that run SSH, verify that two test imps booted from the template have different SSH host
 key fingerprints. The guest agent tries to replace populated machine ID files and regenerate SSH
@@ -207,8 +209,8 @@ services so it loads the new keys.
    ```
 
    Expect the new imp to use `web-v2`. Existing imps keep their disks. Repeat the switch on each
-   host where you use the alias. If the rollout fails, run `impz image alias web web-v1` to send
-   future creates back to the previous image.
+   host where you use the alias. If the rollout fails, run `impz image alias web web-v1` so new imps
+   that use the alias boot from the previous image.
 
 4. When you no longer need the previous version for rollback, run `impz image unpin web-v1`. The
    host can evict that version again when it frees disk space.

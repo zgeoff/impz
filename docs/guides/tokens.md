@@ -6,14 +6,14 @@ over Tailscale, you can give its tailnet identity access without issuing a token
 
 ## Scopes
 
-1. Sign in with the root token or use an identity with a `manage` grant on `all`. `impz token ls`
-   should list the tokens you can administer. Read the grants in that output or in
-   `impz token whoami` when you check access. In JSON output, a token with `read:all` and `manage`
-   on one project can report `scope: manage` and `imps: null` without having host-wide `manage`. See
+1. Use the root token or an identity with `manage` on `all`. Check your grants with
+   `impz token whoami`. List client tokens and their grants with `impz token ls`. In JSON output, a
+   token with `read:all` and `manage` on one project can report `scope: manage` and `imps: null`
+   without having host-wide `manage`. See
    [scope and reach](../architecture/access/authorization.md#scope-and-reach).
-2. Run the recipe that fits your client. The first gives a reader access to the `orchard` project.
-   The second lets CI run commands on imps in that project with `tier=web`. The third lets a worker
-   manage imps named `preview-*` outside any project.
+2. Run the command that fits your client. Give a reader access to the `orchard` project, let CI run
+   commands on imps in that project with `tier=web`, or let a worker manage imps named `preview-*`
+   outside any project.
 
    ```sh
    impz token new orchard-reader --grant 'read:project=orchard'
@@ -42,19 +42,20 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    impz token new preview-deployer --grant 'manage:name=preview-*' --grantable artifact-key
    ```
 
-   Keep every grant scoped to selected imps when you use `--grantable`. Even a `read:all` grant
-   prevents delegation. A token with a delegation list cannot fork or move an imp, even when the
-   entries are stale.
+   When you use `--grantable`, keep every grant scoped to selected imps. You cannot delegate secrets
+   with even one `read:all` grant. If you sign in with a token that has a delegation list, you cannot
+   fork or move an imp, even when the entries are stale.
 
 2. Sign in with the new token. On an existing matching imp, run
    `impz grant preview-web artifact-key`. Run `impz grants preview-web` to check the grant.
-3. After you [rebind the secret](./connectors.md#rotate-or-rebind), run `impz token ls --json` as
-   the host owner. Look for the secret under `staleGrantable`. The rebind drops existing grants for
-   that secret. The client cannot grant it again until you refresh the delegation.
-4. Run `impz token set preview-deployer --grantable artifact-key` as the host owner, then have the
-   client grant the secret again. The client keeps its token secret. Pass the whole list each time.
-   If you omit a name, impd removes that secret's grants on every imp the token can manage, even if
-   another caller made those grants.
+3. After you [rebind the secret](./connectors.md#rotate-or-rebind), run `impz token ls --json` as the
+   host owner. Find the secret under `staleGrantable`. Impd removes the secret's grants from every
+   imp when you rebind it.
+4. As host owner, restore delegation with
+   `impz token set preview-deployer --grantable artifact-key`. Pass the whole list each time. Have
+   the client use the same token to grant the secret again where needed. If you omit a name, impd
+   removes that secret's grants on every imp the token can manage, even if another caller made those
+   grants.
 
 ## Adding images
 
@@ -75,26 +76,27 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    ```
 
    Check for `fern-web` in `impz image ls`. If impd refuses the import, check the image name against
-   the grant and the reference against the prefix. A tag alone cannot authorize a pull. You can pin
-   or unpin a held image when its name and stored reference match. See
+   the grant and the reference against the prefix. You cannot authorize a pull with a tag alone.
+   You can pin or unpin a held image when its name and stored reference match. See
    [image storage](./images.md#evict-images-under-storage-pressure).
 
-3. To withdraw image access, run `impz token set fern-publisher --image-ref-prefix ''` as the host
-   owner. The token keeps its imp grants.
+3. As host owner, run `impz token set fern-publisher --image-ref-prefix ''` to withdraw permission
+   to import, pin and unpin images. The client can still list images and use its imp grants.
 
 ## Revoke a client token
 
-1. If the client still needs access, issue a replacement and check it with `impz token whoami`
-   before removing the old token.
+1. If the client still needs access, issue a replacement. Have the client sign in with it and
+   confirm its identity with `impz token whoami` before you revoke the old token.
 2. As the host owner, run `impz token rm orchard-ci` to revoke the old token. Expect its dashboard
    sessions and open exec, tunnel and token-bound SSH connections to end. If impd refuses because a
-   bound key is also in the host's `authorized_keys`, remove the key from the file first so it
-   cannot regain access through that file. See [SSH keys](./ssh.md#keys-bound-to-tokens).
+   bound key is also in the host's `authorized_keys`, remove the key from the file first so the
+   client cannot regain access through that file. See [SSH keys](./ssh.md#keys-bound-to-tokens).
 
 ## Rotate the root token
 
-1. Stop impd. Rotation invalidates every dashboard session and clients using the old root token need
-   the replacement. On a systemd install, run `sudo systemctl stop imp-host`.
+1. When you rotate the root token, impd invalidates every dashboard session. Clients that use the
+   old root token need the replacement. Stop impd. On a systemd install, run
+   `sudo systemctl stop imp-host`.
 2. Remove the `token` file from impd's data directory. On the standard install, it is
    `/var/lib/imp/token`.
 3. Start impd again. On a systemd install, run `sudo systemctl start imp-host`. Impd creates a new
@@ -113,7 +115,7 @@ To connect an agent, follow the [MCP guide](./mcp.md). To give the client SSH ac
    ```
 
    Impd uses the first matching rule. Put any catch-all rule (`"match":"*"`) last. Match a tagged
-   device by its tag. The example gives CI `exec` on matching imps outside any project. If impd
+   device by its tag. With these rules, CI can use `exec` on matching imps outside any project. If impd
    fails to start after the change, check its log for errors in the rules.
 
 2. From a separate tailnet device that matches a rule, open `/ui/` at impd's tailnet address in a

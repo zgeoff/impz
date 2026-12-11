@@ -11,8 +11,8 @@
   </p>
 </div>
 
-**@impz/testing** runs the imp host daemon, impd, in your Bun test process with stand-ins for the
-VMs and host services, so you can test calls to impd without a KVM host.
+**@impz/testing** runs impd, the imp host daemon, in your Bun test process with stand-ins for VMs
+and host services so you can test calls to impd without a KVM host.
 
 ## Install
 
@@ -47,10 +47,11 @@ test('it creates an imp from a test image', async () => {
 });
 ```
 
-Register `impd.stop` with `onTestFinished` as soon as impd starts so Bun stops the daemon and
-removes its temporary data even if the test fails. If you create your own client, give it the
-loopback URL `impd.url` and `TEST_TOKEN`, the root token that `impd.client` uses. To bypass the
-fault proxy, use `impd.impdUrl`. Run a pending periodic job with `await impd.fireTicker(label)`.
+Register `impd.stop` with `onTestFinished` as soon as impd starts. Bun then stops the daemon and
+removes its temporary data even if the test fails. If you create your own client, use `impd.url`
+for the loopback URL and `TEST_TOKEN` for the root token. `impd.client` uses the same token. To
+bypass the fault proxy, use `impd.impdUrl`. Run a pending periodic job with
+`await impd.fireTicker(label)`.
 
 ### Inject faults
 
@@ -67,9 +68,9 @@ impd.fail('imps/sleep', { code: 'CONFLICT', status: 409 }, { times: 1 });
   wait. Call `clear()` on the fault handle to remove one RPC fault or `impd.clearFaults()` to remove
   all RPC faults. Clearing a fault affects future calls.
 - To test a lost connection, call `impd.dropConnections()`. The proxy destroys open client
-  connections, including idle HTTP connections. WebSocket clients see an abnormal close (`1006`). To
-  test silence, call `impd.freeze()` to pause WebSocket traffic and hold HTTP responses, then call
-  `impd.thaw()` to resume.
+  connections, including idle HTTP connections. WebSocket clients see an abnormal close (`1006`).
+  To test how your client handles silence, call `impd.freeze()` to pause WebSocket traffic and hold
+  HTTP responses. Call `impd.thaw()` to resume traffic and release the responses.
 - To test an exec refusal, call
   `impd.refuseExec({ code: 'PRECONDITION_FAILED', message: 'Broker unavailable', data: { reason: 'broker_not_ready' } })`.
   The proxy sends the error frame on the next exec WebSocket and closes that socket. To close open
@@ -100,8 +101,8 @@ const identity = await verifyImpIdentity(headers.get(IDENTITY_HEADER), {
 
 To check that your verifier rejects a token signed with a different key, call
 `await issuer.forge(claims)`. The forged token keeps the same issuer and key ID. Use
-`issuer.retire(at)` in place of `issuer.document` to test key retirement. Pass `iat` or `exp` in
-seconds to test token timing.
+`issuer.retire(at)` in place of `issuer.document` to test key retirement. To test when a token was
+issued or when it expires, pass `iat` or `exp` in seconds.
 
 ### Connect to a reverse forward
 
@@ -115,10 +116,10 @@ const guest = await impd.startGuest('worker');
 const stream = await guest.connect(4400);
 ```
 
-Read and write the duplex stream as a process in the guest would. The relay carries bytes and EOFs
-in both directions. Destroy the stream to simulate a reset. Request port `0` to get a free port. If
-you open a second forward on a port in use, the request fails. When the imp sleeps or you remove it,
-the forward ends as `lost`. Open a new forward after waking the imp.
+Read and write the duplex stream as you would from a process in the guest. The relay carries bytes
+and EOFs in both directions. Destroy the stream to simulate a reset. Request port `0` to get a free
+port. If you open a second forward on a port in use, the request fails. When the imp sleeps or you
+remove it, the forward ends as `lost`. Open a new forward after waking the imp.
 
 Use a real impd host to test commands, file copies, guest egress, Unix socket or SSH agent
 forwarding, privileged port checks, and limits or timeouts for connections waiting to pair. The
@@ -136,7 +137,7 @@ Pass impd settings to `startTestImpd` in `env`. Use `onLog` to capture log lines
 certificate orders, install the optional peer `acme-client`. For OpenTelemetry export, install the
 optional OpenTelemetry peers from the package manifest. To test client compatibility, set `version`
 to override the version in the proxy's `system.info` and `system.features` replies. Set `features`
-to merge flags into `system.features`. Check which settings impd reads in the
+to merge flags into `system.features`. For the settings impd reads, see the
 [daemon config](../daemon/src/config.ts).
 
 ## Documentation

@@ -1,8 +1,9 @@
 # Place and move imps between hosts
 
-Save each host in the CLI to see where your imps run and place new ones. Before you move an imp,
-give the hosts access to each other over the tailnet and register their keys on both sides. Use a
-cold move to transfer the disk. Use a warm move to transfer the disk and saved memory.
+Save each host in the CLI so you can see where your imps run and choose where to place new ones.
+Before you move an imp, give the hosts access to each other over the tailnet and register their
+keys on both sides. Use a cold move to transfer the disk. Use a warm move to transfer the disk and
+saved memory.
 
 ## Save your hosts
 
@@ -13,23 +14,22 @@ cold move to transfer the disk. Use a warm move to transfer the disk and saved m
 ## The ACL
 
 Before you register the hosts' keys, allow each host to reach the other's impd API port. If both
-hosts use the `tag:imp` tag and port `7070`, add the following rule to your
+hosts use the `tag:imp` tag and port `7070`, add this rule to your
 [tailnet ACL](./tailscale.md).
 
 ```json
 { "action": "accept", "src": ["tag:imp"], "dst": ["tag:imp:7070"] }
 ```
 
-Use each host's API port. Allow connections in both directions in addition to any access from the
-CLI.
+Keep any access from the CLI and allow connections in both directions on each host's API port.
 
 ## Trusting a host
 
 1. Run `impz --host <host> host key` for each host. Verify the issuer and thumbprint against the
-   values from the host you intend to trust. Compare both because the thumbprint covers the key and
-   the issuer identifies the host.
+   values from the host you intend to trust. Use the thumbprint to verify the key and the issuer
+   to verify the host's identity.
 2. Add each verified key to the other host. Use a host-wide manage token on each host. Use a literal
-   tailnet IP address and port in each peer's API origin. In this example, the saved host names are
+   tailnet IP address and port in each peer's API origin. The commands below use the saved host names
    `cedar` and `flint`.
 
    ```sh
@@ -44,47 +44,46 @@ CLI.
 
 To keep credential grants when you move an imp, add `--grants` to the trust command on the
 destination. Use this flag only when you trust the source to grant access to the destination's
-secrets. Check what each matching secret can access before you use the flag, because the destination
-matches secrets by name. To stop keeping grants on future moves, repeat the trust command without
-`--grants`.
+secrets. Because the destination matches secrets by name, check what each matching secret can
+access there before you use the flag. To move imps without keeping their grants, repeat the trust
+command without `--grants`.
 
 ## One view
 
 1. Run `impz ls --all`. Use the host column to find the imp before running a command against it.
-2. If any host fails to return its list, fix the connection or saved login and list again. The CLI
-   exits with status `3` when it gets a partial list. In scripts, use `impz ls --all --json` and
-   check `errors` before relying on the list. You see only the imps that each host's saved token can
-   access.
+2. If any host fails to return its list, fix the connection or saved login and run the command
+   again. The CLI exits with status `3` when it gets a partial list. In scripts, use
+   `impz ls --all --json` and check `errors` before relying on the list. You see only the imps that
+   each host's saved token can access.
 
 ## Placement
 
-1. Load any required image or create any required network on the hosts you want to use. Placement
-   skips hosts that lack them.
-2. Run `impz new <name> --place`. The CLI reports which host it tries, starting with the eligible
-   host with the most free RAM.
-3. If the create fails after the CLI sends the request, check that host for the imp before retrying.
-   The CLI tries the next host only when the current host refuses to boot the imp because it would
-   exceed the RAM budget. A lost reply can leave the imp on the host that received the request.
+1. Load the required image and create any required networks on the hosts you want to use. The CLI
+   checks for both, along with storage and token permissions.
+2. Run `impz new <name> --place`. The CLI tries the eligible host with the most free RAM. It tries
+   another host only if the host it just tried refuses the request because it would exceed the RAM
+   budget.
+3. If the request fails, check the reported host for the imp before retrying. A lost reply can
+   leave the imp there.
 
-The CLI checks for the same imp name on hosts that answer. Check for the name yourself if a host is
-unreachable or a restricted saved token could hide the imp.
+Check for the name yourself if you can't reach a host or a restricted saved token could hide the
+imp. The CLI checks for the same imp name on hosts that answer.
 
 ## Moves
 
 Before you move an imp, [configure tailnet access](#the-acl) and
-[register both hosts' keys](#trusting-a-host). Enable `IMP_MOVE_SETS` on both hosts. Before stopping
-an imp, the CLI checks that both hosts support moves over artifact sets and trust each other. If the
-imp is public, run `impz unexpose` on the source. You can [expose it again](./https.md#public-imps)
-on the destination after the move. You can move an imp to a host that lacks its original image. The
-imp brings its disk with it.
+[register both hosts' keys](#trusting-a-host). If a host has `IMP_MOVE_SETS=false`, set it to
+`true`. Before stopping an imp, the CLI checks that both hosts support moves over artifact sets and
+trust each other. If the imp is public, run `impz unexpose` on the source. You can
+[expose it again](./https.md#public-imps) on the destination after the move. You can move an imp to a
+host that lacks its original image because the move transfers the imp's disk.
 
 ### Cold moves
 
-1. Plan for downtime. A running imp stops for the move, and the imp arrives stopped. For a sleeping
-   imp, use `--stop` only if you can discard its saved memory and end its leases.
-2. Run `impz --host <source> move <imp> <destination>`. Add `--stop` to force a cold move of a
-   sleeping imp or to end leases before moving a running imp. Wait for the CLI to report that the
-   imp moved.
+1. Plan for downtime. The imp arrives stopped. If the imp is asleep on the source, a cold move
+   discards its saved memory and ends its leases.
+2. Run `impz --host <source> move <imp> <destination>`. Add `--stop` if the imp is asleep or you
+   need to end a running imp's leases. Wait for the CLI to report that the imp moved.
 3. Run `impz --host <destination> start <imp>` when you are ready to boot it.
 
 ### Warm moves
@@ -112,9 +111,10 @@ destination after either kind of move.
 1. Run `impz --host <destination> url <imp>` before reconnecting. If you use a
    [per-imp tailnet name](./tailscale.md#per-imp-names), you may have to wait for the name to work
    again after the move.
-2. If the imp needs a private network, join the network on the destination.
-3. Run `impz --host <destination> checkpoints <imp>` before reusing a checkpoint ID. The destination
-   assigns each checkpoint a new ID. Pin any checkpoints you want to keep on the destination.
+2. If the imp needs a private network, run `impz --host <destination> net join <network> <imp>`.
+3. Run `impz --host <destination> checkpoints <imp>` before reusing a checkpoint ID because the
+   destination assigns each checkpoint a new ID. Pin any checkpoints you want to keep on the
+   destination.
 4. Run `impz --host <destination> grants <imp>` to check access to secrets. Regrant what the imp
    needs if the destination skipped a grant because of its trust settings, a missing secret or a
    different binding on a scoped grant.
@@ -124,11 +124,11 @@ destination after either kind of move.
 1. If the CLI disconnects or you press Ctrl-C, run `impz ls --all` before trying again. The hosts
    can continue the move after the CLI exits. If you see the imp on the source, run
    `impz --host <source> explain <imp>` to check its move status.
-2. If the source row shows `sending` in the `NOTE` column, wait for the move to finish or run
+2. If you see `sending` in the source row's `NOTE` column, wait for the move to finish or run
    `impz --host <source> move <imp> <destination> --abort` to keep the source copy. After an abort,
    check the imp's state before retrying. If the move stopped the imp, the imp stays stopped.
-3. If the source row shows `moved`, check the destination and reconnect either host that is offline.
-   The destination uses the
+3. If you see `moved` in the source row, check the destination and reconnect either host that is
+   offline. The destination uses the
    [source's recorded outcome](../architecture/storage/moves.md#the-sources-outcome) to finish the
    move. The source refuses an abort as soon as it records `moved`.
 4. If you see the imp only on the destination and the move mark is gone,

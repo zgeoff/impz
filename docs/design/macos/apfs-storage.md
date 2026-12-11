@@ -1,8 +1,8 @@
 # macOS APFS storage
 
-Add an unprivileged APFS adapter for
-[saved disks and memory](../../architecture/storage/artifacts.md). Clone disks for captures,
-creation, restores and backups. Check the ext4 writer before shipping.
+Add an unprivileged APFS adapter for [saved disks and memory](../../architecture/storage/artifacts.md).
+Clone disks when capturing artifacts, creating imps, restoring disks and making backups. Check the
+ext4 writer before shipping.
 
 ## Shape
 
@@ -31,10 +31,10 @@ Implement the current `StorageBackend`. Accept `apfs` in system info and move ho
 
 ## Constraints
 
-- Refuse startup when the data directory is off APFS.
+- Refuse to start unless the data directory is on APFS.
 - Keep every clone source and destination on the data volume.
-- Use `clonefile` for `captureArtifactDisk`. When the guest is running, rely on
-  [full disk synchronization](./vz-runner.md#the-vm) and clone while the caller keeps the guest
+- Use `clonefile` in `captureArtifactDisk`. When the guest is running, rely on
+  [full disk synchronization](./vz-runner.md#the-vm). Clone while the caller keeps the guest
   filesystem frozen.
 - Handle every `DiskSource` in `createImpDisk`. Clone the disk from an artifact or imp. Create an
   empty file for an empty source.
@@ -43,11 +43,12 @@ Implement the current `StorageBackend`. Accept `apfs` in system info and move ho
 - Preserve the bytes of the [vz save file](./vz-runner.md#memory-files).
 - Report the volume's used and available bytes in `readUsage`.
 - Record logical artifact sizes on APFS.
-- Return an empty imp map from `measureUsage`. Mark it partial when asked to measure any imps.
+- Return an empty imp map from `measureUsage`. Mark the result partial when the caller asks to
+  measure any imps.
 
 ## Decisions
 
-- Keep ext4 creation in the image writer. The adapter runs without root.
+- Create ext4 filesystems in the image writer because the adapter runs without root.
 
 ## Designer's calls and assumptions
 
@@ -56,8 +57,8 @@ Implement the current `StorageBackend`. Accept `apfs` in system info and move ho
 
 ## Builder decides
 
-- How to call `clonefile` and read APFS usage.
-- How to build and ship e2fsprogs for macOS.
+- Choose how to call `clonefile` and read APFS usage.
+- Choose how to build and ship e2fsprogs for macOS.
 
 ## Out of scope
 
@@ -65,5 +66,5 @@ Implement the current `StorageBackend`. Accept `apfs` in system info and move ho
 
 ## Open questions
 
-- Can Mac CI build e2fsprogs with libarchive? Build it and pass the `readMke2fsTarFailure` probe on
-  Mac CI before shipping.
+- Before shipping, build e2fsprogs with libarchive on Mac CI and pass the `readMke2fsTarFailure`
+  probe there.

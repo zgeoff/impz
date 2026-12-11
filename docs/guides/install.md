@@ -10,14 +10,15 @@ SSH forward. On NixOS, follow the [module guide](./nixos.md). For source builds 
    iptables `rpfilter` and `addrtype` matches. Enable nested virtualization if you use a VM.
    Bootstrap refuses WSL.
 2. Run `lsblk -f` and choose a spare disk or partition for `--data-device`. Bootstrap can format it.
-   With one disk, use `--loop-file /srv/imp.xfs` instead. Bootstrap mounts the sparse file at
+   If you have one disk, use `--loop-file /srv/imp.xfs`. Bootstrap mounts the sparse file at
    `/var/lib/imp`. If `/var/lib/imp` is an XFS mount with reflink, omit the storage flags. To use a
    ZFS pool, see [ZFS](#zfs).
-3. Choose who manages the [firewall](#firewall). Bootstrap normally replaces active UFW or firewalld
-   rules with its own inbound rules. If your platform manages the firewall, add
-   `--host-firewall none` to both bootstrap commands.
-4. Download the script from the release you intend to run. Run bootstrap as root. If you use sudo
-   over SSH, run bootstrap with `sudo --preserve-env=SSH_CONNECTION` so it can find your SSH port.
+3. Choose whether bootstrap or your platform manages the [firewall](#firewall). Bootstrap normally
+   replaces active UFW or firewalld rules with its own inbound rules. If your platform manages the
+   firewall, add `--host-firewall none` to both bootstrap commands.
+4. Download the bootstrap script from the release you intend to run. Run bootstrap as root. If you
+   use sudo over SSH, run bootstrap with `sudo --preserve-env=SSH_CONNECTION` so it can find your
+   SSH port.
 
    <!-- x-release-please-start-version -->
 
@@ -37,8 +38,7 @@ SSH forward. On NixOS, follow the [module guide](./nixos.md). For source builds 
    Review the storage and firewall changes. For a host still running under Docker, follow the
    [upgrade procedure](./operations.md#upgrade).
 
-6. Bootstrap can format the chosen device and change the inbound firewall. Run the command to apply
-   the plan.
+6. Bootstrap can format the chosen device and change the inbound firewall. Apply the plan.
 
    ```sh
    bash bootstrap.sh --yes --data-device /dev/nvme1n1
@@ -52,7 +52,7 @@ SSH forward. On NixOS, follow the [module guide](./nixos.md). For source builds 
 
 1. Import your pool on the server. For a pool named `fast`, replace the storage flags in both
    commands with `--storage zfs --zfs-pool fast`. To create a pool on a spare device, use
-   `--storage zfs --data-device <device>` instead. Bootstrap can format that device.
+   `--storage zfs --data-device <device>`. Bootstrap can format that device.
 2. Leave `/var/lib/imp` unmounted on the host. Expect bootstrap to create a dataset such as
    `fast/imp` with `mountpoint=legacy` for the container to mount. If impd refuses to start because
    of the ZFS short-copy bug, upgrade the host's ZFS module.
@@ -76,8 +76,8 @@ open, pass `--ssh-port`. The release unit publishes the API and proxy on host lo
 guest on the internet, follow the [public imp guide](./https.md#public-imps).
 
 If your platform manages the firewall, block access from the Podman bridge to host services that
-imps must not reach. On a server set up by an earlier bootstrap, applying `--host-firewall none`
-removes the firewall table and service that bootstrap installed.
+imps must not reach. If you pass `--host-firewall none` on a previously bootstrapped server,
+bootstrap removes the firewall table and service it installed.
 
 ### IPv6
 
@@ -89,8 +89,8 @@ removes the firewall table and service that bootstrap installed.
    `IPv6AcceptRA=yes`. Once the client keeps the route with forwarding enabled, rerun with
    `--ipv6 on --ra-handled`.
 3. Check the default route on the host and with `podman exec imp-host ip -6 route show default`. If
-   the host relies on adverts, check again after the original route would have expired. Disabling
-   guest IPv6 later with `--ipv6 off` forces imps with an IPv6 prefix to boot cold. See
+   the host relies on adverts, check again after the original route would have expired. If you
+   later disable guest IPv6 with `--ipv6 off`, imps with an IPv6 prefix must boot cold. See
    [guest networking](../architecture/network/guest-networking.md#inside-link-and-outside-addresses).
 
 ### Test it
@@ -99,16 +99,17 @@ Use the [development runbook](../runbooks/development.md#ci) for the automated b
 
 ## Run the release image by hand
 
-Unpack the source archive for the release and run these steps as root from its top directory. Use an
-x86-64 Linux server with KVM and rootful Podman.
+Use an x86-64 Linux server with KVM and rootful Podman. Unpack the release's source archive and run
+these steps as root from the archive's top directory.
 
-1. [Verify the release](#verify-release-artifacts). Pull its versioned image from
+1. [Verify the release](#verify-release-artifacts). Pull the versioned release image from
    `ghcr.io/zgeoff/imp-host`. Set `IMP_HOST_IMAGE` to override the unit's release tag.
 2. Mount a reflink-enabled XFS filesystem at `/var/lib/imp` and add the mount to `/etc/fstab` with
-   `nosuid`. If you need to create the filesystem, `mkfs.xfs -m reflink=1 <device>` erases the
-   chosen device. If you use ZFS, load the host module and prepare a dataset with
+   `nosuid`. The release image requires reflink on XFS. If you need to create the filesystem,
+   choose a device you can erase. Run `mkfs.xfs -m reflink=1 <device>` to erase it and create the
+   filesystem. If you use ZFS, load the host module and prepare a dataset with
    `mountpoint=legacy`. In the next step, set `IMP_STORAGE_BACKEND=zfs` and set `IMP_ZFS_ROOT` to
-   that dataset. If you use XFS, the release image starts only with a reflink-enabled mount.
+   that dataset.
 3. Copy the env template. Review its RAM budget and add a Tailscale key only if you want to join a
    tailnet.
 
@@ -116,8 +117,8 @@ x86-64 Linux server with KVM and rootful Podman.
    install -D -m 0600 deploy/imp-host.env.example /etc/imp/imp-host.env
    ```
 
-   For [IPv6](#ipv6), check router adverts first. Set `IMP_HOST_NETWORK=--network imp-host` and
-   choose an unused local /64 for `IMP_HOST_SUBNET6`. The unit creates the Podman network.
+   If you want [IPv6](#ipv6), check router adverts first. Set `IMP_HOST_NETWORK=--network imp-host`
+   and choose an unused local /64 for `IMP_HOST_SUBNET6`. The unit creates the Podman network.
 
 4. Install the unit and its seccomp profile. Start the service.
 
@@ -151,7 +152,7 @@ x86-64 Linux server with KVM and rootful Podman.
 
 ## Connect from the CLI
 
-1. On your Linux or macOS workstation, install the CLI for arm64 or x86-64 with either command.
+1. Install the CLI on your arm64 or x86-64 Linux or macOS workstation. Run either command.
 
    ```sh
    curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
@@ -161,10 +162,11 @@ x86-64 Linux server with KVM and rootful Podman.
    brew install zgeoff/tap/impz
    ```
 
-   The script checks the release checksum before installing and checks provenance if `gh` is
-   installed and logged in. If the release lacks `SHA256SUMS`, set `IMP_INSTALL_VERSION` to a
-   published version with checksums. Run `impz --version` to check the install. If your shell cannot
-   find the binary installed by the script, add `$HOME/.local/bin` to `PATH`.
+   The script checks the release checksum before installing. If you have `gh` installed and are
+   logged in, the script also checks provenance. If the release lacks `SHA256SUMS`, set
+   `IMP_INSTALL_VERSION` to a published version with checksums. Run `impz --version` to check the
+   install. If your shell cannot find the binary installed by the script, add `$HOME/.local/bin` to
+   `PATH`.
 
 2. Choose the API address. On a server joined to your tailnet, use its tailnet name and port `7070`,
    or the [configured HTTPS API address](./https.md). For a local-only server, connect on the server
@@ -179,9 +181,8 @@ x86-64 Linux server with KVM and rootful Podman.
    impz ls
    ```
 
-   Expect a list of imps. On a fresh server, the list can be empty. If login succeeds and later
-   calls go to another host or fail with an authorization error, check which URL and token the CLI
-   used.
+   Expect a list of imps. On a fresh server, the list can be empty. If you log in but later connect
+   to another host or get an authorization error, check which URL and token the CLI used.
 
 ### CLI credential precedence
 
@@ -227,11 +228,11 @@ If an [image add or build](./images.md) fails while fetching the builder, check 
 ### Reserve huge pages
 
 1. Check that the host has `/dev/userfaultfd`. Size the pool for the fixed-memory imps you expect
-   awake at once. Leave room for a boot template for the largest of those imps. Budget ordinary RAM
-   outside the pool as described in
-   [guest memory](../architecture/guests/memory.md#huge-pages-and-priority-ram).
+   to be awake at once. Leave room for a boot template for the largest of those imps. Follow the
+   [guest memory guide](../architecture/guests/memory.md#huge-pages-and-priority-ram) to budget
+   ordinary RAM outside the pool.
 2. Reserve the pool on the host. For 8 GiB, reserve 4096 pages of 2 MiB. On NixOS, set
-   `boot.kernel.sysctl."vm.nr_hugepages"` instead.
+   `boot.kernel.sysctl."vm.nr_hugepages"` to reserve the pages.
 
    ```sh
    echo 'vm.nr_hugepages = 4096' | sudo tee /etc/sysctl.d/60-imp-hugepages.conf
@@ -244,7 +245,7 @@ If an [image add or build](./images.md) fails while fetching the builder, check 
 4. Set `IMP_HUGE_PAGES=2M` and restart `imp-host`. On NixOS, put the setting in
    `services.imp.settings` so the module passes the device through. Boot a fixed-memory imp with an
    even number of MiB and check that the free page count falls. If boot or wake fails, check the
-   device in the container and the free pages on the host. When setting `IMP_WARM_CAP_MIB`, leave
-   enough ordinary RAM for the page cache beside the pool and any ZFS ARC.
+   device in the container and the free pages on the host. When you set `IMP_WARM_CAP_MIB`, leave
+   enough ordinary RAM for the page cache in addition to the pool and any ZFS ARC.
 
 To return to ordinary pages, unset `IMP_HUGE_PAGES` and restart `imp-host`.

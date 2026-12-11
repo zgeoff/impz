@@ -1,15 +1,15 @@
 # Connect to an imp over SSH
 
-To open a shell, connect an editor, or transfer files over SSH, bind your public key to a token that
-can run commands in the imp. Use the imp's name as the SSH user and verify the gateway's host key on
-your first connection. Use a remote forward when a program in the imp needs to reach a service on
-your machine.
+Use a key with access to the imp to open a shell, connect an editor, or transfer files over SSH.
+Use the imp's name as the SSH user and verify the gateway's host key on your first connection.
+Use a remote forward when a program in the imp needs to reach a service on your machine.
 
 ## Set up
 
-1. As the host owner or an administrator with host-wide `manage` access, bind your public key on the
-   host you want to reach. To grant SSH access to imps outside projects whose names match `dev-*`,
-   run the command below. For an imp in a project, [grant access to that project](./tokens.md).
+1. If your key already has access, skip to step 2. To grant SSH access to imps outside projects
+   with names matching `dev-*`, run the command below with host-wide `manage` access. If you lack
+   that access, ask the host owner to bind your key. For an imp in a project,
+   [grant access to that project](./tokens.md).
 
    ```sh
    impz token new workshop --scope exec --imps 'dev-*' --ssh-key ~/.ssh/id_ed25519.pub
@@ -21,7 +21,7 @@ your machine.
    [the migration steps](#keys-bound-to-tokens). The CLI prints the token secret once when you
    create the token. Use your SSH key to log in.
 
-2. Connect to an imp that the token covers. Here, `imp` is the host's tailnet name. For an imp in a
+2. Connect to an imp your key can access. Here, `imp` is the host's tailnet name. For an imp in a
    project, use `project/name` as the SSH user. You can also use the imp's ID.
 
    ```sh
@@ -29,9 +29,9 @@ your machine.
    ```
 
    On the first connection, compare the fingerprint in the SSH prompt with the `SHA256:` fingerprint
-   in the host's impd startup log. Accept the key only if they match. For a local dev instance,
-   connect to `127.0.0.1` on port `2222` plus the value of `IMP_DEV_PORT_OFFSET`. If you cannot
-   reach the gateway, check the host's SSH port and network settings.
+   in the host's impd startup log. Accept the key only if the fingerprints match. For a local dev
+   instance, connect to `127.0.0.1` on port `2222` plus the value of `IMP_DEV_PORT_OFFSET`. If you
+   cannot reach the gateway, check the host's SSH port and network settings.
 
 3. Check that you get a shell as the image's user. A successful login wakes a sleeping imp. If you
    get `Permission denied (publickey)`, check the imp name, the key your client offers, and whether
@@ -63,7 +63,7 @@ post-quantum exchange. See
 
 If you own the host and intend to grant access to every imp, put an unbound public key on its own
 line in `<data>/ssh/authorized_keys`. On a standard server, the data directory is `/var/lib/imp`.
-Keep the SSH directory and key file writable by the owner only. The gateway picks up valid file
+Allow only the owner to write to the SSH directory and key file. The gateway picks up valid file
 changes on the next login. Check the impd log for skipped lines if you used options such as `from=`
 or `restrict`.
 
@@ -72,7 +72,7 @@ Follow these steps to move a key from the file to a token.
 1. Remove the public key's line from `authorized_keys`. New logins with that unbound key stop until
    you bind it. The gateway refuses to bind a listed key even when file logins are disabled.
 2. Bind the key using [the setup steps](#set-up). Open a fresh connection to an imp the token
-   covers. The key now logs in with that token's access.
+   covers. You now log in with that token's access.
 3. Once you have moved every key that still needs access, set `IMP_SSH_AUTHORIZED_KEYS=false` on the
    host and restart impd. Only token-bound keys can open new SSH connections.
 
@@ -85,8 +85,8 @@ until they close. See [authorization](../architecture/access/authorization.md) a
 ## File transfers
 
 1. Use `scp` with SFTP or open `sftp` when the image's user has access to the files. Use `impz cp`
-   when you need to copy as root or set the owner of an upload. For `impz cp`, use a token with
-   [`manage` access](./tokens.md#scopes) on the imp in either direction.
+   when you need to copy as root or set the owner of an upload. For uploads and downloads with
+   `impz cp`, use a token with [`manage` access](./tokens.md#scopes) on the imp.
 
    ```sh
    scp notes.txt dev-workshop@imp:/tmp/
@@ -96,9 +96,9 @@ until they close. See [authorization](../architecture/access/authorization.md) a
    If you use legacy `scp -O` or `rsync` over SSH, install the matching command in the image.
 
 2. For `impz cp`, check the destination before you copy. If you copy into an existing directory, the
-   source keeps its name. Otherwise the copy takes the destination's name. A relative path inside
-   the imp starts in the image user's home. Prefix a local path with `./` if it could look like an
-   imp name followed by a colon.
+   source keeps its name. Otherwise the copy takes the destination's name. For a relative path
+   inside the imp, start from the image user's home directory. Prefix a local path with `./` if it
+   could look like an imp name followed by a colon.
 
    ```sh
    impz cp ./site dev-workshop:/srv
@@ -116,10 +116,10 @@ until they close. See [authorization](../architecture/access/authorization.md) a
    permission bits and modification times. The copy clears setuid and setgid and preserves the
    sticky bit. Symlinks stay symlinks. Hard links become separate files. Uploads turn all-zero
    blocks into holes. Downloads write the zeros. Check warnings for skipped sockets, devices, and
-   FIFOs even if the command succeeds. If extraction refuses an entry, check for entries it wrote
-   before the failure. Check any destination symlink before copying. The destination path you name
-   can resolve through a symlink to a directory. Extraction refuses to write through symlinks inside
-   the copy tree.
+   FIFOs even if the command succeeds. If extraction refuses an entry, check which entries reached
+   the destination. Check any destination symlink before copying. You can copy to a
+   directory through a symlink in the destination path. Extraction refuses to write through symlinks
+   inside the copy tree.
 
 For a large tree of text over a slow link, run a compressed transfer from a shell with pipeline
 failure reporting enabled. Run this from the local directory where you want the `site` tree. You

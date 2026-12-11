@@ -1,17 +1,17 @@
 # Operate an impz host
 
 Before stopping the host, sleep the imps whose memory you need to keep. After the host comes back,
-run `impz info` to check the host and `impz ls` to see which imps will boot cold. See
-[Install impz](./install.md) for the systemd and Podman setup used in these steps.
+run `impz info` to check the host and `impz ls` to see which imps will boot cold. Follow
+[Install impz](./install.md) to set up the host with systemd and Podman.
 
 ## Restart the host
 
 1. To restart only impd, run `podman exec imp-host pkill -HUP -x impd`. The entrypoint starts impd
    again and impd adopts the running VMs. Reconnect clients whose sessions ended.
 2. To restart the container, first run `impz sleep <name>` for each awake imp whose memory you need.
-   Resolve sleep errors before proceeding. Run `systemctl restart imp-host`. Shutdown attempts to
-   sleep any remaining awake imps within its deadline. An imp whose VM is gone and whose memory
-   could not be saved has to boot from disk.
+   Resolve sleep errors before proceeding. Run `systemctl restart imp-host`. During shutdown, impd
+   tries to sleep the remaining awake imps before the shutdown deadline. If an imp's VM is gone and
+   impd could not save its memory, the imp boots from disk.
 3. Run `impz ls` after the restart. Check that the imps you slept are still sleeping and that any
    VMs left running after a daemon restart were adopted. See
    [restart and adoption](../architecture/guests/lifecycle.md#restart-and-adoption) for crash
@@ -25,8 +25,8 @@ to replace the container.
 1. Take a [database copy](#database-copy-and-restore). Check that the CLI and other clients support
    the target release before switching the host. Run the host commands as root. See
    [breaking changes](../runbooks/releasing.md#breaking-changes).
-2. On the host, pull the target image and extract its deployment files into an empty directory. The
-   script needs the files beside it. For a pinned host, set `IMP_HOST_IMAGE` in
+2. On the host, pull the target image and extract its deployment files into an empty directory. Keep
+   the extracted files beside the upgrade script. If you pin the host image, set `IMP_HOST_IMAGE` in
    `/etc/imp/imp-host.env` to the intended image before running the script. Keep unit overrides in a
    systemd drop-in so the upgrade can replace the base unit.
 
@@ -41,10 +41,10 @@ to replace the container.
    <!-- x-release-please-end -->
 
 3. Wait for the script to report readiness and list the imps. If listing or sleeping an imp fails,
-   the host stays on the old image. Check which imps slept before the failure. Resolve the error and
-   retry. If the new host fails to start or become ready, read `journalctl -u imp-host` and
-   `podman logs imp-host`. Save the rollback commands printed by the script. If the host already
-   runs that image under Podman, the script updates the deployment files without a restart.
+   the host stays on the old image. Check which imps slept before the error. Resolve the error and
+   retry. If the upgraded host fails to start or become ready, read `journalctl -u imp-host` and
+   `podman logs imp-host`. Save the rollback commands printed by the script. If the host is running
+   the target image under Podman, the script updates the deployment files without a restart.
 4. Check the boot status in `impz info` and the notes in `impz ls` before waking imps. A cold boot
    loses the processes and temporary files that lived in memory. To load a new guest kernel or agent
    into an outdated imp, use `impz stop <name>` followed by `impz start <name>`. See
@@ -54,19 +54,19 @@ to replace the container.
 
 If you still run the host under Docker, the upgrade switches it to Podman. If the script reports
 other containers on Docker's `imp-host` network, move them off that network before retrying. Keep
-Docker and the old image until you verify the upgraded host. Once you can give up the Docker
-rollback, remove the old image with `docker image rm <old-image-id>`. Remove Docker itself only if
+Docker and the old image until you verify the upgraded host. Once you no longer need to roll back to
+Docker, remove the old image with `docker image rm <old-image-id>`. Remove Docker itself only if
 nothing else on the host needs it.
 
 ### Roll back
 
 1. Before starting an older image that requires a Tailscale key at startup, supply one if bootstrap
    cleared the spent key. See [the Tailscale key](./install.md#the-tailscale-key).
-2. Use the commands printed by `deploy/upgrade.sh`. On a Podman host, the printed `podman tag`
-   command makes the unit's image reference point to the previous image. After a Docker migration,
-   use the printed steps to restore the old units and image tag. If you need to return to a Docker
-   image and lack the saved units, use that release’s `deploy/bootstrap.sh` on a host with Docker.
-   Stop the Podman service first. If the Podman host used IPv6, remove its `imp-host` network before
+2. Use the commands printed by `deploy/upgrade.sh`. On a Podman host, run the printed `podman tag`
+   command to restore the previous image under the tag the unit uses. After a Docker migration, use
+   the printed steps to restore the old units and image tag. If you need to return to a Docker image
+   and lack the saved units, use that release’s `deploy/bootstrap.sh` on a host with Docker. Stop
+   the Podman service first. If the Podman host used IPv6, remove its `imp-host` network before
    bootstrapping.
 3. Check readiness and run `impz ls`. If impd refuses a newer database schema, start a compatible
    impd again or [restore](#restore-sqlite) a compatible copy. Restoring a copy also rolls back
@@ -76,24 +76,24 @@ nothing else on the host needs it.
 
 1. With a host-wide `manage` token, run `impz db copy before-upgrade`. Copy through impd while it is
    running. A filesystem copy of a live SQLite database and its journal files can be inconsistent.
-2. Check that the command reports `integrity: ok`. Keep the file reported by the command off the
-   host. It contains token hashes and access records. Follow
-   [Back up and restore imps](./backups.md) to protect the guest disks too. A scheduled run can omit
-   excluded and busy imps, so verify that the restore point covers the ones you need. See
+2. Check that the command reports `integrity: ok`. Store the reported file off the host. It contains
+   token hashes and access records. Follow [Back up and restore imps](./backups.md) to protect the
+   guest disks too. A scheduled run can omit excluded and busy imps, so verify that the restore
+   point covers the ones you need. See
    [gaps in a backup](../architecture/storage/backups.md#gaps-in-a-backup).
 
 ### Restore SQLite
 
-The database copy rolls back metadata and access records. Keep separate copies of guest disks and
-secret values. The SQLite copy contains neither. Work as root on the host. In these steps, `<data>`
-is the host's data directory, normally `/var/lib/imp`.
+Restore the SQLite copy to roll back metadata and access records. Keep separate copies of guest
+disks and secret values because the SQLite copy contains neither. Work as root on the host. In these
+steps, `<data>` is the host's data directory, normally `/var/lib/imp`.
 
 1. Check the copy's integrity and choose an impd version that can open its schema. Sleep the awake
    imps whose memory you need and run `systemctl stop imp-host`. Wait for the service to stop before
    touching the database. A daemon-only restart leaves VMs running.
 2. Copy `<data>/secrets` to a private recovery directory. Move `<data>/db/imp.sqlite` there too. If
-   `imp.sqlite-wal` or `imp.sqlite-shm` exists, move it alongside the original database. You now
-   have the original set for rollback.
+   `imp.sqlite-wal` or `imp.sqlite-shm` exists, move it alongside the original database. Keep these
+   files together so you can roll back.
 3. Install the copy as `<data>/db/imp.sqlite` with the original ownership and mode. Start with no
    old `imp.sqlite-wal` or `imp.sqlite-shm` beside the restored file.
 4. Run `systemctl start imp-host` and check `journalctl -u imp-host`. If impd refuses the schema,
@@ -107,21 +107,21 @@ is the host's data directory, normally `/var/lib/imp`.
    missing. Review [storage cleanup](#storage-cleanup) before deleting disks the restored database
    cannot see.
 
-An imp whose row came back without its disk cannot start. Recover that imp from a
-[guest backup](./backups.md#restore-one-imp) if you need it.
+If you restored an imp's database row but its disk is missing, you cannot start the imp. If you need
+the imp, recover it from a [guest backup](./backups.md#restore-one-imp).
 
 If `impz backup ls` reports a failed check, run `impz backup check --subset 100%` before relying on
 that repository. Review any reported damage before using the repository for recovery.
 
 ## Storage cleanup
 
-1. Run `impz gc --dry-run` to see what a sweep would remove and which orphans it would keep. After a
-   database restore, an orphan can be the disk of an imp created after the copy. A kept entry of
-   kind `secrets` can hold the only copy of a value.
+1. Run `impz gc --dry-run` to see what impd would remove and which orphans it would keep. After a
+   database restore, an orphan can be the disk of an imp you created after taking the copy. An entry
+   of kind `secrets` that impd keeps can hold the only copy of a value.
 2. Run `impz gc --orphans --dry-run` to preview removing orphans. To include secret files in the
    preview, add `--secret-files`. See
-   [reclaiming storage](../architecture/storage/artifacts.md#reclaiming-storage) for what a sweep
-   can reclaim.
+   [reclaiming storage](../architecture/storage/artifacts.md#reclaiming-storage) for what impd can
+   reclaim.
 3. Recover anything you need before repeating the command without `--dry-run`. Removing orphans or
    kept secret files is permanent. If impd reports that storage is busy, wait for the current
    storage work to finish and preview again.
@@ -130,16 +130,17 @@ that repository. Review any reported damage before using the repository for reco
 
 1. Run `impz set box --cpu-limit 1.5 --cpu-weight 200` for an existing imp, or pass those flags to
    `impz new`. The limit caps CPU time at one and a half cores. The weight sets the imp's relative
-   share when imps compete. Expect a running imp to pick up the change immediately and a sleeping
-   imp to pick it up on wake.
+   share when imps compete. impd applies the change immediately to a running imp and on wake to a
+   sleeping imp.
 2. Run `impz info`. If you see `limits OFF`, the host can record CPU settings without applying them.
    Check `podman logs imp-host` for `setup-cgroups` errors. Fix the private cgroup v2 namespace or
    writable CPU controller delegation, then restart the container and check again. Without working
    cgroups, jailed imps cannot launch. See
    [host cgroups](../architecture/isolation.md#host-cgroups).
-3. Run `impz top` during sustained load. CPU is a percentage of one core over the latest sample, so
-   `150%` is one and a half cores. If `THROTTLED` rises between samples, the CPU quota held the VM
-   back during that interval. A high total with no increase reflects earlier throttling.
+3. Run `impz top` during sustained load. Read CPU use over the latest sample as a percentage of one
+   core. For example, `150%` means one and a half cores. If `THROTTLED` rises between samples, the
+   CPU quota limited the VM during that interval. A high total with no increase reflects earlier
+   throttling.
 4. When comparing readings, check `resources.sample.since` in `impz top --json`. Throttled time in
    milliseconds and guest network traffic in bytes accumulate from the latest boot, wake or
    adoption. Compare differences within that interval. The wake count and cumulative awake time
@@ -154,8 +155,8 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    an imp you can take out of service or raise `IMP_RAM_BUDGET_MIB` in the
    [host settings](./install.md#change-host-settings). If you can discard an imp's memory, stop the
    imp to free RAM.
-2. For `DISK_FULL`, free space on the data volume before retrying. Even a boot or wake can fail if
-   impd cannot write a snapshot for an imp it needs to sleep. Use the
+2. For `DISK_FULL`, free space on the data volume before retrying. A boot or wake can fail if impd
+   cannot write a snapshot for an imp it needs to sleep. Use the
    [storage cleanup preview](#storage-cleanup) to check what you can reclaim.
 
 ## Follow and resume events
@@ -164,8 +165,9 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    current state first, then changes for that imp. On reconnect, the CLI starts with a fresh
    snapshot.
 2. To keep a durable view in an SDK client, save each live event's `seq` and `logId` after applying
-   it. Save the position reported by `Position` events too. A snapshot event has the log head's
-   sequence, so saving it as a cursor can skip part of an interrupted snapshot.
+   the event. Save the position reported by `Position` events too. Never use a snapshot event's
+   sequence as a cursor. The sequence points to the log head, so resuming from the log head can skip
+   part of an interrupted snapshot.
 3. On reconnect, pass `{ after: last.seq, logId: last.logId }` to `client.events.stream`. Expect
    replay followed by live updates. On `Reset`, discard the saved cursor and rebuild the view from
    the snapshot. Use [cursors and snapshots](../architecture/state/events.md#cursors-and-snapshots)
@@ -178,12 +180,13 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    credentials.
 2. Match the procedure, caller, imp and outcome to the time of the change. Use the API log for
    mutating calls and the opening of exec, console, attach, SSH and forwarding sessions. Some
-   procedures log refusals only. A row can include a short detail, such as the resolved digest of a
-   registry image, but omits the request body. Use an unfiltered query with sufficient access when
-   checking calls on a removed imp or when its name has been reused. Named queries for a live imp
-   follow its ID.
+   procedures log refusals only. impd omits the request body and can log a short detail, such as the
+   resolved digest of a registry image. Use an unfiltered query with sufficient access when checking
+   calls on a removed imp or when its name has been reused. When you query a live imp by name, impd
+   filters by its ID.
 3. Save the rows you need for an investigation. impd keeps the latest 10,000 API rows across the
-   host. Rows can outlive the imp, but ongoing activity can push them out of the log.
+   host. impd can keep rows after you remove the imp and drops older rows as newer ones fill the
+   log.
 
 ## Check exported telemetry
 
@@ -192,11 +195,11 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
    missing, check that impd can reach the collector.
 2. Read `imp.cpu.usage` in cores across the host and `imp.cpu.utilization` in percent of one core
    per sampled imp. Read increases in `imp.cpu.throttled` in seconds and `imp.network.io` in bytes
-   by guest direction. Metrics carry no imp name. Use `impz top` to attribute resource use to an
-   imp.
+   by guest direction. Use `impz top` to check an individual imp's resource use because impd exports
+   these metrics without imp names.
 3. Use `imp.awake.time` for aggregate sampled running time. Use `awakeMs` in the API for an
-   individual imp's recorded awake time. For disk, `imp.disk.used` reports reclaimable bytes from
-   the last usage pass, so compare it with host storage readings when looking for free space.
+   individual imp's recorded awake time. When checking free space, compare host storage readings
+   with `imp.disk.used`, which reports reclaimable bytes from the last usage pass.
 4. Compare `imp.ram.used` with `imp.ram.budget` in MiB to investigate memory pressure. Use
    `imp.host.reboot_needed` to detect a host that needs
    [kernel oops recovery](#recover-from-a-kernel-oops).
@@ -229,12 +232,13 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
 
 ## Recover from a kernel oops
 
-1. If impd reports that a kernel oops holds an imp's disk, save the host's kernel log before
-   rebooting. Run `journalctl -k -b > oops.log` as root, or use `dmesg > oops.log` if the kernel log
-   is unavailable in journald.
+1. If impd reports that it blocked an imp from using its disk after a kernel oops, save the host's
+   kernel log before rebooting. Run `journalctl -k -b > oops.log` as root, or use `dmesg > oops.log`
+   if the kernel log is unavailable in journald.
 2. Sleep the other awake imps whose memory you need. Run `systemctl stop imp-host` and wait for it
    to stop before rebooting the machine. A reboot discards the memory of any VM still running.
 3. After reboot, check `curl -fsS http://127.0.0.1:7070/health` for `"ready":true` and check for a
    kernel oops warning. If the service did not start on boot, run `systemctl start imp-host`.
-4. Run `impz start <name>` for each imp held by the old oops. Expect a cold boot from disk. If a new
-   oops appears, capture the new boot's kernel log and repeat the recovery.
+4. Run `impz start <name>` for each imp that impd blocked from using its disk after the oops. Expect
+   a cold boot from disk. If a new oops appears, capture the new boot's kernel log and repeat the
+   recovery.

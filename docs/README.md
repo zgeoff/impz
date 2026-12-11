@@ -3,58 +3,58 @@
 ## Architecture
 
 - [Follow a request through impz and find where each part runs and stores its data](./architecture/overview.md).
-- [See what a guest, its workload and the host container can reach](./architecture/isolation.md).
+- [What a guest, its workload and the host container can reach](./architecture/isolation.md).
 
 ### Access
 
-- [See how impd identifies callers, limits their access and checks permissions](./architecture/access/authorization.md).
+- [How impd identifies callers, limits their access and checks permissions](./architecture/access/authorization.md).
 
 ### Guests
 
 - [Follow an OCI image from pull or build to a running guest with its own identity](./architecture/guests/boot.md).
-- [See how impd keeps process, disk and memory state consistent through sleep, wake, fork and restore](./architecture/guests/lifecycle.md).
-- [See how impd budgets RAM, admits guests and chooses which imps to sleep](./architecture/guests/memory.md).
+- [How impd keeps process, disk and memory state consistent through sleep, wake, fork and restore](./architecture/guests/lifecycle.md).
+- [How impd budgets RAM, admits guests and chooses which imps to put to sleep](./architecture/guests/memory.md).
 - [Follow process output from the guest to attached clients and host logs](./architecture/guests/sessions.md).
 
 ### Network
 
 - [Follow an outbound request through the broker as it checks a grant and adds a credential](./architecture/network/guest-credentials.md).
-- [See how guest leases tie addresses to routing, DNS, egress rules and the wake proxy](./architecture/network/guest-networking.md).
+- [How the host uses guest leases to link addresses with routing, DNS, egress rules and the wake proxy](./architecture/network/guest-networking.md).
 
 ### State
 
-- [See how clients catch up on committed changes and when they rebuild from a snapshot](./architecture/state/events.md).
-- [See how impd records work and retries or undoes it after a crash](./architecture/state/operations.md).
+- [How clients catch up on committed changes and when they rebuild from a snapshot](./architecture/state/events.md).
+- [How impd records work and retries or undoes it after a crash](./architecture/state/operations.md).
 
 ### Storage
 
-- [See how impd seals, shares and reclaims disks and memory on XFS and ZFS](./architecture/storage/artifacts.md).
-- [See what a backup captures, how impd records gaps and what a restore can recover](./architecture/storage/backups.md).
+- [How impd seals, shares and reclaims disks and memory on XFS and ZFS](./architecture/storage/artifacts.md).
+- [What impd backs up, how it records gaps and what you can restore](./architecture/storage/backups.md).
 - [Follow two hosts as they copy an imp, verify the copy and hand over the right to run it](./architecture/storage/moves.md).
 
 ## Decisions
 
-- [Read why every guest sees the same inside address](./decisions/0001-every-guest-sees-the-same-address.md).
-- [Read why `imp-net` enforces guest network policy on macOS](./decisions/0002-imp-net-enforces-guest-policy-on-macos.md).
-- [Read why the Pulumi provider is written in TypeScript](./decisions/0003-pulumi-provider-in-typescript.md).
-- [Read why a GitHub App role is a secret and a grant names only repos](./decisions/0004-github-app-roles-are-secrets.md).
+- [Why every guest sees the same inside address](./decisions/0001-every-guest-sees-the-same-address.md).
+- [Why `imp-net` enforces guest network policy on macOS](./decisions/0002-imp-net-enforces-guest-policy-on-macos.md).
+- [Why we wrote the Pulumi provider in TypeScript](./decisions/0003-pulumi-provider-in-typescript.md).
+- [Why we store a GitHub App role as a secret and name only repos in a grant](./decisions/0004-github-app-roles-are-secrets.md).
 
 ## Design
 
-- [See how the same VM lifecycle code will run on Firecracker and Virtualization.framework](./design/vm-runtime.md).
+- [How the same VM lifecycle code will run on Firecracker and Virtualization.framework](./design/vm-runtime.md).
 
 ### macOS
 
-- [See how impd and its helpers will run on macOS](./design/macos/README.md).
-- [See how impd will clone disks and store saved VM memory on APFS](./design/macos/apfs-storage.md).
-- [See how impd will account for guest RAM, sample CPU and detect idle guests on macOS](./design/macos/host-resources.md).
-- [Read how the forwarder will route guest traffic and enforce network rules](./design/macos/imp-net.md).
-- [Read how the helper will start, save and restore VMs with Virtualization.framework](./design/macos/vz-runner.md).
+- [How impd and its helpers will run on macOS](./design/macos/README.md).
+- [How impd will clone disks and store saved VM memory on APFS](./design/macos/apfs-storage.md).
+- [How impd will account for guest RAM, sample CPU and detect idle guests on macOS](./design/macos/host-resources.md).
+- [How the forwarder will route guest traffic and enforce network rules](./design/macos/imp-net.md).
+- [How the helper will start, save and restore VMs with Virtualization.framework](./design/macos/vz-runner.md).
 
 ### Spikes
 
-- [Find what the macOS VM experiment tested and how to run it](./design/spikes/vz-save-restore/README.md).
-- [Check what survived a restore, how long restores took and what remains untested](./design/spikes/vz-save-restore/results.md).
+- [What the macOS VM experiment tested and how to run it](./design/spikes/vz-save-restore/README.md).
+- [What survived a restore, how long restores took and what remains untested](./design/spikes/vz-save-restore/results.md).
 
 ## Guides
 

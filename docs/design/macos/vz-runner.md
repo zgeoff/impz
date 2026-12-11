@@ -31,11 +31,11 @@ interface VzGroup {
 }
 ```
 
-Extend `PUT /network` to take the descriptor from the current `slot.bind` through the
+Extend `PUT /network` to receive the descriptor from the current `slot.bind` through the
 [imp-net attachment socket](imp-net.md#contracts). Acknowledge the call once the VM takes the
-descriptor. Give the helper the lease ID and attachment socket at launch for initial setup and
-replacement. Keep both out of saved config. On wake, reread the lease for the durable step. Verify
-that the helper's binding matches that lease before calling `loadMemory`.
+descriptor. At launch, give the helper the lease ID and attachment socket to use for initial setup
+and replacement. Keep both out of saved config. On wake, reread the lease for the durable step.
+Before calling `loadMemory`, verify that the helper is bound to that lease.
 
 ## Constraints
 
@@ -53,11 +53,11 @@ that the helper's binding matches that lease before calling `loadMemory`.
   [imp-net's peer authentication rules](imp-net.md#who-may-talk-to-imp-net) during initial setup and
   replacement. Refuse boot or restore if the helper cannot take the descriptor. Treat a failed
   attachment on wake as a lease failure and keep the saved memory for retry.
-- Serialize bind and attachment replacement with boot, wake and retirement for the same lease. Keep
-  traffic closed if either call fails or its reply is lost. Wait for any outstanding helper call to
-  finish before binding the current lease again.
-- Install the replacement on the VM's dispatch queue. Let the owning connections close their vsock
-  descriptors.
+- Serialize the bind call and attachment replacement with boot, wake and retirement for the same
+  lease. Keep traffic closed if either call fails or its reply is lost. Wait for any outstanding
+  helper call to finish before binding the current lease again.
+- Install the replacement on the VM's dispatch queue. Close each vsock descriptor from the
+  connection that owns it.
 - Verify that a paused or loaded VM accepts a replacement before relying on a swap during recovery.
   Run the [forwarder restart check](imp-net.md#recovery-and-release) with the release helper.
 
@@ -66,9 +66,9 @@ that the helper's binding matches that lease before calling `loadMemory`.
 - Write the group record before spawning the detached helper. Record the helper's identity before
   binding its lease and the guest's identity before treating the group as running.
 - Adopt the helper after an impd restart. If impd exits before recording the helper's identity, find
-  the pending launch by VM ID. Verify ownership before adopting or stopping either process. If
-  recovery cannot prove ownership or exit, keep the reservation, block fallback and disk reuse, and
-  report the unresolved group.
+  the pending launch by VM ID. Verify ownership before adopting or stopping either process. During
+  recovery, if you can confirm neither ownership nor exit, keep the reservation, block fallback and
+  disk reuse, and report the unresolved group.
 - If impd loses a save or restore reply, wait for the helper's call to finish before inspecting its
   phase or files. Read recovery state under the lock that serializes helper VM mutations.
 - Write each save into a fresh staging directory and keep the VM paused. Install `config` atomically
@@ -77,19 +77,20 @@ that the helper's binding matches that lease before calling `loadMemory`.
   After a lost stop reply, check for surviving group members before retrying or cleaning up.
 - Keep the guest's RAM charge until the runner verifies its exit. Use the verified identity and
   missing-reading rules in [macOS host resources](host-resources.md).
-- Verify guest process attribution during concurrent starts and restores alongside other
-  Virtualization.framework guests before shipping macOS support.
+- Before shipping macOS support, verify that you can identify the guest process during concurrent
+  starts and restores alongside other Virtualization.framework guests.
 
 ### Memory files
 
 - Publish the helper's save bytes as `mem` and its config as `vmstate` in the same
   [artifact set](../../architecture/storage/artifacts.md#artifact-sets). Restore with the saved
   machine identifier and compatible device configuration.
-- Put the hardware UUID and macOS build in `MemoryIdentity.hostBuild`. Report either mismatch as
-  incompatible before loading memory and follow the runtime's fresh-boot rules. When moving to
-  another Mac, [carry the disk](../../architecture/storage/moves.md#saved-memory) and boot fresh.
-- Preserve the encrypted save bytes. The
-  [spike found no space to reclaim by punching holes](../spikes/vz-save-restore/results.md#check-8-zero-pages-in-a-save-file).
+- Put the hardware UUID and macOS build in `MemoryIdentity.hostBuild`. If either differs, report the
+  saved memory as incompatible before loading it and follow the runtime's fresh-boot rules. When
+  moving to another Mac, [carry the disk](../../architecture/storage/moves.md#saved-memory) and
+  boot fresh.
+- Preserve the encrypted save bytes because
+  [punching holes reclaimed no space in the spike](../spikes/vz-save-restore/results.md#check-8-zero-pages-in-a-save-file).
 
 ## The spike
 
@@ -103,8 +104,8 @@ the disk, thaw the guest and boot the clone in a second VM.
 
 ## Designer's calls and assumptions
 
-- Require a verified guest process identity. Comparing process lists before and after VM creation,
-  as the prototype does, can match an unrelated guest during concurrent launches.
+- Require a verified guest process identity. During concurrent launches, you can pick an unrelated
+  guest if you compare process lists before and after VM creation, as the prototype does.
 
 ## Builder decides
 

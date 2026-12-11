@@ -7,7 +7,7 @@ dataset.
 
 ## Install and check the host
 
-1. Make sure the host has KVM. For ZFS, use a kernel that supports it and create or import the pool
+1. Use a host with KVM. For ZFS, use a kernel that supports ZFS and create or import the pool
    before starting impz. On a reinstall, reuse the pool's existing `networking.hostId`. Leave
    `services.imp.zfs.importPool` enabled unless another part of your configuration imports the pool
    at boot. If you reuse an existing dataset, check that it has `mountpoint=legacy` and leave it for
@@ -61,9 +61,8 @@ dataset.
    If you use XFS, set `services.imp.storage = "xfs"` and declare `fileSystems."/var/lib/imp"` as an
    XFS mount with reflink and the `nosuid` mount option. Omit the `services.imp.zfs` settings.
 
-3. For a local smoke test, go straight to the rebuild. To set up remote access or backups now, add
-   the [secret file paths](#the-env-file) and [network settings](#what-it-sets) before you rebuild.
-   Apply all of your settings in the same rebuild.
+3. For a local test, skip to the rebuild. To set up remote access or backups in the same rebuild,
+   add the [secret file paths](#the-env-file) and [network settings](#what-it-sets) first.
 
 4. Run the rebuild from your flake directory. Replace `server` with your configuration name.
 
@@ -120,9 +119,9 @@ paths to secret files.
 
    Use literal `KEY=value` lines in `environmentFile`. Quotes stay in the value and variables do not
    expand. For [backups](./backups.md#set-up-and-check-a-backup), put the restic password in
-   `backupPasswordFile` and the repository and its credentials in `environmentFile`. A missing or
-   empty password file disables backups when that path is configured. An unreadable
-   `environmentFile` prevents startup.
+   `backupPasswordFile` and the repository and its credentials in `environmentFile`. If you set
+   `backupPasswordFile` and the file is missing or empty, backups are disabled. If
+   `environmentFile` is unreadable, `imp-host` fails to start.
 
 3. Apply the paths with your next rebuild. To apply changes to the environment file, backup password
    or Tailscale key later, run `sudo systemctl restart imp-host`. The module reads the source files
@@ -169,7 +168,7 @@ ranges can still pass.
 
 ### IPv6
 
-1. Before setting `services.imp.ipv6.enable = true`, make sure the host will keep its IPv6 default
+1. Before setting `services.imp.ipv6.enable = true`, configure the host to keep its IPv6 default
    route when Podman enables forwarding. Use a static `networking.defaultGateway6`, or keep router
    advertisements on the uplink. For systemd-networkd, set `services.imp.ipv6.uplink` and
    `networkConfig.IPv6AcceptRA = true` on the network whose `matchConfig.Name` matches that uplink.
@@ -180,19 +179,19 @@ ranges can still pass.
 2. Set `services.imp.ipv6.enable = true`. After your next rebuild, check `ip -6 route show default`
    once the old advertisement expires. Expect a default route via the uplink.
 3. If you filter forwarding, allow any other containers on `podman0` that still need to send traffic
-   through the host. With IPv6 enabled, the module's accept rule covers `br-imphost`. If you later
-   turn IPv6 off, expect imps with an IPv6 prefix to cold boot.
+   through the host. With IPv6 enabled, the module adds a rule that accepts forwarded traffic from
+   `br-imphost`. If you later turn IPv6 off, expect imps with an IPv6 prefix to cold boot.
 
 ## Reinstall without losing the pool
 
 1. Before reinstalling, record `networking.hostId`, `services.imp.zfs.pool` and
    `services.imp.zfs.root`. Save the secret files separately so you can restore them outside the
    store.
-2. Formatting the pool's disks destroys the imps and host state on the pool. Exclude those disks
-   from any formatting step. If you use disko, leave those disks out of the reinstall layout.
+2. If you format the pool's disks, you lose the imps and host state on the pool. Exclude those
+   disks from any formatting step. If you use disko, leave those disks out of the reinstall layout.
 3. Reuse the recorded settings and restore the secret files before starting impz. The module imports
-   the existing pool if it manages the import. Using the same dataset keeps the daemon database with
-   the imps and preserves the default Tailscale state.
+   the existing pool if it manages the import. Reuse the same dataset to keep the daemon database
+   with the imps and preserve the default Tailscale state.
 4. Run `sudo podman exec imp-host impz ls` and check for your existing imps. If the pool imports but
    your imps are missing, check the dataset before you create any new imps. If the database was lost
    or restored from an older copy, see [storage cleanup](./operations.md#storage-cleanup).
