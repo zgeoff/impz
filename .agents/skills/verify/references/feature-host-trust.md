@@ -10,7 +10,8 @@ to reach it, so the two hosts can move imps between them. Trust moves nothing by
 - trust: a host is trusted under one name, with one key and one URL. impd refuses another key, or
   the same key with another URL, under a trusted name.
 - grants: `impz host trust <name> --key <file> --grants` makes the host keep the grants of an imp
-  that the named host moves here over a set; trusting again without it turns that off.
+  that the named host moves here over a set; trusting again without it turns that off. When the host
+  has a URL, repeat its `--url` on each call.
 - list: `impz host trusted` lists the trusted hosts, with each one's issuer, thumbprint, URL and
   whether it keeps grants.
 - untrust: `impz host untrust <name>` removes it.
@@ -36,8 +37,10 @@ bun verify terminal press enter
   with `isGrantsKept` and off after the same call without it, what impd answered to each refusal,
   and no `wv-peer` left at the end. Then see `impz host trusted` without it.
 - To see the grants column in the CLI, save a peer's key with `impz host key`, trust it by hand with
-  `impz host trust <name> --key <file> --grants`, list it with `impz host trusted`, and untrust it.
-  The action removes its own peer before the CLI lists any.
+  `impz host trust <name> --key <file> --grants`, and list it with `impz host trusted`. Trust it
+  again without `--grants`, see the column turn off, and untrust it. When the peer has a URL, repeat
+  its `--url` on each trust call, or impd answers CONFLICT. The action removes its own peer before
+  the CLI lists any.
 
 ## Gotchas
 
