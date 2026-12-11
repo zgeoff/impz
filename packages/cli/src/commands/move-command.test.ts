@@ -6,16 +6,14 @@ import { createImpClient } from '@impz/client';
 import { buildStubImpdReleaseFetch, createUbuntuImage } from '@impz/daemon/test-utils';
 import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { HttpResponse, http } from 'msw';
+import { http } from 'msw';
 import { UsageError } from '../cli/usage-error';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
-import { startWarmMoveHosts } from '../test-utils/start-warm-move-hosts';
 import { runMove } from './move-command';
 
 async function setupTest(
   options: {
-    readonly env?: Readonly<Record<string, string>>;
     readonly sourceEnv?: Readonly<Record<string, string>>;
   } = {},
 ) {
@@ -39,15 +37,16 @@ async function setupTest(
       rootToken: 'root-token',
 
       // a move needs a tailnet address for the target
-      env: { IMP_PEER_URL: peerUrl, ...options.env, ...hostEnv },
+      env: { IMP_PEER_URL: peerUrl, ...hostEnv },
     });
 
     const impd = harness.impd;
+    const respond = (request: Request) => impd.api.app.handle(request);
 
     const sendClientRequest = (request: Request) => {
       calls.push(`${host} ${new URL(request.url).pathname.slice('/rpc/'.length)}`);
 
-      return impd.api.app.handle(request);
+      return respond(request);
     };
 
     const client = createImpClient({
@@ -56,13 +55,7 @@ async function setupTest(
       fetch: sendClientRequest,
     });
 
-    return {
-      harness,
-      client,
-      advance: harness.advance,
-      moves: impd.moves,
-      respond: (request: Request) => impd.api.app.handle(request),
-    };
+    return { harness, client, moves: impd.moves, respond };
   };
 
   // a move over a set has each host reach the other at its own address
@@ -97,13 +90,7 @@ async function setupTest(
     targetHost: target.harness,
     from: source.client,
     to: target.client,
-    handleOnTarget: target.respond,
-
-    // time passes on both hosts, as a request that the source signed is checked by its age
-    advanceTarget: (durationMs: number) => {
-      source.advance(durationMs);
-      target.advance(durationMs);
-    },
+    handleOnSource: source.respond,
 
     // the source reaches the target's move routes over the tailnet
     receiveFromSource: (request: Request) => target.moves.respond(request, '100.100.0.1'),
@@ -113,15 +100,19 @@ async function setupTest(
   };
 }
 
-test('it prepares on the source, takes a ticket from the target, then sends', async () => {
+test('it moves a stopped imp with the one send call', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
 
-  await ctx.from.imps.create({ name: 'dev' });
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
   await ctx.from.imps.stop({ name: 'dev' });
 
-  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
+  network.use(
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+  );
 
   const print = mock<(line: string) => void>();
 
@@ -134,94 +125,29 @@ test('it prepares on the source, takes a ticket from the target, then sends', as
     toHost: 'b',
     mode: 'move',
     stop: false,
-    output: { isTTY: false, write: () => {} },
     print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
   });
 
   const moved = await ctx.to.imps.get({ name: 'dev' });
 
   expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b');
   expect(moved.state).toBe('stopped');
-
-  expect(
-    ctx.calls.filter((call) =>
-      ['a moves/prepare', 'b moves/receive', 'a moves/send'].includes(call),
-    ),
-  ).toStrictEqual(['a moves/prepare', 'b moves/receive', 'a moves/send']);
+  expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
 });
 
-test('it draws the send’s progress on a terminal and ends the line', async () => {
+test('it stops a running imp that holds leases for --stop, ending them, and moves it over a set to land stopped', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
 
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.stop({ name: 'dev' });
-
-  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
-
-  const print = mock<(line: string) => void>();
-  const write = mock<(text: string) => void>();
-
-  // a clock past the redraw interval at every read, so each poll draws
-  const clock = { nowMs: 0 };
-
-  await runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: true, write },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => (clock.nowMs += 300),
-  });
-
-  const lines = write.mock.calls.map(([text]) => text);
-
-  expect(lines.at(-1)).toBe('\n');
-  expect(lines.slice(0, -1)).not.toBeEmpty();
-
-  // the source's count starts over once the send is done; the line keeps
-  // the bytes it showed
-  const percents = lines
-    .slice(0, -1)
-    .map((line) => Number(/(?<percent>\d+)%/u.exec(line)?.groups?.['percent']));
-
-  expect(percents).toStrictEqual(percents.toSorted((left, right) => left - right));
-  expect(percents.at(-1)).toBeGreaterThan(0);
-
-  expect(lines.slice(0, -1)).toSatisfyAll(
-    (line: string) =>
-      line.startsWith('\r') &&
-      line.endsWith('\u001B[K') &&
-      /^impz move: \d+% \d+(?:\.\d)? [KMG]?i?B of \d+(?:\.\d)? [KMG]?i?B$/u.test(line.slice(1, -3)),
-  );
-});
-
-test('it moves an imp that holds leases for --stop, which ends them as impz stop does', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
   await ctx.from.leases.acquire({ name: 'dev', label: 'ci', ttlSeconds: 600 });
 
-  const held = await ctx.from.leases.list({ name: 'dev' });
-
-  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
+  network.use(
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
+  );
 
   const print = mock<(line: string) => void>();
 
@@ -234,142 +160,60 @@ test('it moves an imp that holds leases for --stop, which ends them as impz stop
     toHost: 'b',
     mode: 'move',
     stop: true,
-    output: { isTTY: false, write: () => {} },
     print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
   });
 
   const moved = await ctx.to.imps.get({ name: 'dev' });
   const leases = await ctx.to.leases.list({ name: 'dev' });
 
   expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b');
-  expect(held).toHaveLength(1);
   expect(moved.state).toBe('stopped');
   expect(leases).toBeEmpty();
+
+  expect(
+    ctx.calls.filter((call) => call === 'a imps/stop' || call.startsWith('a moves/')),
+  ).toStrictEqual(['a imps/stop', 'a moves/send']);
 });
 
-test('it refuses to move a sleeping imp with its memory when the target’s data dir differs', async () => {
+test('it refuses a move from a source whose impd takes no moves over sets, naming the upgrade, and changes nothing', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.sourceHost);
 
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.sleep({ name: 'dev' });
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
+  await ctx.from.imps.stop({ name: 'dev' });
 
-  const print = mock<(line: string) => void>();
+  const older = buildStubImpdReleaseFetch(ctx.handleOnSource, { withoutFeatures: ['moveSets'] });
 
-  // two impds in one process never share a data dir, so the source's
-  // check of the target's facts refuses the warm move it would make
-  expect(
-    runMove({
-      name: 'dev',
-      from: ctx.from,
-      to: ctx.to,
-      typedHost: 'a',
-      fromHost: 'a',
-      toHost: 'b',
-      mode: 'move',
-      stop: false,
-      output: { isTTY: false, write: () => {} },
-      print,
-      wait: () =>
-        new Promise((resolve) => {
-          setImmediate(resolve);
-        }),
-      now: () => 0,
-    }),
-  ).rejects.toThrow(
-    /^dev cannot move with its memory: IMP_DATA_DIR differs \(\S+cli-move-a-\S+ here, \S+cli-move-b-\S+ there\)/u,
-  );
-});
-
-test('it prepares a sleeping imp without facts when the target is an older impd with none to give', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.sleep({ name: 'dev' });
-
-  // an impd from before warm moves (0.38.0) has no moves.facts
-  const older = buildStubImpdReleaseFetch(ctx.handleOnTarget, {
-    withoutProcedures: ['moves/facts'],
-  });
-
-  const to = createImpClient({ url: 'http://b.test', token: 'root-token', fetch: older.fetch });
-
-  expect(
-    runMove({
-      name: 'dev',
-      from: ctx.from,
-      to,
-      typedHost: 'a',
-      fromHost: 'a',
-      toHost: 'b',
-      mode: 'move',
-      stop: false,
-      output: { isTTY: false, write: () => {} },
-      print: () => {},
-      wait: () =>
-        new Promise((resolve) => {
-          setImmediate(resolve);
-        }),
-      now: () => 0,
-    }),
-  ).rejects.toThrow(/^dev cannot move with its memory: the target does not say what it can load/u);
-});
-
-test('it moves a sleeping imp with its memory and says it moved asleep', async () => {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  const hosts = await startWarmMoveHosts(stack);
-
-  await hosts.from.imps.create({ name: 'dev', image: 'ubuntu' });
-  await hosts.from.imps.sleep({ name: 'dev' });
-
-  const print = mock<(line: string) => void>();
-
-  await runMove({
+  const moving = runMove({
     name: 'dev',
-    from: hosts.from,
-    to: hosts.to,
+    from: createImpClient({ url: 'http://a.test', token: 'root-token', fetch: older.fetch }),
+    to: ctx.to,
     typedHost: 'a',
     fromHost: 'a',
     toHost: 'b',
     mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
+    stop: true,
+    print: () => {},
   });
 
-  const moved = await hosts.to.imps.get({ name: 'dev' });
+  expect(moving).rejects.toThrowWithMessage(
+    UsageError,
+    "a does not take moves over sets: upgrade its impd, and b's, to the same release before a move; nothing was changed",
+  );
 
-  expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b, asleep with its memory');
-  expect(moved.state).toBe('sleeping');
+  await Promise.allSettled([moving]);
+
+  const imp = await ctx.from.imps.get({ name: 'dev' });
+
+  expect({
+    calls: older.calls.filter((call) => call.startsWith('moves/') || call === 'imps/stop'),
+    state: imp.state,
+  }).toStrictEqual({ calls: [], state: 'stopped' });
 });
 
-test('it takes the source’s mark off when the target refuses the ticket', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-  await createUbuntuImage(ctx.targetHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.stop({ name: 'dev' });
-  await ctx.to.imps.create({ name: 'dev' });
-
-  const print = mock<(line: string) => void>();
+test('it refuses a move from a source that has IMP_MOVE_SETS off', async () => {
+  const ctx = await setupTest({ sourceEnv: { IMP_MOVE_SETS: 'false' } });
 
   const moving = runMove({
     name: 'dev',
@@ -380,387 +224,12 @@ test('it takes the source’s mark off when the target refuses the ticket', asyn
     toHost: 'b',
     mode: 'move',
     stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  });
-
-  expect(moving).rejects.toThrow('this host has an imp named dev');
-
-  const status = await ctx.from.moves.status({ name: 'dev' });
-
-  expect(status.state).toBeNull();
-});
-
-test('it points at --resume when the target’s commit window ended before the commit', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.stop({ name: 'dev' });
-
-  // the commit window is 24 hours from the receipt, and the commit lands a
-  // second past it
-  network.use(
-    http.post('http://100.100.0.2:7070/move/receive', async (info) => {
-      const response = await ctx.receiveFromSource(info.request);
-
-      if (info.request.headers.get('x-imp-move-finish') === '1') {
-        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
-      }
-
-      return response;
-    }),
-    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-  );
-
-  const print = mock<(line: string) => void>();
-
-  expect(
-    runMove({
-      name: 'dev',
-      from: ctx.from,
-      to: ctx.to,
-      typedHost: 'a',
-      fromHost: 'a',
-      toHost: 'b',
-      mode: 'move',
-      stop: false,
-      output: { isTTY: false, write: () => {} },
-      print,
-      wait: () =>
-        new Promise((resolve) => {
-          setImmediate(resolve);
-        }),
-      now: () => 0,
-    }),
-  ).rejects.toThrowWithMessage(
-    Error,
-    'dev: the move failed: commit: the target answered 410 the commit window ended; reissue the ticket; run impz move dev b --resume, or --abort',
-  );
-});
-
-test('it points at --abort when the network to the target is down', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.stop({ name: 'dev' });
-
-  network.use(http.all('http://100.100.0.2:7070/*', () => HttpResponse.error()));
-
-  const print = mock<(line: string) => void>();
-
-  expect(
-    runMove({
-      name: 'dev',
-      from: ctx.from,
-      to: ctx.to,
-      typedHost: 'a',
-      fromHost: 'a',
-      toHost: 'b',
-      mode: 'move',
-      stop: false,
-      output: { isTTY: false, write: () => {} },
-      print,
-      wait: () =>
-        new Promise((resolve) => {
-          setImmediate(resolve);
-        }),
-      now: () => 0,
-    }),
-  ).rejects.toThrowWithMessage(
-    Error,
-    'dev: the move failed: the target did not confirm the abort (Failed to fetch); run impz move dev <host> --abort; the imp stays marked here: run impz move dev b --abort once b answers',
-  );
-});
-
-test('it commits a verified move with a fresh ticket from the target on --resume after the commit window ended', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.stop({ name: 'dev' });
-
-  // the first commit lands a second past the 24-hour commit window, so the
-  // target holds a verified copy
-  network.use(
-    http.post('http://100.100.0.2:7070/move/receive', async (info) => {
-      const response = await ctx.receiveFromSource(info.request);
-
-      if (info.request.headers.get('x-imp-move-finish') === '1') {
-        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
-      }
-
-      return response;
-    }),
-    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-  );
-
-  const print = mock<(line: string) => void>();
-
-  await runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  }).catch(() => {
-    // the first run fails at the commit, as arranged
-  });
-
-  print.mockClear();
-
-  await runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'resume',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  });
-
-  const moved = await ctx.to.imps.get({ name: 'dev' });
-
-  expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b');
-  expect(moved.name).toBe('dev');
-});
-
-test('it moves an imp of a project, named by its project and name', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.sourceHost.imps.createImp({
-    name: 'pr-52',
-    image: await ctx.sourceHost.images.resolveImage('ubuntu'),
-    project: 'forge',
-  });
-
-  await ctx.from.imps.stop({ name: 'forge/pr-52' });
-
-  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
-
-  const print = mock<(line: string) => void>();
-
-  await runMove({
-    name: 'forge/pr-52',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  });
-
-  const moved = await ctx.to.imps.get({ name: 'forge/pr-52' });
-
-  expect(print).toHaveBeenCalledExactlyOnceWith('forge/pr-52: moved to b');
-  expect(moved.name).toBe('pr-52');
-});
-
-test('it moves an imp of a project to a target that holds a namesake with no project', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-  await createUbuntuImage(ctx.targetHost);
-
-  await ctx.sourceHost.imps.createImp({
-    name: 'pr-52',
-    image: await ctx.sourceHost.images.resolveImage('ubuntu'),
-    project: 'forge',
-  });
-
-  await ctx.to.imps.create({ name: 'pr-52' });
-  await ctx.from.imps.stop({ name: 'forge/pr-52' });
-
-  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
-
-  await runMove({
-    name: 'forge/pr-52',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
     print: () => {},
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
   });
 
-  const moved = await ctx.to.imps.get({ name: 'forge/pr-52' });
-
-  expect(moved.name).toBe('pr-52');
-});
-
-test('it resumes the move of an imp of a project, named by its ID', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  const created = await ctx.sourceHost.imps.createImp({
-    name: 'pr-52',
-    image: await ctx.sourceHost.images.resolveImage('ubuntu'),
-    project: 'forge',
-  });
-
-  await ctx.from.imps.stop({ name: 'forge/pr-52' });
-
-  // the first commit lands a second past the 24-hour commit window, so the
-  // target holds a verified copy
-  network.use(
-    http.post('http://100.100.0.2:7070/move/receive', async (info) => {
-      const response = await ctx.receiveFromSource(info.request);
-
-      if (info.request.headers.get('x-imp-move-finish') === '1') {
-        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
-      }
-
-      return response;
-    }),
-    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-  );
-
-  const print = mock<(line: string) => void>();
-
-  const run = (mode: 'move' | 'resume', name: string) =>
-    runMove({
-      name,
-      from: ctx.from,
-      to: ctx.to,
-      typedHost: 'a',
-      fromHost: 'a',
-      toHost: 'b',
-      mode,
-      stop: false,
-      output: { isTTY: false, write: () => {} },
-      print,
-      wait: () =>
-        new Promise((resolve) => {
-          setImmediate(resolve);
-        }),
-      now: () => 0,
-    });
-
-  await run('move', 'forge/pr-52').catch(() => {
-    // the first run fails at the commit, as arranged
-  });
-
-  print.mockClear();
-
-  await run('resume', created.id);
-
-  const moved = await ctx.to.imps.get({ name: 'forge/pr-52' });
-
-  expect(print).toHaveBeenCalledExactlyOnceWith(`${created.id}: moved to b`);
-  expect(moved.name).toBe('pr-52');
-});
-
-test('it says the move is complete when an abort finds the target committed it', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
-  await ctx.from.imps.stop({ name: 'dev' });
-
-  network.use(
-    http.post(
-      'http://100.100.0.2:7070/move/commit',
-      async (info) => {
-        await ctx.receiveFromSource(info.request);
-
-        return HttpResponse.error();
-      },
-      { once: true },
-    ),
-    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-  );
-
-  const print = mock<(line: string) => void>();
-
-  await runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  }).catch(() => {
-    // the first run fails at the commit, as arranged
-  });
-
-  print.mockClear();
-
-  await runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'abort',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  });
-
-  expect(print).toHaveBeenCalledExactlyOnceWith(
-    'dev: b had committed it already; the move is complete',
+  expect(moving).rejects.toThrowWithMessage(
+    UsageError,
+    'a has IMP_MOVE_SETS off: turn it on there before a move; nothing was changed',
   );
 });
 
@@ -769,7 +238,7 @@ test('it says an abort leaves the imp here when no move is underway', async () =
 
   await createUbuntuImage(ctx.sourceHost);
 
-  await ctx.from.imps.create({ name: 'dev' });
+  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
 
   const print = mock<(line: string) => void>();
 
@@ -782,60 +251,21 @@ test('it says an abort leaves the imp here when no move is underway', async () =
     toHost: 'b',
     mode: 'abort',
     stop: false,
-    output: { isTTY: false, write: () => {} },
     print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
   });
 
   expect(print).toHaveBeenCalledExactlyOnceWith('dev: move aborted; it stays here');
 });
 
-test('it refuses --resume of an imp with no verified move', async () => {
-  const ctx = await setupTest();
-
-  await createUbuntuImage(ctx.sourceHost);
-
-  await ctx.from.imps.create({ name: 'dev' });
-
-  const print = mock<(line: string) => void>();
-
-  expect(
-    runMove({
-      name: 'dev',
-      from: ctx.from,
-      to: ctx.to,
-      typedHost: 'a',
-      fromHost: 'a',
-      toHost: 'b',
-      mode: 'resume',
-      stop: false,
-      output: { isTTY: false, write: () => {} },
-      print,
-      wait: () =>
-        new Promise((resolve) => {
-          setImmediate(resolve);
-        }),
-      now: () => 0,
-    }),
-  ).rejects.toThrowWithMessage(
-    UsageError,
-    'dev has no verified move to resume (state: none); run impz move again',
-  );
-});
-
-test('it refuses --resume together with --abort', async () => {
+test('it refuses --resume, which a move over a set has no use for', async () => {
   const result = await runCLIInProcess({
-    args: ['move', 'dev', 'b', '--resume', '--abort'],
+    args: ['move', 'dev', 'b', '--resume'],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
   expect(result).toStrictEqual({
     stdout: '',
-    stderr: 'impz: --resume and --abort do not go together\n',
+    stderr: 'impz: unknown flag --resume for move (see --help)\n',
     code: 2,
   });
 });
@@ -920,122 +350,3 @@ test.each([
     });
   },
 );
-
-test('it moves a stopped imp with one send call when both hosts take moves over sets', async () => {
-  const ctx = await setupTest({ env: { IMP_MOVE_SETS: 'true' } });
-
-  await createUbuntuImage(ctx.sourceHost);
-  await createUbuntuImage(ctx.targetHost);
-
-  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.from.imps.stop({ name: 'dev' });
-
-  network.use(
-    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
-  );
-
-  const print = mock<(line: string) => void>();
-
-  await runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print,
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  });
-
-  const moved = await ctx.to.imps.get({ name: 'dev' });
-
-  expect(print).toHaveBeenCalledExactlyOnceWith('dev: moved to b');
-  expect(moved.state).toBe('stopped');
-  expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
-});
-
-test('it takes the one send call when only the source takes moves over sets, and the target refuses it', async () => {
-  const ctx = await setupTest({ sourceEnv: { IMP_MOVE_SETS: 'true' } });
-
-  await createUbuntuImage(ctx.sourceHost);
-  await createUbuntuImage(ctx.targetHost);
-
-  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.from.imps.stop({ name: 'dev' });
-
-  network.use(
-    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
-  );
-
-  const moving = runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print: () => {},
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  });
-
-  expect(moving).rejects.toThrow();
-
-  await Promise.allSettled([moving]);
-
-  expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
-});
-
-test('it takes the one send call for a sleeping imp when the source takes moves over sets', async () => {
-  const ctx = await setupTest({ sourceEnv: { IMP_MOVE_SETS: 'true' } });
-
-  await createUbuntuImage(ctx.sourceHost);
-  await createUbuntuImage(ctx.targetHost);
-
-  await ctx.sourceHost.imps.createImp({ name: 'dev', diskMib: 1 });
-  await ctx.from.imps.sleep({ name: 'dev' });
-
-  network.use(
-    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
-    http.all('http://100.100.0.1:7070/*', (info) => ctx.receiveFromTarget(info.request)),
-  );
-
-  const moving = runMove({
-    name: 'dev',
-    from: ctx.from,
-    to: ctx.to,
-    typedHost: 'a',
-    fromHost: 'a',
-    toHost: 'b',
-    mode: 'move',
-    stop: false,
-    output: { isTTY: false, write: () => {} },
-    print: () => {},
-    wait: () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-    now: () => 0,
-  });
-
-  expect(moving).rejects.toThrow();
-
-  await Promise.allSettled([moving]);
-
-  expect(ctx.calls.filter((call) => call.startsWith('a moves/'))).toStrictEqual(['a moves/send']);
-});
