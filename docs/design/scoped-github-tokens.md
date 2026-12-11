@@ -237,8 +237,8 @@ await impd.grants.add({
 - A move or a backup puts each grant that has a scope in `scopedGrants` only, never in `grants` or
   `filteredGrants`.
 - A move or a backup sets `grantsScoped: true` on each imp.
-- A move over an artifact set restores its grants only onto a target that trusts the source with
-  `--grants`; a stream and a backup restore them unasked.
+- A move restores its grants only onto a target that trusts the source with `--grants`; a backup
+  restores them unasked.
 - When `grantsScoped` is missing, as in a backup or a move made before 9.0.0, a restore gives a
   grant in `grants` or `filteredGrants` `repositories: 'all'` when the target's secret is a
   `github-app` secret. That is what the grant covered when it was saved. A call to `grants.add`

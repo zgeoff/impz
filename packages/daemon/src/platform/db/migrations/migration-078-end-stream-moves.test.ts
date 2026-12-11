@@ -107,7 +107,7 @@ test('it drops a stream ticket from migration 077, leaves its staged imp with no
 test('it names an imp in a project by project and name in the commands its warning gives', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrationsTo(db, '076_add_set_move_checkpoints');
+  await runMigrationsTo(db, '077_add_trusted_host_grants');
 
   await runSql(
     db,
