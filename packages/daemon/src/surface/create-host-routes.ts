@@ -33,7 +33,12 @@ export function createHostRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.url === undefined ? null : deps.moves.requirePeerUrl(context.input.url);
 
       const added = await deps.trust.addIssuer(
-        { name: context.input.name, key: context.input.key, url },
+        {
+          name: context.input.name,
+          key: context.input.key,
+          url,
+          isGrantsKept: context.input.isGrantsKept ?? false,
+        },
         context.context.requireLive,
       );
 
@@ -59,6 +64,7 @@ async function readTrustedHost(record: Readonly<TrustedIssuerRecord>): Promise<T
     keys: record.keys,
     thumbprints,
     url: record.url,
+    isGrantsKept: record.isGrantsKept,
     createdAt: record.createdAt,
   };
 }

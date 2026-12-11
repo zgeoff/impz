@@ -27,6 +27,7 @@ import { commitReceivedImp } from './commit-received-imp';
 import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
 import { createRoomHolds } from './create-room-holds';
 import type { RoomHolds } from './create-room-holds';
+import { createSetGrants } from './create-set-grants';
 import { createStagedImp } from './create-staged-imp';
 import { dropReceivedImp } from './drop-received-imp';
 import type { MoveHeader } from './move-header';
@@ -41,6 +42,7 @@ import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
 import { removeStagedImp } from './remove-staged-imp';
+import { removeUnkeptSetGrants } from './remove-unkept-set-grants';
 import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
 import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
@@ -400,6 +402,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             const header = requireParsedHeader(progress, row);
 
+            // each grant write replaces the one before it, so a rerun that finds its imp kept
+            // restores the same grants again
+            await createSetGrants({ db: deps.db, grants: parts.grants }, header, row.peer_issuer);
             await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 
@@ -522,7 +527,15 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
           const settling = { db: deps.db, artifacts: deps.artifacts, parts };
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;
 
-          await retry(parts, ctx.signal, () => settleReceived(settling, row));
+          await retry(parts, ctx.signal, async () => {
+            // the owner may take back the sender's --grants at any time before the commit, so each
+            // try reads the opt-in again while the imp is still staged
+            if (progress.outcome === 'moved' && received?.moveState === 'receiving') {
+              await removeUnkeptSetGrants(deps.db, received, row.peer_issuer);
+            }
+
+            await settleReceived(settling, row);
+          });
 
           return { result: progress };
         },

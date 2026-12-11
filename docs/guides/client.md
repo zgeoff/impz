@@ -236,6 +236,7 @@ added:
 | `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
 | `memory` on `imps.fork`                                                      | `memoryForks`       | 9.0.0  |
 | `scope` on `grants.add`, `permissions` on a `github-app` secret              | `grantScopes`       | 9.0.0  |
+| `isGrantsKept` on `hosts.trust`                                              | `trustGrants`       | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
@@ -271,6 +272,10 @@ every repo and every permission of the installation. Call `requireFeatures` for 
 you send either. An impd with `grantScopes` refuses a grant of a `github-app` secret without
 `scope`, and `grants.details` returns each grant's `scope`, which is `null` only for a secret of
 another kind.
+
+An older impd drops `isGrantsKept` on `hosts.trust` unread, so it trusts the host without it, and it
+restores no grant of an imp that a host moves to it over an artifact set. Call `requireFeatures` for
+`trustGrants` before you send `isGrantsKept`.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

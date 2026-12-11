@@ -65,6 +65,9 @@ export interface MoveHostsOptions {
   readonly source?: TestImpdOptions;
   readonly target?: TestImpdOptions;
 
+  // whether the target trusts the source with `--grants`, so a set keeps its imp's grants
+  readonly isGrantsKept?: boolean;
+
   // a move on a real pool takes seconds
   readonly moveTimeoutMs?: number;
 }
@@ -240,7 +243,13 @@ export async function createMoveHosts(
   const sourceKey = await source.client.hosts.readKey();
   const targetKey = await target.client.hosts.readKey();
 
-  await target.client.hosts.trust({ name: 'source', key: sourceKey.key, url: SOURCE_URL });
+  await target.client.hosts.trust({
+    name: 'source',
+    key: sourceKey.key,
+    url: SOURCE_URL,
+    ...(options.isGrantsKept !== undefined && { isGrantsKept: options.isGrantsKept }),
+  });
+
   await source.client.hosts.trust({ name: 'target', key: targetKey.key, url: TARGET_URL });
 
   const issuers = new Map([

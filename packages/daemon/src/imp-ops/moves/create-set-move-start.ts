@@ -463,7 +463,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
             const parts = deps.readParts();
 
-            await logSkipped({ db: deps.db, grants: parts.grants }, imp, parts.now());
+            await logSkipped({ db: deps.db }, imp, parts.now());
 
             const header = await readSetMoveHeader(deps, parts, imp, progress);
 

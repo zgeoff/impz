@@ -555,6 +555,7 @@ export interface TokenSshKeys {
 
 export interface TrustedIssuers {
   created_at: number;
+  is_grants_kept: Generated<number>;
   issuer: string;
   keys: string;
   kind: string;

@@ -67,6 +67,7 @@ test('#trust then #list answers the row, with the thumbprint of its key', async 
           .digest('base64url'),
       ],
       url: null,
+      isGrantsKept: false,
       createdAt: trusted.createdAt,
     },
   ]);
@@ -82,6 +83,32 @@ test('#trust the same name and key again changes nothing', async () => {
   const rows = await ctx.client.hosts.list();
 
   expect({ second, rows }).toStrictEqual({ second: first, rows: [first] });
+});
+
+test('#trust sets isGrantsKept, #list answers it, and trusting again with another value updates it', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  const absent = await ctx.client.hosts.trust({ name: 'cobalt', key });
+  const kept = await ctx.client.hosts.trust({ name: 'cobalt', key, isGrantsKept: true });
+  const listedKept = await ctx.client.hosts.list();
+  const dropped = await ctx.client.hosts.trust({ name: 'cobalt', key });
+  const listedDropped = await ctx.client.hosts.list();
+
+  expect({
+    absent: absent.isGrantsKept,
+    kept: kept.isGrantsKept,
+    listedKept: listedKept.map((row) => row.isGrantsKept),
+    dropped: dropped.isGrantsKept,
+    listedDropped: listedDropped.map((row) => row.isGrantsKept),
+  }).toStrictEqual({
+    absent: false,
+    kept: true,
+    listedKept: [true],
+    dropped: false,
+    listedDropped: [false],
+  });
 });
 
 test('#trust stores a URL and #list answers it', async () => {

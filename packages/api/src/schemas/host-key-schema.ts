@@ -65,6 +65,9 @@ export const TrustedHostSchema = z.object({
 
   // where a move to this host goes; null for a host trusted with none, and for an older impd
   url: z.string().nullable().default(null),
+
+  // whether an imp that this host moves here over a set keeps its grants; false for an older impd
+  isGrantsKept: z.boolean().default(false),
   createdAt: z.date(),
 });
 

@@ -25,7 +25,6 @@ import { createImageFromFile } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
-import { restoreGrants } from '../imp-import/restore-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildOfferedDigests } from './build-offered-digests';
 import { buildReceivedDigest } from './build-received-digest';
@@ -40,6 +39,7 @@ import {
 import { COMMIT_WINDOW_MS } from './commit-window-ms';
 import { createByteCounter } from './create-byte-counter';
 import type { ByteCounter } from './create-byte-counter';
+import { createGrants } from './create-grants';
 import {
   FileEndSchema,
   MOVE_FRAMES,
@@ -450,25 +450,5 @@ async function requireImage(
   } finally {
     rmSync(temps.rootfs, { force: true });
     rmSync(temps.config, { force: true });
-  }
-}
-
-async function createGrants(deps: ReceiveStreamDeps, header: MoveHeader): Promise<void> {
-  const skipped = await restoreGrants(
-    deps,
-    {
-      kind: 'resolved',
-      imp: { id: header.imp.id, project: header.imp.project ?? null, name: header.imp.name },
-    },
-    header.imp,
-  );
-
-  for (const grant of skipped) {
-    getImpdLogger('move')
-      .with({ imp: header.imp.name })
-      .warning('grant {secretName} not kept: {reason}', {
-        secretName: grant.secret,
-        reason: grant.reason,
-      });
   }
 }
