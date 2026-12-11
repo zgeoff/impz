@@ -9,10 +9,9 @@ SSH forward. On NixOS, follow the [module guide](./nixos.md). For source builds 
 1. Use x86-64 Ubuntu 24.04 or 26.04, or Debian 13. Check for `/dev/kvm` and kernel support for the
    iptables `rpfilter` and `addrtype` matches. Enable nested virtualization if you use a VM.
    Bootstrap refuses WSL.
-2. Run `lsblk -f` and choose a spare disk or partition for `--data-device`. Bootstrap can format it.
-   If you have one disk, use `--loop-file /srv/imp.xfs`. Bootstrap mounts the sparse file at
-   `/var/lib/imp`. If `/var/lib/imp` is an XFS mount with reflink, omit the storage flags. To use a
-   ZFS pool, see [ZFS](#zfs).
+2. Run `lsblk -f` and choose an empty disk or partition for `--data-device`. If you have one disk,
+   use `--loop-file /srv/imp.xfs`. If `/var/lib/imp` is an XFS mount with reflink, omit the storage
+   flags. To use a ZFS pool, see [ZFS](#zfs).
 3. Choose whether bootstrap or your platform manages the [firewall](#firewall). Bootstrap normally
    replaces active UFW or firewalld rules with its own inbound rules. If your platform manages the
    firewall, add `--host-firewall none` to both bootstrap commands.
@@ -50,9 +49,8 @@ SSH forward. On NixOS, follow the [module guide](./nixos.md). For source builds 
 
 ### ZFS
 
-1. Import your pool on the server. For a pool named `fast`, replace the storage flags in both
-   commands with `--storage zfs --zfs-pool fast`. To create a pool on a spare device, use
-   `--storage zfs --data-device <device>`. Bootstrap can format that device.
+1. If you have a pool, import it first. For a pool named `fast`, use `--storage zfs --zfs-pool fast`
+   in both commands. To create a pool, use `--storage zfs --data-device <empty-device>`.
 2. Leave `/var/lib/imp` unmounted on the host. Expect bootstrap to create a dataset such as
    `fast/imp` with `mountpoint=legacy` for the container to mount. If impd refuses to start because
    of the ZFS short-copy bug, upgrade the host's ZFS module.

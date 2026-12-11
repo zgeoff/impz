@@ -68,32 +68,17 @@ guest a placeholder when they need one. For how the broker sends requests to the
 3. Add any missing grants the fork needs with an authorized credential. Check the list before you
    start work in the fork.
 
-## Set up a coding imp
+## Add a Claude credential
 
-1. Build the `coder` image using the [image guide](./images.md). Start an imp with
-   `impz new dev --image coder`. Use an imp name that is available.
-2. For a Claude subscription, run `claude setup-token` on your own machine. Run the command below and
-   paste the token when prompted.
+If you have a Claude subscription, run `claude setup-token` on your machine. Run the command below
+and paste the token when prompted.
 
-   ```sh
-   impz secret add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN
-   ```
+```sh
+impz secret add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN
+```
 
-   For a Claude API key, use `impz secret add claude --preset anthropic`. If Claude Code asks to use
-   the key, accept it. See [Claude Code sign-in](https://code.claude.com/docs/en/overview).
-
-3. Run `impz grant dev claude`. Add and grant the GitHub token as above, or use a
-   [GitHub App secret](#github-app-secrets). Check both grants before starting a shell.
-4. Clone the repository and open a shell.
-
-   ```sh
-   impz exec dev --require broker -- git clone https://github.com/fern-labs/seed-catalog.git /root/seed-catalog
-   impz console dev
-   ```
-
-   In the shell, go to `/root/seed-catalog` and run `claude`. Set your Git name and email in the imp
-   before you commit. If cloning fails, check the GitHub grant and the credential's repository
-   access.
+For an API key, run `impz secret add claude --preset anthropic`. Then
+[grant access to your coding imp](./coder.md#build-the-image-and-grant-access).
 
 ## Connect to a service without a public hostname
 

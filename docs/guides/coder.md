@@ -10,9 +10,9 @@ example before sharing it.
 1. Use an impz token with host-wide `manage` access to
    [build the `coder` image](./images.md#build-and-scan-the-example-coding-image) and add secrets.
 
-2. [Add your Claude subscription token or API key](./connectors.md#set-up-a-coding-imp) as `claude`.
-   [Add a GitHub token](./connectors.md#secrets-and-grants) as `gh` with the repository access and
-   write permissions you need.
+2. [Add your Claude subscription token or API key](./connectors.md#add-a-claude-credential) as
+   `claude`. [Add a GitHub token](./connectors.md#secrets-and-grants) as `gh` with the repository
+   access and write permissions you need.
 
 3. Boot the imp and grant access to Claude and GitHub.
 

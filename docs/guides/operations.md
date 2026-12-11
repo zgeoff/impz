@@ -164,14 +164,12 @@ Firecracker log before restarting it. See [host cgroups](../architecture/isolati
 1. Run `impz events box` while reproducing a problem. Read one JSON object per line. Expect the
    current state first, then changes for that imp. On reconnect, the CLI starts with a fresh
    snapshot.
-2. To keep a durable view in an SDK client, save each live event's `seq` and `logId` after applying
-   the event. Save the position reported by `Position` events too. Never use a snapshot event's
-   sequence as a cursor. The sequence points to the log head, so resuming from the log head can skip
-   part of an interrupted snapshot.
-3. On reconnect, pass `{ after: last.seq, logId: last.logId }` to `client.events.stream`. Expect
-   replay followed by live updates. On `Reset`, discard the saved cursor and rebuild the view from
-   the snapshot. Use [cursors and snapshots](../architecture/state/events.md#cursors-and-snapshots)
-   for the full replay rules.
+2. Apply imp records by ID to handle repeats. Save `seq` and `logId` after applying each log event
+   or receiving `Position`. Resuming from a snapshot row can skip the rest of the snapshot.
+3. To replay events, reconnect to `client.events.stream` with
+   `{ after: last.seq, logId: last.logId }`. If you have no cursor, omit `after`. With no cursor
+   or on `Reset`, clear the old view and rebuild from the snapshot. Clear the cursor on `Reset`.
+   See [cursors and snapshots](../architecture/state/events.md#cursors-and-snapshots).
 
 ## Find who made a change
 

@@ -53,9 +53,10 @@ separately so you can put them back during recovery. See the
    grants and token permissions still work. impd can restore grants you revoked after the
    backup. Review the [restored grants](./connectors.md#restores) and revoke those grants again
    before starting workloads.
-7. Run `impz start <name>` for each imp you need. Each imp boots from disk, even if it was asleep
-   at backup time. Sign in again from any [MCP client that used OAuth](./mcp.md). If impd
-   managed retention before the cutover, turn retention back on at the replacement host.
+7. Run `impz start <name>` for each imp you need. Each imp boots from disk, even if it was asleep at
+   backup time. To sign in again with OAuth,
+   [register your clients and enroll a passkey](./mcp.md#sign-in) on the replacement host.
+   If impd managed retention, turn it back on.
 
 ## Restore one imp
 

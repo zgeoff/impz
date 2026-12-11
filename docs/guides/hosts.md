@@ -74,7 +74,7 @@ imp. The CLI checks for the same imp name on hosts that answer.
 Before you move an imp, [configure tailnet access](#the-acl) and
 [register both hosts' keys](#trusting-a-host). If a host has `IMP_MOVE_SETS=false`, set it to
 `true`. Before stopping an imp, the CLI checks that both hosts support moves over artifact sets and
-trust each other. If the imp is public, run `impz unexpose` on the source. You can
+trust each other. If the imp is public, run `impz --host <source> unexpose <imp>`. You can
 [expose it again](./https.md#public-imps) on the destination after the move. You can move an imp to a
 host that lacks its original image because the move transfers the imp's disk.
 

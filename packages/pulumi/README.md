@@ -41,23 +41,22 @@ const key = new Secret('repo-key', {
 const grant = new Grant('builder-repo-key', { imp: 'builder', secret: key.ref });
 ```
 
-After [configuration](#configuration), run `pulumi preview` and then `pulumi up`.
+After [configuration](#configuration), run `pulumi preview` and then `pulumi up`. For more examples,
+see the [Pulumi guide](../../docs/guides/pulumi.md).
 
 ## Features
 
-- **[Secret rotation and rebinds](../../docs/guides/connectors.md#rotate-or-rebind):** To rotate a
-  secret and keep its grants, change its value. Pass the secret's `ref` to grants and token
-  `grantable` entries so Pulumi restores grants and updates token access after a rebind.
-- **[Token replacement](../../docs/guides/tokens.md):** When you change a token's scope or imp
-  patterns, Pulumi deletes the old token before creating its replacement.
+- **[Secret rotation and rebinds](../../docs/guides/pulumi.md#secrets-and-tokens):** Change a
+  secret's value to rotate it and keep its grants.
+- **[Token replacement](../../docs/guides/pulumi.md#secrets-and-tokens):** Change the scope or imp
+  patterns to replace a token.
 - **[Repository access](../../docs/guides/connectors.md#github-app-secrets):** Set a repository
   scope on each grant of a GitHub App secret.
-- **Networks and templates:** Create imps outside Pulumi before declaring their network memberships,
-  grants, or templates.
-- **[Images](../../docs/guides/images.md):** Pull an OCI image or build from a local folder. Before
-  renaming an image, move its aliases in a separate apply and check that no imps use the image.
-- **[Identity](../../docs/guides/imp-identity.md):** Fetch the trust document with
-  `getIdentityJwks`.
+- **[Networks and templates](../../docs/guides/pulumi.md#networks-and-templates):** Declare
+  memberships and templates for existing imps.
+- **[Images](../../docs/guides/pulumi.md#images-and-aliases):** Pull an OCI image or build one from
+  a local folder.
+- **[Identity](../../docs/guides/pulumi.md#identity):** Fetch the host's identity trust document.
 
 ## Configuration
 

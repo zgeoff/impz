@@ -69,15 +69,17 @@ open a new session.
 
 ## Public route
 
-1. Choose a dedicated HTTPS origin, such as `https://mcp.example.com`. Set `IMP_MCP_PUBLIC_URL` to
-   that origin without a trailing slash. Publish the public listener on the host's loopback address,
-   for example with `-p 127.0.0.1:7071:7071`.
-2. Point your TLS reverse proxy for that origin at `http://127.0.0.1:7071`. Preserve the request's
-   `Host` header and disable caching. Send all requests for this origin to the public listener so
-   discovery, sign-in and MCP reach the same origin. Check that
-   `/.well-known/oauth-protected-resource/mcp` returns metadata for your public `/mcp` URL. If
-   discovery fails, check that the public listener is running and that your proxy preserves the
-   public `Host` header.
+1. Choose a dedicated HTTPS origin, such as `https://mcp.example.com`. In the
+   [host settings](./install.md#change-host-settings), set `IMP_MCP_PUBLIC_URL` to that origin
+   without a trailing slash.
+2. If you use the release unit, append `-p 127.0.0.1:7071:7071` to `IMP_PUBLIC_PORTS` in
+   `/etc/imp/imp-host.env`. Restart `imp-host`. On NixOS, add `"127.0.0.1:7071:7071"` to
+   `services.imp.publicPorts` and apply the configuration.
+3. Send all requests for that origin to `http://127.0.0.1:7071` through your TLS reverse proxy.
+   Discovery, sign-in and MCP use the same public listener. Preserve the request's `Host` header and
+   disable caching. Check that `/.well-known/oauth-protected-resource/mcp` returns metadata for your
+   public `/mcp` URL. If discovery fails, check that the public listener is running and that your
+   proxy preserves the public `Host` header.
 
 ### Sign in
 

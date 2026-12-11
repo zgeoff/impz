@@ -72,9 +72,11 @@
 - [Join imps to a private network and check that they can reach each other](./guides/networks.md).
 - [Install the NixOS module, change host settings and enable Tailscale](./guides/nixos.md).
 - [Restart or upgrade a host, clean up storage, limit CPU and inspect events and telemetry](./guides/operations.md).
+- [Declare impz resources and fetch the host's identity trust document with Pulumi](./guides/pulumi.md).
 - [Start a service in an imp and check its status and logs](./guides/services.md).
 - [Connect over SSH, copy files and forward a port in either direction](./guides/ssh.md).
 - [Join the host to your tailnet and reach imps there by name](./guides/tailscale.md).
+- [Test a client with a stand-in impd](./guides/testing.md).
 - [Grant scoped access with tokens or tailnet identity rules](./guides/tokens.md).
 
 ## Reference
