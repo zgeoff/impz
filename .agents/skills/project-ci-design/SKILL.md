@@ -26,8 +26,8 @@ metadata:
   `ci-design` skill, a repo with no jobs of its own calls `checks.yml` alone. imp adds jobs between
   `checks` and `pr`, because the shared workflow has no input for what imp's jobs need: KVM for the
   microVM suites, Docker, Go, root for the host networking lane, and a ZFS pool.
-- Put a job that runs in both workflows, such as `unit`, `lanes`, `go` and `eval`, in both files
-  with the same steps. `ci-settings.test.ts` fails when the two copies differ.
+- Put a job that runs in both workflows, such as `bun`, `lanes`, `go` and `eval`, in both files with
+  the same steps. `ci-settings.test.ts` fails when the two copies differ.
 - Keep the `lint` job in `pr.yml`, which runs zizmor over the workflows and hadolint over the
   Dockerfiles. The shared `checks.yml` runs neither.
 - Give each job of `main.yml` that is not a gate or a release job an entry under `slow-tests` in

@@ -4,7 +4,7 @@
 # `scripts` lists the Bun-only parts of `check:static` in package.json, which the shared checks
 # leave out, and the shell scripts with no .sh name, which the shared shell check skips. The shared
 # checks run on their own: shell, actionlint, the workflow lint, the docs checks (`check:docs`), the
-# audit and the dependency gates. `chex ci-plan` refuses `check:test-layout` here, so the `unit` job
+# audit and the dependency gates. `chex ci-plan` refuses `check:test-layout` here, so the `bun` job
 # of pr.yml and main.yml runs it.
 scripts:
   - deadcode
@@ -26,7 +26,7 @@ timeout-minutes: 20
 # One entry per job of main.yml that is not a gate, the release or a release job.
 slow-tests:
   # The jobs that pull request runs too. The main run repeats them on the merged tree.
-  unit: always
+  bun: always
   lanes: always
   go: always
   eval: always

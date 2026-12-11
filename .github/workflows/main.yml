@@ -52,9 +52,11 @@ jobs:
   checks:
     uses: zgeoff/tools/.github/workflows/checks.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
 
-  unit:
+  # The work that needs only Bun and the apt tools, with no Docker: the unit tests, the dashboard's
+  # tests and build, and the test layout check.
+  bun:
     needs: [pick-tests, checks]
-    if: ${{ fromJSON(needs.pick-tests.outputs.runs)['unit'] }}
+    if: ${{ fromJSON(needs.pick-tests.outputs.runs)['bun'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -1315,7 +1317,7 @@ jobs:
     needs:
       - pick-tests
       - checks
-      - unit
+      - bun
       - lanes
       - go
       - eval
