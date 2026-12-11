@@ -38,7 +38,7 @@ export const MIGRATION_078_END_STREAM_MOVES: Migration = {
         logger
           .with({ imp: name })
           .warning(
-            'the upgrade ended its move after the commit went out, and the target may hold it too: check the target, then run impz move {name} <host> --abort here to keep this copy',
+            'the upgrade ended its move after the commit went out, and the target may hold it too: run impz move {name} <host> --abort here, then impz rm {name} here if the target holds it',
             { name },
           );
       } else {
