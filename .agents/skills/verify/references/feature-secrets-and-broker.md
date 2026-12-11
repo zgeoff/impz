@@ -10,6 +10,12 @@ VM.
   `impz secret ls` lists the secret with its hosts. `--upstream <origin>` sends a made-up host's
   requests to that origin.
 - grant: `impz grant <imp> <secret>` lets the imp use it, and `impz grants <imp>` lists its grants.
+- scope: `impz grant <imp> <secret> --repos <names>` limits a GitHub App secret's tokens to those
+  repos, and `--repos all` allows every repo. impd refuses a GitHub App secret's grant without
+  `--repos`, and a `--repos` on a secret of another kind. The CLI refuses a name with its owner
+  before it calls impd. You can drive the last two refusals. You can't drive the first refusal or a
+  grant that succeeds: each needs a stored GitHub App secret, which needs a real App, and this host
+  has none.
 - the guest: an exec in a granted imp has `HTTPS_PROXY` set to the broker, and the broker's CA in
   `SSL_CERT_FILE`.
 - the request: the broker adds the credential to the imp's HTTPS request for the host, and
@@ -34,6 +40,9 @@ bun verify terminal press enter
 
 - See the secret in `impz secret ls`, the grant in `impz grants wv-broker`, and `HTTPS_PROXY` in the
   guest's environment, with no secret value.
+- Then type `impz grant wv-broker wv-key --repos widgets`, and see impd refuse it, because the
+  static secret `wv-key` takes no scope. Type `impz grant wv-broker wv-key --repos acme/widgets`,
+  and see the CLI refuse it before it calls impd, with the fix: drop the owner.
 - End with `impz rm wv-broker` and `impz secret rm wv-key`.
 
 ## Gotchas

@@ -10,6 +10,7 @@ import {
 } from '@impz/api';
 import * as z from 'zod';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
+import { ScopedGrantSchema } from '../imp-import/scoped-grant-schema';
 
 const ManifestCheckpointSchema = z
   .object({
@@ -52,6 +53,15 @@ const ManifestImpSchema = z
     // Kept apart from the plain grants, so an impd that predates filters
     // restores none of them rather than grant the whole host.
     filteredGrants: z.array(FilteredGrantSchema).readonly().default([]),
+
+    // A list of its own, so an impd that predates scopes restores no scoped grant rather than
+    // grant the whole installation. The reader takes fields it doesn't know, as a manifest is stored
+    // data, but skips a grant whose scope holds one.
+    scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
+
+    // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret; a
+    // restore then refuses a github-app secret for them instead of granting every repo
+    grantsScoped: z.boolean().default(false),
     identityResetPending: z.boolean().default(false),
 
     // a manifest from before owners restores an imp with none

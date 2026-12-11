@@ -192,12 +192,20 @@ so an answer can stay silent for minutes on a large disk. The source therefore l
 limit on a silent answer and gives each request to the target a deadline of its own, longer for a
 part and the finish than for the offer, the commit and the abort.
 
-The header carries the imp's settings, its grants by secret name, its leases with the time each has
-left, and its last cold boots, so a session client from before the move learns that the next boot
-ended its output ([sessions](../guest/sessions.md#generations-boots-and-offsets)). The target ends
-each lease that long after its own clock read the header, so clock skew between the hosts has no
-effect. The target makes a grant only for a secret it has by that name, and gives the imp a jail uid
-of its own.
+The header carries the imp's settings, its grants by secret name with each one's filter and scope,
+its leases with the time each has left, and its last cold boots, so a session client from before the
+move learns that the next boot ended its output
+([sessions](../guest/sessions.md#generations-boots-and-offsets)). The target ends each lease that
+long after its own clock read the header, so clock skew between the hosts has no effect. The target
+gives the imp a jail uid of its own.
+
+The target makes a grant only for a secret it has by that name, and logs each grant it skips. It
+makes a scoped grant only when that secret has the client ID, installation ID and permission set of
+the source's secret, and gives the grant the repo IDs the source's grant had pinned. It skips a
+scoped grant whose scope holds a key or a kind it doesn't know, because that key could narrow the
+scope. A source from 9.0.0 sets `grantsScoped` in the header. When the header has it, the target
+skips a grant without a scope whose secret is a `github-app` secret. When it doesn't, the target
+gives that grant every repo, which is what the grant covered before scopes.
 
 ## One live copy
 

@@ -19,13 +19,15 @@ every run, so restic finds each file it read the run before and uploads only the
 changed.
 
 The manifest is everything a restore reads: each imp's settings, its egress policy, the names of the
-secrets granted to it with each grant's filter, the networks it is on, its checkpoints in order, and
-each image with its source. It holds no tokens or secret values, and no slots or addresses, since a
-restore takes new ones. Each run copies the database with `VACUUM INTO`, one consistent read, and
-backs up only what that copy names. The copy stays out of the snapshot unless the owner turns on the
-[database copy](#the-database-copy), so a table added later never reaches a backup by accident. The
-root token, the connector secrets' values, the broker's CA and identity key, impd's host key, the
-TLS account and the restic password never reach a backup, and a test lists a snapshot to check it.
+secrets granted to it with each grant's filter and scope, the networks it is on, its checkpoints in
+order, and each image with its source. For a scoped grant, it also holds the binding of the grant's
+secret and the repo IDs the grant has pinned. It holds no tokens or secret values, and no slots or
+addresses, since a restore takes new ones. Each run copies the database with `VACUUM INTO`, one
+consistent read, and backs up only what that copy names. The copy stays out of the snapshot unless
+the owner turns on the [database copy](#the-database-copy), so a table added later never reaches a
+backup by accident. The root token, the connector secrets' values, the broker's CA and identity key,
+impd's host key, the TLS account and the restic password never reach a backup, and a test lists a
+snapshot to check it.
 
 ## The database copy
 
@@ -48,7 +50,8 @@ When the host already has a secret or a token of the same name, impd keeps the h
 out each key that is bound here or listed in `authorized_keys`. impd also leaves out a secret whose
 value file has a name impd did not give, because the broker reads and removes a value file by its
 name in the secrets directory, and an altered copy must not point it anywhere else. impd then
-matches the grants in the manifest to the secrets by name. A token's grantable list names each
+matches the grants in the manifest to the secrets by name. It skips the same grants of a
+`github-app` secret that a move skips ([moves](./moves.md)). A token's grantable list names each
 secret with its generation, which the restored row keeps, and a replace of the value with the same
 rules keeps it too, so the token grants again once the secret has a value. OAuth clients and the
 grants people approved through them are not restored, so each client signs in again. A restore of

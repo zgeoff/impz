@@ -144,7 +144,9 @@ test.each([
     const ctx = setupTest();
 
     const extra =
-      answered === undefined ? {} : { repositories: answered.map((name) => ({ name })) };
+      answered === undefined
+        ? {}
+        : { repositories: answered.map((name, index) => ({ name, id: index + 1 })) };
 
     const answer = parseMintAnswer(
       201,
@@ -185,4 +187,30 @@ test.each([
   ],
 ] as const)('#buildMintBody sends %s', (_name, permissions, scope, body) => {
   expect(buildMintBody(permissions, scope)).toBe(body);
+});
+
+test('it reads each repo’s ID from the answer for a scope with a list', () => {
+  const ctx = setupTest();
+
+  const answer = parseMintAnswer(
+    201,
+    ctx.buildAnswer({ repositories: [{ name: 'widgets', id: 11 }] }),
+    { permissions: undefined, scope: { kind: 'github-app', repositories: ['widgets'] } },
+    ctx.now,
+  );
+
+  expect(answer).toMatchObject({ kind: 'token', repositories: [{ name: 'widgets', id: 11 }] });
+});
+
+test('it fails a mint whose answer gives a repo no ID, so the repo cannot be pinned', () => {
+  const ctx = setupTest();
+
+  const answer = parseMintAnswer(
+    201,
+    ctx.buildAnswer({ repositories: [{ name: 'widgets' }] }),
+    { permissions: undefined, scope: { kind: 'github-app', repositories: ['widgets'] } },
+    ctx.now,
+  );
+
+  expect(answer).toMatchObject({ kind: 'failed', status: null });
 });

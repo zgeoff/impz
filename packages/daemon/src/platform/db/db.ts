@@ -130,6 +130,8 @@ export interface Events {
 export interface Grants {
   filter: string | null;
   imp_id: string;
+  repo_pins: string | null;
+  scope: string | null;
   secret_generation: Generated<string>;
   secret_name: string;
 }

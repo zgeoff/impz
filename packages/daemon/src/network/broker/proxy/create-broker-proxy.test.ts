@@ -1730,7 +1730,9 @@ test.each([
       githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
     });
 
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+      scope: { kind: 'github-app', repositories: 'all' },
+    });
 
     const result = await ctx.guest.curl(`https://${host}/thing`);
 
@@ -1778,7 +1780,9 @@ test.each([
       githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
     });
 
-    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+      scope: { kind: 'github-app', repositories: 'all' },
+    });
 
     const result = await ctx.guest.curl(`https://github.com${target}`, ['-X', method, ...extra]);
 
@@ -1827,6 +1831,7 @@ test('it holds a github-app secret to its grant’s filter, sending the token in
     name: 'dev',
     secret: 'app',
     filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] },
+    scope: { kind: 'github-app', repositories: 'all' },
   });
 
   const allowed = await ctx.guest.curl('https://api.github.com/repos/a/b/issues');
@@ -1840,6 +1845,59 @@ test('it holds a github-app secret to its grant’s filter, sending the token in
 
   expect(ctx.seen.filter((entry) => entry.path.startsWith('/repos'))).toStrictEqual([
     { method: 'GET', path: '/repos/a/b/issues', authorization: 'Bearer ghs_fake', bodyBytes: 0 },
+  ]);
+});
+
+test('it mints a token for the repos of the grant’s scope only, and sends it on a request to one of them', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/repos/acme/widgets/pulls', () => new Response('the pulls'));
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  ctx.mintAnswers.push(() =>
+    Response.json(
+      {
+        token: 'ghs_widgets',
+        expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString(),
+        repositories: [{ name: 'widgets', id: 11 }],
+      },
+      { status: 201 },
+    ),
+  );
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const result = await ctx.guest.curl('https://api.github.com/repos/acme/widgets/pulls');
+
+  expect(result).toStrictEqual({ code: 0, stdout: 'the pulls', stderr: '' });
+
+  // the first body is the test mint of the secret, which names no repo
+  expect(ctx.mintBodies).toStrictEqual(['', '{"repositories":["widgets"]}']);
+
+  expect(ctx.seen.filter((entry) => entry.path.startsWith('/repos'))).toStrictEqual([
+    {
+      method: 'GET',
+      path: '/repos/acme/widgets/pulls',
+      authorization: 'Bearer ghs_widgets',
+      bodyBytes: 0,
+    },
   ]);
 });
 
@@ -1873,7 +1931,10 @@ test('it records no key, JWT or token in the audit of a request sent with a gith
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
+
   await ctx.guest.curl('https://api.github.com/user');
 
   const rows = await waitFor(async () => {
@@ -1911,7 +1972,9 @@ test('it answers 502 with GitHub’s status and message when no token can be min
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   ctx.mintAnswers.push(() =>
     Response.json({ message: 'Resource not accessible' }, { status: 422 }),
@@ -1972,7 +2035,9 @@ test('it calls GitHub once in 30 seconds for requests that find no token', async
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   ctx.mintAnswers.push(() => Response.json({ message: 'down' }, { status: 503 }));
   ctx.answers.set('/v1', () => new Response('from the api'));
@@ -2018,6 +2083,7 @@ test('it checks the grant’s filter before a mint, so a request outside it mint
     name: 'dev',
     secret: 'app',
     filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] },
+    scope: { kind: 'github-app', repositories: 'all' },
   });
 
   const minted = ctx.mints.length;
@@ -2050,7 +2116,9 @@ test('it sends a request again with a new token after a 401 when it has no body,
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   let calls = 0;
 
@@ -2089,7 +2157,9 @@ test('it gives the guest the 401 and mints nothing when the grant is removed whi
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   const revoke = { done: Promise.resolve() };
 
@@ -2137,7 +2207,9 @@ test('it gives the guest the 401 for a request with a body, drops the token, and
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   let calls = 0;
 
@@ -2185,7 +2257,9 @@ test('it forces a new mint after a 401 at most once in 5 minutes, and gives the 
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   ctx.answers.set('/v1', () => new Response('refused', { status: 401 }));
 
@@ -2220,7 +2294,9 @@ test('it answers 502 and audits a refusal when the mint after a 401 fails', asyn
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   ctx.answers.set('/v1', () => {
     ctx.mintAnswers.push(() => Response.json({ message: 'nope' }, { status: 422 }));
@@ -2266,7 +2342,9 @@ test('it finishes a delete of a github-app secret while a mint is pending, refus
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   ctx.answers.set('/v1', () => new Response('from the api'));
 
@@ -2328,7 +2406,9 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   ctx.answers.set('/v1', () => new Response('from the api'));
 
@@ -2409,7 +2489,9 @@ test('it names GitHub’s 5xx status in the 502 of a request whose token could n
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   ctx.mintAnswers.push(() => Response.json({ message: 'unavailable' }, { status: 503 }));
 
@@ -2465,7 +2547,9 @@ test('it sends a read and refuses a push with the token minted for a read-only r
     },
   });
 
-  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'reader');
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'reader', null, {
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   const read = await ctx.guest.curl(
     'https://github.com/octo/repo.git/info/refs?service=git-upload-pack',

@@ -107,6 +107,20 @@ test('it refuses a command line with no imp name as a usage error', async () => 
   });
 });
 
+test.each([
+  [['rm', 'a', 'b'], 'impz: unexpected argument b for rm (see --help)\n'],
+  [['secret', 'rm', 'a', 'b'], 'impz: unexpected argument b for secret rm (see --help)\n'],
+  [['sessions', 'a', 'b'], 'impz: unexpected argument b for sessions (see --help)\n'],
+  [['checkpoint', 'a', 'b', 'c'], 'impz: unexpected argument c for checkpoint (see --help)\n'],
+])(
+  'it refuses %p, whose command takes no operand past its own, as a usage error with no call',
+  async (args, stderr) => {
+    const result = await runCLIInProcess({ args, env: { IMP_URL: 'http://127.0.0.1:1' } });
+
+    expect(result).toStrictEqual({ stdout: '', stderr, code: 2 });
+  },
+);
+
 test('it refuses a command it does not have as a usage error', async () => {
   const result = await runCLIInProcess({ args: ['launch'] });
 

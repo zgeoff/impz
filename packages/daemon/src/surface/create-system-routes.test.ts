@@ -62,6 +62,13 @@ test('it answers the features with the impd version and every feature on but ide
   });
 });
 
+test('it reports grant scopes, which an older impd drops unread', async () => {
+  const ctx = await setupTest();
+  const answer = await ctx.client.system.features();
+
+  expect(answer.features.grantScopes).toBe(true);
+});
+
 test('it answers no identity in the system info while impd has no issuer', async () => {
   const ctx = await setupTest();
   const info = await ctx.client.system.info();

@@ -13937,6 +13937,39 @@
           },
           "generation": {
             "type": "string"
+          },
+          "scope": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "const": "github-app"
+              },
+              "repositories": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "all"
+                  },
+                  {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9._-]+$"
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "repositories"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -14054,11 +14087,52 @@
                   "type": "null"
                 }
               ]
+            },
+            "scope": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "const": "github-app"
+                    },
+                    "repositories": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "const": "all"
+                        },
+                        {
+                          "readOnly": true,
+                          "minItems": 1,
+                          "maxItems": 500,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9._-]+$"
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "repositories"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "null"
+                }
+              ]
             }
           },
           "required": [
             "secret",
-            "filter"
+            "filter",
+            "scope"
           ],
           "additionalProperties": false
         }
@@ -19701,6 +19775,9 @@
               "githubAppSecrets": {
                 "type": "boolean"
               },
+              "grantScopes": {
+                "type": "boolean"
+              },
               "memoryForks": {
                 "type": "boolean"
               }
@@ -20013,6 +20090,9 @@
                 "type": "boolean"
               },
               "githubAppSecrets": {
+                "type": "boolean"
+              },
+              "grantScopes": {
                 "type": "boolean"
               },
               "memoryForks": {

@@ -71,7 +71,16 @@ secret's name, hosts and grants with their filters, and never a value.
 
 A backup and a move carry no value. A restore or a move brings back each grant, with its filter,
 only on a host that has a secret of the same name. impd sends a filtered grant separately from the
-others, so an impd that predates filters drops it instead of granting the whole host.
+others, so an impd that predates filters drops it instead of granting the whole host. It sends a
+grant with a scope in a third list, with the client ID, installation ID and permission set of its
+secret, so an impd that predates scopes drops it too. The target skips a scoped grant, and reports
+it, when its secret of that name differs in any of the three, because a bare repo name means another
+repo in another installation. A scoped grant brings the repo IDs it has pinned, so a restored grant
+still refuses a repo whose name went to another repo. The target also skips a scoped grant whose
+scope holds a key or a kind it doesn't know, because that key could narrow the scope. A grant of a
+GitHub App secret from before scopes comes back for every repo, with no check of the secret. From
+9.0.0, the header and the manifest mark their grants as scoped, and the target skips a grant without
+a scope when its secret of that name is a GitHub App secret.
 
 An OAuth secret holds a refresh token. impd exchanges it on the host for an access token before the
 current one expires, so the guest holds only the placeholder.
@@ -79,20 +88,25 @@ current one expires, so the guest holds only the placeholder.
 A GitHub App secret holds the App's private key and a permission set instead of a refresh token.
 When a request needs a token, the terminator asks the installation token cache, which signs a
 short-lived JSON Web Token (JWT) with the key and trades it with GitHub for an installation token
-with the secret's permissions. The cache keeps one token for each imp, secret generation and scope
-in memory only, mints a new one shortly before the old one expires, shares one mint between requests
-that arrive together, and briefly remembers a failed mint. impd never writes an installation token
-to disk: the secret's value file holds the key and the outcome of the last mint. The terminator
-checks the grant's path filter before it asks for a token, and reads the grant again after a mint,
-so a grant that changed during the mint sends no request.
+with the secret's permissions, for the grant's list of repos, or for every repo when the grant's
+scope is `all`. The cache keeps one token for each imp, secret generation and scope in memory only,
+mints a new one shortly before the old one expires, shares one mint between requests that arrive
+together, and briefly remembers a failed mint. impd never writes an installation token to disk: the
+secret's value file holds the key and the outcome of the last mint. The terminator checks the
+grant's path filter before it asks for a token, and reads the grant again after a mint, so the
+broker sends no request when the grant's secret, scope or filter changed during the mint. impd
+compares GitHub's answer with the secret's permissions and the grant's repos, and pins each repo's
+GitHub ID from the first mint of a scope, so a renamed repo whose old name went to another repo
+fails the mint. impd keeps the IDs in the grant's row, and drops them when the grant gets a new
+scope or is removed.
 
 A secret may also set an upstream for a host with no public name, such as a service on the owner's
 machine. The guest then uses a made-up host name, and only the broker resolves it.
 
 An imp holds one credential per host, so impd refuses a grant that covers a host another of the
 imp's grants covers. It checks for the clash and writes the grant in one transaction. A fork copies
-its source's grants with their filters, as far as the forking caller could make them itself
-([auth](../control/auth.md#scopes)).
+its source's grants with their filters and scopes, as far as the forking caller could make them
+itself ([auth](../control/auth.md#scopes)).
 
 ## Imp identity tokens
 

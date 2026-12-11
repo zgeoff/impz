@@ -6,6 +6,8 @@ import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpGrants } from '../imp-grants';
+import { collectGrantLists } from '../imp-import/collect-grant-lists';
+import { readScopedGrants } from '../imp-import/read-scoped-grants';
 import type { MoveHeader } from './move-header';
 
 export interface MoveHeaderDeps {
@@ -69,10 +71,9 @@ export async function readMoveHeader(
       diskBytes: imp.diskBytes,
       cpu: imp.cpu,
       egress: { mode: egress.mode, allow: [...egress.allow] },
-      grants: grants.filter((grant) => grant.filter === null).map((grant) => grant.secret),
-      filteredGrants: grants.flatMap((grant) =>
-        grant.filter === null ? [] : [{ secret: grant.secret, filter: grant.filter }],
-      ),
+      ...collectGrantLists(grants),
+      scopedGrants: parts.isGrantsKept ? await readScopedGrants(deps.db, imp.id) : [],
+      grantsScoped: true,
       isIdentityResetPending: imp.isIdentityResetPending,
       isDiskGrowPending: imp.isDiskGrowPending,
       isBackedUp: imp.isBackedUp,

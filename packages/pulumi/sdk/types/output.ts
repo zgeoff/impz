@@ -46,6 +46,17 @@ export interface GrantFilter {
 }
 
 /**
+ * The repos that a grant of a github-app secret reaches, over git, REST and GraphQL.
+ */
+export interface GrantScope {
+    /**
+     * Always `github-app`.
+     */
+    kind: string;
+    repositories: string | string[];
+}
+
+/**
  * One of impd's public identity keys, as a JWK.
  */
 export interface IdentityJwk {

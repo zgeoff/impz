@@ -230,13 +230,33 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           egressPolicy: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).mode,
           egressAllow: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).allow,
           grants: copy.grants
-            .filter((grant) => grant.impId === imp.id && grant.filter === null)
+            .filter(
+              (grant) => grant.impId === imp.id && grant.filter === null && grant.scope === null,
+            )
             .map((grant) => grant.secretName),
           filteredGrants: copy.grants.flatMap((grant) =>
-            grant.impId === imp.id && grant.filter !== null
+            grant.impId === imp.id && grant.filter !== null && grant.scope === null
               ? [{ secret: grant.secretName, filter: grant.filter }]
               : [],
           ),
+          scopedGrants: copy.grants.flatMap((grant) => {
+            const githubApp = copy.apps.find((app) => app.name === grant.secretName)?.githubApp;
+
+            return grant.impId === imp.id && grant.scope !== null && githubApp !== undefined
+              ? [
+                  {
+                    secret: grant.secretName,
+                    filter: grant.filter,
+                    scope: grant.scope,
+                    clientId: githubApp.clientId,
+                    installationId: githubApp.installationId,
+                    permissions: githubApp.permissions ?? null,
+                    repoPins: grant.repoPins,
+                  },
+                ]
+              : [];
+          }),
+          grantsScoped: true,
           identityResetPending: imp.identityResetPending === 1,
           owner:
             imp.ownerIss === null || imp.ownerSub === null

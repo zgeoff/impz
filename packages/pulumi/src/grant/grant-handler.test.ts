@@ -1,10 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { buildMockGithubAppKey, createStubGithubAppEndpoint } from '@impz/daemon/test-utils';
+import { network } from '@impz/shared/test-utils/network';
 import { buildUrn } from '../test-utils/build-urn';
 import { startTestProvider } from '../test-utils/start-test-provider';
 import { UNKNOWN } from '../values';
 
-async function setupTest() {
-  const started = await startTestProvider();
+async function setupTest(options: Parameters<typeof startTestProvider>[0] = {}) {
+  const started = await startTestProvider(options);
 
   onTestFinished(started.impd.stop);
 
@@ -18,7 +20,21 @@ async function setupTest() {
     preset: 'github',
   });
 
-  return { ...started, generation: secret.generation };
+  const addGithubAppSecret = async () => {
+    const app = createStubGithubAppEndpoint();
+
+    network.use(app.handler);
+    app.issue('ghs_fake1', () => Date.now() + 3_600_000);
+
+    await started.impd.client.secrets.add({
+      name: 'app-key',
+      kind: 'github-app',
+      value: buildMockGithubAppKey().privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
+  };
+
+  return { ...started, generation: secret.generation, addGithubAppSecret };
 }
 
 test('it grants the secret to the imp, and sends a null filter when the program sets none', async () => {
@@ -34,7 +50,7 @@ test('it grants the secret to the imp, and sends a null filter when the program 
   const call = ctx.impd.calls.findLast((entry) => entry.procedure === 'grants/add');
 
   expect(created.id).toBe('worker/relay-key');
-  expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null }]);
+  expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null, scope: null }]);
   expect(call?.input).toStrictEqual({ name: 'worker', secret: 'relay-key', filter: null });
 });
 
@@ -54,7 +70,7 @@ test('it takes the filter of the program over the one a grant already has', asyn
 
   const grants = await ctx.impd.client.grants.details({ name: 'worker' });
 
-  expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null }]);
+  expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null, scope: null }]);
 });
 
 test('it creates a grant with the filter of the program', async () => {
@@ -69,7 +85,7 @@ test('it creates a grant with the filter of the program', async () => {
   const grants = await ctx.impd.client.grants.details({ name: 'worker' });
 
   expect(grants).toStrictEqual([
-    { secret: 'relay-key', filter: { methods: ['GET'], paths: ['/v1/**'] } },
+    { secret: 'relay-key', filter: { methods: ['GET'], paths: ['/v1/**'] }, scope: null },
   ]);
 });
 
@@ -195,7 +211,7 @@ test('it updates a grant whose filter changes, and clears the filter that the pr
   const grants = await ctx.impd.client.grants.details({ name: 'worker' });
 
   expect(diff.changes).toBe(true);
-  expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null }]);
+  expect(grants).toStrictEqual([{ secret: 'relay-key', filter: null, scope: null }]);
 });
 
 test('it reports an update for a secret ref that is unknown in a preview', async () => {
@@ -377,11 +393,11 @@ test('it fails a check of a top-level field the grant does not define', async ()
   const checked = await ctx.provider.check(
     buildUrn('Grant', 'worker-relay'),
     {},
-    { imp: 'worker', secret: 'relay-key', scope: 'manage' },
+    { imp: 'worker', secret: 'relay-key', mode: 'manage' },
   );
 
   expect(checked.failures).toStrictEqual([
-    { property: 'scope', reason: 'is not an input of this resource' },
+    { property: 'mode', reason: 'is not an input of this resource' },
   ]);
 });
 
@@ -396,4 +412,94 @@ test('it diffs a grant whose state an older provider saved with a field the gran
   );
 
   expect(diff).toStrictEqual({ changes: false, replaces: [], deleteBeforeReplace: true });
+});
+
+test('it grants a github-app secret for the repos of the scope, and reads them back', async () => {
+  const ctx = await setupTest();
+
+  await ctx.addGithubAppSecret();
+
+  const created = await ctx.provider.create(buildUrn('Grant', 'worker-app'), {
+    imp: 'worker',
+    secret: 'app-key',
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const read = await ctx.provider.read(
+    'worker/app-key',
+    buildUrn('Grant', 'worker-app'),
+    created.outs,
+  );
+
+  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+
+  expect(grants).toStrictEqual([
+    {
+      secret: 'app-key',
+      filter: null,
+      scope: { kind: 'github-app', repositories: ['widgets'] },
+    },
+  ]);
+
+  expect(read.props).toMatchObject({ scope: { kind: 'github-app', repositories: ['widgets'] } });
+});
+
+test('it updates a grant whose scope changes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.addGithubAppSecret();
+
+  const created = await ctx.provider.create(buildUrn('Grant', 'worker-app'), {
+    imp: 'worker',
+    secret: 'app-key',
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const next = {
+    imp: 'worker',
+    secret: 'app-key',
+    scope: { kind: 'github-app', repositories: 'all' },
+  };
+
+  const diff = await ctx.provider.diff(
+    'worker/app-key',
+    buildUrn('Grant', 'worker-app'),
+    created.outs,
+    next,
+  );
+
+  await ctx.provider.update('worker/app-key', buildUrn('Grant', 'worker-app'), created.outs, next);
+
+  const grants = await ctx.impd.client.grants.details({ name: 'worker' });
+
+  expect(diff.changes).toBe(true);
+  expect(grants[0]?.scope).toStrictEqual({ kind: 'github-app', repositories: 'all' });
+});
+
+test('it refuses a scope on an impd from before grant scopes, and sends nothing', async () => {
+  const ctx = await setupTest({ features: { grantScopes: false } });
+
+  expect(
+    ctx.provider.create(buildUrn('Grant', 'worker-app'), {
+      imp: 'worker',
+      secret: 'relay-key',
+      scope: { kind: 'github-app', repositories: 'all' },
+    }),
+  ).rejects.toThrow('older than 9.0.0');
+});
+
+test('it refuses a scope with a field the program misspelled', async () => {
+  const ctx = await setupTest();
+
+  const checked = await ctx.provider.check(
+    buildUrn('Grant', 'worker-app'),
+    {},
+    {
+      imp: 'worker',
+      secret: 'relay-key',
+      scope: { kind: 'github-app', repositories: 'all', extra: true },
+    },
+  );
+
+  expect(checked.failures).not.toStrictEqual([]);
 });

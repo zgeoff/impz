@@ -718,7 +718,7 @@ test('it publishes a set header that carries no grant, of either kind', async ()
   const parsed = parseSetHeader(index.annotations, false);
   const header = 'header' in parsed ? parsed.header : undefined;
 
-  expect(header?.imp).toMatchObject({ grants: [], filteredGrants: [] });
+  expect(header?.imp).toMatchObject({ grants: [], filteredGrants: [], scopedGrants: [] });
 });
 
 test('it moves no grant and no lease, and logs what it skipped without naming a grant', async () => {

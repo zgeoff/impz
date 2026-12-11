@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import { formatImpRef } from '@impz/api';
 import type { MoveState } from '@impz/api';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { network } from '@impz/shared/test-utils/network';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { listImages, readImageByDigest, readImageByName } from '../../platform/db/create-image';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import {
@@ -26,6 +28,7 @@ import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
 import { listMoveTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { writeGrant } from '../../platform/db/write-grant';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -47,7 +50,9 @@ import {
 } from '../../test-utils/imp-ops/make-stub-move-stream-rewrite';
 import { makeStubOlderMoveTarget } from '../../test-utils/imp-ops/make-stub-older-move-target';
 import { makeStubSwitchedStorageTarget } from '../../test-utils/imp-ops/make-stub-switched-storage-target';
+import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
+import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -2259,9 +2264,198 @@ test('it carries each grant’s filter to the target', async () => {
   expect(status).toMatchObject({ isDone: true, error: null });
 
   expect(grants).toStrictEqual([
-    { secret: 'gh', filter: { methods: ['GET'], paths: ['/user'] } },
-    { secret: 'npm', filter: null },
+    { secret: 'gh', filter: { methods: ['GET'], paths: ['/user'] }, scope: null },
+    { secret: 'npm', filter: null, scope: null },
   ]);
+});
+
+test('it carries a grant’s scope to a target whose secret has the same binding', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  await ctx.source.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.target.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const status = await ctx.runMove('dev');
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+
+  expect(grants).toStrictEqual([
+    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: ['widgets'] } },
+  ]);
+});
+
+test('it carries the repo IDs a grant has seen to the target', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: key,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
+  }
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const dev = await readImpByName(ctx.source.db, 'dev');
+  const secret = await readSecret(ctx.source.db, 'app');
+
+  invariant(dev);
+  invariant(secret);
+
+  await removeCheckedGrant(ctx.source.db, dev.id, 'app', { authority: null });
+
+  await writeGrant(ctx.source.db, dev.id, secret, {
+    filter: undefined,
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+    repoPins: [{ name: 'widgets', id: 1000 }],
+  });
+
+  const status = await ctx.runMove('dev');
+
+  const row = await ctx.target.db
+    .selectFrom('grants')
+    .select('repo_pins')
+    .executeTakeFirstOrThrow();
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(row.repo_pins).toBe('[["widgets",1000]]');
+});
+
+test('it leaves a scoped grant behind, and logs it, when the target’s secret is in another installation', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const key = buildMockGithubAppKey().privateKeyPem;
+
+  await ctx.source.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.target.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: key,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '9999' },
+  });
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const lines = captureImpdLogs();
+
+  const status = await ctx.runMove('dev');
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(grants).toStrictEqual([]);
+  expect(lines.join('\n')).toContain('app');
+});
+
+test('it leaves a grant without a scope behind, and logs it, when the target’s secret of that name is a github-app secret', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+  app.issue('ghs_one', () => Date.now() + 3_600_000);
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.source.broker.addSecret({ name: 'deploy', kind: 'github', value: 'ghp_real' });
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'deploy');
+
+  await ctx.target.broker.addSecret({
+    name: 'deploy',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  const lines = captureImpdLogs();
+
+  const status = await ctx.runMove('dev');
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(grants).toStrictEqual([]);
+
+  expect(lines).toContainEqual(
+    expect.stringContaining(
+      'WARNING impd.move imp=dev grant deploy not kept: secret deploy is a github-app secret, so its grant needs a scope',
+    ),
+  );
 });
 
 test('it keeps the owed identity reset of a template copy, and its template stays a template', async () => {

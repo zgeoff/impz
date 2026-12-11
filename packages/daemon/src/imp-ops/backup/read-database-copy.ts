@@ -1,10 +1,18 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema, LabelsSchema } from '@impz/api';
+import {
+  GithubAppConfigSchema,
+  GrantFilterSchema,
+  GrantScopeSchema,
+  GuestArchSchema,
+  ImageSourceSchema,
+  LabelsSchema,
+} from '@impz/api';
 import * as z from 'zod';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { parseRepoPins } from '../../platform/db/parse-repo-pins';
 import { writeScrubbedCopy } from '../../platform/db/write-database-copy';
 
 const CopyImpSchema = z.object({
@@ -35,6 +43,20 @@ const CopyGrantSchema = z.object({
     .string()
     .nullable()
     .transform((json) => (json === null ? null : GrantFilterSchema.parse(JSON.parse(json)))),
+  scope: z
+    .string()
+    .nullable()
+    .transform((json) => (json === null ? null : GrantScopeSchema.parse(JSON.parse(json)))),
+  repoPins: z
+    .string()
+    .nullable()
+    .transform((json) => parseRepoPins(json)),
+});
+
+// The binding of a github-app secret, which a restore compares a scoped grant against
+const CopyAppSchema = z.object({
+  name: z.string(),
+  githubApp: z.string().transform((json) => GithubAppConfigSchema.parse(JSON.parse(json))),
 });
 
 const CopyMemberSchema = z.object({ impId: z.string(), network: z.string() });
@@ -68,6 +90,8 @@ type CopyImage = z.infer<typeof CopyImageSchema>;
 
 type CopyGrant = z.infer<typeof CopyGrantSchema>;
 
+type CopyApp = z.infer<typeof CopyAppSchema>;
+
 type CopyMember = z.infer<typeof CopyMemberSchema>;
 
 export interface DatabaseCopy {
@@ -76,6 +100,7 @@ export interface DatabaseCopy {
   readonly checkpoints: readonly CopyCheckpoint[];
   readonly images: readonly CopyImage[];
   readonly grants: readonly CopyGrant[];
+  readonly apps: readonly CopyApp[];
   readonly members: readonly CopyMember[];
 }
 
@@ -160,7 +185,13 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
 
     const grants = copy
       .query(
-        'SELECT imp_id AS impId, secret_name AS secretName, filter FROM grants ORDER BY secret_name',
+        'SELECT imp_id AS impId, secret_name AS secretName, filter, scope, repo_pins AS repoPins FROM grants ORDER BY secret_name',
+      )
+      .all();
+
+    const apps = copy
+      .query(
+        'SELECT name, github_app AS githubApp FROM secrets WHERE github_app IS NOT NULL ORDER BY name',
       )
       .all();
 
@@ -174,6 +205,7 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
     return {
       imps: z.array(CopyImpSchema).parse(imps),
       grants: z.array(CopyGrantSchema).parse(grants),
+      apps: z.array(CopyAppSchema).parse(apps),
       members: z.array(CopyMemberSchema).parse(members),
       checkpoints: z.array(CopyCheckpointSchema).parse(checkpoints),
       images: z.array(CopyImageSchema).parse(images),

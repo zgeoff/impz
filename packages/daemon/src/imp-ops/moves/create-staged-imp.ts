@@ -30,7 +30,9 @@ export async function createStagedImp(
   await options.writeUndo();
 
   const header = checked.header;
-  const skippedCount = header.imp.grants.length + header.imp.filteredGrants.length;
+
+  const skippedCount =
+    header.imp.grants.length + header.imp.filteredGrants.length + header.imp.scopedGrants.length;
 
   if (skippedCount > 0) {
     logger

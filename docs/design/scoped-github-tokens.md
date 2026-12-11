@@ -111,14 +111,19 @@ impz grant s42-triage gh-read --repos all
 type ScopedGrant = {
   secret: string;
   filter: GrantFilter | null;
+  // a restore skips the grant when the scope holds a key or a kind this impd doesn't know
   scope: GrantScope;
   // the source secret's binding; a restore skips the grant when the target's secret differs
   // in any of the three, because a bare repo name means another repo in another installation
   clientId: string;
   installationId: string;
   permissions: Record<string, 'read' | 'write' | 'admin'> | null;
+  // the GitHub repo ID of each repo name the grant's mints have seen; null before the first mint
+  repoPins: { name: string; id: number }[] | null;
 };
 // scopedGrants: ScopedGrant[], default []
+// grantsScoped: true from 9.0.0, so grants and filteredGrants hold no github-app grant;
+// an impd before 9.0.0 ignores it, and a reader reads a missing one as false
 ```
 
 ### The token cache
@@ -174,11 +179,14 @@ await impd.grants.add({
 - impd keeps a mint's token only when the secret's generation and value file are the ones the mint
   started with, and while the imp still holds the grant. After a mint, the terminator reads the
   imp's grant again, and sends the request only when the grant's secret, generation, scope and
-  filter are all the ones it read before the mint. Removing a grant drops the imp's cached tokens
-  for it.
-- impd checks GitHub's answer to every mint: its `permissions` must equal the secret's set when the
-  secret has one, and its `repositories` must equal the scope's list when the scope has one. A
-  difference counts as a failed mint, and impd uses no token from that answer.
+  filter are all the ones it read before the mint.
+- When a grant's scope changes or the grant is removed, impd drops that imp and secret's cached
+  tokens for every other scope in the same write as the grant, before any request reads the new
+  grant.
+- impd checks GitHub's answer to every mint. Its `permissions` must equal the secret's set when the
+  secret has one, apart from a `metadata: read` that GitHub adds when the set leaves `metadata` out.
+  Its `repositories` must equal the scope's list when the scope has one. A difference counts as a
+  failed mint, and impd uses no token from that answer.
 - impd records each repo's GitHub ID from the first mint for a grant's scope. A later mint whose
   answer gives another ID for a name counts as a failed mint, so a repo renamed, with its old name
   given to another repo, is never reached through the old grant.
@@ -228,15 +236,26 @@ await impd.grants.add({
 
 - A move or a backup puts each grant that has a scope in `scopedGrants` only, never in `grants` or
   `filteredGrants`.
-- A restore of a `github-app` grant that has no scope, from a backup or a move made before 9.0.0,
-  restores it with `repositories: 'all'`, which is what the grant covered when it was saved. A call
-  to `grants.add` without a scope still fails.
+- A move or a backup sets `grantsScoped: true` on each imp.
+- When `grantsScoped` is missing, as in a backup or a move made before 9.0.0, a restore gives a
+  grant in `grants` or `filteredGrants` `repositories: 'all'` when the target's secret is a
+  `github-app` secret. That is what the grant covered when it was saved. A call to `grants.add`
+  without a scope still fails.
+- When `grantsScoped` is true, a restore skips a grant in `grants` or `filteredGrants` whose target
+  secret is a `github-app` secret, and reports it skipped. The source's secret of that name was of
+  another kind.
 - A restore skips a scoped `github-app` grant, and reports it skipped, when the target's secret of
   that name has another client ID, installation ID or permission set than the source's. The restore
   compares them in the transaction that writes the grant.
-- impd reads the move header and the backup manifest without refusing fields it doesn't know. They
-  are stored data, not procedure inputs, and a refusal there would fail a whole restore over one
-  grant.
+- A restore keeps a scoped grant's `repoPins`, so a mint on the target refuses a repo name that now
+  points at another repo ID.
+- Outside a grant's scope, impd reads the move header and the backup manifest without refusing
+  fields it doesn't know. They are stored data, not procedure inputs, and a refusal there would fail
+  a whole restore over one grant.
+- A restore skips a scoped grant, and reports it skipped, when its scope holds a key or a kind this
+  impd doesn't know. The key could narrow the scope, and dropping it would restore the grant wider.
+- Ship any change to the shape of a stored grant scope with a migration. An older impd then refuses
+  the database at start, so it never reads a scope it would widen.
 
 **Clients**
 

@@ -57,8 +57,6 @@ import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { SecretAddSchema } from '../schemas/secret-add-schema';
 import {
   AuditEntrySchema,
-  GrantFilterInputSchema,
-  GrantSchema,
   RefusedRequestSchema,
   SecretAddedSchema,
   SecretNameSchema,
@@ -84,6 +82,7 @@ import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-in
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base } from './contract-base';
+import { grantsContract } from './grants-contract';
 import { hostsContract } from './hosts-contract';
 import { impsContract } from './imps-contract';
 import { tokensContract } from './tokens-contract';
@@ -436,32 +435,7 @@ export const callerContract = {
       .output(NetworkSchema),
   },
 
-  grants: {
-    add: base
-      .meta(ACCESS.manageGrant)
-      .input(
-        z.strictObject({
-          name: ImpRefSchema,
-          secret: SecretNameSchema,
-
-          // null clears the grant's filter; left out keeps it
-          filter: GrantFilterInputSchema.nullable().optional(),
-
-          // fails with CONFLICT when the secret's generation differs
-          generation: z.string().optional(),
-        }),
-      )
-      .output(EmptySchema),
-
-    delete: base
-      .meta(ACCESS.manageGrant)
-      .input(z.strictObject({ name: ImpRefSchema, secret: SecretNameSchema }))
-      .output(EmptySchema),
-
-    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SecretNameSchema)),
-
-    details: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(GrantSchema)),
-  },
+  grants: grantsContract,
 
   audit: {
     list: base

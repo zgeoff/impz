@@ -237,6 +237,7 @@ added:
 | `project`, `labels` on `imps.create`, `imps.fork`                            | `projects`          | 9.0.0  |
 | `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
 | `memory` on `imps.fork`                                                      | `memoryForks`       | 9.0.0  |
+| `scope` on `grants.add`, `permissions` on a `github-app` secret              | `grantScopes`       | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
@@ -266,6 +267,12 @@ An impd from before memory forks drops `memory` on `imps.fork` unread and copies
 impd that reads `memory` reports `memoryForks`. Call `requireFeatures` for `memoryForks` before you
 send `memory: true`. The flag says the impd reads `memory`, not that the host has memory forks on: a
 host with `IMP_MEMORY_FORKS` off still refuses the call.
+
+An older impd drops `scope` on `grants.add` and `permissions` on `secrets.add` unread, and grants
+every repo and every permission of the installation. Call `requireFeatures` for `grantScopes` before
+you send either. An impd with `grantScopes` refuses a grant of a `github-app` secret without
+`scope`, and `grants.details` returns each grant's `scope`, which is `null` only for a secret of
+another kind.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

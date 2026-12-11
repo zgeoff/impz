@@ -202,6 +202,7 @@ export {
   GithubAppKeySchema,
   GrantFilterInputSchema,
   GrantFilterSchema,
+  GrantScopeInputSchema,
   GrantScopeSchema,
   IDENTITY_HEADER,
   METHOD_OVERRIDE_HEADERS,

@@ -43,6 +43,7 @@ export async function readGrant(
     imp: parsedID.imp,
     secret: writeSecretRef(secret),
     ...(found.filter !== null && { filter: found.filter }),
+    ...(found.scope !== null && { scope: found.scope }),
   };
 
   return { id, inputs, props: inputs };

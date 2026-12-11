@@ -13,7 +13,9 @@ interface StubInstallationTokenRequest {
 interface StubInstallationTokenReply {
   // what GitHub says the token can do; left out, it echoes the request
   readonly permissions?: Readonly<Record<string, string>>;
-  readonly repositories?: readonly string[];
+
+  // a repo as a bare name, which gets the ID the stub keeps for it, or as a name with its own ID
+  readonly repositories?: readonly (string | { readonly name: string; readonly id: number })[];
 }
 
 type StubInstallationTokenAnswer =
@@ -31,6 +33,25 @@ type StubInstallationTokenAnswer =
 export function createStubGithubAppEndpoint() {
   const answers: StubInstallationTokenAnswer[] = [];
   const requests: StubInstallationTokenRequest[] = [];
+
+  // the ID that GitHub gives each repo by its lowercase name: the same on every answer, until a
+  // test gives a name another repo
+  const repoIds = new Map<string, number>();
+
+  const readRepoId = (name: string): number => {
+    const key = name.toLowerCase();
+    const known = repoIds.get(key);
+
+    if (known !== undefined) {
+      return known;
+    }
+
+    const made = 1000 + repoIds.size;
+
+    repoIds.set(key, made);
+
+    return made;
+  };
 
   const handler = http.post(
     'https://api.github.com/app/installations/:installationId/access_tokens',
@@ -70,9 +91,9 @@ export function createStubGithubAppEndpoint() {
           expires_at: new Date(answer.expiresAt()).toISOString(),
           permissions: answer.reply.permissions ?? { ...asked.permissions, metadata: 'read' },
           ...((answer.reply.repositories ?? asked.repositories) !== undefined && {
-            repositories: (answer.reply.repositories ?? asked.repositories ?? []).map((name) => ({
-              name,
-            })),
+            repositories: (answer.reply.repositories ?? asked.repositories ?? []).map((repo) =>
+              typeof repo === 'string' ? { name: repo, id: readRepoId(repo) } : repo,
+            ),
           }),
         },
         { status: 201 },
@@ -92,6 +113,12 @@ export function createStubGithubAppEndpoint() {
     },
     refuse: (status: number, message = 'Bad credentials'): void => {
       answers.push({ kind: 'refused', status, message });
+    },
+
+    // from now on, GitHub answers this name with the repo of this ID, as when a repo is renamed and
+    // its old name goes to another repo
+    giveName: (name: string, id: number): void => {
+      repoIds.set(name.toLowerCase(), id);
     },
     staySilent: (): void => {
       answers.push({ kind: 'silent' });

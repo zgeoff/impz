@@ -84,6 +84,10 @@ const grant = new Grant('worker-relay', { imp: 'worker', secret: relay.ref }, op
   isn't `null`, because such a token sees only some of impd's state.
 - Change a secret's `value` to rotate it; impd keeps its grants. Change its binding to rebind it;
   each `Grant` and `Token` that uses its `ref` adds the grant again in the same `up`.
+- Give each `Grant` of a `github-app` secret a `scope`, such as
+  `{ kind: 'github-app', repositories: ['widgets'] }`, or `repositories: 'all'`. Changing the scope
+  updates the grant. The provider refuses a `scope`, and a secret's `permissions`, on an impd
+  without the `grantScopes` feature.
 - A change of `url` replaces every resource made through the provider.
 
 ## Networks, images and templates

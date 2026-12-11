@@ -292,7 +292,7 @@ const GithubRepoNameSchema = z
   );
 
 // A union keyed by the secret's kind; a later kind adds a member.
-const GithubAppScopeSchema = z.strictObject({
+const GithubAppScopeSchema = z.object({
   kind: z.literal('github-app'),
 
   // bare names in the installation's account, such as 'widgets'
@@ -304,11 +304,18 @@ const GithubAppScopeSchema = z.strictObject({
 
 export const GrantScopeSchema = GithubAppScopeSchema;
 
+// The lenient scope reads stored data and answers, which a newer impd may have written; a
+// procedure input refuses a key that it doesn't define.
+export const GrantScopeInputSchema = GithubAppScopeSchema.strict();
+
 export type GrantScope = z.infer<typeof GrantScopeSchema>;
 
 export const GrantSchema = z.object({
   secret: SecretNameSchema,
   filter: GrantFilterSchema.nullable(),
+
+  // null only for a secret of a kind that takes no scope
+  scope: GrantScopeSchema.nullable(),
 });
 
 export type Grant = z.infer<typeof GrantSchema>;

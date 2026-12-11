@@ -621,6 +621,9 @@
               "githubAppSecrets": {
                 "type": "boolean"
               },
+              "grantScopes": {
+                "type": "boolean"
+              },
               "memoryForks": {
                 "type": "boolean"
               }
