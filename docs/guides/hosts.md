@@ -212,9 +212,11 @@ the target with its processes running. On each host, trust the other with a URL
 (`impz host trust --url`). `impz move` moves the imp over a set when the source reports `moveSets`
 and the command has no `--stop`. A target with the setting off refuses the move. The source aborts a
 move that the target does not start reading within 30 minutes. A move over a set keeps the imp's
-grants, as a stream does, and no checkpoint and no lease. The target skips a grant whose secret it
-lacks, or whose secret differs from the source's, and logs it as skipped. Grant that secret again on
-the target.
+grants, as a stream does, and no checkpoint and no lease. The target matches a grant to its own
+secret by name, so a plain grant lands on whatever secret of that name the target holds. It skips a
+grant whose secret it lacks, and a scoped grant whose GitHub App secret differs from the source's,
+and logs each as skipped. Grant that secret again on the target. Trusting a host lets its imps
+arrive with their grants, so trust only a host whose secret names mean the same as yours.
 
 `impz explain <name>` shows a move over a set on a `move` line, while the move holds the imp and
 after it aborts. On the source, the line reads

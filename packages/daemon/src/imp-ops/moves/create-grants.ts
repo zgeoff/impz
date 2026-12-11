@@ -3,8 +3,6 @@ import type { ImpGrants } from '../imp-grants';
 import { restoreGrants } from '../imp-import/restore-grants';
 import type { MoveHeader } from './move-header';
 
-// Writes the grants of a move's header onto the received imp, and logs each one it does not keep.
-// A grant write replaces the one the imp has, so a rerun leaves the same grants.
 export async function createGrants(
   deps: Readonly<{ grants: Pick<ImpGrants, 'addGrant'> }>,
   header: MoveHeader,

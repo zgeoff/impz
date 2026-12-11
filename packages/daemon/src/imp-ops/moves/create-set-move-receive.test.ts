@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { dirname } from 'node:path';
 import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
+import type { Grant } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { network } from '@impz/shared/test-utils/network';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -18,7 +19,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import { readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
+import { listGrants, readSecret, removeCheckedGrant } from '../../platform/db/create-checked-grant';
 import { readImpById, readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
@@ -26,6 +27,7 @@ import { removeTrustedIssuer } from '../../platform/db/list-trusted-issuers';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-ticket';
+import { readRepoPins } from '../../platform/db/read-repo-pins';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
 import { updateImpMoveTicket } from '../../platform/db/update-imp-move-ticket';
@@ -923,12 +925,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
   const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
-
-  const pins = await ctx.target.db
-    .selectFrom('grants')
-    .select('repo_pins')
-    .where('secret_name', '=', 'app')
-    .executeTakeFirstOrThrow();
+  const pins = await readRepoPins(ctx.target.db, created.id, 'app');
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
@@ -938,7 +935,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
     { secret: 'npm', filter: null, scope: null },
   ]);
 
-  expect(pins.repo_pins).toBe('[["widgets",1000]]');
+  expect(pins).toStrictEqual([{ name: 'widgets', id: 1000 }]);
 });
 
 test('it leaves a scoped grant behind, and logs it, when the target’s secret is in another installation', async () => {
@@ -978,10 +975,10 @@ test('it leaves a scoped grant behind, and logs it, when the target’s secret i
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const rows = await ctx.target.db.selectFrom('grants').selectAll().execute();
+  const kept = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
-  expect(rows).toStrictEqual([]);
+  expect(kept).toStrictEqual([]);
 
   expect(logs).toContainEqual(
     expect.stringContaining('WARNING impd.move imp=dev grant app not kept: '),
@@ -1011,10 +1008,10 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
-  const rows = await ctx.target.db.selectFrom('grants').selectAll().execute();
+  const kept = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
 
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
-  expect(rows).toStrictEqual([]);
+  expect(kept).toStrictEqual([]);
 
   expect(logs).toContainEqual(
     expect.stringContaining(
@@ -1060,7 +1057,8 @@ test('it leaves no grant row on the target when the sender aborts the move', asy
   const ctx = await setupTest();
 
   await ctx.stockImages();
-  await ctx.createStopped('dev');
+
+  const created = await ctx.createStopped('dev');
 
   for (const side of [ctx.source, ctx.target]) {
     await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
@@ -1068,8 +1066,13 @@ test('it leaves no grant row on the target when the sender aborts the move', asy
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
 
+  const state: { written: Grant[] } = { written: [] };
+
   ctx.setOnCall(async (call, forward) => {
     if (call === 'accept') {
+      // the create step has restored the grant by the time the receiver accepts
+      state.written = await listGrants(ctx.target.db, created.id);
+
       await ctx.sourceApp.client.moves.abort({ name: 'dev' });
     }
 
@@ -1080,10 +1083,12 @@ test('it leaves no grant row on the target when the sender aborts the move', asy
 
   await waitFor(async () => {
     const dropped = await readImpByName(ctx.target.db, 'dev');
-    const rows = await ctx.target.db.selectFrom('grants').selectAll().execute();
+    const left = await listGrants(ctx.target.db, created.id);
 
-    expect({ dropped, rows }).toStrictEqual({ dropped: undefined, rows: [] });
+    expect({ dropped, left }).toStrictEqual({ dropped: undefined, left: [] });
   });
+
+  expect(state.written).toStrictEqual([{ secret: 'npm', filter: null, scope: null }]);
 });
 
 test('it removes its ticket and keeps the imp when the sender no longer has the ticket at done', async () => {
