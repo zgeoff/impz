@@ -11,12 +11,6 @@ guests also get the same IPv6 unique local address. On both Linux and macOS, the
 slot its own outside addresses. impd, the host firewall and the broker use only outside addresses
 when handling traffic.
 
-On Linux, the host translates between inside and outside addresses in each guest's own network
-namespace. The guest must use an assigned source address. For router solicitations, neighbor
-solicitations and advertisements, and multicast listener reports, the guest can also use an
-unspecified or link-local IPv6 source address. On macOS, `imp-net` alone handles traffic with inside
-addresses and checks that packets use the guest's assigned inside IPv4 source address.
-
 ## Why
 
 - A guest can keep its network settings and processes across a memory fork, a restore into another
