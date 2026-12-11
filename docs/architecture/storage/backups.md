@@ -64,21 +64,26 @@ Check all the imp names and host labels before writing, because an imp in a proj
 label with an imp outside a project. Make the same checks when restoring onto a host with existing
 imps. impd keeps a restored imp's ID if the ID is free.
 
-On restore, require an image entry for the imp's image digest. impd can reuse a local image with
-that digest. Replay checkpoints in manifest order onto one disk before writing the final captured
-disk so unchanged blocks can stay shared. For each disk and checkpoint, impd reserves twice the
-block usage when the manifest records it. impd tries to remove a failed imp and its newly created
-empty networks. Earlier imps or metadata writes can remain after a bulk restore fails.
+On restore, require an image entry unless the backup records that the imp had no local image. impd
+can reuse a local image with the recorded digest. Replay checkpoints in manifest order onto one disk
+before writing the final captured disk so unchanged blocks can stay shared. For each disk and
+checkpoint, impd reserves twice the block usage when the manifest records it. impd tries to remove a
+failed imp and its newly created empty networks. Earlier imps or metadata writes can remain after a
+bulk restore fails.
 
 impd scrubs move ticket secrets from the SQLite copy before including the copy in the backup. On a
 bulk restore, impd can import named token records and secret definitions from the copy while keeping
 existing records that conflict. impd checks the copy's path before extracting it. Open the copy
 separately from the live database so impd can migrate an older copy and import records without
-replacing host state. Host-held secret values and signing keys stay outside the backup. Match the
-imp's grants to the destination host's current secrets by name and apply the saved filters. Keep
-filtered grants separate in the manifest so an older impd cannot turn a filtered grant into access
-to the whole upstream host. If impd cannot make a grant, it reports the failure and keeps the
-restored imp.
+replacing host state. Host-held secret values and signing keys stay outside the backup.
+
+Match the imp's grants to the destination host's current secrets by name and apply the saved
+restrictions. Use separate lists for scoped grants and grants with only a filter in backups and
+moves so older hosts cannot widen access. For a scoped grant, keep its pinned repository IDs and
+require the same GitHub App client ID, installation ID and permissions on the destination. Skip
+scopes with unknown fields or kinds. Grant access to all repositories by default only when importing
+an unscoped GitHub App grant from data written before scopes. If impd cannot make a grant, it
+reports the failure and keeps the restored imp.
 
 ## Repository access
 

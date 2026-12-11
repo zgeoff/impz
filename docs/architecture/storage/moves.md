@@ -55,8 +55,9 @@ format and available space. The destination also limits how many live tickets ea
 how many the host can hold in total. Keep the disk's logical length separate from its storage budget
 so a sparse disk can fit even when its length exceeds free space. The destination takes a bounded
 ZFS stream when both hosts support it and the source offers it, or takes a disk file when offered.
-Without a restart, the destination reserves space from the start of the fetch through imp creation.
-At creation, the destination clones the staged disk, and the clone shares the staged disk's blocks.
+Without a restart, hold space for the disk from fetch through imp creation and for the fetched
+deltas and their replay through checkpoint creation. At creation, the destination clones the staged
+disk, and the clone shares the staged disk's blocks.
 
 Keep the source's start operation responsible for the mark and artifact holds until it records the
 send ticket. If the start fails before recording the ticket, the source undoes the start and can
@@ -66,18 +67,23 @@ restart. It drops an unclaimed ticket when the first-read deadline passes.
 
 ## Verifying the copy
 
-For a set move, the source serves blobs within the ticket's set. The destination verifies the signed
-index and checks the fetched bytes against their declared sizes and digests. The destination can
-reuse an artifact it holds if the ID and digest match. Keep the move header checks separate from
+For a set move, the source serves blobs within the ticket's set. Check the index's checkpoint count
+and disk lengths against the ticket before fetching blobs from that same index. Keep the fetched
+checkpoint history within the ticket's space limit. The destination verifies the signed index and
+checks the fetched bytes against their declared sizes and digests. The destination can reuse an
+artifact if it holds one with the same ID and digest. Keep the move header checks separate from
 those byte checks. Before staging the imp, the destination checks the imp name and project, checks
 for a conflict with a local imp. The destination checks that the disk length matches the header and
 that the rounded length fits the ticket's limit. The destination records the ticket when it creates
 the imp, so a retry can find that ticket's copy and leave other tickets' copies alone.
 
-For a set move, the destination must have the image locally. The source leaves checkpoints,
-credential grants and imp leases behind. A direct stream can supply a missing image and carry
-checkpoints and grants. The source checks the destination's advertised capabilities before
-streaming.
+In a set move, the source sends the image's identity. Either host can lack the image. The source
+leaves credential grants and imp leases behind. Seal the checkpoint deltas before opening the
+ticket. Replay the deltas oldest first on one working disk so checkpoints share unchanged blocks.
+Before retrying an interrupted replay, remove the ticket's partial checkpoints and working disk.
+Release the checkpoint history only after replay finishes so a retry can skip finished work. A
+direct stream requires the image on the source and can supply a missing image and carry checkpoints
+and grants. The source checks the destination's advertised capabilities before streaming.
 
 ## Saved memory
 
