@@ -10,7 +10,9 @@ test('it keeps a release or release-candidate version in the root package.json',
   const text = readFileSync(new URL('package.json', import.meta.url), 'utf8');
   const pkg = z.object({ version: z.string() }).parse(JSON.parse(text));
 
-  expect(pkg.version).toMatch(/^\d+\.\d+\.\d+(?:-rc(?:\.\d+)?)?$/v);
+  expect(pkg.version).toMatch(
+    /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-rc(?:\.(?:0|[1-9]\d*))?)?$/v,
+  );
 });
 
 test('it names in the manifest the release that package.json holds', () => {
