@@ -1,7 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import {
-  chmodSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -3636,25 +3635,26 @@ test('#openMoveSource removes only the folder of a clone on the next close when 
 
   const directory = dirname(path);
 
-  // the stub mounts nothing, so the test makes the clone's mount folder, under a parent that takes
-  // no change, so the folder stays once the clone is destroyed
-  mkdirSync(directory, { recursive: true });
-  chmodSync(dirname(directory), 0o555);
-
-  // the test's temp folder may be gone by now, when its removal ran first
-  onTestFinished(() => {
-    if (existsSync(dirname(directory))) {
-      chmodSync(dirname(directory), 0o755);
-    }
-  });
+  const destroy = ctx.fake.blockBefore(
+    (command) => command.startsWith('zfs destroy') && command.includes('/mv-'),
+  );
 
   const closed = source.close();
+
+  await destroy.reached;
+
+  // rmdir refuses a folder that isn't empty, even for root, so a file put in the clone's mount
+  // folder after its unmount keeps the folder once the destroy goes through
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, 'left'), '');
+
+  destroy.release();
 
   expect(closed).rejects.toThrow();
 
   await Promise.allSettled([closed]);
 
-  chmodSync(dirname(directory), 0o755);
+  rmSync(join(directory, 'left'));
 
   await source.close();
 
