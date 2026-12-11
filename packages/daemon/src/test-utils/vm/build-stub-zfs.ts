@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import invariant from 'tiny-invariant';
 import type { CommandResult } from '../../platform/process/run-command';
+import { buildStubZfsFiles } from './build-stub-zfs-files';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
 
 export const STUB_EPOCH_S = 1_790_985_600;
@@ -53,54 +54,11 @@ export function buildStubZfs(options: FakeZfsOptions) {
     crashed: false,
   };
 
-  // A real unmount hides a dataset's files and a mount shows them again, so the fake moves them
-  // aside and back, and a renamed dataset takes its files along.
-  const buildStashDir = (name: string): string =>
-    join(options.rootDir, '.fake-zfs-stash', name.replaceAll('/', '__'));
-
-  const stashFiles = (directory: string, name: string): void => {
-    if (!existsSync(directory)) {
-      return;
-    }
-
-    const files = readdirSync(directory);
-
-    if (files.length === 0) {
-      return;
-    }
-
-    const stash = buildStashDir(name);
-
-    mkdirSync(stash, { recursive: true });
-
-    for (const file of files) {
-      renameSync(join(directory, file), join(stash, file));
-    }
-  };
-
-  const restoreFiles = (directory: string, name: string): void => {
-    const stash = buildStashDir(name);
-
-    if (!existsSync(stash) || !existsSync(directory)) {
-      return;
-    }
-
-    for (const file of readdirSync(stash)) {
-      renameSync(join(stash, file), join(directory, file));
-    }
-
-    rmSync(stash, { recursive: true, force: true });
-  };
-
-  // A snapshot keeps the files its dataset held, and a clone starts with them, so the fake copies
-  // them into the snapshot's stash and from there into the clone's.
-  const readFilesDir = (name: string): string => {
-    const mounted = [...mounts.entries()].find(
-      ([directory, dataset]) => dataset === name && directory !== options.rootDir,
-    );
-
-    return mounted?.[0] ?? buildStashDir(name);
-  };
+  const files = buildStubZfsFiles(options.rootDir, mounts);
+  const buildStashDir = files.buildStashDir;
+  const readFilesDir = files.readFilesDir;
+  const stashFiles = files.stashFiles;
+  const restoreFiles = files.restoreFiles;
 
   datasets.set(options.root, { origin: null, txg: 0 });
   mounts.set(options.rootDir, options.root);
@@ -138,7 +96,10 @@ export function buildStubZfs(options: FakeZfsOptions) {
     }
   };
 
-  const createDataset = (name: string): CommandResult => {
+  const createDataset = (
+    name: string,
+    properties: Readonly<Record<string, string>>,
+  ): CommandResult => {
     if (datasets.has(name)) {
       return buildFailure(`cannot create '${name}': dataset already exists`);
     }
@@ -147,7 +108,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
       return buildFailure(`cannot create '${name}': parent does not exist`);
     }
 
-    datasets.set(name, { origin: null, txg: state.txg++ });
+    datasets.set(name, { origin: null, txg: state.txg++, properties });
 
     return buildSuccess();
   };
@@ -487,7 +448,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
     }
 
     if (verb === 'create') {
-      return createDataset(last);
+      return createDataset(last, readPropertyArgs(rest));
     }
 
     if (verb === 'snapshot') {
@@ -495,17 +456,7 @@ export function buildStubZfs(options: FakeZfsOptions) {
     }
 
     if (verb === 'clone') {
-      const properties: Record<string, string> = {};
-
-      for (const [index, arg] of rest.entries()) {
-        const [key = '', value = ''] = arg.split('=');
-
-        if (rest[index - 1] === '-o') {
-          properties[key] = value;
-        }
-      }
-
-      return createClone(argv.at(-2) ?? '', last, properties);
+      return createClone(argv.at(-2) ?? '', last, readPropertyArgs(rest));
     }
 
     if (verb === 'rename') {
@@ -520,16 +471,29 @@ export function buildStubZfs(options: FakeZfsOptions) {
       return runDestroyAll(last);
     }
 
+    // destroys the dataset's descendants, deepest first, and the snapshots of each
     if (verb === 'destroy' && rest[0] === '-r') {
-      for (const snapshot of findSnapshotsOf(last).toReversed()) {
-        const result = runDestroy(snapshot, false);
+      const tree = [...datasets.keys()]
+        .filter((name) => name === last || name.startsWith(`${last}/`))
+        .toSorted((left, right) => right.length - left.length);
+
+      for (const dataset of tree.length === 0 ? [last] : tree) {
+        for (const snapshot of findSnapshotsOf(dataset).toReversed()) {
+          const result = runDestroy(snapshot, false);
+
+          if (result.exitCode !== 0) {
+            return result;
+          }
+        }
+
+        const result = runDestroy(dataset, false);
 
         if (result.exitCode !== 0) {
           return result;
         }
       }
 
-      return runDestroy(last, false);
+      return buildSuccess();
     }
 
     if (verb === 'destroy') {
@@ -545,7 +509,15 @@ export function buildStubZfs(options: FakeZfsOptions) {
     return buildFailure(`fake zfs: unknown command ${argv.join(' ')}`);
   };
 
-  const streams = buildStubZfsStreams({ datasets, snapshots, state, commands, findSnapshotsOf });
+  const streams = buildStubZfsStreams({
+    datasets,
+    snapshots,
+    state,
+    commands,
+    findSnapshotsOf,
+    readSnapshotFiles: files.readSnapshotFiles,
+    writeReceivedFiles: files.writeReceivedFiles,
+  });
 
   return {
     commands,
@@ -661,6 +633,21 @@ function copyFiles(from: string, to: string): void {
 
 function formatCreation(txg: number): string {
   return String(STUB_EPOCH_S + txg * 3600);
+}
+
+// the `-o key=value` arguments of a create or a clone
+function readPropertyArgs(args: readonly string[]): Record<string, string> {
+  const properties: Record<string, string> = {};
+
+  for (const [index, arg] of args.entries()) {
+    const [key = '', value = ''] = arg.split('=');
+
+    if (args[index - 1] === '-o') {
+      properties[key] = value;
+    }
+  }
+
+  return properties;
 }
 
 export type StubZfs = ReturnType<typeof buildStubZfs>;

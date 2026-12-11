@@ -23,6 +23,7 @@ import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { buildStubMoveStream } from '../../../test-utils/imp-ops/build-stub-move-stream';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
+import { buildMockSendBegin } from '../../../test-utils/vm/build-mock-send-begin';
 import { StubZfsCrashError, buildStubZfs } from '../../../test-utils/vm/build-stub-zfs';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
@@ -4031,10 +4032,16 @@ test('#receiveMoveSnapshots destroys each clone before its origin, whatever the 
   });
 
   const streams = [
-    buildStubMoveStream(new Blob([JSON.stringify({ guid: 'g-one', baseGuid: null })]).stream()),
-    buildStubMoveStream(new Blob([JSON.stringify({ guid: 'g-two', baseGuid: 'g-one' })]).stream(), {
-      failAtEnd: new Error('the sum does not match'),
-    }),
+    buildStubMoveStream(
+      new Blob([buildMockSendBegin(), JSON.stringify({ guid: 'g-one', baseGuid: null })]).stream(),
+    ),
+    buildStubMoveStream(
+      new Blob([
+        buildMockSendBegin({ fromGuid: 1n }),
+        JSON.stringify({ guid: 'g-two', baseGuid: 'g-one' }),
+      ]).stream(),
+      { failAtEnd: new Error('the sum does not match') },
+    ),
   ];
 
   expect(

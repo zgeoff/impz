@@ -1,4 +1,5 @@
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { toCheckedStream } from '../../platform/process/to-checked-stream';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { OciIndexSchema } from './oci-index-schema';
 import { readSetBlobs } from './read-set-blobs';
@@ -28,7 +29,7 @@ export interface SetReads {
 
 interface SetReadsDeps {
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'openPart'>;
+  readonly storage: Pick<StorageBackend, 'openPart' | 'streams'>;
 }
 
 // What the signed routes serve of this host's own sets: only the blobs in an index's closure.
@@ -61,6 +62,17 @@ export function createSetReads(deps: Readonly<SetReadsDeps>): SetReads {
 
       if (origin.kind === 'text') {
         return { open: () => new Response(origin.text).body ?? new ReadableStream() };
+      }
+
+      if (origin.kind === 'stream') {
+        const streams = deps.storage.streams;
+
+        if (streams === undefined) {
+          return null;
+        }
+
+        // each read runs the send again, and a send that fails ends the body with an error
+        return { open: () => toCheckedStream(() => streams.openSend(origin.storageKey)) };
       }
 
       const path = await deps.storage.openPart(origin.storageKey, origin.part);

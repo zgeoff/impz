@@ -1,16 +1,21 @@
 import { defineOperation, readOperation, toCanonicalJson } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { toCheckedStream } from '../../platform/process/to-checked-stream';
+import { addStreamDigest } from '../../vm/storage/artifacts/add-stream-digest';
 import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
+import type { ArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
 import { isArtifactHolder } from '../../vm/storage/artifacts/is-artifact-holder';
 import { parsePartDigests } from '../../vm/storage/artifacts/parse-part-digests';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
+import { requireFileParts } from '../../vm/storage/artifacts/require-file-parts';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
 import type { Artifact, ArtifactService, PartHash } from '../../vm/storage/artifacts/types';
@@ -19,6 +24,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ArtifactSetError } from './artifact-set-error';
 import { buildArtifactIndex } from './build-artifact-index';
 import { buildIndexText } from './build-index-text';
+import { buildServedBlobs } from './build-served-blobs';
 import { collectParentsFirst } from './collect-parents-first';
 import {
   ANNOTATION_ARTIFACT_ID,
@@ -29,6 +35,7 @@ import {
 import { putBlobIfMissing } from './put-blob-if-missing';
 import { toPartMediaType } from './to-part-media-type';
 import { toSha256Digest } from './to-sha256-digest';
+import { toStreamForm } from './to-stream-form';
 import { toTextStream } from './to-text-stream';
 import type { ArtifactRepository, ArtifactRepositoryKind } from './types';
 import { UploadResultSchema } from './upload-result-schema';
@@ -40,13 +47,16 @@ const PublishParamsSchema = z.object({
   artifactIds: z.array(z.string()),
   holder: z.string().refine(isArtifactHolder),
   annotations: z.record(z.string(), z.string()),
+
+  // the move-disk artifacts that the set carries as their `zfs-stream` part in place of their disk
+  streamIds: z.array(z.string()).default([]),
 });
 
 export type PublishParams = z.infer<typeof PublishParamsSchema>;
 
 interface PublishOperationDeps {
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'openPart'>;
+  readonly storage: Pick<StorageBackend, 'openPart' | 'streams'>;
   readonly artifacts: () => Pick<ArtifactService, 'waitForSeals'>;
   readonly hashParts: RunPartHashes;
   readonly resolveRepository: (kind: ArtifactRepositoryKind) => ArtifactRepository;
@@ -139,16 +149,68 @@ export function createPublishOperation(
     });
   };
 
-  const uploadArtifact = async (
+  // The stream form of a move-disk: its documents, then the stream, then its manifest. Each upload
+  // of the stream runs `zfs send` of the pinned snapshot again.
+  const uploadStreamForm = async (
     repository: ArtifactRepository,
     artifact: Artifact,
-    parentDigest: string | null,
     signal: AbortSignal,
   ) => {
+    const row = await deps.db
+      .selectFrom('artifacts')
+      .selectAll()
+      .where('id', '=', artifact.id)
+      .executeTakeFirst();
+
+    const form = row === undefined ? null : toStreamForm(row);
+    const blobs = form === null ? null : buildServedBlobs(form, null);
+    const streams = deps.storage.streams;
+
+    if (form === null || form.digest === null || blobs === null || streams === undefined) {
+      throw new ArtifactSetError(
+        'ARTIFACT_CHANGED',
+        `artifact ${artifact.id} records no zfs-stream on this host`,
+      );
+    }
+
+    const [manifest, ...rest] = blobs;
+
+    invariant(manifest !== undefined, 'a served form has its manifest first');
+
+    for (const blob of [...rest, manifest]) {
+      const origin = blob.origin;
+
+      const open = () =>
+        match(origin)
+          .with({ kind: 'text' }, (text) => toTextStream(text.text))
+          .with({ kind: 'stream' }, (stream) =>
+            toCheckedStream(() => streams.openSend(stream.storageKey)),
+          )
+          .with({ kind: 'part' }, (part) => {
+            throw new Error(`the stream form of ${artifact.id} names the file part ${part.part}`);
+          })
+          .exhaustive();
+
+      await putBlobIfMissing(repository, blob, open, signal);
+    }
+
+    return { digest: form.digest, size: manifest.sizeBytes };
+  };
+
+  const uploadArtifact = async (
+    repository: ArtifactRepository,
+    entry: Readonly<{ artifact: Artifact; parentDigest: string | null; isStream: boolean }>,
+    signal: AbortSignal,
+  ) => {
+    const artifact = entry.artifact;
+    const parentDigest = entry.parentDigest;
+
     invariant(artifact.digest !== null, `artifact ${artifact.id} is sealed`);
 
     const paths = await Promise.all(
-      artifact.parts.map((part) => deps.storage.openPart(artifact.storageKey, part)),
+      requireFileParts(artifact.id, artifact.parts).map((part) =>
+        deps.storage.openPart(artifact.storageKey, part),
+      ),
     );
 
     const hashes = await readSealedHashes(artifact, () => deps.hashParts(paths, signal));
@@ -173,62 +235,34 @@ export function createPublishOperation(
       );
     }
 
-    // a read of this artifact by a peer finds its parts by these, and never hashes a file
+    const stored = await deps.db
+      .selectFrom('artifacts')
+      .select('part_digests')
+      .where('id', '=', artifact.id)
+      .executeTakeFirst();
+
+    const digests = buildPartDigests(artifact.parts, hashes, built.configDigest);
+    const stream = parsePartDigests(stored?.part_digests ?? null, [])?.parts['zfs-stream'];
+
+    // A read of this artifact by a peer finds its parts by these, and never hashes a file. A
+    // stream that the capture recorded stays beside them.
     await deps.db
       .updateTable('artifacts')
-      .set({ part_digests: buildPartDigests(artifact.parts, hashes, built.configDigest) })
+      .set({ part_digests: stream === undefined ? digests : addStreamDigest(digests, stream) })
       .where('id', '=', artifact.id)
       .where('state', '=', 'ready')
       .execute();
 
-    await putBlobIfMissing(
-      repository,
-      {
-        mediaType: 'application/vnd.impz.artifact.config.v1+json',
-        digest: built.configDigest,
-        sizeBytes: Buffer.byteLength(built.config),
-      },
-      () => toTextStream(built.config),
-      signal,
-    );
-
-    for (const [index, part] of artifact.parts.entries()) {
-      const hash = hashes[index];
-      const path = paths[index];
-
-      invariant(hash !== undefined && path !== undefined, `part ${part} is missing`);
-
-      await putBlobIfMissing(
-        repository,
-        {
-          mediaType: toPartMediaType(part),
-          digest: `sha256:${hash.sha256}`,
-          sizeBytes: hash.sizeBytes,
-        },
-        () => Bun.file(path).stream(),
-        signal,
-      );
-    }
-
-    const size = Buffer.byteLength(built.manifest);
-
-    await putBlobIfMissing(
-      repository,
-      {
-        mediaType: 'application/vnd.oci.image.manifest.v1+json',
-        digest: built.digest,
-        sizeBytes: size,
-      },
-      () => toTextStream(built.manifest),
-      signal,
-    );
+    const uploaded = entry.isStream
+      ? await uploadStreamForm(repository, artifact, signal)
+      : await uploadFiles(repository, { artifact, built, hashes, paths }, signal);
 
     const tags = await readTags(artifact.id);
 
     return {
       id: artifact.id,
-      digest: built.digest,
-      size,
+      digest: uploaded.digest,
+      size: uploaded.size,
       artifactType: `application/vnd.impz.${artifact.kind}.v1`,
       annotations: {
         [ANNOTATION_ARTIFACT_ID]: artifact.id,
@@ -297,7 +331,11 @@ export function createPublishOperation(
               const parentDigest =
                 artifact.parentId === null ? null : (digests.get(artifact.parentId) ?? null);
 
-              const entry = await uploadArtifact(repository, artifact, parentDigest, ctx.signal);
+              const entry = await uploadArtifact(
+                repository,
+                { artifact, parentDigest, isStream: ctx.params.streamIds.includes(artifact.id) },
+                ctx.signal,
+              );
 
               entries.push(entry);
             }
@@ -362,6 +400,64 @@ export function createPublishOperation(
       },
     },
   });
+}
+
+// the documents of an artifact as sealed, then each part's file, then its manifest
+async function uploadFiles(
+  repository: ArtifactRepository,
+  sealed: Readonly<{
+    artifact: Artifact;
+    built: ArtifactManifest;
+    hashes: readonly PartHash[];
+    paths: readonly string[];
+  }>,
+  signal: AbortSignal,
+): Promise<{ digest: string; size: number }> {
+  const built = sealed.built;
+
+  await putBlobIfMissing(
+    repository,
+    {
+      mediaType: 'application/vnd.impz.artifact.config.v1+json',
+      digest: built.configDigest,
+      sizeBytes: Buffer.byteLength(built.config),
+    },
+    () => toTextStream(built.config),
+    signal,
+  );
+
+  for (const [index, part] of sealed.artifact.parts.entries()) {
+    const hash = sealed.hashes[index];
+    const path = sealed.paths[index];
+
+    invariant(hash !== undefined && path !== undefined, `part ${part} is missing`);
+
+    await putBlobIfMissing(
+      repository,
+      {
+        mediaType: toPartMediaType(part),
+        digest: `sha256:${hash.sha256}`,
+        sizeBytes: hash.sizeBytes,
+      },
+      () => Bun.file(path).stream(),
+      signal,
+    );
+  }
+
+  const size = Buffer.byteLength(built.manifest);
+
+  await putBlobIfMissing(
+    repository,
+    {
+      mediaType: 'application/vnd.oci.image.manifest.v1+json',
+      digest: built.digest,
+      sizeBytes: size,
+    },
+    () => toTextStream(built.manifest),
+    signal,
+  );
+
+  return { digest: built.digest, size };
 }
 
 // both holders on every artifact of the closure, in the hold step's commit

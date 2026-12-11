@@ -281,7 +281,9 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     const kept = await readOrphans(entries, plan);
 
     // the mount table is a listing too, so it is read before the check
-    const mounted = new Set(parseZfsMounts(ctx.readMounts()).keys());
+    const mounts = parseZfsMounts(ctx.readMounts());
+
+    const mounted = new Set(mounts.keys());
 
     // unmounts from the table read before the check, so no removal reads it again
     const removeMount = async (directory: string): Promise<void> => {
@@ -325,6 +327,19 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       await removeMount(directory);
 
       ctx.removeMountDir(directory);
+
+      // a stream's staging holds its received dataset as a child, and goes whole
+      if (entries.some((entry) => entry.name.startsWith(`${artifact.name}/`))) {
+        for (const [under, source] of mounts) {
+          if (source.startsWith(`${artifact.name}/`)) {
+            await removeMount(under);
+          }
+        }
+
+        await ctx.zfs.destroyRecursive(artifact.name);
+
+        continue;
+      }
 
       if (names.has(`${artifact.name}@base`)) {
         await ctx.zfs.destroyDeferred(`${artifact.name}@base`);

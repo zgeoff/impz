@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import { buildMockSendBegin } from './build-mock-send-begin';
 import { buildStubZfs } from './build-stub-zfs';
 
 test('#buildStubZfs receives a full stream as a new dataset with its snapshot', async () => {
@@ -183,7 +184,7 @@ test('#buildStubZfs refuses to send a snapshot that does not exist', () => {
 test('#buildStubZfs receives nothing from a stream that ends before its end record', () => {
   const target = buildStubZfs({ root: 'cold/imp', rootDir: '/mnt/cold' });
 
-  const input = new Response('{"guid":"0199a","baseG').body;
+  const input = new Blob([buildMockSendBegin(), '{"guid":"0199a","baseG']).stream();
 
   invariant(input);
 
@@ -198,6 +199,7 @@ test('#buildStubZfs commits a receive once the end record is in, though the inpu
 
   const input = new ReadableStream<Uint8Array>({
     start: (controller) => {
+      controller.enqueue(buildMockSendBegin());
       controller.enqueue(new TextEncoder().encode('{"guid":"0199a","baseGuid":null}'));
     },
     pull: (controller) => {

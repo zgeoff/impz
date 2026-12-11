@@ -1,6 +1,6 @@
 import type { StreamedCommand } from '../../platform/process/create-stream-runner';
 import type { StorageBackendKind } from '../vm-config';
-import type { PartName } from './artifacts/types';
+import type { FilePart } from './artifacts/types';
 import type { ImpPaths } from './build-imp-paths';
 
 export type DiskSource =
@@ -153,6 +153,34 @@ export type StorageKey = string;
 
 export type PartState = 'present' | 'missing' | 'unreadable';
 
+// A full `zfs send` stream to receive as a new artifact: the staging key that the receive makes its
+// dataset under, the artifact it becomes, the quota of that dataset, and the length that the
+// stream's disk image must have.
+export interface StreamReceive {
+  readonly stageKey: StorageKey;
+  readonly artifactId: string;
+  readonly quotaBytes: number;
+  readonly diskBytes: number;
+}
+
+// The `zfs send` streams of new artifacts, which only a ZFS backend has.
+export interface ArtifactStreams {
+  // what a full `zfs send` of the imp's disk as it is now takes, by `zfs send -nP`
+  readonly estimateDisk: (impId: string) => Promise<number>;
+
+  // One full `zfs send` of the artifact's `@base`, with no flags, made first when it has none. The
+  // snapshot lives as long as the artifact, so each send reads the same bytes.
+  readonly openSend: (key: StorageKey) => Promise<StreamedCommand>;
+
+  // Refuses a begin record of anything but one full filesystem stream before `zfs recv` sees a byte,
+  // and a received dataset that is not one filesystem with one regular `rootfs.ext4` of the length
+  // asked. A refusal or a failure removes the staging dataset.
+  readonly receive: (request: StreamReceive, body: ReadableStream<Uint8Array>) => Promise<void>;
+
+  // Moves a received dataset to the artifact's key. A rerun finds it moved.
+  readonly commit: (stageKey: StorageKey, artifactId: string) => Promise<void>;
+}
+
 export interface StorageBackend {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
@@ -221,16 +249,19 @@ export interface StorageBackend {
   readonly cloneMemory: (from: StorageKey, to: StorageKey) => Promise<void>;
 
   // the path of a part's file, read at the artifact's own mount point on every backend
-  readonly openPart: (key: StorageKey, part: PartName) => Promise<string>;
+  readonly openPart: (key: StorageKey, part: FilePart) => Promise<string>;
   readonly removeArtifact: (key: StorageKey) => Promise<void>;
 
   // Stats the path that `openPart` returns, so it follows each layout the backend reads. A key the
   // backend cannot parse or place counts as missing, and the call never throws.
-  readonly readPartState: (key: StorageKey, part: PartName) => Promise<PartState>;
+  readonly readPartState: (key: StorageKey, part: FilePart) => Promise<PartState>;
 
   // the keys of the new artifacts' files that start with the prefix, so a caller that stages under
   // a prefix finds its staging with no list of its own
   readonly readArtifactKeys: (prefix: string) => Promise<string[]>;
+
+  // a ZFS backend's `zfs send` streams of artifacts; another backend has none
+  readonly streams?: ArtifactStreams;
 
   readonly readUsage: () => Promise<StorageUsage>;
   readonly readWarnings: () => readonly string[];
