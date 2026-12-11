@@ -54,8 +54,8 @@ const calls = impd.calls;
   limit matches, `when` to filter by decoded input, and `readErrorStatus(error)` to check the
   status.
 - Abort a stalled call or stop impd to end the wait. Clearing a fault affects future calls.
-- Expect WebSockets to close with `1006` after a drop. While frozen, the proxy pauses WebSocket
-  traffic and holds HTTP responses until you thaw it.
+- Expect WebSockets to close with `1006` after a drop. Freeze the proxy to pause WebSocket traffic
+  and hold HTTP responses until you thaw the proxy.
 - Expect the next exec WebSocket to receive the refusal and close.
 - Read the procedure, decoded input and Authorization header of each recorded RPC call in
   `impd.calls`.

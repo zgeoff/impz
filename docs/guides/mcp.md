@@ -75,11 +75,12 @@ open a new session.
 2. If you use the release unit, append `-p 127.0.0.1:7071:7071` to `IMP_PUBLIC_PORTS` in
    `/etc/imp/imp-host.env`. Restart `imp-host`. On NixOS, add `"127.0.0.1:7071:7071"` to
    `services.imp.publicPorts` and apply the configuration.
-3. Send all requests for that origin to `http://127.0.0.1:7071` through your TLS reverse proxy.
-   Discovery, sign-in and MCP use the same public listener. Preserve the request's `Host` header and
-   disable caching. Check that `/.well-known/oauth-protected-resource/mcp` returns metadata for your
-   public `/mcp` URL. If discovery fails, check that the public listener is running and that your
-   proxy preserves the public `Host` header.
+3. Configure your TLS reverse proxy to send all requests for that origin to
+   `http://127.0.0.1:7071` so discovery, sign-in and MCP use the same public listener. Preserve the
+   request's `Host` header and disable caching. Check that
+   `/.well-known/oauth-protected-resource/mcp` returns metadata for your public `/mcp` URL. If
+   discovery fails, check that the public listener is running and that your proxy preserves the
+   public `Host` header.
 
 ### Sign in
 

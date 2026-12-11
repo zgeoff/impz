@@ -70,8 +70,8 @@ guest a placeholder when they need one. For how the broker sends requests to the
 
 ## Add a Claude credential
 
-If you have a Claude subscription, run `claude setup-token` on your machine. Run the command below
-and paste the token when prompted.
+If you have a Claude subscription, get a token with `claude setup-token` on your machine. Then run
+the command below and paste the token when prompted.
 
 ```sh
 impz secret add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN

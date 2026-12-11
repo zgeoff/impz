@@ -54,9 +54,8 @@ separately so you can put them back during recovery. See the
    backup. Review the [restored grants](./connectors.md#restores) and revoke those grants again
    before starting workloads.
 7. Run `impz start <name>` for each imp you need. Each imp boots from disk, even if it was asleep at
-   backup time. To sign in again with OAuth,
-   [register your clients and enroll a passkey](./mcp.md#sign-in) on the replacement host.
-   If impd managed retention, turn it back on.
+   backup time. If you used OAuth, [register your clients and enroll a passkey](./mcp.md#sign-in)
+   on the replacement host to sign in again. If impd managed retention, turn it back on.
 
 ## Restore one imp
 
