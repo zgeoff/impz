@@ -57,9 +57,10 @@ back to a full capture when that log can no longer describe the difference.
 
 Before queuing `vm.wake` for a sleeping imp, impd checks snapshot compatibility and admits the
 guest. The snapshot already holds the guest kernel. Firecracker reopens the recorded system drive,
-so keep that drive available for as long as the snapshot needs it. The host runtime, including
-Firecracker and the host kernel, must match along with recorded CPU details and applicable network
-settings. Remove the sleep tag when recording the start of resume, before the guest can write the
+so keep that drive available for as long as the snapshot needs it. Match the Firecracker version,
+host kernel, snapshot format, architecture, CPU template and any recorded CPU model and flags. The
+saved IPv6 prefix must match if present, and the saved subnet must match if the destination host has
+a subnet. Remove the sleep tag when recording the start of resume, before the guest can write the
 disk. Keep the hold so impd can still use the files as a base. If the snapshot records an agent
 version, impd rejects a reply from a different version. impd commits `running` after the agent
 replies.

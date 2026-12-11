@@ -61,7 +61,7 @@ the running state. Killing a session can wake the imp.
 ## Output after reconnect
 
 Output offsets count raw bytes within an execution generation and exclude the terminal mode prelude.
-On detach or exit, impd reports the next raw byte after the output it sent. See
+When the attachment supports offsets, impd reports the next byte offset on detach or exit. See
 [CLI reattachment](../../guides/cli.md) and
 [resuming a session from a client](../../guides/client.md#resuming-a-session).
 
