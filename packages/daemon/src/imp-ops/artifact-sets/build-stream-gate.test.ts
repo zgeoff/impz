@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { HELD_STREAM_BYTES, buildStreamGate } from './build-stream-gate';
+import { buildStreamGate } from './build-stream-gate';
 
 test('it passes all but the last mebibyte of a stream before its end, and the rest once it matches', () => {
   const stream = Buffer.alloc(3 * 1024 * 1024, 7);
@@ -23,8 +23,8 @@ test('it passes all but the last mebibyte of a stream before its end, and the re
     passedAtEnd: after.reduce((sum, chunk) => sum + chunk.byteLength, 0),
     isWhole: Buffer.concat([...before, ...after]).equals(stream),
   }).toStrictEqual({
-    passedBeforeEnd: 3 * 1024 * 1024 - HELD_STREAM_BYTES,
-    passedAtEnd: HELD_STREAM_BYTES,
+    passedBeforeEnd: 2 * 1024 * 1024,
+    passedAtEnd: 1024 * 1024,
     isWhole: true,
   });
 });

@@ -3,7 +3,7 @@ import type { BlobDescriptor } from './types';
 
 // `zfs recv` commits a stream once it reads the end record, so the gate holds back this much of the
 // stream's end, by the length its descriptor gives, until every byte has passed.
-export const HELD_STREAM_BYTES = 1024 * 1024;
+const HELD_STREAM_BYTES = 1024 * 1024;
 
 export interface StreamGate {
   // the bytes that may go on now; refuses a byte past the descriptor's length
