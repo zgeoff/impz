@@ -21,13 +21,13 @@ export function toGatedStream(
         return;
       }
 
-      const out = next.done === true ? gate.finish() : gate.push(next.value);
+      const out = next.done ? gate.finish() : gate.push(next.value);
 
       for (const chunk of out) {
         controller.enqueue(chunk);
       }
 
-      if (next.done === true) {
+      if (next.done) {
         controller.close();
 
         return;

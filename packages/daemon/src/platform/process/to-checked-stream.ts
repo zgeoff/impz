@@ -39,7 +39,7 @@ export function toCheckedStream(start: () => Promise<StreamedCommand>): Readable
           return;
         }
 
-        if (next.done === true) {
+        if (next.done) {
           await running.command.done;
 
           controller.close();

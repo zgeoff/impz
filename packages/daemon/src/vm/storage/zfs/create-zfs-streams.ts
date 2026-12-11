@@ -200,7 +200,7 @@ async function readHead(reader: ReadableStreamDefaultReader<Uint8Array>): Promis
   while (length < SEND_RECORD_BYTES) {
     const next = await reader.read();
 
-    if (next.done === true) {
+    if (next.done) {
       break;
     }
 
@@ -236,7 +236,7 @@ function prependChunk(
         return;
       }
 
-      if (next.done === true) {
+      if (next.done) {
         controller.close();
 
         return;

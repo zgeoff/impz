@@ -1,5 +1,4 @@
 import { expect, test } from 'bun:test';
-import invariant from 'tiny-invariant';
 import { buildMockSendBegin } from './build-mock-send-begin';
 import { buildStubZfs } from './build-stub-zfs';
 
@@ -185,8 +184,6 @@ test('#buildStubZfs receives nothing from a stream that ends before its end reco
   const target = buildStubZfs({ root: 'cold/imp', rootDir: '/mnt/cold' });
 
   const input = new Blob([buildMockSendBegin(), '{"guid":"0199a","baseG']).stream();
-
-  invariant(input);
 
   const received = target.streams.writeTo(['zfs', 'recv', '-u', 'cold/imp/a@one'], input);
 
