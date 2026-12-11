@@ -7,126 +7,74 @@
   </p>
 
   <p>
-    <a href="https://github.com/zgeoff/impz/blob/main/docs/design/pulumi-provider.md">Design</a>
+    <a href="https://github.com/zgeoff/impz/blob/main/docs/README.md">Documentation</a>
   </p>
 </div>
 
-**pulumi** lets you declare an impd host's tokens, secrets, networks, images and templates in a
-Pulumi program, and keep them in step.
-
-It is a Pulumi provider for the host-wide state of [impd](https://github.com/zgeoff/impz), and
-manages a `Token`, `Secret`, `Grant`, `Network`, `NetworkMember`, `Image`, `ImageAlias` and
-`Template`, and a data source, `getIdentityJwks`. It manages no imp. The plugin runs on Bun, and the
-SDK is JavaScript with `.d.ts` files. The
-[Pulumi provider design](../../docs/design/pulumi-provider.md) gives each resource's contract and
-how a release delivers the plugin.
+**@impz/pulumi** manages impd access, networks, images, and templates from your Pulumi program.
 
 ## Install
 
-You need the `pulumi` CLI and `bun`. In a Bun program, add the package at the version of the impd
-release you run against:
+Use the Pulumi CLI with Bun support and put `bun` on `PATH`. Set `runtime: bun` in `Pulumi.yaml`.
+Replace `<version>` with the version of impd you run.
 
 ```sh
-bun add @impz/pulumi@<version> @pulumi/pulumi@3.278.0
+bun add '@impz/pulumi@<version>' @pulumi/pulumi@3.278.0
 ```
 
-Set `runtime: bun` in `Pulumi.yaml`. Pulumi downloads the plugin from the GitHub release tagged
-`v<version>` the first time the program runs, so the program needs no `plugins` entry or local path.
-To install the plugin ahead of time, for example on a CI machine:
-
-```sh
-pulumi plugin install resource impz <version> --server github://api.github.com/zgeoff/impz
-```
-
-Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for linux and darwin on
-amd64 and arm64. The executable inside needs no Bun on the machine. On NixOS, build it from imp's
-flake, as [the NixOS guide](../../docs/guides/nixos.md#the-pulumi-plugin) shows.
+Pulumi downloads the matching release plugin for Linux or macOS on amd64 and arm64. On x86-64 NixOS,
+follow the [NixOS plugin setup](../../docs/guides/nixos.md#the-pulumi-plugin).
 
 ## Usage
 
-Create an explicit provider with impd's URL and a token, and pass it to each resource:
+Set `repoKey` as a stack secret. This program grants it to the existing imp `builder`.
 
 ```ts
-import {
-  Grant,
-  Image,
-  ImageAlias,
-  Network,
-  NetworkMember,
-  Provider,
-  Secret,
-  Template,
-  getIdentityJwksOutput,
-} from '@impz/pulumi';
-import { secret } from '@pulumi/pulumi';
+import { Grant, Secret } from '@impz/pulumi';
+import { Config } from '@pulumi/pulumi';
 
-const host = new Provider('host', {
-  url: 'https://impd.example.com',
-  token: secret(process.env['IMPD_ADMIN_TOKEN'] ?? ''),
+const key = new Secret('repo-key', {
+  name: 'repo-key',
+  value: new Config().requireSecret('repoKey'),
+  binding: { preset: 'github' },
 });
-const opts = { provider: host };
-
-const relay = new Secret(
-  'relay',
-  {
-    name: 'relay-key',
-    value: secret(process.env['RELAY_VALUE'] ?? ''),
-    binding: { preset: 'github' },
-  },
-  opts,
-);
-const grant = new Grant('worker-relay', { imp: 'worker', secret: relay.ref }, opts);
+const grant = new Grant('builder-repo-key', { imp: 'builder', secret: key.ref });
 ```
 
-- Set `url` in the provider's config, or with `pulumi config set impz:url <url>`. A token that the
-  config leaves out comes from `IMP_TOKEN`.
-- The provider refuses an impd without the `secretGenerations` feature, and a token whose `imps`
-  isn't `null`, because such a token sees only some of impd's state.
-- Change a secret's `value` to rotate it; impd keeps its grants. Change its binding to rebind it;
-  each `Grant` and `Token` that uses its `ref` adds the grant again in the same `up`.
-- Give each `Grant` of a `github-app` secret a `scope`, such as
-  `{ kind: 'github-app', repositories: ['widgets'] }`, or `repositories: 'all'`. Changing the scope
-  updates the grant. The provider refuses a `scope`, and a secret's `permissions`, on an impd
-  without the `grantScopes` feature.
-- A change of `url` replaces every resource made through the provider.
+After [configuration](#configuration), run `pulumi preview` and then `pulumi up`.
 
-## Networks, images and templates
+## Features
 
-A `Grant`, a `NetworkMember` and a `Template` each name an imp that already exists, such as one an
-operator keeps for a long time. Create that imp outside Pulumi.
+- **[Secret rotation and rebinds](../../docs/guides/connectors.md#rotate-or-rebind):** To rotate a
+  secret and keep its grants, change its value. Pass the secret's `ref` to grants and token
+  `grantable` entries so Pulumi restores grants and updates token access after a rebind.
+- **[Token replacement](../../docs/guides/tokens.md):** Changing scope or imp patterns deletes the
+  old token before creating its replacement.
+- **[Repository access](../../docs/guides/connectors.md#github-app-secrets):** Set a repository
+  scope on each grant of a GitHub App secret.
+- **Networks and templates:** Create imps outside Pulumi before declaring their network memberships,
+  grants, or templates.
+- **[Images](../../docs/guides/images.md):** Pull an OCI image or build from a local folder. Before
+  renaming an image, move its aliases in a separate apply and check that no imps use it.
+- **[Identity](../../docs/guides/imp-identity.md):** Fetch the trust document with
+  `getIdentityJwks`.
 
-```ts
-const net = new Network('backend', { name: 'backend' }, opts);
-const member = new NetworkMember('worker', { network: net.name, imp: 'worker' }, opts);
+## Configuration
 
-const web = new Image('web', { name: 'web', source: { ref: 'busybox:1.37' } }, opts);
-const alias = new ImageAlias('stable', { alias: 'stable', image: web.name }, opts);
-const template = new Template(
-  'toolchain',
-  { name: 'toolchain', imp: 'builder', triggers: ['v1'] },
-  opts,
-);
-
-const trust = getIdentityJwksOutput({ provider: host }); // trust.document
-```
-
-- To build an image from a folder, set `source` to `{ build: { context: '/srv/web' } }`, with an
-  absolute path. Each `up` uploads the folder again only when a file or the Dockerfile changes.
-- A change of `source` adds or builds the image again under the same name, and its aliases and imps
-  keep it.
-- An `ImageAlias` create fails when the alias exists. impd refuses to delete an image that an imp or
-  an alias uses. A change of a template's `imp` or `triggers` takes a fresh copy of the imp's disk.
+Use a dedicated token with `manage` scope across all imps. Set the host's HTTPS URL as `impz:url`
+and store `impz:token` as a stack secret, or supply both to an explicit provider. The provider falls
+back to `IMP_TOKEN` for the token. Changing the URL replaces every resource that uses the provider.
+[Schema](https://github.com/zgeoff/impz/blob/main/packages/pulumi/schema.json)
 
 ## Import
 
-Give a resource an `import` option with its ID: its name, or `<imp>/<secret>` for a `Grant` and
-`<network>/<imp>` for a `NetworkMember`, such as `{ ...opts, import: 'worker/relay-key' }`. impd
-never returns a secret's value, so the first `up` after an import writes the program's `value`.
+To import a resource, set its `import` option to its name in impd. For an image alias, use the
+alias. For a grant, use `<imp>/<secret>`. For a network member, use `<network>/<imp>`.
 
-You can't import an `Image` that impd built from a folder, because impd keeps no record of its
-context. Declare it with its `build` source, and the first `up` builds it again.
+The next apply writes the value for an imported secret. Keep an imported token's original
+credential. To adopt a locally built image, declare the build and apply it.
 
 ## Documentation
 
-- `bun run gen` writes `schema.json` and `sdk/` from `src/schema/`, and needs the `pulumi` CLI.
-- Read [tokens](../../docs/guides/tokens.md) and [connectors](../../docs/guides/connectors.md).
+Read the [impz documentation](../../docs/README.md) and
+[architecture overview](../../docs/architecture/overview.md).

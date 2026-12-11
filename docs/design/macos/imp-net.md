@@ -1,167 +1,197 @@
-# macOS: imp-net
+# macOS guest forwarder
 
-- **Status:** draft
+- **Decision records:** [0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md)
 
-On Linux, each imp's network namespace and nftables keep a guest to its own address and its egress
-policy. macOS has no namespaces, no tap and no supported packet filter. On a Mac, `imp-net` carries
-every guest frame and enforces the same rules. It is a user-space forwarder on gVisor's netstack,
-one per impd. impd's `GuestNetwork` adapter for macOS, `createForwarderGuestNetwork`, drives it over
-a control socket. `imp-net` moves the isolation boundary out of the kernel and into a process, as
-[decision record 0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md) records.
+Support all four egress modes for guests on a Mac. Run one `imp-net` forwarder per impd on gVisor's
+netstack. Send every guest frame through `imp-net`. Manage leases through `GuestNetwork` and publish
+policy changes from `EgressService`.
+
+For leases, release drains and policy, see
+[Guest networking](../../architecture/network/guest-networking.md). For broker attribution and
+upstream access, see [Guest credentials](../../architecture/network/guest-credentials.md).
 
 ## Shape
 
 ```mermaid
 flowchart LR
-  gn["GuestNetwork (forwarder)"] -->|control.sock| fwd[imp-net]
-  helper[imp-vz] -->|"L2 frames, socketpair"| fwd
-  fwd -->|allowed flows, as host sockets| up[uplink]
-  fwd -->|"PROXY v2: slot, leaseId"| broker[broker and resolver]
+  egress[EgressService] -->|policy, grants, flow cleanup| forwarder[imp-net]
+  leases[GuestNetwork] -->|lease lifecycle and guest dials| forwarder
+  helper[imp-vz] <-->|Ethernet over socketpair| forwarder
+  forwarder -->|host sockets| uplink[Uplink]
+  forwarder -->|attributed traffic| services[Broker and resolver]
 ```
 
 ## Contracts
 
-`createForwarderGuestNetwork` implements [`GuestNetwork`](../guest-network.md#contracts) on top of
-`imp-net`. `setupSlot` returns a lease whose attachment is
-`{ kind: 'datagram', slot, attachSocket }`. The lease, its `claiming`, `open` and `retiring` states,
-`RulesetInput` and `AddressGrant` come from the guest network design. `allowAddresses` sends
-`allow`, `flushFlows` sends `flush`, and `releaseSlot` sends `slot.remove`. The adapter also exports
-`bindHelper(leaseId, peer)`, which the `vz` backend calls once `imp-vz` has started, and which sends
-`slot.bind`.
+```ts
+await enforcement.apply(policy); // { kind: 'applied' }
+await enforcement.allow(grant); // { kind: 'applied' }
+await enforcement.flush(leaseId, peerLeaseId); // { kind: 'applied' }
+```
 
 ```ts
-// host-net/forwarder. impd's requests on net/control.sock, one JSON object per line, each
-// answered by { ok: true } or { ok: false, error }.
-type ForwarderRequest =
-  | { op: 'sync'; epoch: number; leases: readonly SlotLease[]; grants: readonly AddressGrant[] } // first after every connect
-  | { op: 'slot.add'; lease: SlotLease }
-  | { op: 'slot.bind'; leaseId: string; peer: HelperProcess } // a new socketpair; the old one closes
-  | { op: 'slot.open'; leaseId: string } // 'claiming' → 'open'
-  | { op: 'slot.remove'; leaseId: string } // answers after the lease's flows, dials and frames are gone
-  | { op: 'apply'; epoch: number; version: number; input: RulesetInput } // the whole ruleset
-  | { op: 'allow'; grant: AddressGrant } // answers once the addresses are allowed
-  | { op: 'flush'; leaseId: string; peerLeaseId?: string }; // closes the lease's flows, or only those to one peer
+// egress. Inject the macOS adapter at composition.
+interface EgressEnforcement {
+  apply(policy: ForwarderPolicy): Promise<EnforcementResult>;
+  allow(grant: AddressGrant): Promise<EnforcementResult>;
+  flush(leaseId: string, peerLeaseId?: string): Promise<EnforcementResult>; // omit peer to flush all flows of the lease
+}
 
-// The imp-vz helper that may take a lease's socketpair end. The helper reads its own audit token
-// at start and adds both numbers to the group record that the vz backend wrote.
-interface HelperProcess {
-  readonly pid: number;
-  readonly pidVersion: number; // from the audit token, so a reused pid is a different process
+type EnforcementResult =
+  | { kind: 'applied' }
+  | { kind: 'refused'; reason: string }
+  | { kind: 'unknown' }; // the request may have applied
+
+interface ForwarderPolicy {
+  readonly subnet: string;
+  readonly dnsServers: readonly string[];
+  readonly gatewayPorts: Pick<GatewayPorts, 'broker' | 'resolver'>;
+  readonly privateRanges: readonly string[];
+  readonly publicDenyRanges: readonly string[]; // includes configured denies and connected ranges
+  // Entries, grants and private network pairs refer to lease IDs.
+  readonly leases: readonly {
+    leaseId: string;
+    mode: EgressPolicy['mode'];
+    cidrs: readonly string[];
+  }[];
+  readonly peerPairs: readonly (readonly [string, string])[];
+  readonly grants: readonly AddressGrant[];
+}
+
+interface AddressGrant {
+  readonly leaseId: string; // current open box lease only
+  readonly addresses: readonly string[];
+  readonly expiresAt: number; // Unix time in milliseconds
 }
 ```
 
-A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JSON line,
-`{ leaseId, port }`, and the connection then carries the stream.
+```ts
+await control.send({ v: 1, op: 'slot.bind', leaseId, peer: { pid: 4121, pidVersion: 9 } });
+// { ok: true }
+
+// host-net/forwarder. Send one JSON object per line on net/control.sock.
+type ForwarderRequest = { v: 1 } & (
+  | { op: 'sync'; epoch: number; leases: readonly SlotLease[]; grants: readonly AddressGrant[] }
+  | { op: 'slot.add'; lease: SlotLease }
+  | { op: 'slot.bind'; leaseId: string; peer: { pid: number; pidVersion: number } }
+  | { op: 'slot.open' | 'slot.close' | 'slot.remove'; leaseId: string }
+  | { op: 'apply'; epoch: number; version: number; policy: ForwarderPolicy }
+  | { op: 'allow'; grant: AddressGrant }
+  | { op: 'flush'; leaseId: string; peerLeaseId?: string }
+);
+
+type ForwarderReply = { ok: true } | { ok: false; error: string };
+```
+
+- On `net/dial.sock`, send `v: 1`, `leaseId` and TCP `port` as one JSON line. Read one
+  `ForwarderReply` line. On success, use the connection as the guest stream.
+- On `net/attach.sock`, send `v: 1` and `leaseId` as one JSON line. Read the `ForwarderReply` and,
+  on success, receive the socketpair descriptor as ancillary data.
+- On `net/broker.sock` and `net/resolver.sock`, send a PROXY v2 stream header before the TCP
+  payload. Include the lease's outside IPv4 address and a TLV with the slot and lease ID.
+- On `net/resolver-udp.sock`, stream DNS datagrams. Prefix each one with the combined length of its
+  PROXY v2 DGRAM header and DNS payload as two big-endian bytes. Echo the header in the response.
 
 ## Constraints
 
+### Policy and lease changes
+
+- On macOS, inject the forwarder adapter into `EgressService` at composition. Send the whole policy
+  on table rebuilds and DNS grants on answer updates. Flush flows through the existing policy,
+  network and lease drain paths.
+- Generate Go and TypeScript wire types from one schema and check both against the same fixture.
+- Register new leases as closed in the forwarder. Trigger an egress rebuild from composition after
+  the lease row exists because `addSlot` can run before lease creation. Read open and claiming
+  leases from storage starting with the first policy build.
+- Capture lease IDs before queuing address-based flushes. Flush both directions for a peer pair, or
+  all flows of the lease for a restrictive policy change.
+- Serialize policy rebuilds and DNS grants. Replace all grants on `apply` and use it for
+  revocations. Reject stale grants. Wait for the reply before answering DNS queries or announcing
+  new peers through DNS.
+- Apply the policy atomically. Acknowledge `apply` after removing disallowed flows, pending dials,
+  UDP mappings and queued frames. Use the service's rollback path if a policy or membership update
+  fails. If the result is unknown, reconnect and send current state before reporting enforcement
+  ready.
+- Allow traffic only while the lease is open, its policy is installed and its attachment is active.
+  Refuse boot or wake in any mode if the helper cannot attach.
+- On `slot.close` or `slot.remove`, stop delivery and drain flows, dials, grants and queued frames
+  before replying. Treat repeated removal as success.
+- Use the egress policy checks on startup and wake to refuse restrictive policies until impd
+  confirms that the forwarder can enforce them.
+
 ### Who may talk to imp-net
 
-- impd runs as a dedicated user, and `net/` belongs to that user with mode `0700`. Any process of
-  impd's user can already read impd's database and keys, so that user is the trust boundary, and
-  `imp-net` adds no secret of its own on the control socket.
-- `imp-net` checks every peer with `LOCAL_PEERTOKEN`, macOS's audit token, and compares its pid and
-  pid version.
-- `imp-net` hands a lease's socketpair end over `net/attach.sock` only to the helper that the
-  lease's latest `slot.bind` named, and only once per bind. A bind for a lease that isn't current is
-  refused.
-- The broker and the resolver accept connections on `net/broker.sock`, `net/resolver.sock` and
-  `net/resolver-udp.sock` only from `imp-net`'s audit token.
+- Give impd's dedicated user sole access to the socket directory with mode `0700`. Admit control and
+  dial connections from that user. Check process identities by PID and PID version from
+  `LOCAL_PEERTOKEN`.
+- On composition and forwarder replacement, send the current forwarder identity from impd to helpers
+  over their control connection and to broker and resolver listeners.
+- Read the helper's identity from its control connection before binding it to a current lease. Pass
+  the descriptor once to that helper. If delivery fails, rebind and discard the old pair.
+- In the broker and resolver, authenticate the forwarder before reading the header. Match the slot,
+  address and lease ID to the same open lease before accepting guest data.
 
-### What a guest may send
+### Frame and destination checks
 
-- `imp-net` drops a frame whose source MAC or source IP isn't the lease link's.
-- It accepts Ethernet II frames with the IPv4 or ARP ethertype, and drops every other frame, VLAN
-  tags included.
-- It answers ARP for the gateway with the link's `gatewayMac`, and never forwards an ARP frame.
-- It reassembles IPv4 fragments before any check, and checks only the whole packet. It holds at most
-  64 fragments and 256 KiB per lease, and drops a datagram that isn't whole within 30 s.
-- It accepts ICMP only as echo to the gateway.
-- A lease in `claiming` sends and receives nothing.
-- For a `public`, `box` or `none` lease, TCP and UDP to port 53 at any address outside the imp range
-  go to impd's resolver, before the policy check.
+- Accept Ethernet II IPv4 and ARP only. Drop VLAN tags and frames with a source MAC or address
+  outside the lease link. Answer ARP only for the gateway and ICMP only for gateway echo.
+- Reassemble IPv4 before checking transport policy. Limit incomplete datagrams to 64 fragments and
+  256 KiB per lease, and discard each incomplete datagram after 30 seconds.
+- Route destinations inside `IMP_SUBNET` only to peers that share a private network. Translate the
+  source IP to the sender's outside IP and the destination IP to the receiver's inside IP. Use the
+  receiver's gateway and guest MACs, and fix the checksums.
+- Intercept TCP and UDP DNS before direct egress checks. Match the redirect cases in
+  [Guest networking](../../architecture/network/guest-networking.md#egress-and-dns).
+- Before each direct host dial, exclude loopback, link-local, metadata, tailnet, the guest subnet,
+  and addresses on the Mac's own interfaces. Refuse the dial when interface lookup fails.
+- Apply the egress mode after excluding those addresses. Use the shared reach ranges for `public`
+  and `box`, and a default-route interface for each `public` dial.
+- At the guest gateway, route the configured broker TCP port and resolver TCP and UDP port to their
+  service sockets. Refuse other gateway service ports.
 
-### Private networks
+### Recovery and release
 
-- A destination inside `IMP_SUBNET` goes to peer delivery only, and never to a host socket.
-- `imp-net` delivers a frame from one lease to another only when both share a private network in the
-  current ruleset.
-- It rewrites each delivered frame as a Linux namespace and the host would: the source IP becomes
-  the sender's outside address, the destination IP becomes the receiver's inside address, the source
-  MAC becomes the gateway's MAC, and the destination MAC becomes the receiver's MAC. It fixes the
-  checksums.
-
-### What a host socket may reach
-
-- In every mode, `imp-net` refuses to dial loopback, link-local, the metadata range, the tailnet
-  range, `IMP_SUBNET`, and every address on the Mac's own interfaces. It reads those addresses at
-  dial time, and refuses the dial when it can't read them.
-- After that check, the lease's mode applies with the ranges the Linux nft table uses: `open`
-  reaches the rest, `public` only globally reachable addresses that leave by the default route,
-  `box` its list's ranges and granted addresses, and `none` nothing.
-
-### The broker and the resolver
-
-- `imp-net` hands a guest's TCP connection to the broker or the resolver with a PROXY protocol v2
-  header first. The header carries the guest's address and a TLV with the slot and the `leaseId`.
-- macOS has no `SOCK_SEQPACKET` for unix sockets, so `imp-net` hands DNS datagrams over one
-  `SOCK_STREAM` connection on `net/resolver-udp.sock`. Each datagram is framed as a 2-byte length, a
-  PROXY v2 header of type `DGRAM`, then the payload.
-- The broker and the resolver check the header by the rules in
-  [Identity](../identity.md#guest-attribution).
-
-### Changes and failures
-
-- `imp-net` starts with every lease refused, and keeps its last ruleset in memory only.
-- When impd's control connection closes, `imp-net` keeps enforcing its last ruleset, as nft keeps
-  its rules on Linux while impd restarts. Address grants still expire on time. Nothing can change
-  the policy while impd is down.
-- After every connect from impd, `imp-net` accepts only `sync` first. `sync` drops every lease,
-  attachment, grant and flow it doesn't list, and refuses an `epoch` lower than the one `imp-net`
-  holds.
-- Before it sends `sync`, impd drops every expired grant. `sync` lists only `open` and `claiming`
-  leases, and answers only after the flows, dials and frames of each lease it drops are gone, as
-  `slot.remove` does. impd then finishes the release of each `retiring` lease.
-- `apply` refuses an `epoch` lower than the one `imp-net` holds, or the same `epoch` with a
-  `version` that isn't higher. impd takes a new `epoch` each time it starts.
-- `apply` answers only after every path the new ruleset refuses is gone: open flows, pending dials,
-  UDP mappings and peer pairs that left a network.
-- `imp-net` outlives impd. impd starts it detached and reconnects after a restart.
-- When `imp-net` exits, every guest's open connections break, because `imp-net` held their host
-  sockets. impd restarts it and sends `sync`, and `imp-net` refuses every lease until the next
-  `apply`. impd then sends `slot.bind` for each running lease, the `vz` backend has its helper take
-  the new socketpair end with `PUT /network`, and impd sends `apply`. No running VM restarts.
-- Run a fuzz test of the frame parser in CI, and don't ship impd on macOS without it.
-- On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
-  isn't running.
+- Start the forwarder detached and refuse all traffic. Reconnect after impd restarts. Keep the last
+  policy on disconnect and block new use of grants at their expiry.
+- Require `sync` first on each control connection. Reject older epochs and replace the previous
+  connection when `sync` succeeds. Persist the epoch across impd restarts and increment it on
+  startup. Reject `apply` outside the active epoch and require increasing versions within it.
+- Sync only open and claiming leases and unexpired grants still held by impd. Drain omitted leases
+  as in `slot.remove` before replying. Keep surviving attachments and still-admitted flows.
+- After `sync`, retry unfinished lease retirements and publish the current policy before marking
+  enforcement ready.
+- When the forwarder exits, restart it, sync leases and rebind running helpers. Swap the live NIC to
+  the replacement descriptor and apply the policy before restoring traffic.
+- On a Mac, restart the forwarder while a guest runs. Check that the guest keeps its boot ID and
+  that policy and reachability hold on the replacement attachment.
+- Run the frame parser fuzz test in CI before shipping macOS support.
 
 ## Decisions
 
-- **`imp-net` enforces guest policy on macOS.**
-  [0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md)
+- Use the file-handle attachment and a pathless socketpair per lease.
+- Keep the broker's own reach rules for granted upstreams on the Mac.
 
-- **Guest traffic goes through a user-space forwarder on the file-handle attachment.** It is the one
-  attachment that hands a process outside the VM every frame, with no restricted entitlement. The
-  bridged attachment needs the restricted `com.apple.vm.networking` entitlement. The NAT attachment
-  gives impd no per-VM hook, and Apple's developer support has said that pf is not an API.
-- **Each lease's frames travel on a socketpair with no path.** Only the process `imp-net` handed the
-  end to can send on it.
-- **`imp-net` keeps its last ruleset while impd is down.** Guests keep their network through an impd
-  restart or upgrade, and the policy can't change until impd is back.
-- **A grant's upstream on the owner's machine stays reachable.** The broker dials it, as on Linux.
-  The host-socket rules cover guest traffic, and the broker's own reach rules cover the broker.
+## Designer's calls and assumptions
+
+- Publish policy through the egress service's enforcement adapter to preserve the lease API. Key
+  policy and cleanup by lease ID to keep queued work from affecting the next lease for a slot.
+
+## Accepted risks
+
+- A crash breaks open connections. Guests can reconnect once impd restores forwarding. Keep their
+  VMs running.
 
 ## Builder decides
 
-- `imp-net`'s source layout, and how much of gvisor-tap-vsock it reuses.
+- Source layout, gvisor-tap-vsock reuse, flow storage, and the PROXY TLV encoding shared by both
+  ends.
 
 ## Out of scope
 
-- IPv6 guests and `impz expose` on macOS.
-- ICMP from guests beyond echo to the gateway.
+- IPv6 guests, `impz expose` on macOS, and guest ICMP beyond gateway echo.
 
 ## Open questions
 
-- **Is `imp-net` fast enough?** A measurement settles it: a guest's `iperf3` to the host and a
-  download through `imp-net`, against the same guest on the NAT attachment. Until then, set no
-  throughput target, and don't ship impd on macOS.
+- Is `imp-net` fast enough to ship? Compare a guest-to-host `iperf3` run and a large download with
+  the same guest on the NAT attachment. Leave the target unset and hold release until the owner
+  decides.

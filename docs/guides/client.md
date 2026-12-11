@@ -1,353 +1,223 @@
-# The TypeScript client
+# Run commands and recover session output
 
-`@impz/client` calls every procedure of impd's API with its input and output types, and adds the
-streams that the API serves over WebSockets: exec sessions, consoles, tunnels and forwards. For the
-install, the connection and a first call of each export, see the
-[package README](../../packages/client/README.md). Past that first call, read on for exec and
-console streams, named and resumed sessions, how a session ends, the errors, destroying by id, the
-features an older impd lacks, and the version check. Start your code with the
-[version check](#versions) and a [feature check](#features) for each newer field it sends, then
-write the calls as the sections below show.
+Run a command in an imp from your terminal or from TypeScript. Use a named session when you want to
+leave a process running and come back to it. Turn on host logging when you start a session if you
+need its output after the session ends or the imp cold boots. The examples use an existing imp named
+`kiln`.
 
-## Stream a command
+## Connect to the host
 
-`imp.openExec` streams a command's output, where `imp.run` collects it. `stdout` and `stderr` are
-`ReadableStream`s that end with the session. `write` takes a string or bytes and waits while the
-socket's buffer is full, so a writer in a loop keeps to the network's pace. It sends a large write
-in frames of at most 1 MiB: impd closes a socket that sends one frame over 16 MiB.
+- For the CLI, sign in to your impd with `impz login <impd_url>` and enter your token when prompted.
+  Run `impz ls` to check that you can see the imp. If you use several hosts, select one with
+  `impz host use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
+  other commands.
+- For TypeScript, install `@impz/client` and create the client named `imp` as shown in the
+  [package README](../../packages/client/README.md). Call `await imp.checkServer()` to verify the
+  connection and check API compatibility. If `compatible` is false, use a matching client release.
+  If impd returns HTTP 401, check the host and token. Use `readErrorStatus(error)` to read the
+  status from a client error.
 
-Read or cancel both streams. Output nobody reads waits in memory, and past 8 MiB on one stream
-(`maxUnreadBytes`) the session ends with `OUTPUT_OVERFLOW`. Cancelling both streams closes the
-socket, as do `close()` and the `signal` option's abort. Without a `session`, that ends the session
-and stops the command; with a [named session](#named-sessions), it detaches and the command runs on.
+Use `project/name` to select an imp in a project. When your script already has the imp's ID, use it
+to keep referring to the same imp after a rename.
 
-```ts
-const tail = await imp.openExec('dev', ['tail', '-f', '/var/log/app.log']);
+### Features
 
-void tail.stderr.cancel();
+If your code talks to servers of different versions, call `requireFeatures` with the feature flag
+before you send a newer field. A version check can pass while a feature is missing. Impd 9 and later
+reject unknown RPC input fields with `BAD_REQUEST`. Older releases can silently drop them.
 
-try {
-  for await (const chunk of tail.stdout) {
-    if (process.stdout.write(chunk) === false) {
-      break;
-    }
-  }
-} finally {
-  tail.close();
-}
-```
-
-`imp.openConsole` opens a login shell with a tty, the shell of the image's user, as `impz console`
-does. With [xterm.js](https://xtermjs.org):
-
-```ts
-const shell = await imp.openConsole('dev', { cols: term.cols, rows: term.rows });
-
-term.onData(async (data) => {
-  try {
-    await shell.write(data);
-  } catch {
-    // the shell closed
-  }
-});
-term.onResize((size) => shell.resize(size.cols, size.rows));
-
-const reader = shell.stdout.getReader();
-
-for (let read = await reader.read(); !read.done; read = await reader.read()) {
-  term.write(read.value);
-}
-```
-
-With a tty, `sendSignal('SIGINT')` and `sendSignal('SIGQUIT')` send ^C and ^\ as keys, so they reach
-the foreground job; other signals, and every signal without a tty, go to the process. A write after
-the session ended rejects with the error that ended it, such as `CONNECTION_CLOSED` or `RESTARTING`,
-or with `CLOSED` after an exit or a `close`. `closeStdin` after the session ended does nothing.
-
-The socket authenticates with a single-use exec ticket from `exec.ticket`, so the token never goes
-in a URL; a browser behind a proxy that adds the token works the same way.
-
-## Named sessions
-
-With `session: 'main'`, `openConsole` and `openExec` start that session, or attach to it if it runs,
-and the shell outlives the handle: `close()` detaches.
-`imp.openAttach('dev', 'main', { cols, rows })` attaches to a running session; its `stdout` starts
-with a replay of the recent output. `sessions.list` names them without waking the imp. `started`
-resolves with `{ pid, session, created, groupKill, output }`. When impd ends the socket while the
-session runs on, `exit` rejects with `DETACHED`, and its `data.reason` says why: `taken_over`
-(another client attached; one is attached at a time), `slow` (the client fell too far behind) or
-`lost` (impd lost the guest, as when the imp slept; attach again).
-
-### Resuming a session
-
-`started.output` gives the data's position in the session's output. With `continuity: 'offsets'` it
-has the generation (`executionGeneration`, one run of the process), the `bootId`, `bufferStart` and
-`end`, and `offset`, the offset of the first data byte after `prelude` mode bytes;
-`{ continuity: 'none' }` means an imp whose agent predates offsets, or an older impd. `exit`
-resolves with `offset`, and `DETACHED` has `data.offset`: the offset after the last byte received.
-Keep the generation and that offset, and resume from them:
-
-```ts
-const tail = await imp.openAttach('dev', 'main', {
-  resumeFrom: { executionGeneration, offset },
-  wake: false,
-});
-
-const started = await tail.started; // started.output
-```
-
-`output.resume` says how the resume was met: `exact`; `gap`, whose bytes `[from, to)` are gone (a
-terminal should attach again without `resumeFrom`, since the data can start inside an escape
-sequence); or `generation_changed`, a new process, whose data starts at `firstOffset`. A resume can
-repeat bytes you have: drop those below your high-water mark. `output.coldBoots` lists the imp's
-last cold boots, newest first, with a `cause` (`start`, `wake_fallback`, `watchdog`, `restore`,
-`recovery`, `unknown`); the first one after your `bootId` ended your generation. `wake: false`
-rejects with `InvalidStateError` instead of booting or waking the imp.
-
-A disconnected client cannot recover bytes below `bufferStart`, any byte of a generation that a cold
-boot ended, or the output of an exec without `session`. If you need those bytes, keep them as you
-receive them. `system.info()` has `features.sessionOffsets` on an impd that carries offsets.
-
-## How a session ends
-
-`exit` resolves with `{ code, signal }`, where `code` is null when a signal ended the command. When
-the command did not run to its exit, `exit` rejects with an `ExecError`, whose `data` is impd's
-error data. Its `code` comes from impd or from the client. impd's codes include those in
-[Errors](#errors), the three below, `PRECONDITION_FAILED` from [Features](#features), `EXEC_FAILED`
-when the command cannot start and `INNER_DOWN` when the imp's container is down. The client sets
-`UNAUTHORIZED` (also for an exec ticket that expired or was used), `UNREACHABLE`, `RESTARTING`,
-`CONNECTION_CLOSED`, `DETACHED`, `BAD_MESSAGE`, `CLOSED`, `OUTPUT_OVERFLOW` and `LOCAL_ERROR`.
-
-Three codes reject as their own subclasses, with typed `data`: `NoSessionError` (`NO_SESSION`:
-`{ bootId, coldBoots, previous? }`, or no data from an agent without offsets), `InvalidStateError`
-(`INVALID_STATE`: `{ state, allowed, coldBoots? }`) and `InvalidResumeError` (`INVALID_RESUME`:
-`{ end, bufferStart }`, a resume past the end). An abort before the command starts, during the
-ticket call or the connect, makes that call reject with the abort's reason instead, an `AbortError`
-by default. An abort after the start closes the socket, as [Stream a command](#stream-a-command)
-says, and `exit` rejects with `CLOSED`.
-
-## Errors
-
-A failed call throws an `ORPCError`, or an `UnknownProcedureError` for a procedure that an older
-impd lacks. impd's errors carry a `code` and typed `data`:
-
-| Code                         | When                                                                                                | `data`                                 |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `NOT_FOUND`                  | No imp, image, checkpoint or session has that name.                                                 | `{ kind, name }`                       |
-| `CONFLICT`                   | The name is taken, or the imp under the name has another id than the `id` passed to `imps.destroy`. | `{ kind, name, reason? }`              |
-| `INVALID_STATE`              | The imp's state does not allow the call.                                                            | `{ state, allowed, coldBoots? }`       |
-| `RAM_BUDGET_EXCEEDED`        | The host has no room, even after sleeping idle imps.                                                | `{ budgetMib, usedMib, requestedMib }` |
-| `CHECKPOINT_BUDGET_EXCEEDED` | The imp holds as many checkpoints, or as many checkpoint bytes, as the host allows.                 | `{ budget, limit, used, requested }`   |
-| `SERVICE_UNAVAILABLE`        | impd is stopping.                                                                                   |                                        |
-| `FORBIDDEN`                  | An exec ticket was used for another imp.                                                            |                                        |
-| `AGENT_OUTDATED`             | The imp's agent has no sessions; stop and start it.                                                 |                                        |
-
-```ts
-import { isDefinedError, safe } from '@impz/client';
-
-const [error, created] = await safe(imp.imps.create({ name: 'dev' }));
-
-if (isDefinedError(error) && error.code === 'RAM_BUDGET_EXCEEDED') {
-  console.log(`needs ${error.data.requestedMib} MiB`);
-}
-```
-
-An `ORPCError` holds no HTTP status. Read the status of impd's answer with `readErrorStatus(error)`.
-For an error that arrives inside a stream, it returns the status that impd answers for the error's
-code. It returns `undefined` for an error with no status, such as a network failure. A 401 means the
-token is wrong.
-
-```ts
-import { readErrorStatus } from '@impz/client';
-
-if (readErrorStatus(error) === 401) {
-  console.error('the token is wrong');
-}
-```
-
-## Projects and labels
-
-`imps.create` and `imps.fork` take `project` and `labels`. An imp in a project is named
-`project/name` in every call that takes an imp's name, and its URL is its host label,
-`name--project`. A fork takes its source's project and labels unless you name others. `imps.update`
-takes `project`, which `null` clears, and `labels`, which replaces the whole set; a field you leave
-out stays. A name in a project is 3 or more characters with no `--`, and impd refuses a name that is
-taken in the project, or a host label that another imp holds, with `CONFLICT` and no change. The imp
-that `imps.get` returns has `project`, `labels` and `owner` when it has them.
-
-```ts
-const created = await imp.imps.create({ name: 'pr-142', project: 'shop', labels: { tier: 'web' } });
-
-await imp.imps.get({ name: 'shop/pr-142' });
-await imp.imps.update({ name: created.id, labels: { tier: 'db' } });
-```
-
-An older impd drops `project` and `labels` unread, so it creates the imp with no project. Act on an
-imp by its id when two projects can hold the same name.
-
-## Destroy an imp by its id
-
-When another caller can destroy an imp and make a new one under its name, destroy by name and id.
-Take the id from the imp that `imps.create`, `imps.get` or `imps.list` returned. When the imp under
-the name has another id, impd destroys nothing and fails with `CONFLICT` and
-`data.reason: 'id_changed'`.
-
-An impd without the `destroyIdCheck` feature drops the `id` unread and destroys whichever imp holds
-the name. Check the feature first, as [Features](#features) shows.
-
-```ts
-await requireFeatures(imp, { destroyIdCheck: "destroy another caller's imp" });
-
-const created = await imp.imps.create({ name: 'dev' });
-
-const [error] = await safe(imp.imps.destroy({ name: 'dev', id: created.id }));
-
-if (isDefinedError(error) && error.code === 'CONFLICT' && error.data.reason === 'id_changed') {
-  console.log('dev is another imp now, so it stays');
-}
-```
-
-To check [imp identity](./imp-identity.md) tokens in a service, import `@impz/client/identity`.
-
-## Features
-
-An impd before 9.0.0 drops an input field it does not know, and the call succeeds without it. From
-9.0.0, impd refuses an input field it does not define with `BAD_REQUEST` that names the field, so
-send only the fields your impd defines. Check its features before you send a field that a later impd
-added:
-
-| Field                                                                        | Feature             | Since  |
-| ---------------------------------------------------------------------------- | ------------------- | ------ |
-| `grantable` on `tokens.create`                                               | `grantableTokens`   | 0.27.0 |
-| `rebind` on `secrets.add` (`replace`)                                        | `secretRebind`      | 0.27.0 |
-| `require` on `openExec`                                                      | `execRequire`       | 0.30.0 |
-| `secretFiles`, `removeSecretFiles` on `system.gc`                            | `secretFilesGc`     | 0.31.0 |
-| `id` on `imps.destroy`                                                       | `destroyIdCheck`    | 6.10.0 |
-| `identity.jwks`, `identity.stageKey`                                         | `secretIdentity`    | 6.12.0 |
-| `images.alias`, `images.unalias`                                             | `imageAliases`      | 7.8.0  |
-| `generation` on a secret, `staleGrantable` on a token                        | `secretGenerations` | 8.9.0  |
-| `generation`, and `filter: null`, on `grants.add`                            | `secretGenerations` | 8.9.0  |
-| `generations` on `tokens.update`                                             | `secretGenerations` | 8.9.0  |
-| `create` on `images.alias`                                                   | `secretGenerations` | 8.9.0  |
-| `grants` on `tokens.create`, and on a token                                  | `tokenGrants`       | 9.0.0  |
-| `hosts.readKey`, `list`, `trust` and `untrust`                               | `hostTrust`         | 9.0.0  |
-| `to` as a trusted host on `moves.send`, and its answer `{ ticketId, phase }` | `moveSets`          | 9.0.0  |
-| `project`, `labels` on `imps.create`, `imps.fork`                            | `projects`          | 9.0.0  |
-| `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
-| `memory` on `imps.fork`                                                      | `memoryForks`       | 9.0.0  |
-| `scope` on `grants.add`, `permissions` on a `github-app` secret              | `grantScopes`       | 9.0.0  |
-| `isGrantsKept` on `hosts.trust`                                              | `trustGrants`       | 9.0.0  |
-
-An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
-grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
-`generation` or `staleGrantable`, so read both as possibly missing. Call `requireFeatures` for
-`secretGenerations` before you send any of them.
-
-An older impd drops `grants` on `tokens.create` unread, so the call fails for want of a `scope`, and
-sends no `grants` on a token. Call `requireFeatures` for `tokenGrants` before you send one, and read
-`grants` on a token as possibly missing. A token made with `grants` has a `scope` and `imps` that
-summarise them: the highest scope, and the name patterns or `null`. Decide from `grants` when a
-token has them, and from `scope` and `imps` otherwise. `isManageOnAll` from `@impz/api` follows that
-rule when you ask whether an identity manages every imp.
-
-An older impd has no `hosts` calls, so each fails as an unknown procedure. Call `requireFeatures`
-for `hostTrust` before you call one.
-
-An older impd reads `to` on `moves.send` as the target's URL and needs a `ticket` from the target
-beside it, so it refuses `{ name, to }` with `BAD_REQUEST` and moves nothing. Call `requireFeatures`
-for `moveSets` before you move an imp, and trust each host on the other, with its URL, first
-([hosts guide](./hosts.md#trusting-a-host)).
-
-An older impd drops `project` and `labels` unread, so a create or fork makes an imp outside the
-project you named, and an update changes nothing of the two. Call `requireFeatures` for `projects`
-before you send either.
-
-An impd from before memory forks drops `memory` on `imps.fork` unread and copies the disk. Every
-impd that reads `memory` reports `memoryForks`. Call `requireFeatures` for `memoryForks` before you
-send `memory: true`. The flag says the impd reads `memory`, not that the host has memory forks on: a
-host with `IMP_MEMORY_FORKS` off still refuses the call.
-
-An older impd drops `scope` on `grants.add` and `permissions` on `secrets.add` unread, and grants
-every repo and every permission of the installation. Call `requireFeatures` for `grantScopes` before
-you send either. An impd with `grantScopes` refuses a grant of a `github-app` secret without
-`scope`, and `grants.details` returns each grant's `scope`, which is `null` only for a secret of
-another kind.
-
-An impd without `trustGrants` refuses `isGrantsKept` on `hosts.trust` with `BAD_REQUEST`, as it
-refuses any field it does not define, and trusts nothing. Call `requireFeatures` for `trustGrants`
-before you send `isGrantsKept`.
-
-`requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
-older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd
-would do instead:
+If another caller can replace an imp under the same name, check for `destroyIdCheck` before sending
+a destroy request with both the name and the ID. A server without the check can delete the
+replacement. With the feature, impd returns `CONFLICT` with `data.reason: 'id_changed'` if the ID
+differs.
 
 ```ts
 import { requireFeatures } from '@impz/client';
 
-await requireFeatures(imp, { grantableTokens: 'make the token without a grantable list' });
+await requireFeatures(imp, { destroyIdCheck: 'destroy the imp without checking its ID' });
 ```
 
-Without the `secretRebind` feature, a `replace` that changes the hosts keeps every grant. With it,
-the `replace` fails with `CONFLICT` and `data.reason: 'binding_changed'` unless `rebind` is set.
+Handle `MissingFeatureError` before you send the request. Apply the same check before sending
+`project` or `labels` (`projects`), or before asking for a memory fork (`memoryForks`). A server
+that accepts a memory fork can still refuse it if the host has memory forks disabled.
 
-`openExec` and `openExecSession` check `execRequire` themselves when `require` is set. With
-`require: ['broker']`, the command starts only once impd set the credential broker's variables and
-CA bundle for this boot; otherwise the exec fails with `PRECONDITION_FAILED` and
-`data: { reason: 'broker_not_ready', detail }`, and nothing runs. Without the feature, the exec
-fails the same way with `reason: 'impd_outdated'` before the client sends the start. See
-[requiring the broker](./connectors.md#requiring-the-broker).
+## Run a command from the CLI
 
-## Versions
+1. Run `impz exec kiln -- uname -a`. Read the command's output from stdout and its errors from
+   stderr. Add `-t` when the program needs a terminal. With a terminal, Ctrl-C goes to the program
+   as a keystroke.
+2. Check the exit status. On a normal remote exit, impz returns the program's code, or `128 + n` if
+   signal `n` ended it. Check stderr for CLI diagnostics, since the program can return the same
+   numbers.
 
-The client and impd are released together with the same version. `imp.checkServer()` tells whether
-impd speaks this client's API: the major version must match, and before 1.0 the minor version too.
-Its optional `signal` ends the call, and the check rejects with the signal's reason. `check.info`
-holds the `system.info` answer it read, features included.
+| Status | What happened                                                           |
+| ------ | ----------------------------------------------------------------------- |
+| `1`    | Impd could not meet an exec requirement, and the program never started. |
+| `2`    | The command line was invalid.                                           |
+| `127`  | The program could not start.                                            |
+| `141`  | The local output pipe closed.                                           |
+| `254`  | Another terminal took over the session.                                 |
+| `255`  | Impz could not run or stay connected to the command.                    |
+
+### JSON output
+
+When your script needs data from impz, pick a `--json` mode listed in the
+[CLI output schema](../../packages/cli/json-output-schema.json), such as `impz info --json`. Within
+a major release, rely on the names and types in the schema and on required fields being present.
+Ignore extra fields from newer servers. Modes outside the schema can change in any release. For
+example, `impz ls --all --json` has its own output and exits 3 if only some hosts respond
+successfully. See the
+[release rules for breaking changes](../runbooks/releasing.md#breaking-changes).
+
+## Stream a command
+
+1. For short output you can hold in memory, use `imp.run` to get stdout, stderr and the exit result
+   together. For a command that produces output as it runs, use `imp.openExec`.
+2. Start reading both streams together, or cancel the stream you plan to discard. If either stream
+   holds more unread bytes than `maxUnreadBytes` allows, the client closes the connection and `exit`
+   rejects with `OUTPUT_OVERFLOW`.
+3. Wait for `exit` along with the stream readers. A command that exits with a nonzero code still
+   resolves `exit`. If a signal ends the command, inspect `signal` because `code` is null. If the
+   command fails to start or the connection fails, `exit` rejects.
+
+In Node, wait for each local write before reading the next chunk. Close the handle to stop an
+unnamed command or to detach from a named session.
 
 ```ts
-const check = await imp.checkServer({ signal: AbortSignal.timeout(5000) });
+import { pipeline } from 'node:stream/promises';
 
-if (!check.compatible) {
-  throw new Error(`impd ${check.serverVersion} does not match client ${check.clientVersion}`);
+const handle = await imp.openExec('kiln', [
+  'sh',
+  '-c',
+  'printf "ready\\n"; printf "checking\\n" >&2',
+]);
+
+try {
+  const [result] = await Promise.all([
+    handle.exit,
+    pipeline(handle.stdout, process.stdout, { end: false }),
+    pipeline(handle.stderr, process.stderr, { end: false }),
+  ]);
+  process.exitCode = result.code ?? 1;
+} finally {
+  handle.close();
 }
 ```
 
+## Named sessions
+
+### Leave a terminal and come back
+
+1. If you need a host log,
+   [enable logging when you start the session](#keep-and-read-a-session-log). Otherwise, run
+   `impz console kiln --session build` to start a shell or join the running session named `build`.
+   On a terminal, `impz console kiln` uses `main` by default. If stdin is a pipe, pass `--session`
+   explicitly to keep the shell after a disconnect.
+2. Press Ctrl-] to detach and leave the shell running. The CLI exits with status 0. You can also
+   leave the shell running by closing the terminal.
+3. Run `impz sessions kiln` to find the session without waking the imp. Run `impz attach kiln build`
+   to see recent output and continue live. The new terminal takes over if one is attached. When the
+   CLI loses its connection after attaching, it uses a 60-second retry window. Press Ctrl-C while it
+   retries to stop waiting with status 130. After a takeover, the displaced CLI exits with
+   status 254.
+4. Exit the shell when you are done, or run `impz sessions kill kiln build` to end it from another
+   terminal.
+
+### Resuming a session
+
+1. Pass `session: 'build'` to `imp.openConsole` or to `imp.openExec` with `tty: true`. For an
+   interactive terminal, send input with `write` and pass changes in terminal size to `resize`.
+2. Read `started.output` before counting bytes. If `continuity` is `offsets`, save
+   `executionGeneration` and count the bytes you have processed from `output.offset`, excluding the
+   first `output.prelude` bytes. Save the offset of the next byte you need. On exit or detach, impd
+   reports the offset after the last byte it sent. That offset can be ahead of the one you saved.
+   Close the handle when you want to detach.
+3. Reattach with the saved generation and offset. If you want to reattach only while the imp is
+   awake, use `wake: false`. In that case, `handle.started` rejects with `InvalidStateError` if the
+   imp needs to wake or boot. Check `sessionOffsets` with `requireFeatures` before sending
+   `resumeFrom`.
+
+   ```ts
+   const handle = await imp.openAttach('kiln', 'build', {
+     resumeFrom: { executionGeneration, offset },
+     wake: false,
+   });
+   const { output } = await handle.started;
+   ```
+
+4. Before appending bytes, check `output.resume.kind` if present. On `exact`, continue from your
+   saved offset. If you requested an earlier offset in the same generation, skip bytes you have
+   processed. On `gap`, record the missing range and check the host log for those bytes. If you are
+   rendering a terminal and cannot fill the gap, close the handle and attach without `resumeFrom` to
+   get the terminal replay. On `generation_changed`, track a new run from `firstOffset`. With
+   `continuity: 'none'`, use ordinary replay and skip byte-offset recovery.
+
+If `exit` rejects with `DETACHED` and `data.reason` is `taken_over`, leave the other client
+attached. After `lost` or `slow`, you can try to reattach. If you get `InvalidResumeError`, check
+the saved offset against the end in `error.data.end`. If `NO_SESSION` follows a cold boot or an
+exit, look for the old generation in the host logs. See
+[output after reconnect](../architecture/guests/sessions.md#output-after-reconnect).
+
+### Keep and read a session log
+
+1. If the output can contain secrets you want to keep off the host log, leave logging off.
+   Otherwise, start a new session with `impz console kiln --session build --log`. Choose a fresh
+   session name if `build` is already running without a log. From TypeScript, check `sessionLog`
+   with `requireFeatures`, then add `log: true` to the named session options. Check for the
+   generation in the log list before relying on it. An older guest agent or a full live-log quota
+   can leave you without a host log.
+2. Run `impz sessions logs kiln build` and choose the generation for the run you want. With read
+   access, you can list log metadata. You need exec access to read or delete logs. You can list,
+   read and delete logs while the imp sleeps or after it stops.
+3. Run `impz sessions log kiln build <generation> --from 0` to read the retained bytes to stdout. If
+   you leave out the generation, impz picks the newest log for that session and prints its
+   generation to stderr. Check stderr for missing ranges before using the output as a complete
+   transcript.
+4. When you no longer need the retained output, run `impz sessions log-rm kiln build <generation>`
+   to delete that generation's log. From TypeScript, call `imp.sessions.deleteLog` with the imp
+   name, session name and generation. Deleting a live log stops capture while the shell keeps
+   running.
+
+From TypeScript, get the generation with `imp.sessions.logs({ name: 'kiln', session: 'build' })`.
+Pass the chosen `executionGeneration` to each read. Supply `saveBytes` to store each page of
+retained bytes. The loop reports gaps separately.
+
+```ts
+let from = 0;
+for (;;) {
+  const { offset, gap, data } = await imp.sessions.readLog({
+    name: 'kiln',
+    session: 'build',
+    executionGeneration,
+    from,
+  });
+  if (gap) console.error('Missing byte range', gap.from, gap.to);
+  if (data.size === 0) break;
+  await saveBytes(new Uint8Array(await data.arrayBuffer()));
+  from = offset + data.size;
+}
+```
+
+When you get an empty page, you have reached the current end of the log. If your offset is past the
+end, impd returns `INVALID_RESUME`. If the log for the generation has expired or been deleted, impd
+returns `NOT_FOUND`. Check `complete` on an ended log before treating it as the full output. If
+`stopped` is `disk_full` or `imp_limit`, expect the capture to end before the session does.
+
+Host logs can hold bytes that live replay has dropped, including bytes from before a cold boot. Save
+the output elsewhere if you need it after log retention expires or the imp moves to another host.
+See [host logs](../architecture/guests/sessions.md#host-logs) for gaps and what survives, and
+[impd configuration](./configuration.md#impd) for the retention settings.
+
 ## Wake an imp
 
-`imp.requireAwake(name)` makes one wake call, plus the retries you ask for. It wakes a sleeping imp,
-boots a stopped one and returns a running one as it is. impd refuses an imp in the `error` state
-with `INVALID_STATE`, because a wake would restart it; pass `{ restartError: true }` to restart it
-anyway. While impd stops, calls fail with `SERVICE_UNAVAILABLE`, and while it restarts, `fetch`
-cannot connect; pass `{ retryUnavailable: { attempts, delayMs } }` to wait for it to come back.
-`RAM_BUDGET_EXCEEDED` is never retried. Pass `signal` to stop waiting.
+Call `await imp.requireAwake('kiln')` when you need a running imp before a follow-up call. If impd
+is restarting, pass `retryUnavailable: { attempts, delayMs }` to retry a connection failure or
+`SERVICE_UNAVAILABLE`. When the host refuses the wake for lack of RAM, handle `RAM_BUDGET_EXCEEDED`
+before trying again. If the imp is in the error state, pass `restartError: true` only if you want to
+restart it.
 
 ## Watch events
 
-`watchEvents(imp, { onEvent })` follows `events.stream`: every imp the token may see first, then
-each change. Pass `name` to follow one imp, and `reconnect: { delayMs }` to open a fresh stream
-whenever one ends, until impd refuses the call, `signal` aborts, or `onEvent` or `onOpen` throws.
-
-A reconnect resumes from the watch's cursor, across impd restarts. While impd still holds the events
-since then, `onEvent` misses none of them. When impd no longer holds them, or when impd's event log
-changed, `onEvent` gets `Reset` and then every imp the token may see again. A snapshot event or an
-unknown kind leaves the cursor where it was, so a watch that drops before it has a cursor starts
-with a fresh snapshot. On a resumed stream, the watch also reads impd's `Position` events, which
-move its cursor past the events of imps the token may not see. It passes none of them on. The watch
-also skips an event kind it does not know, which a newer impd may send. `onOpen` runs as each stream
-opens, with the cursor it opens at. A stream with no cursor, such as the first, starts with every
-imp the token may see, so code outside the watch may have missed what changed before it opened.
-`reconnect.shouldRetry` decides whether an error ends the watch; by default a 4xx answer or an
-`UnknownProcedureError` ends it.
-
-## Tunnels, forwards and tool exec
-
-`openForwardTunnel` relays one connection to a port in the imp over `/tunnel`, and
-`openReverseForward` listens in the imp and relays each client back. `openToolExec` runs an agent
-tool such as `tar` over `/exec` with acked stdin and stdout. Each takes a `connect` that opens the
-WebSocket, and `resolveImpdWebSocketUrl` gives the URL for an impd endpoint. The only tool is `tar`.
-
-## Calls that stay silent
-
-`readWithoutIdleLimit(input, init)` calls `fetch` with Bun's idle limit lifted, for a call that may
-stay silent for more than 360 s. `NoIdleLimitInit` is the type of its `init`: `RequestInit` plus
-Bun's `decompress` option.
+Use `watchEvents` with an `onEvent` handler and `reconnect: { delayMs }` to keep an imp view current
+across disconnects. Begin with the snapshot and apply later changes. On `Reset`, discard the old
+view and build it from the next snapshot. See [following events](./events.md).

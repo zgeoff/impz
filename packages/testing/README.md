@@ -1,97 +1,145 @@
-# @impz/testing
+<div align="center">
+  <h1>@impz/testing</h1>
 
-A real [impd](https://github.com/zgeoff/impz), the imp host daemon, for the tests of code that
-drives impd through [`@impz/client`](https://www.npmjs.com/package/@impz/client). impd runs its own
-startup, API, broker and lifecycle in the test process, on stand-ins for the VMs and the host. A
-test starts one in about 50 ms, with no KVM host.
+  <p>
+    <a href="https://www.npmjs.com/package/@impz/testing"><img src="https://img.shields.io/npm/v/@impz/testing" alt="npm version"></a>
+    <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  </p>
 
-It runs on Bun only, under `bun test`: impd uses `bun:sqlite`. Each release matches the
-`@impz/client` release of the same version.
+  <p>
+    <a href="../../docs/README.md">Documentation</a>
+  </p>
+</div>
+
+**@impz/testing** runs the imp host daemon, impd, in your Bun test process with stand-ins for the
+VMs and host services, so you can test calls to impd without a KVM host.
+
+## Install
+
+Use Bun 1.4.3 or later and run the test daemon on Linux. Bun installs the matching version of
+`@impz/client` with the package.
 
 ```sh
 bun add --dev @impz/testing
 ```
 
-## Start and stop
+## Usage
+
+### Create an imp
+
+Save this as `imp.test.ts` and run it with `bun test imp.test.ts`.
 
 ```ts
-import { onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing';
 
-test('it creates an imp', async () => {
+test('it creates an imp from a test image', async () => {
   const impd = await startTestImpd();
 
   onTestFinished(impd.stop);
 
-  await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+  await impd.seedImage('alpine');
+  await impd.client.imps.create({ name: 'worker', image: 'alpine' });
+
+  const imp = await impd.client.imps.get({ name: 'worker' });
+
+  expect(imp.name).toBe('worker');
 });
 ```
 
-`startTestImpd(options)` takes:
+Register `impd.stop` with `onTestFinished` as soon as impd starts so Bun stops the daemon and
+removes its temporary data even if the test fails. If you create your own client, give it the
+loopback URL `impd.url` and `TEST_TOKEN`, the root token that `impd.client` uses. To bypass the
+fault proxy, use `impd.impdUrl`. Run a pending periodic job with `await impd.fireTicker(label)`.
 
-- `env`: impd settings, as the `IMP_*` variables impd reads at start. To turn on HTTPS or
-  OpenTelemetry export, add `acme-client` or the `@opentelemetry/*` exporters to your dev
-  dependencies: impd loads them, and this package lists them as optional peer dependencies.
-- `onLog`: a callback for each line impd logs. impd writes nothing to stderr.
-- `version`: the version that `system.info` and `system.features` report. Set an old one to test a
-  client's branch for an outdated impd.
-- `features`: feature flags merged into what `system.features` reports.
+### Inject faults
 
-It returns:
-
-| Field                 | What it is                                                                    |
-| --------------------- | ----------------------------------------------------------------------------- |
-| `url`                 | the fault proxy's API on a loopback port, for a client the test builds itself |
-| `impdUrl`             | impd's own API, which bypasses the proxy                                      |
-| `client`              | an `@impz/client` client on `url` with `TEST_TOKEN`, the root token           |
-| `seedImage(name)`     | adds an image of that name, which `imps.create` boots                         |
-| `startGuest(impName)` | starts the stand-in guest of a created imp, for reverse forwards              |
-| `fireTicker(label)`   | runs one of impd's periodic jobs now; no job runs on its own                  |
-| `stop()`              | stops impd and removes its data                                               |
-
-It also returns the fault hooks `fail`, `stall`, `clearFaults`, `dropConnections`, `freeze`, `thaw`,
-`refuseExec`, `closeTunnels` and the recorded `calls`.
-
-## Faults and identity tokens
-
-`url` and `client` reach impd through a proxy that forwards every request and WebSocket until a test
-sets a fault.
+Use slash-separated procedure names when you set a fault or inspect `impd.calls`.
 
 ```ts
 impd.fail('imps/sleep', { code: 'CONFLICT', status: 409 }, { times: 1 });
 ```
 
-`@impz/testing/identity` makes tokens that `verifyImpIdentity` from `@impz/client/identity` accepts,
-with no impd:
+- To test error handling, pass a defined oRPC error or a raw response such as
+  `{ status: 502, body: 'bad gateway' }`. Read the HTTP status with `readErrorStatus(error)` from
+  `@impz/client`. Use `times` to limit matches and `when` to filter by decoded input.
+- To test a timeout, call `impd.stall('imps/list')`. Abort the client call or stop impd to end the
+  wait. Call `clear()` on the fault handle to remove one RPC fault or `impd.clearFaults()` to remove
+  all RPC faults. Clearing a fault affects future calls.
+- To test a lost connection, call `impd.dropConnections()`. The proxy destroys open client
+  connections, including idle HTTP connections. WebSocket clients see an abnormal close (`1006`). To
+  test silence, call `impd.freeze()` to pause WebSocket traffic and hold HTTP responses, then call
+  `impd.thaw()` to resume.
+- To test an exec refusal, call
+  `impd.refuseExec({ code: 'PRECONDITION_FAILED', message: 'Broker unavailable', data: { reason: 'broker_not_ready' } })`.
+  The proxy sends the error frame on the next exec WebSocket and closes that socket. To close open
+  tunnel control sockets with a specific code, call `impd.closeTunnels(4001, 'tunnel gone')`.
+- To check what your client sent, read `impd.calls`. Each recorded oRPC call includes its procedure,
+  decoded input and Authorization header.
+
+### Sign an identity token
+
+If your test imports the verifier, declare the matching `@impz/client` as a direct dev dependency.
 
 ```ts
-import { createTestIdentityIssuer } from '@impz/testing/identity';
+import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
+import { IDENTITY_HEADER, createTestIdentityIssuer } from '@impz/testing/identity';
 
-const issuer = await createTestIdentityIssuer({ issuer: 'host-a' });
-const token = await issuer.signToken({ id: 'imp-1', name: 'box', audience: 'tasks.imp.internal' });
+const issuer = await createTestIdentityIssuer({ issuer: 'test-host' });
+const audience = 'reports.example';
+const nowSeconds = 1_800_000_000;
+const token = await issuer.signToken({ id: 'imp-42', name: 'reporter', audience, nowSeconds });
+const headers = new Headers({ [IDENTITY_HEADER]: token });
+
+const identity = await verifyImpIdentity(headers.get(IDENTITY_HEADER), {
+  audience,
+  issuers: loadIdentityIssuers([issuer.document]),
+  nowSeconds,
+});
 ```
 
-For each fault and each issuer method, see
-[Testing against impd](https://github.com/zgeoff/impz/blob/main/docs/guides/testing-impd.md).
+To check that your verifier rejects a token signed with a different key, call
+`await issuer.forge(claims)`. The forged token keeps the same issuer and key ID. Use
+`issuer.retire(at)` in place of `issuer.document` to test key retirement. Pass `iat` or `exp` in
+seconds to test token timing.
 
-## The stand-in guest
+### Connect to a reverse forward
 
-An imp on this impd runs no VM, so nothing runs inside it. `startGuest(impName)` stands in for the
-imp's guest agent. Its `connect(port)` acts as a process in the imp that dials a reverse forward on
-that guest port, and returns a Node `Duplex`: what the test writes reaches the forward's local end,
-and what that end sends back is what the test reads.
+Create the imp and start its stand-in guest. Use `openReverseForward` from `@impz/client` to open a
+TCP reverse forward, then await `forward.listening` before calling `guest.connect(port)`.
 
 ```ts
-const guest = await impd.startGuest('box');
-const stream = await guest.connect(4000);
+const guest = await impd.startGuest('worker');
+
+// Once the forward is listening on guest port 4400:
+const stream = await guest.connect(4400);
 ```
 
-The guest relays bytes and EOFs as the real guest agent's reverse forwards do, and drops its
-connections when the imp sleeps. For what it copies and what it does not, see
-[Testing against impd](https://github.com/zgeoff/impz/blob/main/docs/guides/testing-impd.md).
+Read and write the duplex stream as a process in the guest would. The relay carries bytes and EOFs
+in both directions. Destroy the stream to simulate a reset. Request port `0` to get a free port. If
+you open a second forward on a port in use, the request fails. When the imp sleeps or you remove it,
+the forward ends as `lost`. Open a new forward after waking the imp.
 
-## What this impd does not do
+Use a real impd host to test commands, file copies, guest egress, Unix socket or SSH agent
+forwarding, privileged port checks, and limits or timeouts for connections waiting to pair. The
+stand-in guest relays TCP reverse forwards, and the stand-in broker refuses upstream tunnel targets.
 
-It boots no VM, runs no command in an imp, and reaches no network. Test an exec, a file copy or an
-egress probe on a real impd host. The broker refuses every upstream.
+## Features
+
+- **Daemon tests.** Test the impd API and imp lifecycle in a Bun process.
+- **Fault injection.** Test how your client handles failed requests and broken connections.
+- **Test identity tokens.** Test your verifier without starting impd.
+
+## Configuration
+
+Pass impd settings to `startTestImpd` in `env`. Use `onLog` to capture log lines. For ACME
+certificate orders, install the optional peer `acme-client`. For OpenTelemetry export, install the
+optional OpenTelemetry peers from the package manifest. To test client compatibility, set `version`
+to override the version in the proxy's `system.info` and `system.features` replies. Set `features`
+to merge flags into `system.features`. See the
+[impd settings](../../docs/guides/configuration.md#impd).
+
+## Documentation
+
+See the [impz docs](../../docs/README.md) and the
+[architecture overview](../../docs/architecture/overview.md).

@@ -1,125 +1,54 @@
-# Leases and holds
+# Keep an imp awake while you work
 
-A lease keeps an imp awake for as long as a client needs it. To write such a client, check
-`features.leases`, take a lease with `leases.acquire`, renew it before its `until`, and release it
-when done. The `leases.*` calls touch only the caller's own leases. Other calls can end other
-owners' leases, such as a forced sleep, a destroy or `impz hold 0`; see [Holds](#holds) and
-[Sleep and stop](#sleep-and-stop). impd tells the client when the RAM budget turns a boot or a wake
-away, and which awake imps hold that RAM.
+Take a lease when your client needs an imp to stay awake between requests. Renew the lease while the
+work runs and release it when the work ends. For a task you run by hand, set a timed hold with
+`impz hold`. For the rules impd uses to put an imp to sleep, see
+[Which imps can sleep](../architecture/guests/memory.md#which-imps-can-sleep).
 
-`system.info` gives `features.leases: true` on an impd with leases. An impd from before them has no
-`features`, and a `leases.*` call to it fails with not-found.
+## Take a lease from a client
+
+1. Call `system.info` and check that `features.leases` is `true`. If the flag is missing, report
+   that the server needs an upgrade before the client can lease the imp.
+2. Call `leases.acquire({ name: 'workbench', label: 'index-build', ttlSeconds: 120 })` with
+   credentials that have `exec` access to the imp. Start the work after the call returns. The imp is
+   awake. Use the returned `until` as the lease deadline. If impd returns `RAM_BUDGET_EXCEEDED`,
+   free RAM on the host before retrying. The failed acquire creates no lease.
+3. Before the deadline, call
+   `leases.renew({ name: 'workbench', label: 'index-build', ttlSeconds: 120 })` with the same owner.
+   For a two-minute lease, try renewing after one minute to leave time for a retry. Use the returned
+   `until` to schedule the next renewal. If you get `LEASE_NOT_HELD`, check that you used the same
+   owner and label. If the work still needs the imp, acquire a new lease before continuing. Renewing
+   alone never wakes the imp.
+4. When the work ends, including on error, call
+   `leases.release({ name: 'workbench', label: 'index-build' })`. A reply with `released: true`
+   confirms that you removed your lease. If the client exits before it can release the lease, the
+   lease expires at its deadline.
 
 ## Owners
 
-A lease belongs to the caller that took it, as impd authenticated it. impd derives a **principal**
-for each caller:
+Use the same token to acquire, renew and release a lease. A dashboard session made with that token
+and a key bound to it share the same owner. A replacement token has its own leases, even if you
+reuse the old token's name. If a tagged tailnet node has no stable identity, use a token to take a
+lease or set a hold.
 
-| Caller                                                       | Principal                  |
-| ------------------------------------------------------------ | -------------------------- |
-| A token, a dashboard session made with it, a key bound to it | `token:<token id>`         |
-| A key in `authorized_keys`                                   | `key:<SHA256 fingerprint>` |
-| A tagged tailnet node                                        | `tailnet:<stable node ID>` |
-| A user's tailnet node                                        | `tailnet-user:<login>`     |
-| The root token, and a dashboard session made with it         | `root`                     |
+If you need to identify the owners counted in `otherCount` in `impz ls --json`, ask someone with
+host-wide `manage` access. You can release only your own client lease.
 
-A token, its dashboard sessions and its bound keys are one principal, so a lease taken through one
-is renewed or released through any of them. A deleted token's id never comes back: a new token with
-the same name holds none of the old one's leases. A tagged node whose `tailscale whois` gives no
-stable ID has no principal: a later node could take its name, so the lease calls and `impz hold`
-refuse it with `FORBIDDEN`.
+## Set a hold from the CLI
 
-The caller names only a **label**, 1–64 characters of letters, digits, `.`, `_`, `:` and `-`. The
-pair (principal, label) is the lease. The API shows its `owner` as `{ principal, display, label }`;
-`display` is the token's name, the key's comment or the node's name.
+1. Run `impz hold workbench 15m` before starting work. impd records your hold and brings the imp up.
+   If the boot or wake fails, the hold can still be in effect.
+2. Run `impz hold workbench 0` when you finish or abandon the work. impd clears your hold and any
+   hold left from before leases were introduced. Another caller's hold can still keep the imp awake.
 
-A caller with host-wide manage (scope `manage`, no imp patterns) sees every owner. Any other caller
-sees its own leases in full and only a count of the others. `imps.get`, `imps.list` and every call
-that returns an imp show `leases: { leases, otherCount }` the same way. An event carries only the
-count: `{ leases: [], otherCount }`.
+## Sleep, stop or move an imp during a lease
 
-## Calls
+If sleep, stop or a move of a running imp returns `LEASED`, ask the client to release its lease or
+wait for it to expire. When a forced sleep or stop changes the imp's state, impd ends its client
+leases. The commands `impz sleep` and `impz stop` force the change. Holds survive an explicit sleep
+or stop.
 
-Each call needs `exec` on the imp, as `impz hold` does. `ttlSeconds` is 10–3600.
-
-| Call             | Input                         | Result                     | What it does                                                                                  |
-| ---------------- | ----------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
-| `leases.acquire` | `{ name, label, ttlSeconds }` | `{ name, owner, until }`   | Boots or wakes the imp, then creates the caller's lease or moves its end later.               |
-| `leases.renew`   | `{ name, label, ttlSeconds }` | `{ name, owner, until }`   | Moves the end of the caller's live lease later. `LEASE_NOT_HELD` otherwise; it wakes nothing. |
-| `leases.release` | `{ name, label }`             | `{ released }`             | Deletes the caller's lease only.                                                              |
-| `leases.list`    | `{ name?, label? }`           | `{ name, owner, until }[]` | Live leases on the imps the caller reaches, as the caller may see them.                       |
-
-- An acquire or a renew never shortens a lease: the end becomes the later of the old end and now +
-  `ttlSeconds`.
-- When impd refuses the boot, the acquire fails with `RAM_BUDGET_EXCEEDED` and writes no lease.
-- A lease that no call ends runs out at its `until`. impd sends no event for that; a renew after it
-  gets `LEASE_NOT_HELD`. Take a new lease with `leases.acquire`.
-- `acquire` and `release` emit `ImpChanged` with reason `held`. `renew` emits nothing.
-- `leases.acquire` and `leases.renew` refuse the label `hold`, which `impz hold` writes and which
-  never blocks a user's sleep or stop.
-
-## Holds
-
-`impz hold <name> <duration>` (`imps.hold`) is the caller's lease with the label `hold`. It writes
-the lease before it wakes the imp, so a refused boot keeps the hold, and it has no upper bound.
-`impz hold <name> 0` releases the caller's hold and a hold from before leases, and keeps every other
-owner's.
-
-impd moved a hold that was live at the upgrade to the owner `legacy`, label `hold`.
-
-`holdUntil` on an imp is the latest end of its live leases, of every kind. The idle loop and the
-governor never sleep an imp with a live lease or hold
-([sleep and wake](../architecture/guests/memory.md#which-imps-can-sleep)).
-
-## Sleep and stop
-
-Only a lease taken through `leases.*` blocks a user's sleep or stop. A hold and a legacy hold never
-do, and they survive the sleep or stop.
-
-- `imps.sleep` and `imps.stop` that would change the state of an imp with a lease from `leases.*`
-  fail with `LEASED`, data `{ leases, otherCount }`, shown as [above](#owners). A sleep of a
-  sleeping imp, or a stop of a stopped one, changes nothing and answers as before.
-- With `force: true` they sleep or stop the imp, then end every such lease on it and emit
-  `ImpChanged` with reason `released` and `detail.released`, the count. A sleep or stop that fails
-  keeps the leases. A renew after a release gets `LEASE_NOT_HELD`.
-- `impz sleep`, `impz stop` and `impz move --stop` pass `force`, because a person typed them. The
-  dashboard, the MCP tools and older CLIs cannot pass it; they meet `LEASED` only on an imp that a
-  client leased through `leases.*`.
-- `imps.destroy` ends every lease with the imp.
-- A move carries the leases to the target, each with the time it had left; a cold move with `stop`
-  checks `LEASED` as a stop does ([moves](./hosts.md#leases)).
-- impd's shutdown pass still sleeps a leased imp, since stopping the container ends its VM, and
-  keeps the leases. The watchdog's restart and a checkpoint restore keep them too.
-
-## Capacity refusals
-
-`RAM_BUDGET_EXCEEDED` keeps `budgetMib`, `usedMib` and `requestedMib`, and adds:
-
-- `neededMib`: what the request lacks past the budget;
-- `protected`: `{ name, ramMib, leased, busy }[]`, the awake imps the governor could not sleep,
-  among those the caller may read. `leased` is any live lease or hold; `busy` is an imp in use,
-  under a lifecycle operation, or whose sleep failed;
-- `protectedHidden`: how many others there were.
-
-The same filter applies over `/exec`. A `GovernorDecision` `refused` event adds `neededMib` and
-`protectedCount`, never the names.
-
-## Compatibility
-
-| Case                              | Result                                                                                                                          |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| An old CLI, dashboard or MCP tool | Old shapes. `released` reaches it as an unknown reason. A held imp sleeps as before.                                            |
-| An old `impz hold`                | The caller's `hold` lease; `hold 0` also releases `legacy`. A tagged node with no stable ID gets `FORBIDDEN`, for `hold 0` too. |
-| A new client and an old impd      | No `features`; `leases.*` fails with not-found; no `leases` on an imp.                                                          |
-
-## Limits
-
-When you change leases, keep a `leases.*` call from touching another principal's lease, and keep an
-acquire or a renew from shortening one. Each client counts on its lease lasting to its `until`.
-
-- A lease with no end (a null `until`) counts as held for good and never runs out. No call writes
-  one.
-- No lease ends on its own except by running out, and impd sends no event when one runs out. The
-  other ways a lease ends are the calls above.
-- The store is `imp_leases` in impd's database: one row per (imp, principal, label), deleted with
-  the imp.
+Use `impz move --stop` only when you can interrupt the work. The stop can end client leases before
+the move starts, even if the transfer later fails. Moves leave leases and holds out of the
+destination copy. Take any lease or hold you still need on the destination before resuming work. See
+[Verifying the copy](../architecture/storage/moves.md#verifying-the-copy).

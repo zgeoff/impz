@@ -1,54 +1,69 @@
-# macOS: APFS storage
+# macOS APFS storage
 
-- **Status:** draft
-
-The `apfs` backend is the `StorageBackend` that the [artifact service](../artifacts.md) uses on a
-Mac. It stores every artifact's files with `clonefile`, as the XFS backend stores them with a
-reflink, and runs as an unprivileged user. impd writes image filesystems with its own build of
-e2fsprogs, and hands the backend finished files.
+Add an unprivileged APFS adapter for
+[saved disks and memory](../../architecture/storage/artifacts.md). Clone disks for captures,
+creation, restores and backups. Check the ext4 writer before shipping.
 
 ## Shape
 
 ```mermaid
 flowchart LR
-  svc[ArtifactService] --> be[apfs StorageBackend]
-  writer["impd's mke2fs -d tar"] -->|finished ext4| svc
-  be --> clone[clonefile]
+  freeze[Caller freezes guest and disk syncs] --> capture[Adapter attempts clone]
+  capture -->|Success or failure| thaw[Caller thaws guest]
 ```
 
 ## Contracts
 
-`createApfsBackend` implements `StorageBackend` from the artifacts design with `kind: 'apfs'`.
-`CapturedDisk.dependsOn` is always empty: a clone on APFS shares blocks but depends on nothing.
+Select APFS explicitly.
+
+```ts
+const config = loadConfig({ IMP_STORAGE_BACKEND: 'apfs' });
+const storage = createStorageBackend(config);
+// Returns a StorageBackend with kind 'apfs'.
+
+// vm-config
+type StorageBackendKind = 'xfs' | 'zfs' | 'apfs';
+```
+
+Implement the current `StorageBackend`. Accept `apfs` in system info and move host metadata. Keep
+`openMoveSource` for checkpoint history in [set moves](../../architecture/storage/moves.md). Keep
+`createBackupCopy` and `openBackupTree` for [backups](../../architecture/storage/backups.md).
 
 ## Constraints
 
-- impd's data directory sits on an APFS volume. impd refuses to start the `apfs` backend on any
-  other filesystem.
-- `captureDisk` clones the imp's disk file with `clonefile`, while the guest's filesystem is frozen.
-  The [vz runner](./vz-runner.md#the-vm) attaches disks with full synchronization, so the freeze
-  reaches the file first.
-- `createImpDisk` clones an artifact's disk with `clonefile` and grows the file. The guest agent
-  grows the filesystem online at boot, as it does on Linux.
-- impd stores a `vz` save file as the helper writes it. Apple encrypts the file, so it holds no zero
-  pages, and punching holes in it frees nothing.
-- `readUsage` reports the volume's size and free space. A clone's shared blocks count once, so
-  artifacts report their logical size only.
-- impd on macOS ships its own e2fsprogs, built with libarchive, and writes an image's ext4 file with
-  the same `mke2fs -d <tar>` as on Linux. Until a build on the Mac CI runner settles the
-  [open question](../artifacts.md#open-questions), don't ship the APFS backend.
+- Refuse startup when the data directory is off APFS.
+- Keep every clone source and destination on the data volume.
+- Use `clonefile` for `captureArtifactDisk`. When the guest is running, rely on
+  [full disk synchronization](./vz-runner.md#the-vm) and clone while the caller keeps the guest
+  filesystem frozen.
+- Handle every `DiskSource` in `createImpDisk`. Clone the disk from an artifact or imp. Create an
+  empty file for an empty source.
+- Fail the clone operation when `clonefile` fails.
+- Return an empty list from `readDiskOrigins` because clones survive deletion of their sources.
+- Preserve the bytes of the [vz save file](./vz-runner.md#memory-files).
+- Report the volume's used and available bytes in `readUsage`.
+- Record logical artifact sizes on APFS.
+- Return an empty imp map from `measureUsage`. Mark it partial when asked to measure any imps.
 
 ## Decisions
 
-- **The backend does no filesystem work.** Every ext4 image arrives finished from impd's writer, so
-  the backend needs no root.
+- Keep ext4 creation in the image writer. The adapter runs without root.
+
+## Designer's calls and assumptions
+
+- Require clones to avoid allocating a second full disk.
+- Omit per-imp usage until the adapter can distinguish shared blocks.
 
 ## Builder decides
 
-- How the backend measures an artifact's size, as long as `readUsage` stays correct for the volume.
-- How impd's e2fsprogs build is made and shipped.
+- How to call `clonefile` and read APFS usage.
+- How to build and ship e2fsprogs for macOS.
 
 ## Out of scope
 
-- Usage per artifact that counts shared blocks. APFS gives no per-file extent sharing that impd can
-  read without privileges.
+- Adopting data from another backend.
+
+## Open questions
+
+- Can Mac CI build e2fsprogs with libarchive? Build it and pass the `readMke2fsTarFailure` probe on
+  Mac CI before shipping.
