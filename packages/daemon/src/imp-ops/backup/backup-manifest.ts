@@ -55,8 +55,8 @@ const ManifestImpSchema = z
     filteredGrants: z.array(FilteredGrantSchema).readonly().default([]),
 
     // A list of its own, so an impd that predates scopes restores no scoped grant rather than
-    // grant the whole installation. The reader takes fields it doesn't know: a manifest is stored
-    // data.
+    // grant the whole installation. The reader takes fields it doesn't know, as a manifest is stored
+    // data, but skips a grant whose scope holds one.
     scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
 
     // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret; a

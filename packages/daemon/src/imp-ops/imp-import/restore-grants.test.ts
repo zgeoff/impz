@@ -90,6 +90,30 @@ test('it restores a scoped grant with its scope and the binding of the source se
   ]);
 });
 
+test('it skips and reports a scoped grant whose scope it could not read, and adds no grant for it', async () => {
+  const ctx = setupTest();
+
+  const skipped = await restoreGrants({ grants: ctx.grants }, ctx.imp, {
+    grants: [],
+    filteredGrants: [],
+    grantsScoped: true,
+    scopedGrants: [
+      {
+        secret: 'app',
+        filter: null,
+        scope: null,
+        clientId: 'Iv1.fake',
+        installationId: '4242',
+        permissions: null,
+        repoPins: null,
+      },
+    ],
+  });
+
+  expect(skipped).toStrictEqual([{ secret: 'app', reason: expect.toInclude('does not know') }]);
+  expect(ctx.calls).toStrictEqual([]);
+});
+
 test('it reports each grant that a restore refuses, and goes on with the rest', async () => {
   const ctx = setupTest();
 

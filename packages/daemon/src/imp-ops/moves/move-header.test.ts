@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import type { GrantScope } from '@impz/api';
 import { MoveHeaderSchema } from './move-header';
 
 test('it fills the defaults of a cold header from a source before boots, leases, warm moves, grant filters, grant scopes or received digests', () => {
@@ -131,7 +132,19 @@ test('it drops an imp field it does not know, as a header from a newer source ho
   expect(result.data?.imp).not.toContainKey('laterField');
 });
 
-test('it reads a scoped grant that holds fields it does not know, which a header from a newer source can hold', () => {
+test.each<[string, Record<string, unknown>, GrantScope | null]>([
+  [
+    'its scope as it is',
+    { kind: 'github-app', repositories: ['widgets'] },
+    { kind: 'github-app', repositories: ['widgets'] },
+  ],
+  [
+    'a scope with a key it does not know as null',
+    { kind: 'github-app', repositories: ['widgets'], later: true },
+    null,
+  ],
+  ['a scope of a kind it does not know as null', { kind: 'gitlab', projects: ['widgets'] }, null],
+])('it reads a scoped grant with a field it does not know, and %s', (_case, scope, expected) => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,
     imp: {
@@ -148,7 +161,7 @@ test('it reads a scoped grant that holds fields it does not know, which a header
         {
           secret: 'app',
           filter: null,
-          scope: { kind: 'github-app', repositories: ['widgets'], later: true },
+          scope,
           clientId: 'Iv1.fake',
           installationId: '4242',
           permissions: { contents: 'read' },
@@ -174,7 +187,7 @@ test('it reads a scoped grant that holds fields it does not know, which a header
     {
       secret: 'app',
       filter: null,
-      scope: { kind: 'github-app', repositories: ['widgets'] },
+      scope: expected,
       clientId: 'Iv1.fake',
       installationId: '4242',
       permissions: { contents: 'read' },

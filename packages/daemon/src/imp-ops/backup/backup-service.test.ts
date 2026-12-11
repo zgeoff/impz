@@ -2142,6 +2142,32 @@ test('#restoreBackup skips a scoped grant, and says so, when the secret is in an
   ]);
 });
 
+test('#restoreBackup skips a scoped grant, and says so, when its scope holds a field it does not know', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+  const run = await scoped.backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify(manifest).replace(
+      '"scope":{"kind":"github-app","repositories":["widgets"]}',
+      '"scope":{"kind":"github-app","repositories":["widgets"],"paths":["src/**"]}',
+    ),
+  );
+
+  const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+
+  expect(grants).toStrictEqual([]);
+
+  expect(result.skippedGrants).toStrictEqual([
+    { imp: 'back', secret: 'app', reason: expect.toInclude('does not know') },
+  ]);
+});
+
 test('#restoreBackup skips a scoped grant when the secret has another permission set', async () => {
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();

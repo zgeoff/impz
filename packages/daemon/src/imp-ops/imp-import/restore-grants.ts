@@ -47,6 +47,16 @@ export async function restoreGrants(
   }
 
   for (const grant of imported.scopedGrants ?? []) {
+    if (grant.scope === null) {
+      skipped.push({
+        secret: grant.secret,
+        reason:
+          'its scope holds a key or a kind this impd does not know, so the grant could cover more',
+      });
+
+      continue;
+    }
+
     try {
       await deps.grants.addGrant(imp, grant.secret, null, {
         filter: grant.filter,
