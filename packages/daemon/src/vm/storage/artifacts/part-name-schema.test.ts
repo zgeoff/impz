@@ -8,9 +8,16 @@ test.each(['disk', 'vmstate', 'mem', 'zfs-stream', 'delta-0', 'delta-9', 'delta-
   },
 );
 
-test.each(['delta-', 'delta-01', 'delta--1', 'delta-1.5', 'delta-10000', 'rootfs', 7])(
-  'it refuses the part name %p',
-  (name) => {
-    expect(PartNameSchema.safeParse(name).success).toBeFalse();
-  },
-);
+test.each([
+  'delta-',
+  'delta-01',
+  'delta--1',
+  'delta-1.5',
+  'delta-4096',
+  'delta-9999',
+  'delta-10000',
+  'rootfs',
+  7,
+])('it refuses the part name %p', (name) => {
+  expect(PartNameSchema.safeParse(name).success).toBeFalse();
+});
