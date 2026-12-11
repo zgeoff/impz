@@ -45,10 +45,10 @@ another host.
 | `impz host trusted`                                            | Lists each trusted host with the thumbprint of its key, its URL and whether it keeps grants                                                                                                       |
 
 - A name is 1 to 63 characters of lowercase letters, digits, `.`, `_` and `-`.
-- Trusting the same name, key and URL again sets `--grants` to what the call says, and changes
-  nothing else, so a call without it turns it off. A name that holds another key or another URL, or
-  an issuer that another name holds, fails with `CONFLICT`: untrust first. A key rotation is not
-  built yet.
+- Trusting the same name, key and URL again sets `--grants` to what the call says and changes
+  nothing else, so a call without `--grants` turns it off. A name that holds another key or another
+  URL, or an issuer that another name holds, fails with `CONFLICT`: untrust first. A key rotation is
+  not built yet.
 - For moves over artifact sets ([`IMP_MOVE_SETS`](./configuration.md)), on both hosts give `--url`
   the other host's impd address on the tailnet, such as `http://100.64.0.7:7070`. The source calls
   the target to open the move, and the target reads the set from the source. Write a bare http or
