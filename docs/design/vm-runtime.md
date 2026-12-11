@@ -122,8 +122,8 @@ Give the backend restore inputs at launch so Firecracker can start its page hand
   has at most one group and that resumed sleep memory has no sleep tag. Reconcile orphan groups
   using the same stop rules. Use Firecracker when killing impd after spawn to check real process
   discovery.
-- Keep the wire names `firecrackerVersion` in move status and `firecracker` in `OutdatedPart`
-  through the current major version.
+- Keep `firecrackerVersion` in warm move metadata and `firecracker` in `OutdatedPart` through the
+  current major version.
 
 ## Decisions
 

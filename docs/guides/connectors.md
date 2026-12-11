@@ -212,8 +212,9 @@ guest a placeholder when they need one. For how the broker sends requests to the
 ## Restores
 
 1. After a checkpoint restore, check the current grants. Impd keeps the grants the host has now.
-2. After a [backup restore](./backups.md) or a move, read the skipped-grant report and list the
-   destination's grants with `--filters`. When you restore a backup, you can recreate a grant you
+2. After a [backup restore](./backups.md), look for skipped grants in the restore report. After a
+   move, look in the destination's impd logs. In either case, list the destination's
+   grants with `--filters`. When you restore a backup, you can recreate a grant you
    revoked after taking the backup. Check the destination secret before restoring access to a skipped
    grant. Impd can skip a scoped GitHub App grant if the destination secret's binding differs. If you
    restore a backup that predates repository scopes, you can restore access to the entire GitHub App

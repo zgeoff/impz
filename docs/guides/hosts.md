@@ -123,7 +123,8 @@ destination after either kind of move.
 
 1. If the CLI disconnects or you press Ctrl-C, run `impz ls --all` before trying again. The hosts
    can continue the move after the CLI exits. If you see the imp on the source, run
-   `impz --host <source> explain <imp>` to check its move status.
+   `impz --host <source> explain <imp>` to check its move status. While impd prepares checkpoint
+   history, you may see a source row without `sending` in the `NOTE` column.
 2. If you see `sending` in the source row's `NOTE` column, wait for the move to finish or run
    `impz --host <source> move <imp> <destination> --abort` to keep the source copy. After an abort,
    check the imp's state before retrying. If the move stopped the imp, the imp stays stopped.
