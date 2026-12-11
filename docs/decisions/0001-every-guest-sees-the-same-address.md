@@ -19,10 +19,10 @@ addresses and checks that packets use the guest's assigned inside IPv4 source ad
 
 ## Why
 
-- Fixed inside addresses let a guest keep its network settings and processes across a memory fork, a
-  restore into another slot, a pool claim or a macOS restore.
-- A restore into another slot breaks open connections when the outside addresses change. The guest
-  can reconnect without changing its interface or routes.
+- A guest can keep its network settings and processes across a memory fork, a restore into another
+  slot, a pool claim or a macOS restore because its inside addresses stay fixed.
+- When you restore a guest into another slot and its outside addresses change, the guest loses its
+  open connections. It can reconnect without changing its interface or routes.
 - Imp can give a guest a new hostname, machine ID, SSH host keys and boot ID while keeping its
   network identity.
 - With distinct outside addresses, the host can apply egress rules and private network policy per

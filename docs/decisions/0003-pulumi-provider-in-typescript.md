@@ -6,13 +6,13 @@
 
 ## Decision
 
-`impz` is a native Pulumi provider in TypeScript. It calls impd through `@impz/client` and generates
-its Pulumi schema from the Zod schemas in imp's API contract.
+`impz` is a native Pulumi provider in TypeScript. The provider calls impd through `@impz/client`. We
+generate the Pulumi schema from the Zod schemas in imp's API contract.
 
 ## Why
 
-- We use the same client in the provider and the CLI to maintain one control API. Their shared API
-  contract defines types, input validation and error codes. The provider's type check catches
+- We use the same client in the provider and the CLI to maintain one control API. We define types,
+  input validation and error codes in the shared API contract. The provider's type check catches
   incompatible type changes in that contract.
 - Users can import existing resources and refresh their state. Pulumi can generate an SDK from the
   provider's schema for any supported language.
