@@ -22,6 +22,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { ImpOpsConfig } from '../imp-ops-config';
@@ -125,6 +126,7 @@ interface SetMoveStartDeps {
     'createArtifact' | 'holdArtifact' | 'releaseArtifact' | 'waitForSeals' | 'commitStaged'
   >;
   readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
+  readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
   readonly readParts: () => SetMoveStartParts;
 
   // the operation runner, which exists before startup recovery runs, and so before the parts
@@ -297,12 +299,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
               await deps.artifacts.waitForSeals([progress.warm.sleepArtifactId], ctx.signal);
             }
 
-            const history = await writeCheckpointHistory(deps, {
-              operationId: ctx.operationId,
-              impId: ctx.params.impId,
-              signal: ctx.signal,
-            });
-
+            const history = await writeCheckpointHistory(deps, ctx);
             const estimate = await deps.storage.streams?.estimateDisk(ctx.params.impId);
 
             return toResult({

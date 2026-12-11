@@ -7,6 +7,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import type { ArtifactService, DeltaPart } from '../../vm/storage/artifacts/types';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { writeDiskDelta } from '../../vm/storage/write-disk-delta';
 import { roundToBlocks } from './round-to-blocks';
@@ -16,16 +17,19 @@ interface CheckpointHistoryDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'openMoveSource' | 'writeArtifactTree'>;
   readonly artifacts: Pick<ArtifactService, 'commitStaged' | 'waitForSeals'>;
+  readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 }
 
-// Writes the imp's checkpoints, oldest first, each as its delta from the one before, into one
-// history artifact that the operation holds, staged under the operation's own key, and waits for
-// its seal. A ZFS host reads each checkpoint from a read-only clone.
+const ROOM_STEP_BYTES = 64 * 1024 ** 2;
+
+// Writes the imp's checkpoints, oldest first, each as its delta from the one before, into one held
+// history artifact staged under the operation's own key, within room the disk budget grants, and
+// waits for its seal. A ZFS host reads each checkpoint from a read-only clone.
 export async function writeCheckpointHistory(
   deps: Readonly<CheckpointHistoryDeps>,
-  request: Readonly<{ operationId: string; impId: string; signal: AbortSignal }>,
+  request: Readonly<{ operationId: string; signal: AbortSignal; params: { impId: string } }>,
 ): Promise<SealedHistory | undefined> {
-  const listed = await listCheckpoints(deps.db, request.impId);
+  const listed = await listCheckpoints(deps.db, request.params.impId);
 
   const checkpoints = listed.toReversed();
 
@@ -40,7 +44,7 @@ export async function writeCheckpointHistory(
   }
 
   const source = await deps.storage.openMoveSource(
-    request.impId,
+    request.params.impId,
     checkpoints.map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
     'files',
   );
@@ -54,16 +58,33 @@ export async function writeCheckpointHistory(
 
     const paths = source.checkpointPaths;
 
-    await deps.storage.writeArtifactTree(stageKey, async (directory) => {
-      for (const [index, path] of paths.entries()) {
-        const base = index === 0 ? null : (paths[index - 1] ?? null);
-        const part: DeltaPart = `delta-${index}`;
+    await deps.diskBudget.withGrowingRoom((grow) => {
+      const held = { bytes: 0 };
+      const total = { bytes: 0 };
 
-        const written = await writeDiskDelta(base, path, join(directory, part));
+      // Each check of the room reads the disk's usage, so the room grows past the need by what it
+      // held before, up to a step.
+      const growRoom = async (maxBytes: number, writtenBytes: number): Promise<void> => {
+        if (total.bytes + maxBytes > held.bytes) {
+          held.bytes = total.bytes + maxBytes + Math.min(held.bytes, ROOM_STEP_BYTES);
 
-        layerBytes.push(written.deltaBytes);
-        diskBytes.push(written.diskBytes);
-      }
+          await grow(held.bytes, total.bytes + writtenBytes);
+        }
+      };
+
+      return deps.storage.writeArtifactTree(stageKey, async (directory) => {
+        for (const [index, path] of paths.entries()) {
+          const base = index === 0 ? null : (paths[index - 1] ?? null);
+          const part: DeltaPart = `delta-${index}`;
+
+          const written = await writeDiskDelta(base, path, join(directory, part), growRoom);
+
+          total.bytes += written.deltaBytes;
+
+          layerBytes.push(written.deltaBytes);
+          diskBytes.push(written.diskBytes);
+        }
+      });
     });
   } finally {
     await source.close();
@@ -73,7 +94,7 @@ export async function writeCheckpointHistory(
 
   const artifact = await deps.artifacts.commitStaged({
     kind: 'checkpoint-history',
-    origin: { impId: request.impId },
+    origin: { impId: request.params.impId },
     operationId: request.operationId,
     stageKey,
     parts,

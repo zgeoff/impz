@@ -13,12 +13,13 @@ import { readFully } from './read-fully';
 import { writeFully } from './write-fully';
 
 // Writes the delta from `base`, or an empty disk, to `current`: each changed 4 KiB page, compared
-// in 1 MiB blocks that hold data in either file, as data or as zeros. Answers the delta's length,
-// and the length of the disk it rebuilds.
+// in 1 MiB blocks that hold data in either file, as data or as zeros, awaiting `beforeBlock` with
+// the most the delta may take after each block. Answers its length and the disk's length.
 export async function writeDiskDelta(
   base: string | null,
   current: string,
   target: string,
+  beforeBlock: (maxBytes: number, writtenBytes: number) => Promise<void> = () => Promise.resolve(),
 ): Promise<{ readonly deltaBytes: number; readonly diskBytes: number }> {
   const files: { current?: FileHandle; base?: FileHandle | undefined; target?: FileHandle } = {};
   const wanted = Buffer.alloc(DELTA_MAX_RECORD_BYTES);
@@ -55,6 +56,12 @@ export async function writeDiskDelta(
     for (const block of [...blocks].toSorted((left, right) => left - right)) {
       const offset = block * DELTA_MAX_RECORD_BYTES;
       const length = Math.min(DELTA_MAX_RECORD_BYTES, size - offset);
+
+      // at most one record per page, each with its header
+      await beforeBlock(
+        written + length + (length / DELTA_PAGE_BYTES) * DELTA_HEADER_BYTES,
+        written,
+      );
 
       wanted.fill(0);
       present.fill(0);

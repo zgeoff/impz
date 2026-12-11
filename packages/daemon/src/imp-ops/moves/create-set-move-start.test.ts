@@ -377,6 +377,59 @@ test.each(['before-commit', 'after-commit'] as const)(
   },
 );
 
+test('it refuses a move whose checkpoints’ history would pass the room above the disk reserve, and keeps the checkpoints', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // each delta takes 1 MiB and a header: the room holds one, and not both
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('not enough free disk');
+
+  await Promise.allSettled([started]);
+
+  const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+  const received = await ctx.readReceived();
+  const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+  expect({
+    labels: checkpoints.map((checkpoint) => checkpoint.label),
+    received,
+    staged,
+  }).toStrictEqual({ labels: ['two', 'one'], received: [], staged: [] });
+});
+
+test('it starts a move whose checkpoints’ history fits the room above the disk reserve', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = await ctx.startMove('dev');
+
+  expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
 test('it removes the files of a history named at its key when the seal fails before the history’s row', async () => {
   const ctx = await setupTest({
     source: {
@@ -741,6 +794,7 @@ test('it leaves the imp sending and the set published when every undo runs after
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
     storage: ctx.source.storage,
+    diskBudget: ctx.source.diskBudget,
     artifacts: {
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
       holdArtifact: () => Promise.reject(new Error('an undo holds nothing')),
@@ -1203,6 +1257,7 @@ test.each([
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
     storage: ctx.source.storage,
+    diskBudget: ctx.source.diskBudget,
     artifacts: {
       createArtifact: () => {
         calls.push('createArtifact');
