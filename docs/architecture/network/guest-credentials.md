@@ -88,12 +88,13 @@ imp share that identity.
 The broker forwards the stored access token for an OAuth secret. On a `github-app` request, the
 broker checks the filter before minting and rechecks the grant, including its scope, before using
 the token. Cache installation tokens in memory by imp, secret version and scope. Set GitHub App
-permissions in the secret's binding. Request tokens for the listed repositories, or all repositories
-if the grant allows it. Verify the permissions and any repository list in GitHub's reply. Pin
-repository IDs on the first mint for the grant's scope. Reject a later mint if a name resolves to a
-different ID. Drop the old scope's tokens and pins when the scope changes. The broker applies a
-grant's HTTP filter to requests and leaves the token's repository scope intact. If minting fails and
-no usable token is available, return `502` with a `mint-failed` refusal.
+permissions in the secret's binding. Request tokens for the listed repositories, or for all
+repositories if the grant allows access to all of them. Verify the permissions and any repository
+list in GitHub's reply. When you first mint a token for the grant's scope, pin the repository IDs.
+Reject a later mint if a repository name resolves to a different ID. Drop the old scope's tokens and
+pins when the scope changes. The broker applies a grant's HTTP filter to requests and leaves the
+token's repository scope intact. If minting fails and no usable token is available, return `502`
+with a `mint-failed` refusal.
 
 After an HTTP `401`, impd can refresh an OAuth token or discard and replace a rejected installation
 token. Resend only bodyless requests because the first send can consume the body. Before resending
