@@ -42,6 +42,7 @@ import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
 import { removeStagedImp } from './remove-staged-imp';
+import { removeUnkeptSetGrants } from './remove-unkept-set-grants';
 import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
 import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
@@ -522,6 +523,12 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             received?.moveState !== 'receiving' || isStagedFor(received, row.id),
             `the received imp of ticket ${row.id} is the staged copy of another ticket`,
           );
+
+          // the owner may have taken back the sender's --grants since the create step, so the opt-in
+          // is read again while the imp is still staged
+          if (progress.outcome === 'moved' && received?.moveState === 'receiving') {
+            await removeUnkeptSetGrants(deps.db, received, row.peer_issuer);
+          }
 
           const settling = { db: deps.db, artifacts: deps.artifacts, parts };
           const settleReceived = progress.outcome === 'moved' ? commitReceivedImp : dropReceivedImp;

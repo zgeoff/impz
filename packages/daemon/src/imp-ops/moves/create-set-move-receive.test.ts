@@ -1163,6 +1163,78 @@ test('it leaves no grant when impd restarts after the first grant and the target
   expect(grants).toStrictEqual([]);
 });
 
+test('it keeps no grant, and logs each one once, when the target stops trusting the sender with --grants after the imp is created', async () => {
+  const logs = captureImpdLogs();
+
+  const ctx = await setupTest({ isGrantsKept: true });
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(app.handler);
+
+  for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
+    app.issue(token, () => Date.now() + 3_600_000);
+  }
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const appKey = buildMockGithubAppKey().privateKeyPem;
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+
+    await side.broker.addSecret({
+      name: 'app',
+      kind: 'github-app',
+      value: appKey,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
+  }
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const hosts = await ctx.targetApp.client.hosts.list();
+
+  const trusted = hosts.find((host) => host.name === 'source');
+
+  invariant(typeof trusted?.url === 'string');
+
+  const sourceKey = await ctx.sourceApp.client.hosts.readKey();
+
+  const trust = { name: 'source', key: sourceKey.key, url: trusted.url };
+
+  ctx.setOnCall(async (call, forward) => {
+    if (call === 'accept') {
+      await ctx.targetApp.client.hosts.trust(trust);
+    }
+
+    return forward();
+  });
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const rows = await listGrants(ctx.target.db, created.id);
+
+  const notKept = logs.filter((line) => line.includes('not kept'));
+
+  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect(rows).toStrictEqual([]);
+
+  expect(notKept).toStrictEqual([
+    expect.stringContaining(
+      'WARNING impd.move imp=dev grant app not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+    ),
+    expect.stringContaining(
+      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz host trust source --key <file> --grants on this host, repeating its --url if it has one, or grant again',
+    ),
+  ]);
+});
+
 test('it leaves no grant row on the target when the sender aborts the move', async () => {
   const ctx = await setupTest({ isGrantsKept: true });
 
