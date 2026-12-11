@@ -133,7 +133,7 @@ in
         IMP_IDLE_TIMEOUT_S = 60;
       };
       description = ''
-        More imp-host.env keys (docs/guides/configuration.md). They go into
+        More imp-host.env keys (docs/guides/install.md#change-host-settings). They go into
         the Nix store: put secrets in environmentFile.
       '';
     };

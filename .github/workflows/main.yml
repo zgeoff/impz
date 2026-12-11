@@ -211,7 +211,6 @@ jobs:
             host/oci-fetch/go.sum
             host/uffd-handler/go.sum
             scripts/dockerfile-difftest/go.sum
-            docs/design/spikes/uffd-2m-restore/harness/go.sum
 
       # impd's port of the Dockerfile parser against the Go parser it ports, at the commit behind
       # the pinned frontend (scripts/dockerfile-difftest); the agent's Go toolchain is newer than
@@ -746,8 +745,8 @@ jobs:
         run: scripts/test-bootstrap.sh --stub --zfs
 
   # The arm64 guest, built natively on an arm64 runner: the kernel, the agent, busybox and the
-  # system drive (docs/design/macos/arm64-guest.md). Then the base image's checks in Docker, the
-  # user disk built from it, and two boots of the Image under QEMU's virt machine with no
+  # system drive (docs/runbooks/kernel.md#boot-the-arm64-guest). Then the base image's checks in
+  # Docker, the user disk built from it, and two boots of the Image under QEMU's virt machine with no
   # acceleration, the second from the disk that the first used. Each boot probes
   # /dev/vhost-vsock and writes the result to the job summary. The build step
   # keeps the 45 minutes that a cache miss needs on 4 cores. On a push, the kernel and the drive

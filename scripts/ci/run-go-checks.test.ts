@@ -39,7 +39,7 @@ test('it passes the format check when gofmt lists no file', async () => {
   expect(result.exitCode).toBe(0);
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    'gofmt -l agent host/ksm-exec host/oci-fetch host/uffd-handler scripts/dockerfile-difftest docs/design/spikes/uffd-2m-restore/harness\n',
+    'gofmt -l agent host/ksm-exec host/oci-fetch host/uffd-handler scripts/dockerfile-difftest\n',
   );
 });
 
@@ -84,7 +84,6 @@ test('it vets every Go module, with and without the root tag where a module has 
       'go -C host/uffd-handler vet ./...',
       'go -C host/uffd-handler vet -tags root ./...',
       'go -C scripts/dockerfile-difftest vet ./...',
-      'go -C docs/design/spikes/uffd-2m-restore/harness vet ./...',
       '',
     ].join('\n'),
   );
@@ -112,7 +111,6 @@ test("it lints every Go module with the agent's pinned golangci-lint and config"
       `go -C host/oci-fetch ${tool} --disable depguard ./...`,
       `go -C host/uffd-handler ${tool} --build-tags root ./...`,
       `go -C scripts/dockerfile-difftest ${tool} --disable depguard ./...`,
-      `go -C docs/design/spikes/uffd-2m-restore/harness ${tool} --disable depguard ./...`,
       '',
     ].join('\n'),
   );
@@ -228,7 +226,6 @@ test("it runs the agent's tests through test-go.sh and every other module's unde
       'go -C host/ksm-exec test -race ./...',
       'go -C host/oci-fetch test -race ./...',
       'go -C host/uffd-handler test -race ./...',
-      'go -C docs/design/spikes/uffd-2m-restore/harness test -race ./...',
       '',
     ].join('\n'),
   );

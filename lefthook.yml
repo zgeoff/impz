@@ -109,10 +109,3 @@ pre-push:
         - 'host/oci-fetch/**/*.go'
       root: host/oci-fetch/
       run: test -z "$(gofmt -l {files})" && go vet -p 1 ./...
-    - name: go:fmt-vet-uffd-spike
-      files: *branch-files
-      glob:
-        - 'docs/design/spikes/uffd-2m-restore/harness/*.go'
-        - 'docs/design/spikes/uffd-2m-restore/harness/**/*.go'
-      root: docs/design/spikes/uffd-2m-restore/harness/
-      run: test -z "$(gofmt -l {files})" && go vet -p 1 ./...

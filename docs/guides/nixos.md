@@ -1,351 +1,237 @@
-# NixOS
+# Run impz on NixOS
 
-To run impz on a NixOS host, add the module to your flake, rebuild with `nixos-rebuild switch`, then
-run the commands in [Check it](#check-it). [Test it](#test-it) is for anyone who changes the module
-and runs its tests.
+Add the impz module to your x86-64 NixOS flake and point it at your storage. Keep your credentials
+outside the Nix store and configure their paths in the module. After rebuilding, boot a test imp to
+check that the host works. When you reinstall NixOS, keep the pool and reuse the same host ID and
+dataset.
 
-impz's flake exports `nixosModules.imp`, which sets a NixOS host up for the `imp-host` container. It
-meets the [host contract](../architecture/isolation.md#host-container), as
-[`deploy/bootstrap.sh`](./install.md#bootstrap-a-server) does on Ubuntu and Debian. The module is
-[`deploy/nixos/module.nix`](../../deploy/nixos/module.nix).
+## Install and check the host
 
-## Use it
+1. Use a host with KVM. For ZFS, use a kernel that supports ZFS and create or import the pool before
+   starting impz. On a reinstall, reuse the pool's existing `networking.hostId`. Leave
+   `services.imp.zfs.importPool` enabled unless another part of your configuration imports the pool
+   at boot. If you reuse an existing dataset, check that it has `mountpoint=legacy` and leave it for
+   the container to mount.
 
-```nix
-{
-  # a release tag: the module runs that release's image (see "The image")
-  inputs.imp.url = "github:zgeoff/impz/vX.Y.Z";
-  # The module takes pkgs from your system; impz's own pin is for its checks only.
-  inputs.imp.inputs.nixpkgs.follows = "nixpkgs";
+   With the default import settings, NixOS imports the pool at boot. The module creates the dataset
+   if it is missing. If an import reports a missing pool after you override `boot.zfs.devNodes`,
+   check for links to your disks in the directory you chose. The module defaults to
+   `/dev/disk/by-partuuid`.
 
-  outputs = { nixpkgs, imp, ... }: {
-    nixosConfigurations.server = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      modules = [
-        imp.nixosModules.imp
-        {
-          networking.hostId = "8425e349"; # ZFS needs one, and a reinstall must keep it
-          services.imp = {
-            enable = true;
-            storage = "zfs"; # the default
-            zfs.pool = "tank"; # imported at boot; imp gets tank/imp
-            zfs.arcMaxMiB = 6400; # optional: 10 % of 64 GB, within 1 to 8 GiB, as bootstrap.sh picks
-            settings.IMP_TAILSCALE_HOSTNAME = "imp";
-            tailscaleAuthKeyFile = "/var/lib/imp-host/secrets/tailscale-authkey"; # root, 0400
-            backupPasswordFile = "/var/lib/imp-host/secrets/backup-password"; # root, 0400
-            dnsApiTokenFile = "/var/lib/imp-host/secrets/dns-api-token"; # root, 0400; with IMP_DOMAIN
-            # IMP_BACKUP_REPOSITORY, AWS_* and other secrets; root, 0400
-            environmentFile = "/var/lib/imp-host/secrets/imp-host.env";
-          };
-        }
-      ];
-    };
-  };
-}
-```
+   For XFS, prepare a filesystem with reflink and skip the pool and dataset instructions.
 
-Use a kernel that the system's ZFS builds for. The module's checks use nixpkgs' default,
-`pkgs.linuxPackages` (6.18 LTS with ZFS 2.4.4 at the pinned nixpkgs).
+2. Merge this example into your existing `flake.nix`. Keep your nixpkgs pin, system configuration
+   and host ID. Replace `vX.Y.Z` with a published impz release tag, and `tank` and `tank/imp` with
+   your pool and dataset.
 
-## The Pulumi plugin
+   ```nix
+   {
+     inputs = {
+       nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+       imp.url = "github:zgeoff/impz/vX.Y.Z";
+       imp.inputs.nixpkgs.follows = "nixpkgs";
+     };
 
-The plugin that Pulumi downloads for [the impz provider](../../packages/pulumi/README.md) can't
-start on NixOS: it looks for the C library's loader at `/lib64/ld-linux-x86-64.so.2`, which NixOS
-doesn't have. Build it with the flake's `lib.mkPulumiPlugin`, which points it at the loader in the
-store. Set `version` to the `@impz/pulumi` version that the program pins:
+     outputs = { nixpkgs, imp, ... }: {
+       nixosConfigurations.server = nixpkgs.lib.nixosSystem {
+         system = "x86_64-linux";
+         modules = [
+           ./configuration.nix
+           imp.nixosModules.imp
+           {
+             networking.hostId = "a31c8d72";
+             services.imp = {
+               enable = true;
+               zfs.pool = "tank";
+               zfs.root = "tank/imp";
+             };
+           }
+         ];
+       };
+     };
+   }
+   ```
 
-```nix
-imp.lib.mkPulumiPlugin {
-  inherit pkgs;
-  version = "<version>";
-  hash = "<sri>";
-}
-```
+   By default, you get the host image that matches the release tag. To upgrade, change the tag and
+   rebuild. If you use an unreleased commit, set `services.imp.image` to an image built from that
+   commit. To load from a local archive, set `services.imp.imageArchive` and make
+   `services.imp.image` match the tag saved in the archive. See the
+   [host container contract](../architecture/isolation.md#host-container).
 
-Get `hash` from the `hash` field that `nix store prefetch-file` prints for the release's
-`linux-amd64` tarball:
+   If you use XFS, set `services.imp.storage = "xfs"` and declare `fileSystems."/var/lib/imp"` as an
+   XFS mount with reflink and the `nosuid` mount option. Omit the `services.imp.zfs` settings.
 
-```sh
-nix store prefetch-file --json \
-  https://github.com/zgeoff/impz/releases/download/v<version>/pulumi-resource-impz-v<version>-linux-amd64.tar.gz
-```
+3. For a local test, skip to the rebuild. To set up remote access or backups in the same rebuild,
+   add the [secret file paths](#the-env-file) and [network settings](#what-it-sets) first.
 
-Put the result's `bin` on the `PATH` of whatever runs `pulumi`, such as
-`environment.systemPackages = [ plugin ];`. Pulumi then starts the `pulumi-resource-impz` it finds
-there and downloads nothing. Other Linux distributions use the downloaded plugin as it ships.
+4. Run the rebuild from your flake directory. Replace `server` with your configuration name.
 
-## What it sets
+   ```sh
+   sudo nixos-rebuild switch --flake .#server
+   sudo systemctl status imp-host
+   ```
 
-- **Podman:** `virtualisation.podman.enable`. imp-host runs under rootful Podman, as on Ubuntu and
-  Debian, and the module leaves `virtualisation.docker` alone.
-- **Kernel:** `vm.overcommit_memory = 1`, `vm.swappiness = 1`, and the modules `kvm`, `tun` and
-  `loop`. With ZFS, also `zfs`, `boot.supportedFilesystems.zfs`, and the ARC cap (`zfs.arcMaxMiB`)
-  in `boot.extraModprobeConfig`.
-- **Storage:** create the pool yourself; the module never creates it. It needs `networking.hostId`.
-  With `zfs.importPool` (the default), it adds the pool to `boot.zfs.extraPools` and imports it by
-  `/dev/disk/by-partuuid` (`boot.zfs.devNodes`, a default you can override). Virtio disks have no
-  serial, so `/dev/disk/by-id` has no link to them and the import finds the pool `MISSING`.
-  `imp-zfs-dataset.service` runs after `zfs-import.target` and creates `zfs.root` (default
-  `tank/imp`) with `mountpoint=legacy` only when it is missing. With `storage = "xfs"`, declare
-  `/var/lib/imp` in `fileSystems`, as XFS with reflink and `options = [ "nosuid" ]`. The module
-  refuses the build without it.
-- **`imp-host.service`:** runs the image with the arguments in
-  [`deploy/imp-host.args.json`](../../deploy/imp-host.args.json), the same file
-  [`deploy/imp-host.service`](../../deploy/imp-host.service) comes from. Before each start it writes
-  [the env file](#the-env-file) to `/run/imp-host/env` (0600). `imp-host-image.service` loads
-  `imageArchive`, or pulls `image` when the image is missing, before each start. With ZFS,
-  `imp-host.service` needs `imp-zfs-dataset.service`.
-- **No Docker socket:** imp-host gets none
-  ([the Docker socket](../architecture/isolation.md#host-container)). That closes the Docker socket
-  path only: `SYS_ADMIN` still lets root out of the container. Use a module and an image from the
-  same release, or from the same commit when the module comes from `main` ([the image](#the-image)).
-  The module runs the image without `--privileged`, so an image from before that change
-  ([#75](https://github.com/zgeoff/impz/issues/75)) fails at start, in `setup-storage`.
-- **Public imps:** `publicPorts`, such as `[ "443:7443" "80:7480" ]`, publishes the public
-  listeners, as `IMP_PUBLIC_PORTS` does for the systemd unit
-  ([public imps](./https.md#public-imps)). Set `IMP_PUBLIC_IP` in `settings`, and open the ports in
-  `networking.firewall`. The module refuses `IMP_PUBLIC_PORTS` in `settings`.
-- **The public egress policy:** list in `egressDeny` the addresses, beyond the private ranges, that
-  no `public` imp reaches, as `IMP_EGRESS_DENY`
-  ([public](../architecture/network/guest-networking.md#egress-and-dns)). The module writes this
-  host's own global addresses into `IMP_HOST_ADDRESSES` at each start, so list only what that
-  misses, such as an address the host gains later. The module refuses `IMP_EGRESS_DENY` in
-  `settings`.
-- **Firewall:** `hostFirewall` is `none` by default. With `none`, the env file sets
-  `IMP_HOST_FIREWALL=none` and `networking.firewall` stays the host's firewall. impz adds no rules
-  for traffic into the host, and needs no inbound port beyond the `publicPorts` you open yourself.
-  With `own`, the module loads `bootstrap.sh`'s `imp_host` table for `services.openssh.ports`, and
-  refuses the build unless `networking.firewall.enable = false`. Either way it refuses
-  `networking.nftables.flushRuleset = true`, which would flush netavark's rules.
-- **Forwarding:** with `networking.firewall.filterForward = true` (nftables), the firewall drops new
-  forwarded traffic that no rule admits, and so imps' egress. The module adds one accept rule to
-  `networking.firewall.extraForwardRules`, for the bridge imp-host runs on. With IPv6 the rule is
-  `iifname { "br-imphost" } accept`, and other containers on `podman0` need rules of their own.
-  Without IPv6 the rule names `podman0`, so it admits every container on it. The module trusts no
-  interface: `trustedInterfaces` would also open every host service, such as the k3s API, to imp
-  traffic. `forwardDeny` drops ranges that imps may not reach through the host
-  ([IPv6 and forwarding](#ipv6)).
+   Expect `imp-host` to be active. If `imp-host` fails to start, check the unit that prepares the
+   image. If you use ZFS, check the unit that prepares the dataset too.
 
-## The image
+   ```sh
+   sudo journalctl -b -u imp-host -u imp-host-image -u imp-zfs-dataset
+   ```
 
-`image` defaults to `ghcr.io/zgeoff/imp-host:X.Y.Z`, where `X.Y.Z` is the version in impz's
-`package.json`, so the module runs the image of its own release:
+   If you tune the ZFS cache, set `services.imp.zfs.arcMaxMiB` so the module uses the same cap for
+   ZFS and for the RAM budget. Remove any separate `zfs_arc_max` setting. If the calculated RAM
+   budget prevents startup, set `services.imp.ramBudgetMiB` to a budget that leaves room for NixOS,
+   Podman and the ZFS cache.
 
-- Pin `inputs.imp` to a release tag, such as `github:zgeoff/impz/vX.Y.Z`, and the image is pinned
-  with it. To upgrade, move the tag and rebuild.
-- From `main`, `package.json` holds the last release until the next one, so the default image can be
-  older than the module's code. Set `image` or `imageArchive` to an image built from the same
-  commit.
-- A release tag's image appears on ghcr.io when the main run of the tagged commit passes and its
-  release jobs tag it, about an hour after the merge. A rebuild in that window fails to pull it.
-- Set `image` to run another image. To pin a digest as well as the tag, set it to
-  `ghcr.io/zgeoff/imp-host:X.Y.Z@sha256:<digest>`.
-- `imageArchive` is a docker-archive or oci-archive tarball, which `podman load` reads. It must hold
-  `image`: save the archive under the versioned tag, not `:latest`, or `imp-host-image.service`
-  fails with "does not hold". With `imageArchive`, set `image` to the tag only: an archive need not
-  hold the registry's manifest, and then a `tag@sha256` ref fails that check.
+5. Run `impz info` until the daemon reports the storage backend and version. Then create a test imp
+   with an unused name and run a command in it.
 
-## IPv6
+   ```sh
+   sudo podman exec imp-host impz info
+   sudo podman exec imp-host impz new nixos-smoke --image ubuntu
+   sudo podman exec imp-host impz exec nixos-smoke -- uname -a
+   ```
 
-`ipv6.enable` runs `imp-host` on the Podman network `imp-host`, with the /64 `ipv6.subnet` and the
-bridge `br-imphost`, as `bootstrap.sh --ipv6 on` does ([IPv6](./install.md#ipv6)). By default
-`ipv6.subnet` is a unique local /64 from a hash of `networking.hostId`. The module sets
-`IMP_HOST_IPV6=on` in the env file. Before each start, the module creates the network when it is
-missing, and creates it again when it differs and nothing else is on it. Without IPv6, it removes a
-network that an earlier generation made. Turning IPv6 off cold-boots every imp that has an IPv6
-prefix.
-
-```nix
-services.imp = {
-  ipv6.enable = true;
-  # with networkd: the uplink's IPv6AcceptRA = true is enough; else say who keeps router adverts
-  ipv6.uplink = "eth0";
-  ipv6.routerAdverts = "kernel"; # or "handled"
-  forwardDeny = [ "10.42.0.0/16" "10.43.0.0/16" ]; # k3s pods and services
-};
-networking.nftables.enable = true;
-networking.firewall.filterForward = true;
-```
-
-Podman turns on IPv6 forwarding for the network, and with forwarding on, router adverts that set the
-host's IPv6 default route can be dropped ([the caution](./install.md#ipv6)). The module refuses
-`ipv6.enable` unless one of these keeps the route:
-
-- a static `networking.defaultGateway6`;
-- systemd-networkd with `networkConfig.IPv6AcceptRA = true` on the network that matches
-  `ipv6.uplink`;
-- `ipv6.routerAdverts = "kernel"`: the kernel takes them, and the module sets `accept_ra = 2` on
-  `ipv6.uplink`. NixOS's dhcpcd solicits router adverts itself and may set `accept_ra` back, so the
-  module refuses `kernel` while dhcpcd runs on the uplink, unless
-  `networking.dhcpcd.IPv6rs = false`;
-- `ipv6.routerAdverts = "handled"`: a client such as dhcpcd (the NixOS default) or NetworkManager
-  takes them, and you checked that its config keeps them with forwarding on. The module cannot check
-  that: run `ip -6 route show default` half an hour after `imp-host` starts, past a router advert's
-  lifetime, and look for the route.
-
-netavark, Podman's network backend, writes the network's NAT66 and leaves the `ip6tables` FORWARD
-policy as it was, so other services that forward IPv6, such as dual-stack k3s, need no accept rules
-for it.
-
-`forwardDeny` takes IPv4 and IPv6 ranges that traffic from `br-imphost` and `podman0` may not reach
-through the host. Traffic to them drops in the nftables table `imp-forward`, whose forward chain
-runs before `networking.firewall`'s, so ICMPv6, which that chain accepts first, drops too. Only new
-flows drop (`ct direction original`): the replies of a flow that started in a denied range, such as
-a k3s pod that reaches a public imp, pass. `forwardDeny` needs `networking.nftables.enable`. Set it
-to a k3s cluster's pod and service ranges, for example, instead of hand-written `podman0` rules.
-
-## Reinstall
-
-A reinstall keeps the pool, and the imps and node state in it:
-
-- Keep `networking.hostId`. A pool records the host that last imported it, and a new hostId makes
-  the import refuse it.
-- Never let disko, or any disk layout tool, format the pool's disk. Leave that disk out of the
-  layout, and let the module import the pool.
-- impd's database lives on the pool too: setup-storage mounts the `zfs.root` dataset on
-  `/var/lib/imp` before impd starts. A database that is lost or older than the pool leaves disks it
-  does not name; impd keeps and logs them ([storage cleanup](./operations.md#storage-cleanup)).
+   Expect Linux kernel information from inside the imp. If `ubuntu` is missing, check the host
+   journal for a default image import failure. When you finish, delete the test imp and its disk
+   with `sudo podman exec imp-host impz rm nixos-smoke`. For access from another machine, see
+   [connect to the host](./client.md#connect-to-the-host).
 
 ## The env file
 
-The module writes the env file to `/run/imp-host/env`, in tmpfs, and mounts it read-only into the
-container at `/run/imp/env`. The container's entrypoint exports it before impd starts. Podman never
-reads the values, so neither the file nor Podman's container config puts a copy of a secret on the
-system disk. The keys that the module passes with `podman run -e`, such as `IMP_ENV_FILE`, stay out
-of the file, so those values win as they would over `--env-file`.
+Keep secret values outside the flake and the Nix store. Put only non-secret values in
+`services.imp.settings` because Nix writes those values to the store. Use absolute strings for the
+paths to secret files.
 
-The module writes the file again at each start of `imp-host`, so edit the module's options, not the
-file:
+1. Put the files you need in a directory owned by `root` with mode `0700`, such as
+   `/var/lib/imp-host/secrets`. Set each file's owner to `root` and its mode to `0400`. If you use a
+   secrets manager, have it make the files available before `imp-host` starts.
+2. Add the corresponding paths to your host module. Omit entries for features you do not use.
 
-- `settings`: any [variable](./configuration.md), except the keys that the module sets from its own
-  options or from a secret file: `IMP_HOST_IMAGE`, `IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`,
-  `IMP_HOST_FIREWALL`, `IMP_HOST_IPV6`, `IMP_HOST_SUBNET6`, `IMP_EGRESS_DENY`, `IMP_PUBLIC_PORTS`,
-  `IMP_HOST_NETWORK`, `TAILSCALE_AUTHKEY`, `IMP_BACKUP_PASSWORD_FILE` and `IMP_DNS_API_TOKEN_FILE`.
-  The module refuses a build that sets one of them here. The values are in the Nix store, so never
-  put a secret here. To let imps reach a listener in the host container's network namespace, set
-  `settings.IMP_HOST_TCP_PORTS` to its ports, such as `"9418,8080"`
-  ([configuration](./configuration.md)).
-- `environmentFile`: a file outside the store, such as a sops or agenix secret, copied in at each
-  start.
-- `IMP_RAM_BUDGET_MIB` comes from `ramBudgetMiB`, or else the module measures it at each start, as
-  `bootstrap.sh` does, less the ARC cap. When the formula gives less than 512 MiB, `imp-host`
-  refuses to start and logs the RAM and the formula: set `ramBudgetMiB`. A start that keeps failing
-  stops after five tries in five minutes.
-- Set the ARC cap with `zfs.arcMaxMiB`, which the module puts in `boot.extraModprobeConfig` so it
-  holds from boot. Do not also set `zfs_arc_max` in your own `boot.extraModprobeConfig` or
-  `boot.kernelParams`: two values clash, and the budget counts only `arcMaxMiB`. With
-  `zfs.arcMaxMiB` unset, each start keeps a cap that is already set, or else sets bootstrap.sh's 10
-  % of RAM within 1 to 8 GiB.
+   ```nix
+   services.imp = {
+     tailscaleAuthKeyFile = "/var/lib/imp-host/secrets/tailscale-authkey";
+     backupPasswordFile = "/var/lib/imp-host/secrets/backup-password";
+     dnsApiTokenFile = "/var/lib/imp-host/secrets/dns-api-token";
+     environmentFile = "/var/lib/imp-host/secrets/imp-host.env";
+   };
+   ```
 
-## Backups
+   Use literal `KEY=value` lines in `environmentFile`. Quotes stay in the value and variables do not
+   expand. For [backups](./backups.md#set-up-and-check-a-backup), put the restic password in
+   `backupPasswordFile` and the repository and its credentials in `environmentFile`. If you set
+   `backupPasswordFile` and the file is missing or empty, backups are disabled. If `environmentFile`
+   is unreadable, `imp-host` fails to start.
 
-`backupPasswordFile` names a file outside the Nix store that holds the restic repository password
-([backups](../architecture/storage/backups.md)). Keep it at
-`/var/lib/imp-host/secrets/backup-password`, owned by root, mode 0400. As with the Tailscale key,
-the module copies it to `/run/imp-host` before each start and mounts the copy read-only into the
-container at `/run/imp/backup-password`, and `IMP_BACKUP_PASSWORD_FILE` points there. The password
-never goes into the env file. A missing or empty file only warns, and the module blanks
-`IMP_BACKUP_REPOSITORY`, so backups stay off. Put `IMP_BACKUP_REPOSITORY` and the `AWS_*` keys in
-`environmentFile`, such as `/var/lib/imp-host/secrets/imp-host.env` (root, 0400).
+3. Apply the paths with your next rebuild. To apply changes to the environment file, backup password
+   or Tailscale key later, run `sudo systemctl restart imp-host`. The module reads the source files
+   at startup and stages the copies under `/run/imp-host` without storing values in Podman's
+   container configuration.
 
-## The DNS API token
+### The Tailscale key
 
-`dnsApiTokenFile` names a file outside the Nix store that holds the DNS provider's API token
-([HTTPS](./https.md#the-token-in-a-file)), such as `/var/lib/imp-host/secrets/dns-api-token` (root,
-0400). It replaces `IMP_DNS_API_TOKEN` in `environmentFile`: remove that line when you set it, as
-impd refuses to start with both.
+Put a [tagged auth key](./tailscale.md#how-it-works) in `tailscaleAuthKeyFile` when you first
+connect the host to the tailnet. For [Headscale](./tailscale.md#headscale), use a tagged pre-auth
+key and set `settings.IMP_TAILSCALE_LOGIN_SERVER`. An existing node can start from saved state
+without a key. If the node needs to join again and the key is missing or rejected, the host can run
+without tailnet access. Put a valid key in the file and restart `imp-host`, then check the Tailscale
+status in `impz info`.
 
-impd reads the token at each DNS call, so a new one must reach the running container. The module
-copies the file into the directory `/run/imp-host/dns` and mounts the directory read-only at
-`/run/imp/dns`, and `IMP_DNS_API_TOKEN_FILE` names `/run/imp/dns/token`. A mounted file would keep
-the old token after a copy; a mounted directory sees each new file, renamed in. The module copies
-the token:
+### The DNS API token
 
-- before each start of `imp-host`;
-- when the file changes (`imp-host-dns-token.path`, with `PathChanged`);
-- every 5 minutes (`imp-host-dns-token.timer`), for what `PathChanged` misses, such as a symlink
-  that now points at a new file.
+For [HTTPS](./https.md#set-it-up), put the DNS token in `dnsApiTokenFile` and remove
+`IMP_DNS_API_TOKEN` from `environmentFile` before you rebuild. To rotate the token, replace the
+source file. The module stages the new token without restarting the host. If the file watch misses
+the change, the timer retries every five minutes. Run
+`sudo systemctl start imp-host-dns-token.service` to stage the token now. If the source file is
+missing or empty, the host keeps using the last staged token. If the host has no staged token, it
+waits for one before issuing certificates or updating DNS.
 
-Each run copies only a token that changed, and never replaces a staged token with a file that is
-missing or empty: a secrets manager that drops the file for a moment does not take HTTPS down. With
-no token at all, `imp-host` still starts; impd logs the path, `impz info` shows the error, and
-certificates and DNS records wait for the token.
+## What it sets
 
-With sops-nix, have a new secret run the copy at once instead of at the next timer:
+Keep the NixOS firewall enabled to filter inbound traffic. If you want the impz SSH-only firewall,
+set `services.imp.hostFirewall = "own"` and disable the NixOS firewall. If you use nftables, leave
+`networking.nftables.flushRuleset` off to keep Podman's rules across reloads.
 
-```nix
-sops.secrets.imp-dns-api-token = {
-  path = "/var/lib/imp-host/secrets/dns-api-token";
-  restartUnits = [ "imp-host-dns-token.service" ];
-};
-```
+For [public imps](./https.md#public-imps), set up [HTTPS](./https.md#set-it-up) before adding
+`services.imp.settings.IMP_PUBLIC_IP`. Set `services.imp.publicPorts = [ "443:7443" "80:7480" ]` and
+allow TCP ports 443 and 80 in the NixOS firewall. If nftables filters forwarded traffic, the module
+admits traffic from the bridge that `imp-host` uses. With impz IPv6 disabled, that is the shared
+`podman0` bridge.
 
-## The Tailscale key
+Use `services.imp.egressDeny` for addresses that public imps must avoid and that the host's startup
+address check misses. See the
+[public egress policy](../architecture/network/guest-networking.md#egress-and-dns). To block
+destinations reached through the host from the Podman bridges, set `services.imp.forwardDeny` to the
+destination ranges and enable `networking.nftables`. Replies to connections started from those
+ranges can still pass.
 
-`tailscaleAuthKeyFile` names a file outside the Nix store that holds a tagged auth key
-([Tailscale](./tailscale.md)), or a tagged pre-auth key for the Headscale server that
-`settings.IMP_TAILSCALE_LOGIN_SERVER` names ([Headscale](./tailscale.md#headscale)). Keep it at
-`/var/lib/imp-host/secrets/tailscale-authkey`, owned by root, mode 0400: `/var/lib/imp-host` is the
-module's own directory (0700), and a reinstall with nixos-anywhere can put the file there with
-`--extra-files`. The key never goes into the env file or the store. At each start the module copies
-it to `/run/imp-host` and mounts the copy read-only into the container at
-`/run/imp/tailscale-authkey`, and `tailscale-up.sh` in the container decides when to use it
-([how it works](./tailscale.md#how-it-works)):
+### IPv6
 
-- With good node state in the pool, `tailscaled` comes back from it, and the key is not used.
-- With no state, or a saved node that needs a login (`NeedsLogin`, `NeedsMachineAuth` or `Stopped`),
-  `tailscale` joins with the key. An ephemeral node that stays offline long enough is deleted by
-  Tailscale, and a reinstall can take that long, so keep a valid key in the file if the host may be
-  down for a while.
-- A missing or empty key file only warns, and the node comes back from its saved state. The module
-  always mounts its own copy, so the mount always has a source; Podman refuses to start a container
-  whose mount source is missing.
-- A saved node still `Starting` after 15 s, as on a boot with no network yet, counts as good: the
-  container starts, and `tailscale-up.sh` waits for it in the background, joining with the key only
-  if it turns out to need a login.
-- A key that Tailscale refuses, such as a single-use key that joined once already, fails the join
-  with a message that says so. `imp-host` keeps running without the tailnet; it does not restart in
-  a loop. Put a new key in the file and restart `imp-host`.
+1. Before setting `services.imp.ipv6.enable = true`, configure the host to keep its IPv6 default
+   route when Podman enables forwarding. Use a static `networking.defaultGateway6`, or keep router
+   advertisements on the uplink. For systemd-networkd, set `services.imp.ipv6.uplink` and
+   `networkConfig.IPv6AcceptRA = true` on the network whose `matchConfig.Name` matches that uplink.
+   If the kernel handles advertisements, set `ipv6.routerAdverts = "kernel"` under `services.imp`
+   and set `ipv6.uplink`. If dhcpcd runs on the uplink, disable its router solicitations with
+   `networking.dhcpcd.IPv6rs = false`. If your network client handles advertisements with forwarding
+   enabled, set `services.imp.ipv6.routerAdverts = "handled"`.
+2. Set `services.imp.ipv6.enable = true`. After your next rebuild, check `ip -6 route show default`
+   once the old advertisement expires. Expect a default route via the uplink.
+3. If you filter forwarding, allow any other containers on `podman0` that still need to send traffic
+   through the host. With IPv6 enabled, the module adds a rule that accepts forwarded traffic from
+   `br-imphost`. If you later turn IPv6 off, expect imps with an IPv6 prefix to cold boot.
 
-## Check it
+## Reinstall without losing the pool
 
-```sh
-systemctl status imp-host imp-zfs-dataset
-podman exec imp-host impz info
-podman exec imp-host impz new check --image ubuntu && podman exec imp-host impz exec check -- uname -a
-podman exec imp-host impz rm check
-```
+1. Before reinstalling, record `networking.hostId`, `services.imp.zfs.pool` and
+   `services.imp.zfs.root`. Save the secret files separately so you can restore them outside the
+   store.
+2. If you format the pool's disks, you lose the imps and host state on the pool. Exclude those disks
+   from any formatting step. If you use disko, leave those disks out of the reinstall layout.
+3. Reuse the recorded settings and restore the secret files before starting impz. The module imports
+   the existing pool if it manages the import. Reuse the same dataset to keep the daemon database
+   with the imps and preserve the default Tailscale state.
+4. Run `sudo podman exec imp-host impz ls` and check for your existing imps. If the pool imports but
+   your imps are missing, check the dataset before you create any new imps. If the database was lost
+   or restored from an older copy, see [storage cleanup](./operations.md#storage-cleanup).
+
+## The Pulumi plugin
+
+If you run [the impz Pulumi provider](../../packages/pulumi/README.md) on x86-64 NixOS, build the
+plugin with impz's flake. The published Linux binary expects a loader at
+`/lib64/ld-linux-x86-64.so.2`. The Nix build points it at the loader in the Nix store.
+
+1. Replace `<version>` with the version of `@impz/pulumi` in your program. Leave off the leading
+   `v`. Run the command and copy the release archive's `hash` from the JSON output.
+
+   ```sh
+   nix store prefetch-file --json \
+     'https://github.com/zgeoff/impz/releases/download/v<version>/pulumi-resource-impz-v<version>-linux-amd64.tar.gz'
+   ```
+
+2. Add the plugin to the NixOS configuration of the machine that runs Pulumi. Use the same version
+   and the hash from the preceding step.
+
+   ```nix
+   ({ pkgs, ... }: {
+     environment.systemPackages = [
+       (imp.lib.mkPulumiPlugin {
+         inherit pkgs;
+         version = "<version>";
+         hash = "<hash>";
+       })
+     ];
+   })
+   ```
+
+3. Rebuild and run `command -v pulumi-resource-impz` in the environment that runs Pulumi. Expect the
+   packaged executable on `PATH`. Run `pulumi preview` for your project. If Pulumi tries to use the
+   unpatched plugin, check that the Pulumi process sees the same `PATH` and that
+   [plugin discovery on PATH](https://www.pulumi.com/docs/iac/cli/environment-variables/#pulumi_ignore_ambient_plugins)
+   is enabled.
 
 ## Test it
 
-`nix flake check` runs three checks:
-
-- `pulumi-plugin` builds a released Pulumi plugin with `lib.mkPulumiPlugin` and starts it in the
-  build sandbox, which has no `/lib64` loader. It needs no KVM.
-- `eval` evaluates the module for ZFS and XFS hosts and checks the units, the kernel settings and
-  the refusals as named [nix-unit](https://nix-community.github.io/nix-unit/) cases (the flake's
-  `tests` output; nix-unit comes from the pinned nixpkgs). Then it builds the generated files and
-  checks the env file's keys and the scripts in them. It needs no KVM. `nix-unit --flake .#tests`
-  runs the cases alone.
-- `vm` boots two NixOS VMs with the module, as `scripts/test-bootstrap.sh --stub` does for
-  `bootstrap.sh`. One has a ZFS pool on a second disk and a stand-in image that runs the real
-  `tailscale-up.sh` against a fake `tailscale`. It checks the env file, that its secrets reach the
-  container's processes but never the system disk or Podman's config, the kernel settings, that the
-  host has no Docker and no `imp_host` firewall table, and how the node comes up: a first join with
-  the key, a restart from good state with no key, and a join again when the saved node needs a
-  login. The other has `hostFirewall = "own"`: SSH connects through the imp table, and another port
-  does not. It needs KVM, with nesting, and boots no imp. Its script waits on conditions, never a
-  fixed delay, and each scenario that changes the running host restores it and checks the restore.
-
-Without Nix on the machine, run them in a container, with `/dev/kvm` and no `--privileged`; the
-store stays in a Docker volume:
-
-```sh
-docker run --rm --device /dev/kvm -v imp-nix:/nix -v "$PWD:$PWD" -w "$PWD" \
-  -e NIX_CONFIG=$'experimental-features = nix-command flakes\nsystem-features = kvm nixos-test' \
-  nixos/nix sh -c 'git config --global --add safe.directory "*" && nix flake check -L'
-```
-
-In a git worktree, also mount the main checkout's `.git` at its own path. Nix sees only the files
-git tracks, so `git add` new files first. CI runs the module's eval check in the `eval` job of
-`pr.yml`, and the VM test in the `nix-vm` job of `main.yml` when the module's paths change.
+If you change the module itself, run `nix flake check` from the repository checkout. The VM check
+needs nested KVM. See the [development runbook](../runbooks/development.md) for CI.

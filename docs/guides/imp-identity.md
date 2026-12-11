@@ -1,195 +1,97 @@
-# Imp identity for services
+# Verify which imp called your service
 
-The credential broker can tell a service which imp sent a request. It adds an `Imp-Identity` header
-that holds a token signed by impd, and removes every copy of that header the guest sends, so the
-guest cannot write it. When your service keeps state for each imp, such as a task service where each
-imp closes its own tasks, verify the token and key that state on the imp in the token. For what the
-token proves and what it does not, read
-[Imp identity](../architecture/network/guest-credentials.md#request-admission-and-forwarding).
+If your service keeps state for each imp, use imp identity to tell which imp called. Check the
+service credential and verify the signed `Imp-Identity` header before using the caller's imp ID.
+Give each impd its own issuer. Load replacement keys in your service before a planned switch. Read
+how the broker forwards requests and what the signed header covers in
+[request admission and forwarding](../architecture/network/guest-credentials.md#request-admission-and-forwarding).
 
-All values below are invented.
+## Set up the service and grant access
 
-## Turn it on
+1. Set `IMP_IDENTITY_ISSUER=imp-host-a` in [impd's environment](./install.md#change-host-settings).
+   Restart impd. Run `impz info` against that host to confirm the issuer before you add the secret.
 
-1. Give the host an issuer, and restart impd. Every token carries the issuer, to identify this impd.
-   Give each running impd its own issuer.
+2. Export the host's public keys.
 
    ```sh
-   IMP_IDENTITY_ISSUER=imp-host-a
+   impz identity jwks > imp-host-a.jwks.json
    ```
 
-   Expect: `impz info --json` shows `secretIdentity` as true under `features`, and `impz info` shows
-   the issuer. Without the setting, the feature is off and step 2 fails.
+   Load the JSON document from trusted service configuration at startup. If your service accepts
+   calls from several hosts, load one document per issuer.
 
-2. Store the service's token with `--identity`. Send the value on stdin.
+3. In your TypeScript service, pass the parsed document to `loadIdentityIssuers` at startup. Pass
+   the incoming header and the service's clock to `verifyImpIdentity` on each request. Use the
+   hostname the imp calls as the audience, even when you set a separate upstream.
+
+   ```ts
+   import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
+
+   const issuers = loadIdentityIssuers([hostDocument]);
+
+   const imp = await verifyImpIdentity(request.headers.get('imp-identity'), {
+     issuers,
+     audience: 'tasks.imp.internal',
+     nowSeconds: Math.floor(Date.now() / 1000),
+   });
+   ```
+
+   Reject the request if verification returns `null`. For an accepted request, key your state by
+   `imp.issuer` and `imp.id`. If you write a verifier in another language, follow the checks in
+   `packages/client/src/identity/`. Include the key retirement check. Reject requests with multiple
+   identity headers.
+
+4. Add the service credential with `--identity`, then grant it to the imp. For a static secret with
+   a separate origin, pass the token in `TASKS_TOKEN` and set `--upstream`.
 
    ```sh
    printf '%s' "$TASKS_TOKEN" | impz secret add tasks --kind static \
      --hosts tasks.imp.internal --upstream http://192.0.2.10:18090 --identity
-   ```
-
-   Expect: `impz secret ls` shows `tasks.imp.internal -> http://192.0.2.10:18090 (identity)`.
-
-3. Grant the secret to the imp.
-
-   ```sh
    impz grant dev-7f3a tasks
    ```
 
-4. Print impd's public keys, and put the document in the service's configuration.
+   Use `--upstream` only with a static secret. For an [OAuth secret](./connectors.md#oauth-secrets),
+   include `--identity` when you add the secret and use the service hostname directly. To change the
+   identity setting on an existing secret, use `--replace --rebind`. Grant access again to each imp
+   that still needs it because rebinding revokes all grants for that secret.
+
+5. Call the service from the imp. Substitute a route that requires verified identity.
 
    ```sh
-   impz identity jwks > imp-host-a.jwks.json
+   impz exec dev-7f3a --require broker -- curl --fail https://tasks.imp.internal/v1/tasks
    ```
 
-   Expect: a JWKS document with `"issuer": "imp-host-a"` and one `EC` key, `crv` `P-256`, with a
-   `kid`.
-
-5. Configure the service to accept only the audience `tasks.imp.internal`, and only the issuers
-   whose documents it holds. Give the service one document for each host. It checks a token against
-   the keys of the token's own issuer only. It refuses to start with two documents for one issuer.
-
-`--identity` works with `--kind static` and `--kind oauth`, with or without `--upstream`. A preset
-refuses it. `--identity` is part of the secret's binding: to add or remove it on a stored secret,
-use `--replace --rebind`, which drops the secret's grants.
-
-An impd from before this feature has no `features.secretIdentity` and drops a rule's `identity`
-field unread. An impd without an issuer reports the feature as false. `impz secret add --identity`
-checks the feature first and fails before it stores anything.
-
-## What the service receives
-
-The guest sends this request through the broker. It carries a forged `Imp-Identity`, an underscore
-variant, and a `Connection` header that names the header.
-
-```http
-POST /v1/sessions/close HTTP/1.1
-Host: tasks.imp.internal
-Authorization: Bearer imp-broker-placeholder
-Imp-Identity: a-token-the-guest-made-up
-imp_identity: forged-too
-Connection: keep-alive, imp-identity
-Content-Type: application/json
-
-{"session":"5f0c9a2e-41d7-4c1b-9b7e-2a6d3e8f1c04"}
-```
-
-The service receives this request.
-
-```http
-POST /v1/sessions/close HTTP/1.1
-Host: 192.0.2.10:18090
-Authorization: Bearer <the real token>
-Imp-Identity: eyJhbGciOiJFUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6Ik5tVjR...<signature>
-Content-Type: application/json
-
-{"session":"5f0c9a2e-41d7-4c1b-9b7e-2a6d3e8f1c04"}
-```
-
-The token's header and claims, decoded:
-
-```json
-{ "alg": "ES256", "typ": "JWT", "kid": "NmV4YW1wbGUta2V5LXRodW1icHJpbnQ" }
-```
-
-```json
-{
-  "iss": "imp-host-a",
-  "sub": "0192f3a1-7b2c-7d4e-8f10-3a5b6c7d8e9f",
-  "aud": "tasks.imp.internal",
-  "iat": 1794355200,
-  "exp": 1794355255,
-  "jti": "b3f1c2d4e5a60718293a4b5c6d7e8f90",
-  "imp_name": "dev-7f3a"
-}
-```
-
-## What the service checks
-
-In a TypeScript service, import the checks from `@impz/client/identity`. The entry has no dependency
-on the rest of the client. `verifyImpIdentity` takes the header and the pinned documents, and
-returns the imp in the token, or `null` for a token the service must refuse.
-
-```ts
-import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
-
-// at start: throws on an empty list or two documents with one issuer
-const issuers = loadIdentityIssuers([hostA, hostB]);
-
-const imp = await verifyImpIdentity(request.headers.get('imp-identity'), {
-  issuers,
-  audience: 'tasks.imp.internal',
-  nowSeconds: Math.floor(Date.now() / 1000),
-});
-```
-
-In a service in another language, make the same checks:
-
-1. Check the bearer token, as before.
-2. Refuse a request with no `Imp-Identity` header, or with more than one.
-3. Refuse a token whose `iss` names no configured issuer.
-4. Verify the signature against the keys of that issuer only. Accept `alg` `ES256` only. A key from
-   another issuer's document never verifies the token.
-5. Check that `aud` is the service's own name.
-6. Check the times, with `now` from the service's clock.
-   - Refuse when `exp - iat` is more than 55.
-   - Refuse when `now` is more than `exp + 5`.
-   - Refuse when `iat` is more than `now + 5`.
-
-   The token's life (55 seconds) plus the leeway (5 seconds) is 60 seconds. So the service refuses
-   every token from 61 seconds after its `iat`.
-
-7. Refuse a token from a key in the document's `retire` entry, when the token's `iat` is at or after
-   the retire time, or when `now` is 55 seconds or more past the retire time
-   ([replace the key](#replace-the-key)).
-8. Use the pair of `iss` and `sub` as the imp. The same `sub` under another `iss` is another imp.
-   Use `imp_name` for logs only.
-
-`checkSessionImp` compares the verified imp with what a session host recorded for a session, and
-refuses with `other-host` when the issuer differs. The session host reads the issuer from
-`impz info` (`identity.issuer` in `--json`) of the impd it made the imp on.
+   Expect a successful response. Check that the verifier returned the calling imp's issuer and ID.
+   If your service rejects the identity, confirm that the verifier loaded the document for the
+   issuer shown by `impz info`. Check that the audience matches `--hosts` and that the service and
+   host clocks agree.
 
 ## Replace the key
 
-Plan the change ahead: each service learns the new key before impd signs with it, and the old key
-stops at a time that the document itself carries. `T` is the switch time.
-
-1. Stage the new key, and pick `T` far enough ahead to finish step 2. You can't cancel the change.
+1. You cannot cancel a staged switch with `impz identity`. Choose a UTC switch time far enough ahead
+   to update every service. Set `SWITCH_AT` in ISO 8601 format.
 
    ```sh
-   impz identity key stage --at 2026-12-01T03:00Z
+   impz identity key stage --at "$SWITCH_AT" > imp-host-a.staged.jwks.json
    ```
 
-   Expect: `impz identity jwks` shows two keys, and a `retire` entry with the old key's `kid` and
-   `T` as `at`.
+   Check that the document contains both keys and a `retire` entry for the old key at the switch
+   time.
 
-2. Before `T`, put the new document in every service that trusts this host.
+2. Before the switch, replace the host's document in every service and confirm that each running
+   verifier loaded the replacement. Expect a service to reject requests signed with the new key
+   until you load the replacement there.
 
-   ```sh
-   impz identity jwks > imp-host-a.jwks.json
-   ```
+3. At least 60 seconds after the switch, run `impz identity jwks` again. Check that the document
+   contains only the new key, then load the document in every service. Repeat the request from the
+   imp to confirm that the service accepts the new key.
 
-3. Wait for `T`. impd then signs with the new key and deletes the old private key. When impd
-   restarts after `T`, it does the same at its start.
+## Replace a key that may have leaked
 
-   Expect: `impz identity jwks` shows the new key only.
-
-4. After `T` plus 60 seconds, put that document in every service.
-
-From step 2 the service refuses a token of the old key whose `iat` is `T` or later. A token of the
-old key from before `T` ends 55 seconds after `T` at most, by the service's clock. So from `T` plus
-60 seconds the service accepts no token of the old key, with or without step 4. A service that
-missed step 2 refuses each token of the new key until it gets the document.
-
-When the private key may have leaked, do not use the planned change: the holder of the key signs
-tokens until `T`. Do these steps in this order. Each identity request fails between step 1 and
-step 3.
-
-1. Remove the host's document from every service.
-2. Stop impd, remove `<data>/broker/identity/`, and start impd. impd makes a new key.
-3. Print the new document with `impz identity jwks`, and put it in every service.
-
-## Without the flag
-
-On a secret without `--identity`, the broker still removes every `Imp-Identity` header the guest
-sends, and adds none.
+1. Before you replace the key, remove the affected issuer's document from every running verifier.
+   Reject identity requests from that host until you install the new document. If your service
+   trusts only that issuer, keep identity-protected requests disabled during the change.
+2. Stop impd. To discard the signing key and any staged replacement, remove `broker/identity/` from
+   the impd data directory. Start impd with the same issuer to generate a fresh key.
+3. Export the new document with `impz identity jwks` and load it in every service. Repeat the
+   request from the imp to confirm that the service accepts the new key.

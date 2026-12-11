@@ -1,65 +1,32 @@
 # impd on macOS
 
-- **Status:** draft
+Run arm64 Linux imps on Apple Silicon with Apple's Virtualization.framework. Run impd under launchd
+and use the host's tailscaled. Handle the macOS installer and launchd service files separately.
 
-impd runs imps on an Apple Silicon Mac as arm64 Linux guests under Apple's Virtualization.framework.
-The roadmap designs carry most of it: the [vm runtime](../vm-runtime.md) takes a `vz` backend, the
-[guest network](../guest-network.md) takes a forwarder in place of namespaces, and the
-[artifacts](../artifacts.md) take an APFS storage backend. The parts below are what only a Mac
-needs. `imp-net` moves the guest isolation boundary into a process, as
-[decision record 0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md) records.
+## Designs
 
-## Shape
+- Use the [vz runner](./vz-runner.md) for VM boot, sleep, wake and recovery after an impd restart.
+- Use [imp-net](./imp-net.md) to connect guests and enforce network policy. See
+  [forwarder recovery](./imp-net.md#recovery-and-release), the
+  [attachment contract](./imp-net.md#contracts) and the
+  [network policy decision](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md).
+- Use the [macOS host resources adapter](./host-resources.md) to measure host and guest resource use
+  and check whether there is enough memory to admit a guest.
+- Use [APFS storage](./apfs-storage.md) for disk clones, artifacts and storage reporting.
 
-```mermaid
-flowchart LR
-  impd --> rt[VmRuntime]
-  rt --> vzb[vz backend]
-  vzb --> helper[imp-vz, one per VM]
-  helper --> guest[arm64 guest]
-  impd --> impnet[imp-net]
-  impnet -->|socketpair| helper
-  impd --> apfs[APFS backend]
-```
+## Build order
 
-## Parts
-
-| Doc                                   | What it covers                                                            |
-| ------------------------------------- | ------------------------------------------------------------------------- |
-| [arm64 guest](./arm64-guest.md)       | the arm64 kernel, agent and images, for vz and for Firecracker on aarch64 |
-| [vz runner](./vz-runner.md)           | the `imp-vz` helper, the `vz` backend, and the save and restore spike     |
-| [Host resources](./host-resources.md) | RAM, CPU and load readings on Linux and macOS behind one interface        |
-| [imp-net](./imp-net.md)               | the user-space forwarder that carries and polices every guest frame       |
-| [APFS storage](./apfs-storage.md)     | the `apfs` storage backend                                                |
-
-## Order
-
-1. The arm64 guest. It needs no Mac.
-2. The [save and restore spike](../spikes/vz-save-restore/README.md), on a Mac. It passed with no
-   private entitlement.
-3. The roadmap designs, on Linux. Each changes behaviour on Firecracker only where one of its own
-   constraints requires it.
-4. The `vz` backend, `imp-net`, the APFS backend and the macOS readers.
-5. Ship impd on macOS once `imp-net`'s fuzz test runs in CI, its throughput is measured, and
-   e2fsprogs builds with libarchive on the Mac CI runner.
-
-## Decisions
-
-- **One backend per impd, set by `IMP_VMM`.** The values are `firecracker` and `vz`. The default is
-  `firecracker` on Linux and `vz` on macOS, and impd refuses to start with a backend its platform
-  can't run.
-- **Callers branch on a trait or a `null` field, never on the backend's name.** Traits are the
-  boolean fields of `VmmTraits` and `GuestNetwork.traits`, for facts with no method behind them. A
-  feature with methods, such as hotplug, is a field that is `null` where it's missing. A setting a
-  backend can't apply, such as a CPU limit on macOS, is stored and reported as not enforced. impd
-  refuses only a request that can't work without it, such as `impz expose` on macOS.
-- **impd on macOS is a launchd service with no host container.** It uses the host's own tailscaled.
-
-## Out of scope
-
-- IPv6 and `impz expose` on macOS. `GuestNetwork.traits` reports both as false, and a guest link's
-  `ip6` is `null` there.
-- Boot templates, memory hotplug and huge pages on macOS. `templates` and `hotplug` are `null` on
-  `vz`, and `traits.hasHugePages` is false.
-- impd's installer and service files on macOS. The helper's signature needs only
-  `com.apple.security.virtualization`.
+1. Start with the
+   [existing arm64 guest](../../runbooks/development.md#check-the-arm64-guest-and-reproducible-builds)
+   and the [save and restore spike](../spikes/vz-save-restore/README.md).
+2. Move Linux-specific operations into the Firecracker adapter for the
+   [shared VM runtime](../vm-runtime.md). Follow the
+   [runtime's group recovery rules](../vm-runtime.md#constraints) when adding the vz runner. Test
+   durable boot, sleep and wake on a Mac with the release guest and stand-ins for the macOS host
+   adapters.
+3. Integrate the macOS resource readers, APFS storage and imp-net with impd. Run the checks from
+   those designs together on a Mac.
+4. Before shipping, complete the release checks in the [imp-net](./imp-net.md#recovery-and-release),
+   [host resources](./host-resources.md#designers-calls-and-assumptions) and
+   [APFS storage](./apfs-storage.md#open-questions) designs. Ship once the owner accepts the
+   measured [forwarder throughput](./imp-net.md#open-questions).

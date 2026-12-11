@@ -106,7 +106,8 @@ export interface BackupServiceDeps {
 
 export function buildBackupsOffError(): ImpdError<'PRECONDITION_FAILED'> {
   return new ImpdError('PRECONDITION_FAILED', {
-    message: 'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/configuration.md)',
+    message:
+      'backups are off: set IMP_BACKUP_REPOSITORY (docs/guides/backups.md#set-up-and-check-a-backup)',
   });
 }
 

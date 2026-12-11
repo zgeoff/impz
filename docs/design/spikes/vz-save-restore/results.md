@@ -211,9 +211,9 @@ The designs hold these rules from the spike:
 
 ## Untested
 
-- **A restore with another MAC.** impd gives every guest the same inside address and MAC, as the
-  [guest network](../../guest-network.md) design says, so a wake, the restore of a sleeping imp,
-  keeps the MAC, and nothing needs this restore yet.
+- **A restore with another MAC.** Waking an imp keeps its MAC because impd uses the same inside
+  address and MAC for every guest. The design needs only restores that keep the same MAC. See
+  [inside link and outside addresses](../../../architecture/network/guest-networking.md#inside-link-and-outside-addresses).
 - **A restore onto a disk file at another path.** A fork gives the guest a cloned disk at a new
   path, and then restores the save. Before building forks, run a restore whose `config` holds a
   clone of the disk at a new path.
