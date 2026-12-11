@@ -64,16 +64,16 @@ would drop them, and changes nothing. `impz new --place` skips such a host.
 32 GiB by default. `impz new` and `impz set` take `--cpu-limit` and `--cpu-weight`
 ([CPU limits](./cpu-limits.md)). `--max-memory`, up to four times `--memory`, lets the guest grow
 under memory pressure and shrink when idle
-([elastic memory](../architecture/lifecycle/elastic-memory.md)). `impz new --no-backup` keeps the
-imp's disk and checkpoints out of every backup ([backups](./backups.md)).
+([elastic memory](../architecture/guests/memory.md#plugging-and-unplugging-memory)).
+`impz new --no-backup` keeps the imp's disk and checkpoints out of every backup
+([backups](./backups.md)).
 
 For secrets and grants, including [GitHub App secrets](./connectors.md#github-app-secrets), read
 [connectors](./connectors.md); for scopes and tailnet identity, read [tokens](./tokens.md). The
 commands that print imps, images or checkpoints, and `impz info`, take `--json`.
 
 The `artifacts` line of `impz info` lists the images, templates and checkpoints whose disk file is
-missing or unreadable. Read the
-[artifacts doc](../architecture/storage/artifacts.md#checking-the-files) for what it checks.
+missing or unreadable.
 
 `impz fork --memory <source> <name>` copies a running imp with its memory. The fork wakes with its
 processes running and a new identity, and the source's open exec streams end. It takes no

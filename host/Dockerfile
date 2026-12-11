@@ -2,7 +2,7 @@
 # imp host container: impd, Firecracker and tailscaled. It needs no Docker
 # engine: oci-fetch reads the builder image from its registry.
 # Run with the privileges of deploy/imp-host.args.json, not --privileged
-# (docs/architecture/host.md#privileges), and its own network namespace.
+# (docs/architecture/isolation.md#host-container), and its own network namespace.
 #
 # Build from the repo root (.dockerignore keeps outputs and data out):
 #
@@ -18,7 +18,7 @@
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS bun
 
 # --- ksm-exec: starts Firecracker so KSM may merge its guest memory, when
-# IMP_KSM is on (docs/architecture/lifecycle/ram-governor.md#ksm) ---
+# IMP_KSM is on (docs/architecture/guests/memory.md#ram-charges) ---
 FROM library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS ksm-exec
 WORKDIR /src/ksm-exec
 COPY host/ksm-exec/go.mod host/ksm-exec/go.sum ./
@@ -28,7 +28,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o /out/ksm-exec .
 
 # --- uffd-handler: serves a 2 MiB guest's memory on demand, when
-# IMP_HUGE_PAGES is 2M (docs/architecture/lifecycle/huge-pages.md) ---
+# IMP_HUGE_PAGES is 2M (docs/architecture/guests/memory.md#huge-pages-and-priority-ram) ---
 FROM library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS uffd-handler
 WORKDIR /src/uffd-handler
 COPY host/uffd-handler/go.mod host/uffd-handler/go.sum ./
@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o /out/uffd-handler .
 
 # --- oci-fetch: reads impd's builder image from its registry, with no
-# Docker engine (docs/architecture/storage/images.md) ---
+# Docker engine (docs/architecture/guests/boot.md#image-disks) ---
 FROM library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS oci-fetch
 WORKDIR /src/oci-fetch
 COPY host/oci-fetch/go.mod host/oci-fetch/go.sum ./
@@ -70,7 +70,7 @@ RUN apt-get update \
 # Ubuntu 26.04 hosts ship; trixie itself has 2.3. Backports drop a version
 # once a newer one lands, so it comes from a dated snapshot, pinned. Only the
 # userland: the module comes from the host kernel through /dev/zfs, and impd
-# refuses a different major version (docs/architecture/storage/storage.md#zfs).
+# refuses a different major version.
 # check-valid-until=no: a snapshot's Release file expires after a week.
 ARG ZFS_SNAPSHOT=20261001T000000Z
 ARG ZFS_VERSION=2.4.4-1~bpo13+1

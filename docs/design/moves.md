@@ -77,7 +77,7 @@ at `POST /move/send/accept`, `/move/send/abort`, `/move/send/ask` and `/move/sen
 answers `{ outcome, phase }`. Before it decides an `accept`, the sender counts the receiver's reads,
 and takes an `open` ticket as `fetched` when those reads make a whole fetch. The sender keeps its
 record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
-[the storage doc](../architecture/storage/moves.md#the-senders-tickets) describes.
+[the storage doc](../architecture/storage/moves.md#the-sources-outcome-for-a-set-move) describes.
 
 ### Opening a move over a set
 
@@ -98,7 +98,8 @@ plus 64 MiB. A ZFS receiver picks `zfs-stream` when it is offered, and any other
 
 The sender's capture hashes one send of the move-disk's `@base`, and fails when the stream passes
 the bound. Its publish carries only the part the receiver picked. Read
-[the storage doc](../architecture/storage/moves.md#zfs) for how the receiver takes the stream.
+[the storage doc](../architecture/storage/artifacts.md#artifact-sets) for how the receiver takes the
+stream.
 
 The set carries the imp's checkpoints as one `checkpoint-history` artifact, on every pair of
 backends. The sender's `seal` step diffs each checkpoint against the one before it, oldest first, in

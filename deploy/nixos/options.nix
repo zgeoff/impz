@@ -228,7 +228,7 @@ in
       ];
       description = ''
         IMP_EGRESS_DENY: IPv4 and IPv6 addresses and CIDRs no public imp
-        reaches (docs/architecture/network/egress.md#public). The module writes
+        reaches (docs/architecture/network/guest-networking.md#egress-and-dns). The module writes
         this host's global addresses into IMP_HOST_ADDRESSES at each start;
         list what that misses. IMP_PUBLIC_IP is always in it.
       '';

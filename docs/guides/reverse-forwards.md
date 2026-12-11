@@ -55,5 +55,4 @@ Reverse forwards need the imp's agent at protocol `0.9.0` or later; an older age
 
 `openReverseForward` in `@impz/client` opens a forward over impd's `/tunnel` socket. Relay each
 client that `onConnection` receives from the imp wherever you like. When `ended` is `lost`, a sleep
-ended the forward: listen again once the imp runs. The protocol is in
-[daemon](../architecture/network/ingress.md#tunnels-and-reverse-forwards).
+ended the forward: listen again once the imp runs.

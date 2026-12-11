@@ -49,7 +49,7 @@ Options:
   --ksm                       let KSM merge identical guest pages: ksmd runs
                               at boot and IMP_KSM=1. Linux 6.10 or later, not
                               in a container. Off by default: merged pages let
-                              guests time each other (docs/architecture/lifecycle/ram-governor.md#ksm).
+                              guests time each other.
   --no-ksm                    turn it off again: remove the boot rule, stop
                               ksmd, unmerge its pages and set IMP_KSM=0;
                               running imps keep the merge flag until they

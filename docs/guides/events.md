@@ -106,17 +106,17 @@ A `booted` event that ends a wake which could not use its memory also has `detai
 `{ reason, atMs, isMemoryKept }`. The imp lost the processes and tmpfs contents it had when it
 slept, and booted from its disk. Read `reason.code` to see why, and what to do about it:
 
-| Code           | Meaning                                                                                                             | What to do                                                                                                       |
-| -------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `none`         | The imp had no memory snapshot that impd could load.                                                                | Nothing. The next sleep writes a snapshot.                                                                       |
-| `incompatible` | The snapshot does not match this host. `part`, `was` and `now` name the difference; a CPU change is the part `cpu`. | Nothing, unless the host changed by mistake. The next sleep writes a snapshot for this host.                     |
-| `no-room`      | The RAM governor refused the restore, and the cold boot fit. `detail` holds the refusal.                            | Sleep or stop other imps, or give the host more RAM ([RAM governor](../architecture/lifecycle/ram-governor.md)). |
-| `load-failed`  | The load failed. `detail` holds the failure, and `isOomKill` says whether a memory limit killed the VM.             | Read `detail`. When `isOomKill` is true, see [the memory limit](./cpu-limits.md#the-memory-limit).               |
-| `wrong-guest`  | An agent of another version answered after the load. `detail` names both versions.                                  | Nothing. The cold boot runs the current agent.                                                                   |
+| Code           | Meaning                                                                                                             | What to do                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `none`         | The imp had no memory snapshot that impd could load.                                                                | Nothing. The next sleep writes a snapshot.                                                              |
+| `incompatible` | The snapshot does not match this host. `part`, `was` and `now` name the difference; a CPU change is the part `cpu`. | Nothing, unless the host changed by mistake. The next sleep writes a snapshot for this host.            |
+| `no-room`      | The RAM governor refused the restore, and the cold boot fit. `detail` holds the refusal.                            | Sleep or stop other imps, or give the host more RAM ([RAM governor](../architecture/guests/memory.md)). |
+| `load-failed`  | The load failed. `detail` holds the failure, and `isOomKill` says whether a memory limit killed the VM.             | Read `detail`. When `isOomKill` is true, see [the memory limit](./cpu-limits.md#the-memory-limit).      |
+| `wrong-guest`  | An agent of another version answered after the load. `detail` names both versions.                                  | Nothing. The cold boot runs the current agent.                                                          |
 
 `impz ls --json` shows the same `fallback` on the imp until it next sleeps, beside `coldBootReason`,
-which keeps its text. [Wake fallbacks](../architecture/lifecycle/sleep-and-wake.md#wake-fallbacks)
-says how impd decides each code.
+which keeps its text. [Wake fallbacks](../architecture/guests/lifecycle.md#sleep-and-wake) says how
+impd decides each code.
 
 An event's `imp.leases` is always `{ leases: [], otherCount }`, whatever `impz ls --json` shows for
 the caller: the stream checks each event against the reader's imps, not its fields, so it carries no

@@ -20,8 +20,7 @@ notices. Use `reboot` after a change to `host/`. Data stays in `.data/dev` acros
 After a crash (impd or the container killed without a signal), an imp with no live VM comes back
 `stopped` and boots cold on the next use. Its disk is intact; its memory is lost. Sleeping imps stay
 asleep. The new impd adopts or kills each VM that the dead impd left behind, so no imp ends with
-two. [Sleep and wake](../architecture/lifecycle/lifecycle.md#recovery-after-a-restart) has the
-details.
+two. [Sleep and wake](../architecture/guests/lifecycle.md#restart-and-adoption) has the details.
 
 ## Upgrade
 
@@ -78,11 +77,11 @@ bash deploy/upgrade.sh
    stops and the host keeps the old image. The restart in step 4 also sleeps the imps as it stops
    impd, but only those it can sleep within the stop's 120 s.
 3. It installs the new image's seccomp profile in `/etc/imp/imp-host.seccomp.json` and its
-   `imp-host.service`, so a change to the [privileges](../architecture/host.md#privileges) reaches
-   the server. A unit it replaces stays as `imp-host.service.bak-<time>`. Keep local changes to the
-   unit in a drop-in (`imp-host.service.d/`). The installed unit drops the release-please marker
-   comments. It stops and disables `imp-docker-proxy` when an older release installed it, because
-   the proxy holds the host's Docker socket. It keeps that unit as
+   `imp-host.service`, so a change to the [privileges](../architecture/isolation.md#host-container)
+   reaches the server. A unit it replaces stays as `imp-host.service.bak-<time>`. Keep local changes
+   to the unit in a drop-in (`imp-host.service.d/`). The installed unit drops the release-please
+   marker comments. It stops and disables `imp-docker-proxy` when an older release installed it,
+   because the proxy holds the host's Docker socket. It keeps that unit as
    `imp-docker-proxy.service.bak-<time>`.
 
    It turns the env file line `IMP_HOST_IMAGE=ghcr.io/zgeoff/imp-host:latest` into a comment, so the
@@ -151,7 +150,7 @@ misses no change. When the older impd changed an imp or a checkpoint, the client
 event and then the state of every imp ([Resume from a cursor](./events.md#resume-from-a-cursor)).
 Otherwise it gets the events after its cursor. impd tells the two cases apart with database triggers
 that it adds each time it opens the database
-([Durable work](../architecture/durable-work.md#the-event-log)).
+([Durable work](../architecture/state/events.md#event-writes)).
 
 Releases 6.11.0, 6.11.1 and 6.11.2 add no such triggers. After a rollback from one of them, before
 any later release opened the database, do a full resync of each client of the event stream once the
@@ -166,8 +165,7 @@ A dashboard tab does both when you reload it.
 
 After an upgrade or a rollback, imps wake on demand. Each sleeping imp either restores its memory or
 boots its disk cold. The disk is never touched.
-[Snapshot identity](../architecture/lifecycle/sleep-and-wake.md#snapshot-identity) has the full
-rule:
+[Snapshot identity](../architecture/guests/lifecycle.md#sleep-and-wake) has the full rule:
 
 - With a new impd alone, or a new agent drive, memory restores, except across the `system/drives/`
   change below. impd keeps the old drive while a snapshot needs it, and the woken imp runs its old
@@ -252,8 +250,8 @@ With `IMP_BACKUP_REPOSITORY` set, impd backs up every imp to a restic repository
 ## Storage cleanup
 
 At start and every hour, impd sweeps up what a crash leaves
-([cleanup](../architecture/storage/disk-space.md#the-sweep)). The sweep keeps orphans, as below; it
-removes only what the cleanup doc lists. `impz gc` runs the same sweep now.
+([cleanup](../architecture/storage/artifacts.md#reclaiming-storage)). The sweep keeps orphans, as
+below; it removes only what the cleanup doc lists. `impz gc` runs the same sweep now.
 
 - `impz gc --dry-run` lists what would go, and removes nothing.
 - A disk, image, checkpoint, artifact or memory snapshot that no row names is an orphan. impd keeps
@@ -370,7 +368,7 @@ other checks.
 ## A broken container
 
 User code runs in a container inside the guest
-([agent](../architecture/guest/agent.md#the-inner-container)). When it is down, or its root was
+([agent](../architecture/guests/boot.md#workload-container)). When it is down, or its root was
 wiped, `impz exec` fails with `INNER_DOWN` or `EXEC_FAILED`. `impz exec --agent` runs a command as
 root in the agent's own world instead, with busybox, and works while the container is down. It needs
 a token with host-wide `manage` scope.

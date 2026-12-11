@@ -1,5 +1,5 @@
 // The message bodies of the agent protocol, which impd and the guest agent
-// speak over vsock (docs/architecture/guest/protocol.md). The proto schema is
+// speak over vsock. The proto schema is
 // the source of truth: `bun run gen:proto` writes the Go types, impd's
 // TypeScript types and this reference from it. Read it when you write or
 // review a client or an agent for the guest protocol and need a message's
@@ -109,14 +109,13 @@ type Request struct {
 	// services.logs: send everything after this place, in place of lines.
 	Cursor *LogCursor `protobuf:"bytes,26,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	// files.write, files.remove: the file's path under the read-only files
-	// root, 1 to 8 segments joined by "/" (docs/architecture/guest/agent.md#read-only-files).
+	// root, 1 to 8 segments joined by "/".
 	Path *string `protobuf:"bytes,27,opt,name=path,proto3,oneof" json:"path,omitempty"`
 	// files.write: the file's content, at most 512 KiB.
 	Data []byte `protobuf:"bytes,28,opt,name=data,proto3,oneof" json:"data,omitempty"`
 	// exec: the command starts without CAP_SYS_ADMIN and CAP_SYS_PTRACE, so
-	// nothing it starts can remount the read-only files writable
-	// (docs/architecture/guest/agent.md#read-only-files). An agent before 0.20.0
-	// ignores it.
+	// nothing it starts can remount the read-only files writable.
+	// An agent before 0.20.0 ignores it.
 	DropSysAdmin *bool `protobuf:"varint,29,opt,name=drop_sys_admin,json=dropSysAdmin,proto3,oneof" json:"drop_sys_admin,omitempty"`
 	// reidentify: the identity a serving guest takes when a restore gives it a
 	// new one. An agent before 0.22.0 answers UNKNOWN_OP.
@@ -474,7 +473,7 @@ func (x *LogCursor) GetOffset() float64 {
 }
 
 // What a guest restored from a boot template needs to become one imp
-// (docs/architecture/lifecycle/boot-templates.md#restore). The seed is mixed
+// (docs/architecture/guests/boot.md#boot-templates). The seed is mixed
 // into the kernel's entropy pool before the CRNG reseeds.
 type Claim struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`

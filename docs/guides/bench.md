@@ -39,13 +39,11 @@ step as the client sees it.
 | `sleep`      | wakes or creates the imp                           | `impz sleep`                      |
 
 `--awake <duration>` keeps the imp awake that long before a scenario puts it to sleep. A
-`wake-young` run with no wait times the wake of a young guest
-([young guests](../architecture/lifecycle/sleep-and-wake.md#young-guests)).
+`wake-young` run with no wait times the wake of a young guest.
 
 `--asleep <duration>` keeps the imp asleep that long before `wake` or `wake-young` times its wake.
 Give it at least a second on 2 MiB pages: impd reads the memory file into the page cache after each
-sleep, and a wake ends that read
-([the warm after a sleep](../architecture/lifecycle/huge-pages.md#the-warm-after-a-sleep)).
+sleep, and a wake ends that read.
 
 ## Settings
 

@@ -1013,7 +1013,7 @@ test('it warns once that a public imp lacks the host addresses when IMP_HOST_ADD
   await ctx.impd.imps.createImp({ name: 'b', policy: { mode: 'public', allow: [] } });
 
   expect(logs.filter((line) => line.includes('IMP_HOST_ADDRESSES is empty'))).toStrictEqual([
-    "WARNING impd.egress imp=a a public imp exists and IMP_HOST_ADDRESSES is empty, so only IMP_EGRESS_DENY keeps it from the Docker host's own addresses and networks; the systemd unit and the NixOS module fill it at each start, compose does not (docs/architecture/network/egress.md#public)",
+    "WARNING impd.egress imp=a a public imp exists and IMP_HOST_ADDRESSES is empty, so only IMP_EGRESS_DENY keeps it from the Docker host's own addresses and networks; the systemd unit and the NixOS module fill it at each start, compose does not (docs/architecture/network/guest-networking.md#egress-and-dns)",
   ]);
 });
 

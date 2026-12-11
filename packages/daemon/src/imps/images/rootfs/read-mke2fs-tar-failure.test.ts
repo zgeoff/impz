@@ -45,6 +45,6 @@ test('it says mke2fs cannot read a tar, and how to fix it, without libarchive', 
   const failure = await readMke2fsTarFailure();
 
   expect(failure).toBe(
-    'mke2fs -d cannot read a tar: mke2fs: you need libarchive to be able to process tarballs; imp needs an e2fsprogs 1.47.1 or later built with libarchive (the Debian package libarchive13t64 provides it); see docs/architecture/host.md#privileges',
+    'mke2fs -d cannot read a tar: mke2fs: you need libarchive to be able to process tarballs; imp needs an e2fsprogs 1.47.1 or later built with libarchive (the Debian package libarchive13t64 provides it)',
   );
 });

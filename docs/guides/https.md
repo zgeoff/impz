@@ -9,9 +9,9 @@ API is at `https://imp.example.com`. Both answer on the tailnet only, except the
 [public](#public-imps). impd gets one wildcard certificate from Let's Encrypt with the ACME DNS-01
 challenge, renews it, and keeps the DNS records pointed at the host's tailnet IP. Without
 `IMP_DOMAIN`, impd serves no HTTPS, and the
-[per-port URLs](../architecture/network/ingress.md#the-wake-proxy) stay the only tailnet URLs. To
-keep the bare domain for something else, such as a tunnel, set `IMP_API_HOST` and serve the API on
-[its own host](#the-api-on-its-own-host).
+[per-port URLs](../architecture/network/guest-networking.md#wake-proxy) stay the only tailnet URLs.
+To keep the bare domain for something else, such as a tunnel, set `IMP_API_HOST` and serve the API
+on [its own host](#the-api-on-its-own-host).
 
 This is the recommended way to give imps names. Tailscale Services can give each imp a name instead
 ([per-imp names](./tailscale.md#per-imp-names)), but that needs an API credential that reaches every
@@ -44,7 +44,7 @@ You need a domain in a Cloudflare zone and an API token for it.
    before the local and tailnet URLs; in a script, pick the URL you want by its form.
    `impz login https://imp.example.com` reaches the API, and `https://imp.example.com` opens the
    [dashboard](./dashboard.md). Over HTTPS its session cookie is `__Host-imp_session`, which no imp
-   under the domain can set ([daemon](../architecture/control/auth.md#the-dashboard-session)).
+   under the domain can set ([daemon](../architecture/access/authorization.md#caller-identity)).
 
 The host must be on a tailnet (`TAILSCALE_AUTHKEY`). Without one, impd still gets the certificate,
 but the HTTPS listeners answer only on loopback inside the host container.
@@ -137,12 +137,12 @@ internet never reaches them. impd checks the tailnet IP every 30 seconds and mov
 when it changes. When a check fails, impd leaves them where they are and cuts no open connection.
 
 - **443** terminates TLS and hands the request to the
-  [wake proxy](../architecture/network/ingress.md#the-wake-proxy). The Host header must be exactly
-  `<label>.<domain>` for an imp, or exactly `<domain>` for the API. An imp's label is its name, or
-  `<name>--<project>` for an imp in a project. Anything else, such as `a.b.<domain>`, gets a 404.
-  The bare domain therefore never reaches an imp named after its first label. The upstream request
-  carries `x-forwarded-proto: https`. By default the dashboard's session cookie goes to the API on
-  the bare domain, and never to an imp.
+  [wake proxy](../architecture/network/guest-networking.md#wake-proxy). The Host header must be
+  exactly `<label>.<domain>` for an imp, or exactly `<domain>` for the API. An imp's label is its
+  name, or `<name>--<project>` for an imp in a project. Anything else, such as `a.b.<domain>`, gets
+  a 404. The bare domain therefore never reaches an imp named after its first label. The upstream
+  request carries `x-forwarded-proto: https`. By default the dashboard's session cookie goes to the
+  API on the bare domain, and never to an imp.
 - With `IMP_API_HOST` set, the Host header for the API is exactly that host, and the bare domain
   gets a 404.
 - **80** answers `308` with the same path on `https://`, for hosts under the domain only. It never

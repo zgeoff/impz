@@ -47,14 +47,13 @@ such as `dev-*`. Such a token:
   it.
 - cannot make the host-wide `manage` calls, whatever its scope: changes to images, secrets and
   grants, backups and tokens, creating or deleting a network, and `impz exec --agent`, which runs as
-  root outside the imp's container
-  ([outer exec](../architecture/guest/agent.md#execs-and-services)). A grant hands a host secret to
-  an imp, so a `dev-*` token could otherwise grant itself any secret. A `manage` token may join one
-  of its imps to a network, or take it off one, with `impz net join` and `impz net leave`, and may
-  expose or unexpose its imps. It cannot pass `--net` to `impz new` either. The host owner can open
-  two exceptions, and no others: a token made with a list of secrets may grant those
-  ([granting secrets](#granting-secrets)), and a token given an image ref prefix may add, pin and
-  unpin images under its own names ([adding images](#adding-images)), and build none.
+  root outside the imp's container ([outer exec](../architecture/isolation.md#workload-container)).
+  A grant hands a host secret to an imp, so a `dev-*` token could otherwise grant itself any secret.
+  A `manage` token may join one of its imps to a network, or take it off one, with `impz net join`
+  and `impz net leave`, and may expose or unexpose its imps. It cannot pass `--net` to `impz new`
+  either. The host owner can open two exceptions, and no others: a token made with a list of secrets
+  may grant those ([granting secrets](#granting-secrets)), and a token given an image ref prefix may
+  add, pin and unpin images under its own names ([adding images](#adding-images)), and build none.
 
 A token with patterns still sees host-wide totals. `system.info` shows the RAM budget, use and
 reserve, the RAM that sleeping imps hold (`ramSleepingMib`), the count of imps, awake and in all,
@@ -291,16 +290,16 @@ adds, pins or unpins an image, whatever its token may. An impd older than this f
 
 ## Each way in
 
-| Way in                   | Runs as                                                                                              |
-| ------------------------ | ---------------------------------------------------------------------------------------------------- |
-| `Authorization: Bearer`  | the token                                                                                            |
-| Dashboard session cookie | the token it logged in with; the audit log says `dashboard`                                          |
-| Exec ticket              | the caller that asked for it; it opens its one imp only                                              |
-| `/exec`, `/tunnel`       | a token or a tailnet identity; each start or tunnel needs `exec`                                     |
-| SSH key                  | the key; see below                                                                                   |
-| Tailnet peer             | the identity a rule gives it; see below                                                              |
-| Move ticket              | nothing but its one move's `/move/*` steps ([moves](../architecture/storage/moves.md#one-live-copy)) |
-| OAuth access token       | its grant, within the scopes and imps the consent gave; on the public `/mcp` only (see below)        |
+| Way in                   | Runs as                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------- |
+| `Authorization: Bearer`  | the token                                                                                     |
+| Dashboard session cookie | the token it logged in with; the audit log says `dashboard`                                   |
+| Exec ticket              | the caller that asked for it; it opens its one imp only                                       |
+| `/exec`, `/tunnel`       | a token or a tailnet identity; each start or tunnel needs `exec`                              |
+| SSH key                  | the key; see below                                                                            |
+| Tailnet peer             | the identity a rule gives it; see below                                                       |
+| Move ticket              | nothing but its one move's `/move/*` steps ([moves](../architecture/storage/moves.md))        |
+| OAuth access token       | its grant, within the scopes and imps the consent gave; on the public `/mcp` only (see below) |
 
 A wrong bearer token is refused outright: it never falls through to the cookie or the tailnet. An
 `/exec` or `/tunnel` socket that a token without `exec` opens is accepted, and each start on it

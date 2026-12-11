@@ -8,7 +8,7 @@ import { readMkfsEnv } from './read-mkfs-env';
 const PROBE_IMAGE_BYTES = 8 * 1024 ** 2;
 
 const FIX =
-  'imp needs an e2fsprogs 1.47.1 or later built with libarchive (the Debian package libarchive13t64 provides it); see docs/architecture/host.md#privileges';
+  'imp needs an e2fsprogs 1.47.1 or later built with libarchive (the Debian package libarchive13t64 provides it)';
 
 // Writes a one-file tar into a small image, the way an image add does, and returns why mke2fs
 // could not, or null when it could.

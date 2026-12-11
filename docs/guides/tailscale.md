@@ -2,8 +2,9 @@
 
 The host container joins the tailnet as one node, tagged `tag:imp` (set other tags with
 `IMP_TAILSCALE_TAGS`; this guide assumes the default). Every imp is reachable through that node on
-its own port. For the URLs, see [Networking](../architecture/network/ingress.md#the-wake-proxy); for
-the variables, see [configuration](./configuration.md#host-container).
+its own port. For the URLs, see
+[Networking](../architecture/network/guest-networking.md#wake-proxy); for the variables, see
+[configuration](./configuration.md#host-container).
 
 To put the host on a tailnet, give the container a key, add the [ACL](#how-it-works), then
 [verify reachability](#verify-reachability). The ACL is the boundary: it decides which members reach

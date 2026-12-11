@@ -203,7 +203,7 @@ network_drift() {
 
 # host_addresses: the host's own global addresses, both families, with their
 # prefixes, comma-separated; impd keeps public imps from them
-# (docs/architecture/network/egress.md#public)
+# (docs/architecture/network/guest-networking.md#egress-and-dns)
 host_addresses() { ip -o addr show scope global | tr -s " " | cut -d " " -f 4 | paste -sd ,; }
 
 # network_others: the containers on the network other than imp-host. Podman
