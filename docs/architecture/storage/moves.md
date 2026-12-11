@@ -87,7 +87,7 @@ dataset. Migration 074 adds `format` and `stream_bytes`.
 
 A set ticket for an imp with checkpoints records their number in `checkpoints`, the history's bytes
 in `checkpoint_bytes`, and the largest checkpoint disk in `max_checkpoint_disk_bytes`. Its `bytes`
-counts `checkpoint_bytes` twice, and the fetch's bound counts it once. Migration 075 adds the three
+counts `checkpoint_bytes` twice, and the fetch's bound counts it once. Migration 076 adds the three
 columns.
 
 ## The receiver's operation

@@ -3,10 +3,10 @@ import { createUnmigratedDatabase } from '../../../test-utils/platform/create-un
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 
-test('it reads a ticket from migration 074 as one that carries no checkpoint', async () => {
+test('it reads a ticket from migration 075 as one that carries no checkpoint', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrationsTo(db, '074_add_set_ticket_format');
+  await runMigrationsTo(db, '075_add_grant_scope');
 
   await runSql(
     db,
@@ -26,10 +26,10 @@ test('it reads a ticket from migration 074 as one that carries no checkpoint', a
   ]);
 });
 
-test('it keeps each artifact and its tag from migration 074, and lets a checkpoint history in', async () => {
+test('it keeps each artifact and its tag from migration 075, and lets a checkpoint history in', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrationsTo(db, '074_add_set_ticket_format');
+  await runMigrationsTo(db, '075_add_grant_scope');
 
   await runSql(
     db,
@@ -66,7 +66,7 @@ test('it keeps each artifact and its tag from migration 074, and lets a checkpoi
 test('it runs again after a run that failed to rebuild the artifacts left nothing of itself', async () => {
   const db = createUnmigratedDatabase();
 
-  await runMigrationsTo(db, '074_add_set_ticket_format');
+  await runMigrationsTo(db, '075_add_grant_scope');
   await runSql(db, 'CREATE TABLE artifacts_rebuilt (id text)');
 
   const failed = runMigrations(db);

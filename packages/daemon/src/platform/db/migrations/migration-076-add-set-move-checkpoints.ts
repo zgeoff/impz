@@ -6,7 +6,7 @@ import type { NoTables } from './no-tables';
 // SQLite cannot alter a CHECK, so `artifacts` is rebuilt by its documented steps, with the key
 // pragma off, to let a row have the kind `checkpoint-history`. A set ticket records the checkpoints
 // that a move over a set carries: how many, the bytes of their deltas, and the longest disk of any.
-export const MIGRATION_075_ADD_SET_MOVE_CHECKPOINTS: Migration = {
+export const MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS: Migration = {
   async up(db: Kysely<NoTables>) {
     await sql`PRAGMA foreign_keys = OFF`.execute(db);
 
