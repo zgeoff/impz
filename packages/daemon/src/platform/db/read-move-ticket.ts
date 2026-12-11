@@ -107,7 +107,7 @@ export async function countLiveSetTickets(
 }
 
 // Removes the set tickets that no read began before their first-read deadline; the number it
-// removed. A stream ticket past its window stays, so a late stream still hears that it expired.
+// removed.
 export async function removeExpiredMoveTickets(db: ImpQueries, now: number): Promise<number> {
   const removed = await db
     .deleteFrom('move_tickets')
@@ -117,30 +117,6 @@ export async function removeExpiredMoveTickets(db: ImpQueries, now: number): Pro
     .executeTakeFirst();
 
   return Number(removed.numDeletedRows);
-}
-
-// The ticket and each ticket that it was reissued from, newest first: the tickets of one move
-export async function listReissueChain(db: ImpQueries, id: string): Promise<string[]> {
-  const chain: string[] = [];
-  const next: { id: string | null } = { id };
-
-  while (next.id !== null && !chain.includes(next.id)) {
-    const row = await db
-      .selectFrom('move_tickets')
-      .select(['id', 'reissued_from'])
-      .where('id', '=', next.id)
-      .executeTakeFirst();
-
-    if (row === undefined) {
-      break;
-    }
-
-    chain.push(row.id);
-
-    next.id = row.reissued_from;
-  }
-
-  return chain;
 }
 
 export async function removeMoveTickets(
