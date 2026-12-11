@@ -1,12 +1,15 @@
 import { expect, test } from 'bun:test';
 import {
+  closeSync,
   copyFileSync,
   existsSync,
+  openSync,
   readdirSync,
   rmSync,
   statSync,
   truncateSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { join } from 'node:path';
 import { MoveOpenReplySchema } from '@impz/api';
@@ -503,7 +506,7 @@ test('it starts a move whose two equal checkpoints’ history fits the room abov
   expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
 });
 
-test('it reads the disk usage a few times, not once per changed block, as it writes a history of 200 MiB', async () => {
+test('it reads the disk usage a few times, not once per changed block, as it writes a history that changes 200 blocks', async () => {
   const reads = { count: 0 };
 
   const ctx = await setupTest({
@@ -522,10 +525,17 @@ test('it reads the disk usage a few times, not once per changed block, as it wri
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-  writeFileSync(
-    ctx.source.storage.resolveImpPaths(created.id).disk,
-    Buffer.alloc(200 * 1024 ** 2, 1),
-  );
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  truncateSync(disk, 200 * 1024 ** 2);
+
+  const handle = openSync(disk, 'r+');
+
+  for (const block of Array.from({ length: 200 }, (_, index) => index)) {
+    writeSync(handle, Buffer.from([1]), 0, 1, block * 1024 ** 2);
+  }
+
+  closeSync(handle);
 
   await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
 
