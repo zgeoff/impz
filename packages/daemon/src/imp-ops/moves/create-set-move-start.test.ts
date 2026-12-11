@@ -503,6 +503,39 @@ test('it starts a move whose two equal checkpoints’ history fits the room abov
   expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
 });
 
+test('it reads the disk usage a few times, not once per changed block, as it writes a history of 200 MiB', async () => {
+  const reads = { count: 0 };
+
+  const ctx = await setupTest({
+    source: {
+      boundaries: {
+        readDiskSpace: () => {
+          reads.count += 1;
+
+          return Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 });
+        },
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(
+    ctx.source.storage.resolveImpPaths(created.id).disk,
+    Buffer.alloc(200 * 1024 ** 2, 1),
+  );
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const before = reads.count;
+
+  await ctx.startMove('dev');
+
+  expect(reads.count - before).toBeLessThanOrEqual(10);
+});
+
 test('it removes the files of a history named at its key when the seal fails before the history’s row', async () => {
   const ctx = await setupTest({
     source: {
