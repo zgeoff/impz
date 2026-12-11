@@ -52,7 +52,7 @@ dashboard package's own tests instead. End each file name of a lane with its suf
 the images before the first test.
 
 Run a command only on a host that has everything in its Needs column. Otherwise, push your branch,
-and read the result of the row's CI job: `unit`, `lanes`, `go` and `eval` are in
+and read the result of the row's CI job: `bun`, `lanes`, `go` and `eval` are in
 [`pr.yml`](../../../.github/workflows/pr.yml) and [`main.yml`](../../../.github/workflows/main.yml),
 and the others in `main.yml` alone. Run a `main.yml` job on your branch with
 `gh workflow run main.yml --ref <branch> -f tests='host-image <job>'`. Name `host-image` beside a VM
@@ -60,8 +60,8 @@ job, because it builds the host image that job boots.
 
 | Tests                   | Command                                                                                | Needs                                                           | CI job   |
 | ----------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------- |
-| Unit                    | `bun run test <path>`; `bun run test` for all                                          | bash, git, jq, tar, truncate, e2fsprogs 1.47.1+ with libarchive | `unit`   |
-| Dashboard components    | `bun run test:dashboard`                                                               | bash, tar                                                       | `unit`   |
+| Unit                    | `bun run test <path>`; `bun run test` for all                                          | bash, git, jq, tar, truncate, e2fsprogs 1.47.1+ with libarchive | `bun`    |
+| Dashboard components    | `bun run test:dashboard`                                                               | bash, tar                                                       | `bun`    |
 | Agent Go                | `scripts/test-go.sh`                                                                   | Go from `agent/go.mod`                                          | `go`     |
 | ksm-exec                | `cd host/ksm-exec && go test -race ./...`                                              | Linux 6.7 or later with KSM; the exec tests skip elsewhere      | `go`     |
 | Agent Go, root-only     | `cd agent && sudo -E env "PATH=$PATH" go test -tags root -race ./...`                  | root, a writable cgroup2                                        | `go`     |

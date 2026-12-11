@@ -21,7 +21,7 @@ jobs:
   checks:
     uses: zgeoff/tools/.github/workflows/checks.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
 
-  unit:
+  bun:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -289,7 +289,7 @@ jobs:
   # The gate runs after a failed or skipped job, so the required check always
   # reports. It alone can comment on the pull request.
   pr:
-    needs: [checks, unit, lanes, go, eval, lint]
+    needs: [checks, bun, lanes, go, eval, lint]
     if: always()
     permissions:
       contents: read

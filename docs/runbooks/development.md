@@ -29,12 +29,13 @@ scripts/test-go.sh                # the agent's Go tests with -race; prints the 
 scripts/test-e2e.sh --clean       # end to end, from a clean state
 ```
 
-`bun run check` runs the whole-tree gates that CI's `checks` and `unit` jobs run: dead code, format,
-the type-aware lint (`bun run lint:full`), the docs checks, types and every test. Both need more
-memory than a small host has, so never run `bun run check` or `bun run lint:full` locally: leave
-both to CI. CI runs `bun run test` in one job with two workers, in a cgroup capped at 1792 MiB with
-no swap, through `diet`, so the run fails there before it outgrows a 2 GiB imp. The shared checks
-job lints the shell with the shellcheck and shfmt that it installs. The `lint` job in
+`bun run check` runs the whole-tree gates that CI's `checks` and `bun` jobs run: dead code, format,
+the type-aware lint (`bun run lint:full`), the docs checks, types and `bun run test`. It leaves out
+the dashboard's component tests, which `bun run test:dashboard` runs. Both need more memory than a
+small host has, so never run `bun run check` or `bun run lint:full` locally: leave both to CI. CI
+runs `bun run test` in one job with two workers, in a cgroup capped at 1792 MiB with no swap,
+through `diet`, so the run fails there before it outgrows a 2 GiB imp. The shared checks job lints
+the shell with the shellcheck and shfmt that it installs. The `lint` job in
 `.github/workflows/pr.yml` pins zizmor and hadolint; install them at the versions it pins to run
 them locally. When a change touches the lifecycle, the agent or the host, run the end-to-end harness
 against a real instance.
@@ -315,7 +316,7 @@ Lefthook installs the hooks with `bun install`.
 
   Every script the hook runs is one that `.github/ci.yml` lists or a shared check runs, so CI runs
   what the hook runs. The hook leaves type-aware lint, deadcode and the full test run to CI's
-  `checks` and `unit` jobs, and the Go lint, vulnerability and dead-code gates to CI's `go` job.
+  `checks` and `bun` jobs, and the Go lint, vulnerability and dead-code gates to CI's `go` job.
 
 ## CI
 
@@ -330,7 +331,7 @@ A pull request runs these jobs. The `pr` job calls the shared `pr-gate.yml` and 
 | Job      | What it runs                                                                                                                                                                                                                                                                                                   |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `checks` | The shared checks of `zgeoff/tools`: shell, actionlint, the workflow lint, the docs checks, the audit, the dependency gates, the commit lint and a secret scan. Then the scripts `.github/ci.yml` lists, with a read-only token.                                                                               |
-| `unit`   | `bun run test` in one job, then the dashboard's tests and build, then `check:test-layout`.                                                                                                                                                                                                                     |
+| `bun`    | The work that needs only Bun and the apt tools: `bun run test` in one run, then the dashboard's tests and build, then `check:test-layout`.                                                                                                                                                                     |
 | `lanes`  | The small-filesystem tests and the `test:pebble`, `test:headscale`, `test:docker` and `test:pulumi` lanes. Every image they pull stays on the runner.                                                                                                                                                          |
 | `go`     | In `agent/`, `host/ksm-exec`, `host/oci-fetch` and `host/uffd-handler`: `gofmt`, `go vet`, golangci-lint, govulncheck, deadcode, the tests; the agent's again as root with the `root` tag. Also the Dockerfile parser's difftest, the generated protocol code and the protocol's wire format against the base. |
 | `eval`   | `nix fmt -- --check .` and the NixOS module's eval check.                                                                                                                                                                                                                                                      |
@@ -347,37 +348,38 @@ checks, so `check:static` lists `check:docs` for a local run, and `.github/ci.ym
 shared shell check scans the tracked `.sh` files, so `lint:shell-extensionless` runs shellcheck and
 shfmt over the three tracked shell scripts with no `.sh` name: `scripts/impz` and the two
 `pulumi-resource-impz` launchers. Add a new one to that line in `package.json`. `chex ci-plan`
-refuses `check:test-layout` in `.github/ci.yml`, so the `unit` job runs it as a step.
+refuses `check:test-layout` in `.github/ci.yml`, so the `bun` job runs it as a step.
 `ci:check-bun-pin` checks for one Bun version across the repo and the host image.
 
-Through `check:docs`, the shared checks run the docs checks of `@zgeoff/chex`. `bun run lint:docs`
-runs `scripts/ci/check-doc-citations.ts`, which fails on a `docs/` path or anchor cited outside
-Markdown that does not resolve, such as a code comment that names a page a docs rewrite moved.
-`chex links`, a shared check, fails on a broken relative link or anchor in a README or a page under
-`docs/`. `bun run check:docs` runs `chex prose length links readmes skill`, which fails on a prose
-fault, a README over its line limit or of none of the five kinds, or a skill fault, and only warns
-on a `docs/` page over its cap.
+The shared checks run the docs checks of `@zgeoff/chex` themselves, with no package script, and
+`bun run check:docs` runs the same checks locally. `bun run lint:docs` sits outside `check:docs`, in
+the `scripts` list of `.github/ci.yml`. It runs `scripts/ci/check-doc-citations.ts`, which fails on
+a `docs/` path or anchor cited outside Markdown that does not resolve, such as a code comment that
+names a page a docs rewrite moved. `chex links`, a shared check, fails on a broken relative link or
+anchor in a README or a page under `docs/`. `bun run check:docs` runs
+`chex prose length links readmes skill`, which fails on a prose fault, a README over its line limit
+or of none of the five kinds, or a skill fault, and only warns on a `docs/` page over its cap.
 
 On a push to `main`, `main.yml` runs `pick-tests`, which reads `slow-tests` in `.github/ci.yml` and
 the files changed since the last passed run, then `checks`, then these jobs. Each one needs
 `pick-tests` and `checks`, so a failed fast check skips them:
 
-| Job                           | When it runs                         | What it runs                                                                                                                                                 |
-| ----------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `unit`, `lanes`, `go`, `eval` | always                               | The same jobs as in `pr.yml`.                                                                                                                                |
-| `host-image`                  | always                               | The guest kernel, the system drive and the dev host image, stored as the `e2e-inputs-<sha>` artifact (below).                                                |
-| `e2e`                         | when the VM tests' paths change      | The `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                                          |
-| `zfs`                         | when the VM tests' paths change      | Real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                                           |
-| `podman`                      | when the VM tests' paths change      | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                                                |
-| `arm64-guest`                 | always                               | The arm64 guest built on an arm64 runner, then the base image check and two boots of the Image under QEMU (below).                                           |
-| `nix-vm`                      | when the NixOS module's paths change | The NixOS VM test, which needs KVM ([NixOS](../guides/nixos.md#test-it)).                                                                                    |
-| `bootstrap`                   | when `deploy/` or the test change    | `scripts/test-bootstrap.sh --stub --zfs` ([Bootstrap a server](../guides/install.md#test-it)).                                                               |
-| `release-build`               | always                               | The CLI and the Pulumi plugin for every platform, stored as `asset-dist-<sha>`; the npm packages packed, checked and smoked, stored as `npm-tarballs-<sha>`. |
-| `cli-smoke`                   | always                               | Each of the CLI's four binaries, run with `--version` on a runner of its own platform.                                                                       |
-| `release-assets`              | always, on a push                    | Every file a release attaches, with one `SHA256SUMS`, stored as `release-assets-<sha>`.                                                                      |
-| `release-image`               | always, on a push                    | The host image a release ships, checked against that `SHA256SUMS` and pushed as `imp-host:sha-<sha>`.                                                        |
-| `base-image`, `base-index`    | always, on a push                    | The base image for each architecture, checked and pushed as `imp-base:sha-<sha>-<arch>`, then joined into the index `imp-base:sha-<sha>`.                    |
-| `e2e-images`                  | on the daily run                     | The images suite, which sits outside `FAST_GROUPS`.                                                                                                          |
+| Job                          | When it runs                         | What it runs                                                                                                                                                 |
+| ---------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `bun`, `lanes`, `go`, `eval` | always                               | The same jobs as in `pr.yml`.                                                                                                                                |
+| `host-image`                 | always                               | The guest kernel, the system drive and the dev host image, stored as the `e2e-inputs-<sha>` artifact (below).                                                |
+| `e2e`                        | when the VM tests' paths change      | The `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                                          |
+| `zfs`                        | when the VM tests' paths change      | Real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                                           |
+| `podman`                     | when the VM tests' paths change      | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                                                |
+| `arm64-guest`                | always                               | The arm64 guest built on an arm64 runner, then the base image check and two boots of the Image under QEMU (below).                                           |
+| `nix-vm`                     | when the NixOS module's paths change | The NixOS VM test, which needs KVM ([NixOS](../guides/nixos.md#test-it)).                                                                                    |
+| `bootstrap`                  | when `deploy/` or the test change    | `scripts/test-bootstrap.sh --stub --zfs` ([Bootstrap a server](../guides/install.md#test-it)).                                                               |
+| `release-build`              | always                               | The CLI and the Pulumi plugin for every platform, stored as `asset-dist-<sha>`; the npm packages packed, checked and smoked, stored as `npm-tarballs-<sha>`. |
+| `cli-smoke`                  | always                               | Each of the CLI's four binaries, run with `--version` on a runner of its own platform.                                                                       |
+| `release-assets`             | always, on a push                    | Every file a release attaches, with one `SHA256SUMS`, stored as `release-assets-<sha>`.                                                                      |
+| `release-image`              | always, on a push                    | The host image a release ships, checked against that `SHA256SUMS` and pushed as `imp-host:sha-<sha>`.                                                        |
+| `base-image`, `base-index`   | always, on a push                    | The base image for each architecture, checked and pushed as `imp-base:sha-<sha>-<arch>`, then joined into the index `imp-base:sha-<sha>`.                    |
+| `e2e-images`                 | on the daily run                     | The images suite, which sits outside `FAST_GROUPS`.                                                                                                          |
 
 A dispatch runs the same jobs on a branch, except `e2e-images`, which runs on the daily run only.
 Run one slow test on a branch by hand, and name `host-image` too when the test is a VM test, because
@@ -455,8 +457,8 @@ serves imps. The repo is public, so a pull request from a fork would get a privi
 ### Other workflows
 
 In `pr.yml`, a newer push to a pull request cancels the checks of the older run. `main.yml` never
-cancels a run that has started, and the release jobs queue. It replaces only a waiting run, as the
-`main.yml` job table says.
+cancels a run that has started, and the release jobs queue. A newer push replaces only a waiting
+run.
 
 `deploy/bootstrap.sh` is generated, so that a server downloads one file to install. Its sources are:
 

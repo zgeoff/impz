@@ -158,23 +158,23 @@ test('#createTarHeaderScanner passes over a PAX header over 1 MiB and finds the 
   ]);
 });
 
-test('#createTarHeaderScanner refuses an archive of more than 64 MiB of user attributes', () => {
-  const scanner = createTarHeaderScanner();
+test('#createTarHeaderScanner refuses an archive of more user attributes than its limit', () => {
+  const scanner = createTarHeaderScanner({ attributeLimitBytes: 1024 ** 2 });
 
   const archive = buildTarArchive(
-    Array.from({ length: 68 }, (_unused, index) => ({
+    Array.from({ length: 2 }, (_unused, index) => ({
       name: `f${String(index)}`,
       type: 'file' as const,
       mode: 0o644,
       uid: 0,
       gid: 0,
-      xattrs: { 'user.value': new Uint8Array(1_000_000) },
+      xattrs: { 'user.value': new Uint8Array(600_000) },
     })),
   );
 
   expect(() => {
     scanner.add(archive);
-  }).toThrowWithMessage(Error, /more than 64 MiB/v);
+  }).toThrowWithMessage(Error, /more than 1 MiB/v);
 });
 
 test.each([
