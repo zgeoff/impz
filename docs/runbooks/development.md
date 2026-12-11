@@ -30,11 +30,12 @@ scripts/test-e2e.sh --clean       # end to end, from a clean state
 ```
 
 `bun run check` runs the whole-tree gates that CI's `checks` and `bun` jobs run: dead code, format,
-the type-aware lint (`bun run lint:full`), the docs checks, types and every test. Both need more
-memory than a small host has, so never run `bun run check` or `bun run lint:full` locally: leave
-both to CI. CI runs `bun run test` in one job with two workers, in a cgroup capped at 1792 MiB with
-no swap, through `diet`, so the run fails there before it outgrows a 2 GiB imp. The shared checks
-job lints the shell with the shellcheck and shfmt that it installs. The `lint` job in
+the type-aware lint (`bun run lint:full`), the docs checks, types and `bun run test`. It leaves out
+the dashboard's component tests, which `bun run test:dashboard` runs. Both need more memory than a
+small host has, so never run `bun run check` or `bun run lint:full` locally: leave both to CI. CI
+runs `bun run test` in one job with two workers, in a cgroup capped at 1792 MiB with no swap,
+through `diet`, so the run fails there before it outgrows a 2 GiB imp. The shared checks job lints
+the shell with the shellcheck and shfmt that it installs. The `lint` job in
 `.github/workflows/pr.yml` pins zizmor and hadolint; install them at the versions it pins to run
 them locally. When a change touches the lifecycle, the agent or the host, run the end-to-end harness
 against a real instance.
@@ -350,14 +351,14 @@ shfmt over the three tracked shell scripts with no `.sh` name: `scripts/impz` an
 refuses `check:test-layout` in `.github/ci.yml`, so the `bun` job runs it as a step.
 `ci:check-bun-pin` checks for one Bun version across the repo and the host image.
 
-Through `check:docs`, the shared checks run the docs checks of `@zgeoff/chex`. `bun run lint:docs`
-sits outside `check:docs`, in the `scripts` list of `.github/ci.yml`. It runs
-`scripts/ci/check-doc-citations.ts`, which fails on a `docs/` path or anchor cited outside Markdown
-that does not resolve, such as a code comment that names a page a docs rewrite moved. `chex links`,
-a shared check, fails on a broken relative link or anchor in a README or a page under `docs/`.
-`bun run check:docs` runs `chex prose length links readmes skill`, which fails on a prose fault, a
-README over its line limit or of none of the five kinds, or a skill fault, and only warns on a
-`docs/` page over its cap.
+The shared checks run the docs checks of `@zgeoff/chex` themselves, with no package script, and
+`bun run check:docs` runs the same checks locally. `bun run lint:docs` sits outside `check:docs`, in
+the `scripts` list of `.github/ci.yml`. It runs `scripts/ci/check-doc-citations.ts`, which fails on
+a `docs/` path or anchor cited outside Markdown that does not resolve, such as a code comment that
+names a page a docs rewrite moved. `chex links`, a shared check, fails on a broken relative link or
+anchor in a README or a page under `docs/`. `bun run check:docs` runs
+`chex prose length links readmes skill`, which fails on a prose fault, a README over its line limit
+or of none of the five kinds, or a skill fault, and only warns on a `docs/` page over its cap.
 
 On a push to `main`, `main.yml` runs `pick-tests`, which reads `slow-tests` in `.github/ci.yml` and
 the files changed since the last passed run, then `checks`, then these jobs. Each one needs

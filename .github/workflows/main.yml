@@ -52,8 +52,6 @@ jobs:
   checks:
     uses: zgeoff/tools/.github/workflows/checks.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
 
-  # The work that needs only Bun and the apt tools, with no Docker: the unit tests, the dashboard's
-  # tests and build, and the test layout check.
   bun:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['bun'] }}
