@@ -4,7 +4,7 @@ impd has an SSH gateway. `ssh box@imp` lands in the imp `box`, and wakes it firs
 SSH client works: `ssh`, `scp`, `sftp`, git over SSH, and editors that open a remote folder over
 SSH, such as VS Code Remote SSH. To get that access, do the steps under [Set up](#set-up), then run
 `ssh box@imp`. For how the gateway works inside impd, see the
-[daemon page](../architecture/network/ingress.md#the-ssh-gateway).
+[daemon page](../architecture/overview.md#host-and-guest-processes).
 
 ## Set up
 
@@ -227,8 +227,8 @@ ssh -N -R /tmp/app.sock:/run/user/1000/app.sock box@imp
 The gateway listens on `IMP_SSH_PORT` (default 22; `0` turns it off) over IPv4, in the host
 container's own network namespace. That namespace has the tailnet (`tailscale0`), the container's
 own link and the imps' taps. The firewall drops guest traffic to the host container over IPv4 and
-IPv6 ([networking](../architecture/network/networking.md#the-base-firewall)), so an imp cannot reach
-the gateway.
+IPv6 ([networking](../architecture/network/guest-networking.md#inside-link-and-outside-addresses)),
+so an imp cannot reach the gateway.
 
 - On the tailnet, `ssh box@imp` reaches it on port 22. Only the devices the tailnet ACL allows can
   connect.

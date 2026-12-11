@@ -11,11 +11,11 @@ when that is set. To use it, open that URL and [log in](#log-in). To change it, 
 - **Imps**: every imp, as `project/name` for one in a project, with its labels, state, RAM, CPU,
   disk use, last activity and URL, and notes: why it failed, why its next wake boots cold, which
   parts it runs outdated, a hold that keeps it awake, and an agent that stopped answering
-  ([the watchdog](../architecture/lifecycle/lifecycle.md#the-watchdog)). Each row has the buttons
-  that fit its state (sleep, wake, start, stop, restart), the console and destroy. **New imp** opens
-  a form for the name, image, memory, vCPUs and HTTP port; leave a field blank for impd's default,
-  as `impz new` does. A page names the imp by its ID in the address, such as `/ui/imps/<id>`,
-  because two projects can hold one name.
+  ([the watchdog](../architecture/guests/lifecycle.md#restart-and-adoption)). Each row has the
+  buttons that fit its state (sleep, wake, start, stop, restart), the console and destroy. **New
+  imp** opens a form for the name, image, memory, vCPUs and HTTP port; leave a field blank for
+  impd's default, as `impz new` does. A page names the imp by its ID in the address, such as
+  `/ui/imps/<id>`, because two projects can hold one name.
 - **One imp**: its details with its project, labels and disk use, both URLs, CPU use with a form for
   the limit and the weight, the checkpoints (take, restore, fork, delete) and a fork of its disk as
   it is now.
@@ -42,7 +42,7 @@ root token ends every session. A tailnet member that an
 [`IMP_TAILNET_IDENTITIES`](./tokens.md#tailnet-identity) rule matches needs no login. When you
 change the dashboard or its login, keep these rules, because the session cookie stands in for the
 token: the browser never holds the token, and a session carries no more scope than its token and
-ends with it. See [the daemon](../architecture/control/auth.md#the-dashboard-session) for the
+ends with it. See [the daemon](../architecture/access/authorization.md#caller-identity) for the
 details and the security model.
 
 ## Build and run it

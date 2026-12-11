@@ -1,129 +1,93 @@
 # Backups
 
-impd backs up each imp's disk, its checkpoints and the images they come from, except for the
-[imps left out](#imps-left-out), to a [restic](https://restic.net) repository off the host: an S3
-bucket, a REST server, or anything else restic speaks. Backups are off until the owner names a
-repository. To run, restore or protect backups, see the [backups guide](../../guides/backups.md).
+impd takes one consistent copy of its SQLite metadata and copies disks one imp at a time. Use the
+metadata to decide what to copy and the staged files to decide what to list as captured. An imp can
+be missing from a backup even when the run succeeds. Use the manifest in the selected restic
+snapshot to rebuild stopped imps from disk.
 
-restic does the work that a store of impd's own would need: encryption, content-defined
-deduplication, many targets, locks, retention, garbage collection and verification. It also gives
-one path for both storage backends, because impd only has to show restic a consistent copy of each
-disk. impd passes restic only the environment it needs, so no other secret of impd's reaches it, and
-the repository password stays in its file, never in an argv, a log or the API.
+```mermaid
+flowchart LR
+    DB[SQLite copy] --> Manifest[Manifest]
+    Disks[Staged disk copies] --> Manifest
+    Manifest --> Snapshot[Restic snapshot]
+    Disks --> Snapshot
+    DB -->|Optional| Snapshot
+    Snapshot --> Restore[Restore]
+```
 
-## What a backup holds
+The manifest is the inventory of files and metadata that restore uses. A restic snapshot is the
+repository's saved copy of that inventory and its files. Backups draw from local checkpoints and
+images that impd seals and retains. See [artifacts](./artifacts.md).
 
-Each run is one restic snapshot of a backup tree in the data directory: a manifest, the disk and
-checkpoints of each imp the run copies ([a run](#a-run)), and each image. The paths are the same
-every run, so restic finds each file it read the run before and uploads only the chunks that
-changed.
+## Metadata and disk copies
 
-The manifest is everything a restore reads: each imp's settings, its egress policy, the names of the
-secrets granted to it with each grant's filter and scope, the networks it is on, its checkpoints in
-order, and each image with its source. For a scoped grant, it also holds the binding of the grant's
-secret and the repo IDs the grant has pinned. It holds no tokens or secret values, and no slots or
-addresses, since a restore takes new ones. Each run copies the database with `VACUUM INTO`, one
-consistent read, and backs up only what that copy names. The copy stays out of the snapshot unless
-the owner turns on the [database copy](#the-database-copy), so a table added later never reaches a
-backup by accident. The root token, the connector secrets' values, the broker's CA and identity key,
-impd's host key, the TLS account and the restic password never reach a backup, and a test lists a
-snapshot to check it.
+Use the SQLite copy for imp settings and artifact references, then try to lock the imp by ID before
+copying its disk. Read the imp's current state by ID under the lock so you cannot copy the disk of
+another imp with the same name. Hold the lock for disk capture and release it before the restic
+upload so a running imp can continue during the upload. impd tries to freeze a running guest's
+filesystem for the copy. If the freeze succeeds, impd attempts to thaw the guest even if the copy
+fails. If freezing fails, impd attempts an unsynced copy. impd copies stopped and sleeping disks as
+they stand and marks the stopped ones synced. A restored imp boots from disk on its next start, even
+if the source was asleep.
 
-## The database copy
+Build the manifest from what the storage backend stages. A checkpoint or image can disappear after
+the metadata copy, and an XFS staging tree can still hold files from an earlier run. XFS reuses
+eligible unchanged copies and removes unlisted imp, checkpoint, and image directories. ZFS mounts
+read-only clones and refuses to rebuild with a ZFS mount below the tree. Keep the staged copies
+valid until restic finishes reading them. Close the staging tree to drop the ZFS clones and the XFS
+copies of running disks and release their holds on shared blocks.
 
-With the database copy on ([configuration](../../guides/configuration.md#backups)), each run puts
-its copy of the database in the snapshot beside the manifest, so a host that loses its storage pool
-keeps its named tokens, its grants and the names of its secrets. restic encrypts the copy with the
-rest of the snapshot. The copy holds every table: each named token's hash, scope and imp patterns,
-the keys bound to tokens, each secret's name, kind, rules and generation, and the audit logs. It
-holds no secret value and no root token, because impd keeps both in files outside the database. A
-run with the setting off removes the copy that a run with it on left in the tree, so its snapshot
-holds no database. The copies in earlier snapshots stay until restic's retention forgets them.
+## Gaps in a backup
 
-A restore of every imp reads the copy before any imp, when its snapshot holds one. The copy migrates
-forward to this impd's schema, and a copy from a newer impd stops the restore. impd writes each
-secret's row as it was, with its generation and the name of its value file, and each named token as
-it was, with its id, hash and keys, so each token's own secret works again. A token deleted after
-the backup point comes back too, because the copy is the database as it was at that point.
+In the `BackupRun` result, report why each imp was skipped. Skip imps marked creating in the SQLite
+copy, imps that are busy or moving, imps that are gone when you read their state under the lock, and
+imps whose disk capture fails. When the user creates an imp with `backup: false`, impd leaves its
+disk and checkpoints out and records the exclusion in the run result, snapshot tags, and manifest.
+Record the imp's ID, project, name, and reason in the manifest so restore can distinguish an
+exclusion from a missed copy. impd also refuses to make a template from that imp, because templates
+are backed up as images. With `IMP_BACKUP_DATABASE` enabled, the SQLite copy can still carry the
+excluded imp's metadata.
 
-When the host already has a secret or a token of the same name, impd keeps the host's, and it leaves
-out each key that is bound here or listed in `authorized_keys`. impd also leaves out a secret whose
-value file has a name impd did not give, because the broker reads and removes a value file by its
-name in the secrets directory, and an altered copy must not point it anywhere else. impd then
-matches the grants in the manifest to the secrets by name. It skips the same grants of a
-`github-app` secret that a move skips ([moves](./moves.md)). A token's grantable list names each
-secret with its generation, which the restored row keeps, and a replace of the value with the same
-rules keeps it too, so the token grants again once the secret has a value. OAuth clients and the
-grants people approved through them are not restored, so each client signs in again. A restore of
-one imp brings back no token or secret, and reads the copy only to name a left-out imp (see
-[imps left out](#imps-left-out)). When the restore of the imps fails after the tokens and secrets
-are back, the tokens and secrets stay, and a second restore of every imp skips them by name.
+## Restore points
 
-## Imps left out
+Use snapshot tags when you know the imp's plain name. Use the manifest to match by ID or by name and
+project. For a single imp, search newest first at or before the requested time. Keep searching if
+the snapshot has no entry for the imp. Stop with `PRECONDITION_FAILED` if you find a matching
+exclusion. When a restore by name matches only a plain-name exclusion, use the database copy if
+present. Search older snapshots if the copy identifies only other imps with the same name as
+excluded. Refuse the restore by name if the unresolved exclusion could still refer to the requested
+imp. For a bulk restore, use the newest snapshot within the time limit and report its exclusions.
 
-An imp created with backup off never has its disk or checkpoints in a backup, so a cache that holds
-personal text, such as an agent's transcripts, can be deleted for good on the host alone. The
-setting is fixed at create, because an imp that a backup already holds would leave copies that
-turning backups off cannot reach. A run never locks or copies such an imp. The manifest lists it by
-ID, project and name with the reason, and the snapshot carries an `excluded=<name>` tag, so a
-restore of the imp finds that point and refuses with the reason instead of a bare not-found. A
-whole-host restore reports each such imp as not restorable.
+## Rebuilding imps and access
 
-A manifest from an impd that predates the ID and project in this list names a left-out imp by its
-name alone. Each imp the manifest holds still carries its ID and project, and the setting is fixed
-at create, so an imp that a backup holds is never one that a backup leaves out. A restore of an imp
-the point holds goes ahead, and a restore by ID skips the name-only entry. For any other restore by
-name or `project/name`, impd reads the left-out imp's ID and project from the snapshot's copy of the
-database. Without a copy, the restore refuses at that point for every project of the name, since a
-restore from an older point could bring back an older copy of the left-out imp. The refusal gives
-the reason and tells the caller to pick an earlier point with `--at`.
+Check all the imp names and host labels before writing, because an imp in a project can share a host
+label with an imp outside a project. Make the same checks when restoring onto a host with existing
+imps. impd keeps a restored imp's ID if the ID is free.
 
-Each copy of such an imp's disk keeps the setting. A fork is created with backup off too, and a move
-carries the setting, so a target too old to keep it refuses the move before any byte goes. impd
-refuses to make a template of such an imp, because every run backs up every image.
+On restore, require an image entry unless you find a record in the backup that the imp had no local
+image. impd can reuse a local image with the recorded digest. Replay checkpoints in manifest order
+onto one disk before writing the final captured disk so unchanged blocks can stay shared. When the
+manifest includes block usage for a disk or checkpoint, impd reserves twice that amount. impd tries
+to remove a failed imp and its newly created empty networks. After a bulk restore fails, imps
+restored earlier or earlier metadata writes can remain.
 
-## A run
+impd scrubs move ticket secrets from the SQLite copy before including the copy in the backup. On a
+bulk restore, impd can import named token records and secret definitions from the copy while keeping
+existing records that conflict. impd checks the copy's path before extracting it. Open the copy
+separately from the live database so impd can migrate an older copy and import records without
+replacing host state. Host-held secret values and signing keys stay outside the backup.
 
-1. impd drops stale restic locks and copies the database.
-2. For each imp, under its lock and only for this step: a running imp's guest is frozen around a
-   copy of its disk; a stopped, sleeping or failed imp is copied as it is; a creating imp is left
-   out, and an imp created with backup off is never locked or copied. An imp whose lock another job
-   holds is left out with the reason, so the run never waits behind a long hold. A sleeping imp is
-   not woken to sync, because its disk is as after a power cut, which ext4's journal handles, and
-   the guest's writes are already in the host's page cache, which a clone sees. The manifest marks
-   which copies were synced.
-3. The storage backend lays out the tree. On XFS it is reflink clones, and a disk that did not
-   change keeps last run's clone, so restic skips it unread. On ZFS it is read-only clones of
-   snapshots, mounted at the tree's paths, whose files keep their inodes and times from run to run
-   for the same reason. A disk restic does read costs CPU for its whole size, because restic reads
-   every hole of a sparse disk as zeros.
-4. restic reads the tree with no imp lock held, so imps start, stop, sleep and get destroyed while
-   it reads. A destroy retires its disk as usual, and the reclaim waits for the run's clones.
-5. restic applies the retention, and the tree closes.
+Match the imp's grants to the destination host's current secrets by name and apply the saved
+restrictions. In backups and moves, list scoped grants separately from grants with only a filter so
+older hosts cannot widen access. For a scoped grant, keep its pinned repository IDs and require the
+same GitHub App client ID, installation ID and permissions on the destination. Skip scopes with
+unknown fields or kinds. Grant access to all repositories by default only when importing an unscoped
+GitHub App grant from data written before scopes. If impd cannot make a grant, it reports the
+failure and keeps the restored imp.
 
-One run, restore, prune or check runs at a time. A scheduled run waits for its interval, checked on
-a short tick so a restart never puts a run off by a whole interval. A failed run backs off, so a
-full bucket does not freeze every running guest every few minutes. Prunes and checks run on their
-own schedules, and a failed check marks the repository as possibly damaged until a check passes.
+## Repository access
 
-A crash mid-run leaves no restic snapshot, since restic commits a snapshot only at its end. ZFS
-clones and snapshots from the run go at the next start, and the next run's unlock drops the run's
-stale lock. impd recognises its own restic locks by a fixed host name, so a restarted container can
-drop the locks its crashed restic left; impd never removes a live lock.
-
-## Restore
-
-A restore brings one imp back stopped, with a new slot and address, or every imp at once onto a new
-host. The imp keeps the ID its backup recorded, unless an imp on the host holds that ID, as the
-original does when `--as` restores a copy beside it; then the restored imp takes an ID of its own.
-Its checkpoints come back oldest first: each is written over the disk, writing only the blocks that
-changed, and checkpointed in turn, so the checkpoints share blocks as they did. The disk arrives as
-a plain sparse file either way, so a backup from an XFS host restores onto ZFS and back. restic
-fetches one file at a time, so a restore needs room for one disk, not one per checkpoint.
-
-An image with the same digest is reused, and otherwise restored first. The egress policy comes back
-as it was, or as `none` when this impd cannot read it, never more open. Grants come back only for
-secrets this host has by name, its own or those the database copy brought back. A restore that fails
-while impd runs removes the imp it was making; one cut short by a crash leaves that imp in `error`
-after the next start, as any create a crash cut short, and a destroy removes it. Memory snapshots
-are not backed up, so a sleeping imp comes back stopped.
+Configure a repository to use the backup routes. Require authority to manage the host for run,
+restore, and check. Hold the backup lock when you check whether the credentials still work, before
+accessing the repository. The lock keeps run, restore, and check from overlapping within one daemon.
+When a command takes a repository lock, Restic handles locks held by other processes.

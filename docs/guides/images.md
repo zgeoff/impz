@@ -7,10 +7,10 @@ isolation.
 
 An imp boots from any OCI image that impd can add, within the limits below. impd exports the image's
 filesystem into a sparse ext4 file once per image ID, and each imp disk is a reflink clone of it
-([storage](../architecture/storage/images.md) covers the pipeline). The image needs no imp bits and
-no init system: the guest kernel boots `imp-agent` from the read-only imp system drive (`/dev/vdb`),
-stays PID 1 there, and runs the image filesystem in an
-[inner container](../architecture/guest/agent.md#the-inner-container).
+([storage](../architecture/guests/boot.md#image-disks) covers the pipeline). The image needs no imp
+bits and no init system: the guest kernel boots `imp-agent` from the read-only imp system drive
+(`/dev/vdb`), stays PID 1 there, and runs the image filesystem in an
+[inner container](../architecture/guests/boot.md#workload-container).
 
 | Image                           | What it is                                                                               |
 | ------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -45,7 +45,7 @@ in a builder imp, as it does a build, and the host's Docker engine never has the
    because such a name reaches the host without a resolver. A registry name that resolves to a
    private address fails in the builder's resolver; one that resolves to the host's public address
    meets the `public` policy's deny list, which `IMP_HOST_ADDRESSES` fills
-   ([public](../architecture/network/egress.md#public)).
+   ([public](../architecture/network/guest-networking.md#egress-and-dns)).
 3. impd streams `docker export` out of the builder into a tar file on the host, with every limit of
    an isolated build's step 5. The image's digest is the platform manifest's digest, which the
    builder reads with `docker manifest inspect` when the ref is an index. When the builder cannot
@@ -115,8 +115,8 @@ by digest as `images/examples/hello` names it, works on both.
   with its HTTP status and `{ "code": "...", "message": "..." }`, with the code an oRPC call would
   give. The disk budget holds room for the tar, its rewrite, and, as the export streams, twice what
   it has written so far for the staged tar and its ext4 file, in 256 MiB steps; a disk that fills
-  stops the export with `DISK_FULL` ([storage](../architecture/storage/disk-space.md#the-budget)).
-  Each build's builder imp takes a slot, its memory and its disk like any imp.
+  stops the export with `DISK_FULL`. Each build's builder imp takes a slot, its memory and its disk
+  like any imp.
 - **Who may build.** A token with `manage` scope and no imp patterns, as for `images.build`. Every
   build leaves an audit row.
 - **What the build may do.** impd runs one fixed BuildKit build in the builder, `docker build -`
@@ -268,9 +268,10 @@ input guard and isolation, and neither stands in for the other:
    Dockerfile on the host and refuses what the engine would fetch or run on its own, before any
    builder boots (the list above). It rejects inputs; it isolates nothing.
 2. **The isolation:** the build runs in a Firecracker VM under the
-   [`public` egress policy](../architecture/network/egress.md#public). A `RUN` step, a pull and the
-   frontend's fetch reach the internet only: not the host, impd, other imps, the tailnet, link-local
-   or private networks. The firewall does not restrict the builder's own loopback.
+   [`public` egress policy](../architecture/network/guest-networking.md#egress-and-dns). A `RUN`
+   step, a pull and the frontend's fetch reach the internet only: not the host, impd, other imps,
+   the tailnet, link-local or private networks. The firewall does not restrict the builder's own
+   loopback.
 
 A build goes:
 
@@ -279,12 +280,12 @@ A build goes:
    (`IMP_BUILD_IMAGE`, the published `imp-base` by digest, which impd adds on the first add or
    build), with `IMP_BUILD_MEMORY_MIB` (2048) of memory and `IMP_BUILD_DISK_GIB` (20) of disk. With
    `IMP_BUILD_MAX_MEMORY_MIB` set, the builder
-   [boots elastic](../architecture/lifecycle/elastic-memory.md): it starts at `IMP_BUILD_MEMORY_MIB`
-   and grows up to `IMP_BUILD_MAX_MEMORY_MIB` on the host's ordinary pages, off any
-   [huge page pool](./configuration.md#huge-pages). With the max unset, the builder boots fixed at
-   `IMP_BUILD_MEMORY_MIB`. The governor and the disk budget admit it as any imp; a refusal fails the
-   build and never falls back to the host. Where nft cannot hold the `public` policy, a build fails
-   with `PRECONDITION_FAILED`.
+   [boots elastic](../architecture/guests/memory.md#plugging-and-unplugging-memory): it starts at
+   `IMP_BUILD_MEMORY_MIB` and grows up to `IMP_BUILD_MAX_MEMORY_MIB` on the host's ordinary pages,
+   off any [huge page pool](./configuration.md#huge-pages). With the max unset, the builder boots
+   fixed at `IMP_BUILD_MEMORY_MIB`. The governor and the disk budget admit it as any imp; a refusal
+   fails the build and never falls back to the host. Where nft cannot hold the `public` policy, a
+   build fails with `PRECONDITION_FAILED`.
 3. It waits for the builder's dockerd (60 s at most), then pulls and pins each image the Dockerfile
    names on the builder's engine. The builder holds no registry credentials, so a private image does
    not pull, and a registry name that resolves to a private address fails in the builder's resolver.
@@ -367,11 +368,10 @@ When the client goes, impd stops what it can:
 - **File capabilities and `user.*` attributes.** Of a file's extended attributes, the image keeps
   `security.capability` (what `setcap` writes, such as `cap_net_bind_service+ep` on a server that
   binds a port below 1024 without root), `gnu.translator` and `user.*`. Every other one is dropped.
-  impd writes the image with `mke2fs -d`, which needs no privilege
-  ([host contract](../architecture/host.md#privileges)) and reads only the first two from the tar,
-  so impd sets each `user.*` attribute from the tar's headers once the file system exists. An image
-  added by impd 0.25.1 or older lost its file capabilities, and impd keeps that rootfs for the same
-  image ID: run `impz image rm <name>`, then add or build it again.
+  impd writes the image with `mke2fs -d`, which needs no privilege and reads only the first two from
+  the tar, so impd sets each `user.*` attribute from the tar's headers once the file system exists.
+  An image added by impd 0.25.1 or older lost its file capabilities, and impd keeps that rootfs for
+  the same image ID: run `impz image rm <name>`, then add or build it again.
 - **Links and long names.** A hard link keeps the owner and mode of the file it points at. An image
   with a symlink whose target is a multiple of 1024 bytes long fails to add or build, because
   `mke2fs` 1.47.2 writes past its buffer on one.
@@ -462,7 +462,7 @@ ENV APP_ENV=production
 
 `examples/hello/` is the smallest real case: busybox `httpd` on :8080 as a service. Inside the
 guest, `curl localhost:8080` answers. The acceptance test uses it for the bring-your-own path and as
-the target of the [wake proxy](../architecture/network/ingress.md#the-wake-proxy)
+the target of the [wake proxy](../architecture/network/guest-networking.md#wake-proxy)
 (`http://<label>.imp.localhost:7080`, where the label is the imp's name).
 
 Notes for images that are not FROM the published base:

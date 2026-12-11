@@ -5,7 +5,7 @@ run the commands in [Check it](#check-it). [Test it](#test-it) is for anyone who
 and runs its tests.
 
 impz's flake exports `nixosModules.imp`, which sets a NixOS host up for the `imp-host` container. It
-meets the [host contract](../architecture/host.md), as
+meets the [host contract](../architecture/isolation.md#host-container), as
 [`deploy/bootstrap.sh`](./install.md#bootstrap-a-server) does on Ubuntu and Debian. The module is
 [`deploy/nixos/module.nix`](../../deploy/nixos/module.nix).
 
@@ -87,9 +87,8 @@ there and downloads nothing. Other Linux distributions use the downloaded plugin
   serial, so `/dev/disk/by-id` has no link to them and the import finds the pool `MISSING`.
   `imp-zfs-dataset.service` runs after `zfs-import.target` and creates `zfs.root` (default
   `tank/imp`) with `mountpoint=legacy` only when it is missing. With `storage = "xfs"`, declare
-  `/var/lib/imp` in `fileSystems`, as XFS with reflink and `options = [ "nosuid" ]` (the host
-  contract's [privileges](../architecture/host.md#privileges) say why); the module refuses the build
-  without it.
+  `/var/lib/imp` in `fileSystems`, as XFS with reflink and `options = [ "nosuid" ]`. The module
+  refuses the build without it.
 - **`imp-host.service`:** runs the image with the arguments in
   [`deploy/imp-host.args.json`](../../deploy/imp-host.args.json), the same file
   [`deploy/imp-host.service`](../../deploy/imp-host.service) comes from. Before each start it writes
@@ -97,7 +96,7 @@ there and downloads nothing. Other Linux distributions use the downloaded plugin
   `imageArchive`, or pulls `image` when the image is missing, before each start. With ZFS,
   `imp-host.service` needs `imp-zfs-dataset.service`.
 - **No Docker socket:** imp-host gets none
-  ([the Docker socket](../architecture/host.md#the-docker-socket)). That closes the Docker socket
+  ([the Docker socket](../architecture/isolation.md#host-container)). That closes the Docker socket
   path only: `SYS_ADMIN` still lets root out of the container. Use a module and an image from the
   same release, or from the same commit when the module comes from `main` ([the image](#the-image)).
   The module runs the image without `--privileged`, so an image from before that change
@@ -108,15 +107,15 @@ there and downloads nothing. Other Linux distributions use the downloaded plugin
   `networking.firewall`. The module refuses `IMP_PUBLIC_PORTS` in `settings`.
 - **The public egress policy:** list in `egressDeny` the addresses, beyond the private ranges, that
   no `public` imp reaches, as `IMP_EGRESS_DENY`
-  ([public](../architecture/network/egress.md#public)). The module writes this host's own global
-  addresses into `IMP_HOST_ADDRESSES` at each start, so list only what that misses, such as an
-  address the host gains later. The module refuses `IMP_EGRESS_DENY` in `settings`.
+  ([public](../architecture/network/guest-networking.md#egress-and-dns)). The module writes this
+  host's own global addresses into `IMP_HOST_ADDRESSES` at each start, so list only what that
+  misses, such as an address the host gains later. The module refuses `IMP_EGRESS_DENY` in
+  `settings`.
 - **Firewall:** `hostFirewall` is `none` by default. With `none`, the env file sets
   `IMP_HOST_FIREWALL=none` and `networking.firewall` stays the host's firewall. impz adds no rules
-  for traffic into the host, and needs no inbound port beyond the `publicPorts` you open yourself
-  ([Firewall](../architecture/host.md#the-host-firewall)). With `own`, the module loads
-  `bootstrap.sh`'s `imp_host` table for `services.openssh.ports`, and refuses the build unless
-  `networking.firewall.enable = false`. Either way it refuses
+  for traffic into the host, and needs no inbound port beyond the `publicPorts` you open yourself.
+  With `own`, the module loads `bootstrap.sh`'s `imp_host` table for `services.openssh.ports`, and
+  refuses the build unless `networking.firewall.enable = false`. Either way it refuses
   `networking.nftables.flushRuleset = true`, which would flush netavark's rules.
 - **Forwarding:** with `networking.firewall.filterForward = true` (nftables), the firewall drops new
   forwarded traffic that no rule admits, and so imps' egress. The module adds one accept rule to
@@ -229,9 +228,9 @@ file:
 - `environmentFile`: a file outside the store, such as a sops or agenix secret, copied in at each
   start.
 - `IMP_RAM_BUDGET_MIB` comes from `ramBudgetMiB`, or else the module measures it at each start, as
-  `bootstrap.sh` does, less the ARC cap ([RAM](../architecture/host.md#what-the-host-gives)). When
-  the formula gives less than 512 MiB, `imp-host` refuses to start and logs the RAM and the formula:
-  set `ramBudgetMiB`. A start that keeps failing stops after five tries in five minutes.
+  `bootstrap.sh` does, less the ARC cap. When the formula gives less than 512 MiB, `imp-host`
+  refuses to start and logs the RAM and the formula: set `ramBudgetMiB`. A start that keeps failing
+  stops after five tries in five minutes.
 - Set the ARC cap with `zfs.arcMaxMiB`, which the module puts in `boot.extraModprobeConfig` so it
   holds from boot. Do not also set `zfs_arc_max` in your own `boot.extraModprobeConfig` or
   `boot.kernelParams`: two values clash, and the budget counts only `arcMaxMiB`. With

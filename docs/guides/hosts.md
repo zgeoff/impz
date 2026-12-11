@@ -105,10 +105,11 @@ free = ramBudgetMib - ramUsedMib - ramReservedMib
 
 `ramSleepingMib` is the memory of every sleeping imp on the host, since any request to a sleeper
 wakes it. An imp that is waking counts in `ramReservedMib` in its place. `ramPriorityKeptMib` is the
-[priority RAM](../architecture/lifecycle/ram-governor.md#priority-imps) that the host's priority
-imps leave unused, which the governor never admits another imp into. `ramPrioritySleepingMib` is the
-part of `ramSleepingMib` that sleeping priority imps hold. A sleeping priority imp wakes into the
-kept RAM, so the score counts only the larger of `ramPriorityKeptMib` and `ramPrioritySleepingMib`.
+[priority RAM](../architecture/guests/memory.md#huge-pages-and-priority-ram) that the host's
+priority imps leave unused, which the governor never admits another imp into.
+`ramPrioritySleepingMib` is the part of `ramSleepingMib` that sleeping priority imps hold. A
+sleeping priority imp wakes into the kept RAM, so the score counts only the larger of
+`ramPriorityKeptMib` and `ramPrioritySleepingMib`.
 
 impd does not report its priority patterns, so the CLI scores every host as if the new imp is not a
 priority imp. A priority imp can then rank a host too low, but the CLI still tries that host when
@@ -293,7 +294,7 @@ reason `held` for an imp with a live lease.
 A sleeping imp moves with its memory, and wakes on the target where it left off: its processes, its
 tmpfs and its page cache stay. The snapshot holds the host it was taken on, so the target must match
 it. `impz move` checks on the source, the target checks again at the ticket and at the stream, and a
-wake checks the CPU as it does on any host ([moves](../architecture/storage/moves.md#warm-moves)).
+wake checks the CPU as it does on any host ([moves](../architecture/storage/moves.md#saved-memory)).
 Otherwise the move is refused, and the message names each fact that differs; `impz move --stop`
 moves the imp cold instead.
 
@@ -311,8 +312,8 @@ moves the imp cold instead.
 
 A warm move trusts the source with the target host, not only with the imp: the target's Firecracker
 opens the paths that the source's snapshot names
-([trust](../architecture/storage/moves.md#warm-moves)). Move warm only between hosts that trust each
-other.
+([trust](../architecture/storage/moves.md#saved-memory)). Move warm only between hosts that trust
+each other.
 
 The target's broker CA goes into the guest at the first wake whose install succeeds. A process that
 loaded the source's CA before the move fails TLS to the broker until it restarts. Open connections
@@ -383,8 +384,8 @@ began by its deadline. A verified copy waits on the target until the source comm
   `impz unexpose`, move it, then `impz expose` on the target. A marked imp refuses `impz expose` and
   `impz unexpose` with `MOVING`.
 - Between two ZFS hosts the disk goes as `zfs send` streams; any other pair sends files
-  ([ZFS](../architecture/storage/moves.md#zfs)). Either way the checkpoints get new IDs on the
-  target.
+  ([ZFS](../architecture/storage/artifacts.md#artifact-sets)). Either way the checkpoints get new
+  IDs on the target.
 - A host holds one imp for each host label, and two hosts can each have a `dev`. A move refuses an
   imp whose label the target holds, and a per-imp tailnet name on the tailnet is one host's: the
   second fails with `exists and this host does not own it`.

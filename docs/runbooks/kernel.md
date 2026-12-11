@@ -2,7 +2,7 @@
 
 Build, check or bump the custom guest kernel that every imp boots. For why imp builds its own and
 what the config adds, see
-[Guest agent and kernel](../architecture/guest/agent.md#two-drives-and-a-kernel).
+[Guest agent and kernel](../architecture/guests/boot.md#workload-container).
 
 ## Build
 

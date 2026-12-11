@@ -25,14 +25,15 @@ impz set box --http-port 3000       # the port box's URL reaches, from the next 
 A fork copies the source's limit and weight. A change to a sleeping imp applies at its next wake.
 During a sleep or a wake, impd lifts the limit while Firecracker writes or loads the memory
 snapshot, so a low limit never slows those steps. Memory has its own flags: `--memory` and
-`--max-memory` ([elastic memory](../architecture/lifecycle/elastic-memory.md)).
+`--max-memory` ([elastic memory](../architecture/guests/memory.md#plugging-and-unplugging-memory)).
 
 ## The memory limit
 
 Each VM's cgroup also caps its memory a little over the guest's: 256 MiB more than `--memory`, or an
 eighth more above 2 GiB, with no swap. A guest never reaches it on its own; a VM that leaks host
 memory does. The kernel then kills the whole VM, and `impz ls --json` shows the stopped imp with the
-error `its memory limit killed firecracker`. See [cgroups](../architecture/isolation.md#cgroups).
+error `its memory limit killed firecracker`. See
+[cgroups](../architecture/isolation.md#host-cgroups).
 
 **NOTE:** impd enforces limits only when the host container runs in a private cgroup v2 namespace
 (`--cgroupns=private`, which `scripts/dev/dev.sh` and `deploy/imp-host.service` pass) and
@@ -40,7 +41,7 @@ error `its memory limit killed firecracker`. See [cgroups](../architecture/isola
 `CPU limits are kept, not applied` and stores the settings. `impz info` then shows `limits OFF`, and
 `impz info --json` shows `cpu.limitsEnforced: false`. No jailed VM can start then, so with the
 jailer on, which is the default, no imp boots or wakes. With `IMP_JAILER=false`, VMs run as root,
-unjailed and without limits ([isolation](../architecture/isolation.md#cgroups)).
+unjailed and without limits ([isolation](../architecture/isolation.md#host-cgroups)).
 
 ## Resource use
 

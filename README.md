@@ -41,8 +41,8 @@ Read the [install guide](./docs/guides/install.md) for the host, Tailscale and t
 
 ## Features
 
-- **[A RAM budget](./docs/architecture/lifecycle/ram-governor.md):** when the host runs short, the
-  imps you touched least go to sleep first.
+- **[A RAM budget](./docs/architecture/guests/memory.md):** when the host runs short, the imps you
+  touched least go to sleep first.
 - **[Any OCI image](./docs/guides/images.md):** pull one from a registry, or build your own in a
   throwaway imp.
 - **[Keys stay on the host](./docs/guides/connectors.md):** connectors add your API tokens on the

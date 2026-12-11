@@ -1,6 +1,6 @@
 #!/bin/bash
 # Host-side NAT and isolation for imp taps
-# (docs/architecture/network/networking.md#the-base-firewall). Idempotent. Runs inside the host
+# (docs/architecture/network/guest-networking.md#inside-link-and-outside-addresses). Idempotent. Runs inside the host
 # container's own network namespace.
 set -euo pipefail
 
@@ -63,7 +63,7 @@ rule filter FORWARD -i "$out" -o imp+ -m conntrack --ctstate RELATED,ESTABLISHED
 # connections (impd's proxy dials into guests).
 rule filter INPUT -i imp+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
 rule filter INPUT -i imp+ -j DROP
-# IPv6 (docs/architecture/network/networking.md#ipv6). impd decides at start whether
+# IPv6 (docs/architecture/network/guest-networking.md#inside-link-and-outside-addresses). impd decides at start whether
 # imps get it; these rules hold either way. Guests reach the host container
 # over IPv6 only for neighbour discovery with the gateway fe80::1.
 rule6() {
@@ -136,9 +136,9 @@ rule raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 # another IMP_BROKER_PORT removes the old ones. The ACCEPT goes first in
 # INPUT: `rule` appends, which would put it under the DROP above.
 # impd's lease drain opens a connection to the broker over loopback, to know it
-# has accepted every connection that queued before (docs/architecture/network/
-# networking.md). An ACCEPT in raw PREROUTING for lo goes first, ahead of the
-# drop. It is tagged on its own, so a start with another IMP_BROKER_PORT
+# has accepted every connection that queued before
+# (docs/architecture/network/guest-networking.md#lease-ownership-and-reuse). An ACCEPT in raw
+# PREROUTING for lo goes first, ahead of the drop. It is tagged on its own, so a start with another IMP_BROKER_PORT
 # removes the old one.
 broker_port=$IMP_BROKER_PORT
 broker_tag=(-m comment --comment imp-broker)
@@ -229,7 +229,7 @@ if ip6tables -t raw -S PREROUTING > /dev/null 2>&1; then
     ip6tables -t raw -A PREROUTING -s fd7a:115c:a1e0::/48 ! -i tailscale0 -m addrtype ! --src-type LOCAL -j DROP
 fi
 
-# The egress resolver (docs/architecture/network/egress.md#the-resolver): box and
+# The egress resolver (docs/architecture/network/guest-networking.md#egress-and-dns): box and
 # none guests reach it through impd's nat redirect of port 53, over UDP and
 # TCP. The same pattern as the broker: an ACCEPT first in INPUT for the taps,
 # and a raw drop of the port for anything else, both tagged, so a start with
@@ -246,7 +246,7 @@ for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
   done <<< "$stale"
 done
 # impd's lease drain sends the resolver a datagram and opens a connection over loopback, to know
-# it has read every query from before (docs/architecture/network/networking.md). The ACCEPT in raw
+# it has read every query from before (docs/architecture/network/guest-networking.md#lease-ownership-and-reuse). The ACCEPT in raw
 # PREROUTING goes first, ahead of the drop below. Tagged on its own, so a start with another
 # IMP_EGRESS_DNS_PORT removes the old ones.
 dns_lo_tag=(-m comment --comment imp-egress-dns-lo)

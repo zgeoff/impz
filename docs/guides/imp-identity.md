@@ -4,7 +4,8 @@ The credential broker can tell a service which imp sent a request. It adds an `I
 that holds a token signed by impd, and removes every copy of that header the guest sends, so the
 guest cannot write it. When your service keeps state for each imp, such as a task service where each
 imp closes its own tasks, verify the token and key that state on the imp in the token. For what the
-token proves and what it does not, read [Imp identity](../architecture/network/identity.md).
+token proves and what it does not, read
+[Imp identity](../architecture/network/guest-credentials.md#request-admission-and-forwarding).
 
 All values below are invented.
 

@@ -21,8 +21,8 @@ network the imp is not on do nothing.
 ## What a network allows
 
 - Every member reaches every other member on any port, over TCP, UDP and ICMP, whatever either one's
-  [egress policy](../architecture/network/egress.md) is. The firewall still holds a `public`, `box`
-  or `none` imp to its policy for every address outside the network.
+  [egress policy](../architecture/network/guest-networking.md#egress-and-dns) is. The firewall still
+  holds a `public`, `box` or `none` imp to its policy for every address outside the network.
 - A non-member imp reaches no member, and no member reaches it. A packet between two imps that share
   no network is refused: TCP gets a reset, the rest ICMP admin-prohibited.
 - A network carries IPv4 only. Two members do not reach each other over IPv6, and impd answers only
@@ -92,4 +92,4 @@ need `manage` on the imp; `impz net create` and `impz net rm` need `manage` with
 ## How it works
 
 For the firewall rules and the resolver's part, see the
-[networking page](../architecture/network/egress.md#networks).
+[networking page](../architecture/network/guest-networking.md#egress-and-dns).

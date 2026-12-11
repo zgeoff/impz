@@ -329,7 +329,7 @@ network_drift() {
 
 # host_addresses: the host's own global addresses, both families, with their
 # prefixes, comma-separated; impd keeps public imps from them
-# (docs/architecture/network/egress.md#public)
+# (docs/architecture/network/guest-networking.md#egress-and-dns)
 host_addresses() { ip -o addr show scope global | tr -s " " | cut -d " " -f 4 | paste -sd ,; }
 
 # network_others: the containers on the network other than imp-host. Podman
@@ -428,7 +428,7 @@ Options:
   --ksm                       let KSM merge identical guest pages: ksmd runs
                               at boot and IMP_KSM=1. Linux 6.10 or later, not
                               in a container. Off by default: merged pages let
-                              guests time each other (docs/architecture/lifecycle/ram-governor.md#ksm).
+                              guests time each other.
   --no-ksm                    turn it off again: remove the boot rule, stop
                               ksmd, unmerge its pages and set IMP_KSM=0;
                               running imps keep the merge flag until they
@@ -812,7 +812,7 @@ prepare_device() {
 # storage_zfs: the pool (created on --data-device, imported, or already
 # there) and the dataset imp mounts, with mountpoint=legacy. The host never
 # mounts it: the container mounts it on /var/lib/imp, and impd creates the
-# children (docs/architecture/storage/storage.md#zfs).
+# children.
 storage_zfs() {
   if command -v zpool > /dev/null && zpool list -H -o name "$zfs_pool" > /dev/null 2>&1; then
     log "pool $zfs_pool is imported"
@@ -1154,7 +1154,7 @@ uninstall_firewall() {
   if ! grep -q 'hook input' <<< "$rules" &&
     ! { command -v ufw > /dev/null && ufw status 2> /dev/null | grep -q '^Status: active'; } &&
     ! systemctl -q is-active firewalld 2> /dev/null; then
-    warn "the host now has no inbound firewall; the platform must give one (docs/architecture/host.md#the-host-firewall)"
+    warn "the host now has no inbound firewall; the platform must give one"
   fi
 }
 
@@ -1636,7 +1636,7 @@ IMP_ACME_EMAIL=
 IMP_PUBLIC_IP=
 IMP_PUBLIC_PORTS=
 
-# The public egress policy (docs/architecture/network/egress.md#public): more
+# The public egress policy (docs/architecture/network/guest-networking.md#egress-and-dns): more
 # addresses no public imp may reach, IPv4 and IPv6, comma-separated. The
 # systemd unit writes this host's global addresses into IMP_HOST_ADDRESSES at
 # each start; list what that misses. IMP_PUBLIC_IP is always in it.
@@ -1651,14 +1651,14 @@ IMP_DEFAULT_MEMORY_MIB=2048
 
 # Where disks live: xfs (a reflink XFS mount at /var/lib/imp) or zfs. With
 # zfs, IMP_ZFS_ROOT is a dataset with mountpoint=legacy that the container
-# mounts itself (docs/architecture/storage/storage.md#zfs). The host's zfs module must
+# mounts itself. The host's zfs module must
 # be OpenZFS 2.x; impd warns when its minor version differs from the image's.
 # impd refuses a module older than 2.3.7 on the 2.3 line or 2.4.2 on the 2.4
-# line (docs/architecture/host.md); IMP_ZFS_ALLOW_UIOMOVE_BUG=1 starts it anyway.
+# line; IMP_ZFS_ALLOW_UIOMOVE_BUG=1 starts it anyway.
 IMP_STORAGE_BACKEND=xfs
 IMP_ZFS_ROOT=
 
-# Who owns the host's inbound firewall (docs/architecture/host.md):
+# Who owns the host's inbound firewall:
 # own, deploy/bootstrap.sh loads an nft table that admits SSH only; none, the
 # platform does (NixOS networking.firewall), and imp adds no host rules.
 # impd needs no inbound host port either way.
@@ -1674,7 +1674,6 @@ IMP_HOST_SUBNET6=
 IMP_HOST_NETWORK=
 
 # KSM merges identical guest pages
-# (docs/architecture/lifecycle/ram-governor.md#ksm).
 # Off by default: merged pages let guests time each other. bootstrap.sh --ksm
 # sets IMP_KSM=1 on a host with Linux 6.10 or later, not in a container. The governor
 # keeps this share of KSM's saving free, for pages that writes split again.
@@ -1756,7 +1755,7 @@ ensure_imp() {
   fi
 
   # The unit's seccomp profile, from the image it runs: Docker's default plus
-  # pivot_root for the jailer (docs/architecture/host.md#privileges).
+  # pivot_root for the jailer (docs/architecture/isolation.md#host-container).
   # A dry run pulls nothing, so it may have no image to read.
   local seccomp
   if dry && ! podman image inspect "$run_image" > /dev/null 2>&1; then
@@ -1950,7 +1949,7 @@ check_storage_live() {
 }
 
 # check_ipv6_live: with IPv6 on, the container has an IPv6 default route,
-# and impd took it (docs/architecture/network/networking.md#ipv6).
+# and impd took it.
 check_ipv6_live() {
   [ -n "$(podman exec imp-host ip -6 route show default)" ] ||
     die "imp-host has no IPv6 default route on the $HOST_NETWORK network"

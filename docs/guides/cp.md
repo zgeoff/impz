@@ -41,11 +41,10 @@ a usage error.
 ## How it works
 
 The guest side is `imp-agent tar` on the system drive, so every image has it. impd runs it as root
-(an exec `tool`, [daemon](../architecture/control/api.md#exec-and-tunnels)), so a copy reaches paths
-the image's USER cannot. For that reason, use a token with `manage` scope on the imp
-([tokens](./tokens.md#scopes)) for a copy in either direction; an `exec` token gets `FORBIDDEN`. The
-copy needs the agent from protocol `0.7.0`. An older imp returns `AGENT_OUTDATED`; stop and start it
-to update its agent ([operations](./operations.md#upgrade)).
+(an exec `tool`), so a copy reaches paths the image's USER cannot. For that reason, use a token with
+`manage` scope on the imp ([tokens](./tokens.md#scopes)) for a copy in either direction; an `exec`
+token gets `FORBIDDEN`. The copy needs the agent from protocol `0.7.0`. An older imp returns
+`AGENT_OUTDATED`; stop and start it to update its agent ([operations](./operations.md#upgrade)).
 
 The archive is a tar stream over the exec. Its first entry holds a PAX record, `IMP.total`, with the
 total size of all the files, so a copy out of the imp shows a percent. impd acks the upload's bytes

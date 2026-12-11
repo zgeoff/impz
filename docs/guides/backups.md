@@ -22,12 +22,13 @@ even while impd sends nothing.
 checkpoints reach the repository, for the imp's life. Use it for an imp whose disk holds text you
 must be able to delete for good, such as an agent's transcripts. A fork of it is left out too, and a
 template of it is refused. `impz backup run` lists it as not backed up, and a restore of it fails
-with the reason ([imps left out](../architecture/storage/backups.md#imps-left-out)).
+with the reason ([imps left out](../architecture/storage/backups.md#gaps-in-a-backup)).
 
 Set `IMP_BACKUP_DATABASE=true` to put impd's database in each backup too, so a whole-host restore
 brings back the named tokens, the SSH keys bound to them, the grants and the names of the secrets.
 It is off by default. restic encrypts the copy, which holds each token's hash but no token's secret
-and no secret's value ([the database copy](../architecture/storage/backups.md#the-database-copy)).
+and no secret's value
+([restored access records](../architecture/storage/backups.md#rebuilding-imps-and-access)).
 
 **Create the bucket first.** restic does not exit when the bucket is missing: it retries for
 minutes, and the first run then fails.

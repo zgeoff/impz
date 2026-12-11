@@ -1,5 +1,5 @@
 // The message bodies of the agent protocol, which impd and the guest agent
-// speak over vsock (docs/architecture/guest/protocol.md). The proto schema is
+// speak over vsock. The proto schema is
 // the source of truth: `bun run gen:proto` writes the Go types, impd's
 // TypeScript types and this reference from it. Read it when you write or
 // review a client or an agent for the guest protocol and need a message's
@@ -105,15 +105,14 @@ message Request {
   LogCursor cursor = 26;
 
   // files.write, files.remove: the file's path under the read-only files
-  // root, 1 to 8 segments joined by "/" (docs/architecture/guest/agent.md#read-only-files).
+  // root, 1 to 8 segments joined by "/".
   optional string path = 27;
   // files.write: the file's content, at most 512 KiB.
   optional bytes data = 28;
 
   // exec: the command starts without CAP_SYS_ADMIN and CAP_SYS_PTRACE, so
-  // nothing it starts can remount the read-only files writable
-  // (docs/architecture/guest/agent.md#read-only-files). An agent before 0.20.0
-  // ignores it.
+  // nothing it starts can remount the read-only files writable.
+  // An agent before 0.20.0 ignores it.
   optional bool drop_sys_admin = 29;
 
   // reidentify: the identity a serving guest takes when a restore gives it a
@@ -136,7 +135,7 @@ message LogCursor {
 }
 
 // What a guest restored from a boot template needs to become one imp
-// (docs/architecture/lifecycle/boot-templates.md#restore). The seed is mixed
+// (docs/architecture/guests/boot.md#boot-templates). The seed is mixed
 // into the kernel's entropy pool before the CRNG reseeds.
 message Claim {
   string id = 1;

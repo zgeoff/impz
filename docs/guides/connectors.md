@@ -536,10 +536,10 @@ Fix the key, the permissions or the installation, then run `impz secret add <nam
 1. **The front port.** The broker listens on `IMP_BROKER_PORT` (default 7081) in the host container.
    Each guest reaches it on its own gateway address. The broker finds the imp from the connection's
    two ends: the peer must be a slot's guest address, and it must have dialled that slot's gateway.
-   A [slot](../architecture/network/networking.md#addressing) is the block of addresses that impd
-   gives one imp. A guest that dials another imp's gateway gets nothing. Each imp has its own tap,
-   the host's end of its network link, and strict reverse-path filtering on the taps drops a packet
-   whose source address is not the sending imp's.
+   A [slot](../architecture/network/guest-networking.md#inside-link-and-outside-addresses) is the
+   block of addresses that impd gives one imp. A guest that dials another imp's gateway gets
+   nothing. Each imp has its own tap, the host's end of its network link, and strict reverse-path
+   filtering on the taps drops a packet whose source address is not the sending imp's.
 2. **Granted hosts.** A `CONNECT` to port 443 of a host that a grant covers goes to a TLS terminator
    for that imp and that host. It is a Bun server on a unix socket in `<data>/broker/run`, with a
    leaf certificate for the host. The terminator sends the request to `https://<host>` (or the
@@ -551,14 +551,13 @@ Fix the key, the permissions or the installation, then run `impz secret add <nam
    - The broker resolves the name once, checks every answer, and dials the address it checked, so a
      DNS rebind cannot swap it.
    - It refuses loopback, private, shared (`100.64/10`, which holds the tailnet), link-local,
-     multicast and reserved ranges, the
-     [blocked IPv6 ranges](../architecture/network/networking.md#ipv6), and every address of the
-     host container. It dials IPv6 only when the host gives imps IPv6. Without these checks, a
-     tunnel would start inside the host container and reach impd's API, the wake proxy and other
-     imps' ports.
-   - The imp's [egress policy](../architecture/network/egress.md) decides which hosts get a tunnel:
-     `open` and `public` any, `box` those its list allows, `none` none. A tighter policy closes the
-     tunnels it denies.
+     multicast and reserved ranges, the blocked IPv6 ranges, and every address of the host
+     container. It dials IPv6 only when the host gives imps IPv6. Without these checks, a tunnel
+     would start inside the host container and reach impd's API, the wake proxy and other imps'
+     ports.
+   - The imp's [egress policy](../architecture/network/guest-networking.md#egress-and-dns) decides
+     which hosts get a tunnel: `open` and `public` any, `box` those its list allows, `none` none. A
+     tighter policy closes the tunnels it denies.
    - For a `public` imp, the broker refuses the addresses the imp's firewall refuses: the
      container's IPv4 networks, `IMP_EGRESS_DENY`, the networks of `IMP_HOST_ADDRESSES`, the IPv6
      documentation ranges, and an address that the host container reaches through an interface other

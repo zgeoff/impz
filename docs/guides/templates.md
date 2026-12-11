@@ -26,7 +26,7 @@ within the floor under [Disk size](#disk-size).
 ## Making a template
 
 impd copies the disk the same way as a checkpoint
-([storage](../architecture/storage/storage.md#checkpoints-restores-and-forks)):
+([storage](../architecture/guests/lifecycle.md#forks-and-checkpoint-rollback)):
 
 - A running imp is frozen (`sync` and `FIFREEZE` in the guest) for the time of the clone, then
   thawed.
@@ -101,8 +101,8 @@ from the source before you make the template, or reset them in a service at boot
 
 ## How a template is stored
 
-For the design, see [Template images](../architecture/storage/images.md#template-images) in the
-images architecture doc.
+For the design, see [Template images](../architecture/guests/boot.md#image-disks) in the images
+architecture doc.
 
 A template is a row in the `images` table with `source` = `imp`. Its digest is `imp-<uuidv7>`, a
 name no docker image ID can have, so impd never runs docker for it. Its directory is
@@ -111,9 +111,9 @@ config).
 
 On ZFS the template's dataset is a clone of the source's disk, and the template's imps are clones of
 the template's `@base`. A clone does not pin its origin on disk: the source imp can be destroyed
-while the template lives, and the [reclaim](../architecture/storage/storage.md#zfs) promotes the
-next clone and frees the blocks once the last user is gone. Only `impz template rm` enforces an
-order: it refuses while an imp uses the template.
+while the template lives, and the [reclaim](../architecture/storage/artifacts.md#reclaiming-storage)
+promotes the next clone and frees the blocks once the last user is gone. Only `impz template rm`
+enforces an order: it refuses while an imp uses the template.
 
 [Backups](../architecture/storage/backups.md) carry every image, templates included. A restore
 brings back each imp's image before the imp. A restore of all imps also brings back every template,

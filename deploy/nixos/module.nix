@@ -1,6 +1,6 @@
 # The imp host on NixOS: what deploy/bootstrap.sh does on Ubuntu and Debian,
 # as a module. imp's flake exports it as nixosModules.imp. The host contract
-# is in docs/architecture/host.md; the guide is docs/guides/nixos.md.
+# is in docs/architecture/isolation.md#host-container; the guide is docs/guides/nixos.md.
 #
 # The module takes pkgs from the system that imports it and never imports
 # nixpkgs itself; the flake's own pin is for its checks. options.nix declares

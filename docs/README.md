@@ -13,89 +13,34 @@
 
 ## Architecture
 
-The parts of impz, what each one owns, and the rules that hold whatever a caller does.
-
-- [Overview](./architecture/overview.md) — the path of a request, the topology, the data and the
-  rules that cross every part, on one page
-- [Isolation](./architecture/isolation.md) — the VM, the jailer, cgroups, the host container, and
-  what keeps one imp from another
-- [The host](./architecture/host.md) — what the host gives, the container's privileges, why it gets
-  no Docker socket, and the host firewall
-- [Durable work](./architecture/durable-work.md) — the event log, operations that resume or undo
-  after a restart, and reconcilers
-
-### Lifecycle
-
-- [The lifecycle](./architecture/lifecycle/lifecycle.md) — states, the per-imp lock, leases, the
-  watchdog, stop and destroy, and recovery after a restart
-- [Sleep and wake](./architecture/lifecycle/sleep-and-wake.md) — the snapshot, the wake order,
-  snapshot identity, young guests and idle detection
-- [The RAM governor](./architecture/lifecycle/ram-governor.md) — the budget, admission, which imps
-  it sleeps, refusals and KSM
-- [Elastic memory](./architecture/lifecycle/elastic-memory.md) — virtio-mem, the grow and shrink
-  controller, the host limit and the limits on a max
-- [Boot templates](./architecture/lifecycle/boot-templates.md) — the template key, the build, the
-  restore and claim, and the risks a shared template accepts
-
-### Guest
-
-- [The agent](./architecture/guest/agent.md) — the two drives and the kernel, the boot, the inner
-  container, execs and services
-- [The agent protocol](./architecture/guest/protocol.md) — one request per vsock connection, the
-  frames, versions and errors
-- [Sessions](./architecture/guest/sessions.md) — sessions that outlive a client, generations, boots
-  and offsets, and session logs on the host
-
-### Storage
-
-- [Storage](./architecture/storage/storage.md) — the XFS and ZFS backends, system files,
-  checkpoints, restores and forks
-- [Disk space](./architecture/storage/disk-space.md) — disk sizes, the disk budget, usage and the
-  sweep of orphaned storage
-- [Images](./architecture/storage/images.md) — pulls and builds, where builds run, and template
-  images made from an imp's disk
-- [Artifacts](./architecture/storage/artifacts.md) — the artifact tables, the service, creating an
-  artifact and retention
-- [Backups](./architecture/storage/backups.md) — the restic repository, a backup run, the schedule
-  and restores
-- [Moves](./architecture/storage/moves.md) — a move between hosts, tickets, warm moves, and the rule
-  that keeps one live copy
-
-### Network
-
-- [Networking](./architecture/network/networking.md) — addressing, the base firewall and IPv6
-- [Egress](./architecture/network/egress.md) — the egress policies, the firewall table, the resolver
-  and private networks
-- [Ingress](./architecture/network/ingress.md) — the wake proxy, HTTPS on a domain, public imps,
-  tailnet names, SSH and tunnels
-- [The credential broker](./architecture/network/broker.md) — grants, the broker's front port, and
-  secrets that never reach a guest
-- [Imp identity](./architecture/network/identity.md) — the signed token that names the imp to a
-  service, its key and the key change
-
-### Control
-
-- [The API](./architecture/control/api.md) — the contract, the streams, exec and tunnels, the
-  clients, events, audit and telemetry
-- [Auth](./architecture/control/auth.md) — callers, scopes, the dashboard session, tailnet identity
-  and OAuth
-
-### Where things live
-
-Look up a part by area to find its folder or file and the doc that explains it.
-
-| Area           | Code                                    | Holds                                                             | Doc                                                                |
-| -------------- | --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Broker         | `packages/daemon/src/network/broker/`   | the front port, the CA, grants, OAuth refreshes and tunnels       | [the credential broker](./architecture/network/broker.md)          |
-| Egress         | `packages/daemon/src/network/egress/`   | the policies, the firewall table and the resolver                 | [egress](./architecture/network/egress.md)                         |
-| Tokens         | `packages/daemon/src/identity/token.ts` | the root token                                                    | [auth](./architecture/control/auth.md)                             |
-| Tokens         | `packages/daemon/src/identity/auth/`    | scoped tokens, callers, scopes and the dashboard session          | [auth](./architecture/control/auth.md)                             |
-| Tokens         | `packages/daemon/src/identity/oauth/`   | the OAuth server and the public MCP route                         | [auth](./architecture/control/auth.md)                             |
-| Images         | `packages/daemon/src/imps/images/`      | pulls, builds and template images                                 | [images](./architecture/storage/images.md)                         |
-| Images         | `images/`                               | the images that ship with impz                                    | [the images guide](./guides/images.md)                             |
-| Images         | `host/Dockerfile`                       | the guest kernel and the system drive, as build stages            | [the agent](./architecture/guest/agent.md#two-drives-and-a-kernel) |
-| Host lifecycle | `host/`                                 | the host image, its entrypoint and its setup scripts              | [the host](./architecture/host.md)                                 |
-| Host lifecycle | `deploy/`                               | the server bootstrap, the upgrade, the units and the NixOS module | [install](./guides/install.md)                                     |
+- [Overview](./architecture/overview.md) — Follow a request through impz and find where the parts
+  run, where they store data, and which rules they share.
+- [Guest boot](./architecture/guests/boot.md) — See how OCI pulls and builds become guest disks, how
+  the agent starts the workload, and how a boot template takes on the imp’s identity.
+- [Imp lifecycle](./architecture/guests/lifecycle.md) — See how impd keeps an imp's state,
+  processes, disks, and saved memory in sync through sleep, wake, fork, rollback, and restart.
+- [Guest memory](./architecture/guests/memory.md) — See how impd accounts for RAM, admits guests,
+  chooses which imps to sleep, and changes memory with the guest.
+- [Sessions](./architecture/guests/sessions.md) — Follow output from a guest process to attached
+  clients and host logs, and see how to resume reading it.
+- [Durable operations](./architecture/state/operations.md) — See how impd records work that changes
+  external state, retries or undoes it after a crash, and checks what still needs repair.
+- [Imp events](./architecture/state/events.md) — See how services and clients receive committed
+  changes and when they rebuild from current state.
+- [Saved disks and memory](./architecture/storage/artifacts.md) — See how impd publishes, seals,
+  shares, and reclaims disks and memory on XFS and ZFS.
+- [Backups](./architecture/storage/backups.md) — See how impd pairs database metadata with disk
+  copies, records gaps, and restores the data it captured.
+- [Moves between hosts](./architecture/storage/moves.md) — Follow two hosts as they stage a move,
+  verify the copy, and hand over the right to run an imp.
+- [Authorization](./architecture/access/authorization.md) — See how impd identifies callers, limits
+  their access, and checks permissions again on writes and open connections.
+- [Guest networking](./architecture/network/guest-networking.md) — See how impd uses guest leases to
+  tie addresses to routing, DNS, egress policy, and proxies that wake imps.
+- [Guest credentials](./architecture/network/guest-credentials.md) — Follow an outbound request as
+  the broker matches it to a guest grant and adds the credential held on the host.
+- [Imp isolation](./architecture/isolation.md) — Find out what the host and guest containers can
+  reach and how impd uses the Firecracker jail, per-imp users, and cgroups.
 
 ## Guides
 

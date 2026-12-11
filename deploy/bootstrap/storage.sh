@@ -103,7 +103,7 @@ prepare_device() {
 # storage_zfs: the pool (created on --data-device, imported, or already
 # there) and the dataset imp mounts, with mountpoint=legacy. The host never
 # mounts it: the container mounts it on /var/lib/imp, and impd creates the
-# children (docs/architecture/storage/storage.md#zfs).
+# children.
 storage_zfs() {
   if command -v zpool > /dev/null && zpool list -H -o name "$zfs_pool" > /dev/null 2>&1; then
     log "pool $zfs_pool is imported"

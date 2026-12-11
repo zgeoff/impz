@@ -179,9 +179,8 @@ about 280 MiB at the default sizes, so 9 fit in 2560 MiB, and a cold-booted one 
 The scale suite checks the memory that the Firecracker processes own against the budget. It reads
 that figure, `Pss_Anon` + `Pss_Shmem`, from `smaps_rollup` without impd, and reports their full PSS,
 which also has clean file pages the governor does not count
-([what the governor measures](../architecture/lifecycle/ram-governor.md#what-it-measures)). A guest
-grows past its boot reserve after admission, so memory use can exceed the budget until a governor
-sleep ends.
+([what the governor measures](../architecture/guests/memory.md#ram-charges)). A guest grows past its
+boot reserve after admission, so memory use can exceed the budget until a governor sleep ends.
 
 An enforce sleep is a sleep that the governor starts because RAM is over the budget: its
 `ImpChanged slept` event has `detail.trigger` `RAM over budget`. The governor checks the budget
@@ -216,9 +215,8 @@ measure. A suite file also runs on its own against a running instance:
 
 `scripts/dev/bench-wake.sh` is a manual check, not part of the harness or CI. It runs
 [`impz bench wake-young`](../guides/bench.md) at concurrency 1, which times wakes of an imp put to
-sleep right after a cold boot, the case a host kernel before Linux 6.7 makes slow
-([young guests](../architecture/lifecycle/sleep-and-wake.md#young-guests)). It fails when the median
-wake passes `--limit-ms` (default 500):
+sleep right after a cold boot, the case a host kernel before Linux 6.7 makes slow. It fails when the
+median wake passes `--limit-ms` (default 500):
 
 ```sh
 scripts/dev/bench-wake.sh --cycles 3       # IMP_URL and IMP_TOKEN, or the saved login
@@ -534,8 +532,7 @@ To compare a change, with `<change>` as a short name for it:
 A `bench/**` branch whose name holds `huge-pages` reserves a 2 MiB pool and runs impd with
 `IMP_HUGE_PAGES=2M`. Such a branch first runs `packages/daemon/bench/measure-touched-pages.ts`,
 which writes into a guest's memory, puts it to sleep, wakes it, reads the same memory back and puts
-it to sleep again. At each sleep, the script prints two counts
-([huge pages](../architecture/lifecycle/huge-pages.md#sleep)):
+it to sleep again. At each sleep, the script prints two counts:
 
 - the pool pages the guest held, which a 2 MiB sleep's diff writes in full;
 - the 4 KiB pages whose bytes changed, which a dirty-page diff writes.

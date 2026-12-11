@@ -1,6 +1,5 @@
 // The inner container sees this tree on a read-only bind, so a process
-// inside, root included, gets EROFS on every write
-// (docs/architecture/guest/agent.md#read-only-files).
+// inside, root included, gets EROFS on every write.
 package files
 
 import (
