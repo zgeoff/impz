@@ -8,14 +8,14 @@
 
 Every guest gets the same inside IPv4 address, gateway and MAC address at cold boot. On Linux hosts,
 guests also get the same IPv6 unique local address. On both Linux and macOS, the host assigns each
-slot its own outside addresses. impd, the host firewall and the broker use only the outside
-addresses.
+slot its own outside addresses. impd, the host firewall and the broker use only outside addresses
+when handling traffic.
 
 On Linux, the host translates between inside and outside addresses in each guest's own network
-namespace. In that namespace, the host accepts packets from the guest only if they use an assigned
-source address. The host also accepts IPv6 neighbor discovery from the unspecified or link-local
-address. On macOS, only `imp-net` sees the inside addresses and checks that packets come from the
-guest's assigned inside IPv4 address.
+namespace. The guest must use an assigned source address. For router solicitations, neighbor
+solicitations and advertisements, and multicast listener reports, the guest can also use an
+unspecified or link-local IPv6 source address. On macOS, `imp-net` alone handles traffic with inside
+addresses and checks that packets use the guest's assigned inside IPv4 source address.
 
 ## Why
 

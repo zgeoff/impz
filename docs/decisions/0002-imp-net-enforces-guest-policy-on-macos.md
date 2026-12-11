@@ -14,9 +14,9 @@ Linux, the kernel enforces guest network policy.
 
 - Users run the same commands on macOS and Linux. Each network mode permits the same traffic on
   both.
-- In November 2026, macOS lacked network namespaces, TAP devices and a supported packet filter.
-  Virtualization.framework's file-handle attachment was the only way for a host process to receive
-  every guest frame without Apple's restricted networking entitlement.
+- In November 2026, we had no network namespaces, TAP devices or supported host packet filter for
+  guest traffic on macOS. Virtualization.framework's file-handle attachment was the only way for a
+  host process to receive every guest frame without Apple's restricted networking entitlement.
   [Apple's file-handle attachment documentation](https://developer.apple.com/documentation/virtualization/vzfilehandlenetworkdeviceattachment)
 - `imp-net` uses gVisor's memory-safe Go network stack to reduce the risk of a hostile frame gaining
   code execution as impd's user.
