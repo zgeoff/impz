@@ -15,10 +15,11 @@ interface StatusSources {
 
 // The status of a move as the imp's mark, the sender's ticket and the receiver's ticket give it
 export function buildMoveStatus(sources: Readonly<StatusSources>): MoveStatus {
-  // A new move marks the imp before it records its ticket, and the newest ticket on record is then
-  // the one of an earlier move that aborted, which this move does not own.
+  // The newest ticket belongs to an earlier move when a new move has marked the imp before its own
+  // ticket, or when the imp carries no `moved` mark beside a `moved` ticket: it came back.
   const isEarlierMove =
-    sources.imp.moveState === 'sending' && sources.ticket?.outcome === 'aborted';
+    (sources.imp.moveState === 'sending' && sources.ticket?.outcome === 'aborted') ||
+    (sources.imp.moveState !== 'moved' && sources.ticket?.outcome === 'moved');
 
   return {
     ...(sources.ticket !== undefined &&

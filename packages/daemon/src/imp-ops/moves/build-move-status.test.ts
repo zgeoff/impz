@@ -20,6 +20,24 @@ test.each([
     outcome: 'aborted' as const,
     expected: undefined,
   },
+  {
+    name: 'a moved ticket of an imp that is moved',
+    moveState: 'moved' as const,
+    outcome: 'moved' as const,
+    expected: { ticketId: 'ticket-1', phase: 'open', outcome: 'moved', peer: 'host:receiver' },
+  },
+  {
+    name: 'a moved ticket of an earlier move, on an imp that came back and is not marked',
+    moveState: null,
+    outcome: 'moved' as const,
+    expected: undefined,
+  },
+  {
+    name: 'a moved ticket of an earlier move, while a new move has marked the imp',
+    moveState: 'sending' as const,
+    outcome: 'moved' as const,
+    expected: undefined,
+  },
 ])('#buildMoveStatus reports $name', (row) => {
   const status = buildMoveStatus({
     imp: { moveState: row.moveState },
