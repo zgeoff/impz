@@ -3036,3 +3036,43 @@ test('it finishes the move with every checkpoint when impd restarts before the r
 
   expect(received).toStrictEqual(sentCheckpoints);
 });
+
+test('it replays the checkpoints after a restart past the fetch, with room for their replay but not for their deltas twice', async () => {
+  const killer = buildOperationKiller({
+    stopAt: 1,
+    moment: 'after-commit',
+    step: { kind: MOVE_RECEIVE_KIND, name: 'create' },
+  });
+
+  const ctx = await setupTest({
+    target: { wrapDatabase: killer.wrap, env: { IMP_DISK_RESERVE_GIB: '1' } },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const sentCheckpoints = await ctx.readCheckpointDisks('source', created.id);
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  await killer.stopped;
+
+  // The delta of 1 MiB of data and its record header counts as 2 MiB. The fetched delta sits on
+  // disk already, so 3 MiB above the reserve holds its replay, and not the 4 MiB of two deltas.
+  ctx.target.diskUsage.availableBytes = 1024 ** 3 + 3 * 1024 ** 2;
+
+  await ctx.target.restartImpd();
+
+  await sending;
+
+  await ctx.waitForCommitted(created.id);
+
+  const received = await ctx.readCheckpointDisks('target', created.id);
+
+  expect(received).toStrictEqual(sentCheckpoints);
+});

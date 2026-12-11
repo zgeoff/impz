@@ -96,15 +96,16 @@ The receiver runs one durable operation, `move-receive`, for each set ticket, wi
 as its parameter. The step results hold the claim time, the artifact IDs of the fetch and its index
 annotations, and the outcome. The fetch holds its artifacts under `set:move-receive/<ticketId>`
 until the `replay` step after the create releases them. The create takes the disk artifact for the
-imp, and releases only the disk's share of the room the ticket holds. The `replay` step holds twice
-`checkpoint_bytes` while it runs. It applies each delta to a working disk named `replay-<ticketId>`,
-which the storage sweep keeps while the ticket lives, and captures each result as a checkpoint held
-by the imp. The undo of each step before the accept sends `abort`, waits for the sender's `aborted`,
-and only then removes what the step made. A step that may have accepted leaves the staged imp and
-the ticket for `ask` to settle. The reconciler `move-receive` starts an operation for each set
-ticket that has none, on each run. After a restart, impd resumes each open `move-receive` operation
-in the background once its move service is built, so a receiver that waits on its sender never holds
-up the start of impd.
+imp, and releases only the disk's share of the room the ticket holds. The `replay` step keeps the
+room of twice `checkpoint_bytes` that the fetch took. After a restart it takes `checkpoint_bytes`
+once, since the fetched deltas already take theirs on disk. It applies each delta to a working disk
+named `replay-<ticketId>`, which the storage sweep keeps while the ticket lives, and captures each
+result as a checkpoint held by the imp. The undo of each step before the accept sends `abort`, waits
+for the sender's `aborted`, and only then removes what the step made. A step that may have accepted
+leaves the staged imp and the ticket for `ask` to settle. The reconciler `move-receive` starts an
+operation for each set ticket that has none, on each run. After a restart, impd resumes each open
+`move-receive` operation in the background once its move service is built, so a receiver that waits
+on its sender never holds up the start of impd.
 
 ## The sender's tickets
 

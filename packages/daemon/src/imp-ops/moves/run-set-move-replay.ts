@@ -16,9 +16,9 @@ interface SetMoveReplayDeps {
   readonly holds: RoomHolds;
 }
 
-// Replays the checkpoints that a ticket's set carries onto its staged imp. The run holds the room
-// of twice the deltas, which the fetch held when this process ran it, and takes it itself after a
-// restart; it lets the room go when it ends.
+// Replays the checkpoints that a ticket's set carries onto its staged imp. The run keeps the room of
+// twice the deltas that the fetch held when this process ran it, or takes the room of the deltas
+// once after a restart; it lets the room go when it ends.
 export async function runSetMoveReplay(
   deps: Readonly<SetMoveReplayDeps>,
   row: Readonly<MoveTicketRow>,
@@ -39,8 +39,9 @@ export async function runSetMoveReplay(
   const key = toReplayHoldKey(row.id);
 
   try {
+    // after a restart, the fetched deltas take their room on disk already
     if (!deps.holds.isHeld(key)) {
-      await deps.holds.reserve(key, 2 * row.checkpoint_bytes);
+      await deps.holds.reserve(key, row.checkpoint_bytes);
     }
 
     await replaySetHistory(
