@@ -21,6 +21,9 @@ export type SendPhase = 'open' | 'fetched' | 'accepted' | 'committed';
 // the sender's one answer for a ticket, written once
 export type SendOutcome = 'moved' | 'aborted';
 
+// the steps that the move_sends table's step column names, which an older release wrote
+export type MoveSendStep = 'prepared' | 'streaming' | 'sent';
+
 // whether a write to a sender's ticket lands only while the ticket is unexpired, or at any time,
 // as the writes of `ask`, `done` and the expiry itself do
 export type SendWriteBound = 'before-expiry' | 'any-time';

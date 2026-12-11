@@ -196,7 +196,7 @@ test('#images.add refuses a template of a builder', async () => {
   });
 });
 
-test('#moves.prepare refuses a builder', async () => {
+test('#moves.send refuses a builder', async () => {
   const ctx = await setupTest();
 
   await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
@@ -208,9 +208,9 @@ test('#moves.prepare refuses a builder', async () => {
 
   await ctx.impd.imps.createImp({ name: 'imp-build-x', image: 'base', kind: 'builder' });
 
-  const preparing = ctx.client.moves.prepare({ name: 'imp-build-x' });
+  const sending = ctx.client.moves.send({ name: 'imp-build-x', to: 'cobalt' });
 
-  expect(preparing).rejects.toMatchObject({
+  expect(sending).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -1414,9 +1414,8 @@ test('it refuses every procedure above read scope for a token removed after the 
     // each needs a kept checkpoint or a move in progress before it reaches its write
     'checkpoints.unpinKept':
       'checkpoint-service.test.ts, #unpinKeptCheckpoint refuses a caller whose guard fails',
-    'moves.send': 'move-service.test.ts, #send refuses a caller whose guard fails',
-    'moves.resume': 'move-service.test.ts, #resume refuses a caller whose guard fails',
-    'moves.reissue': 'move-service.test.ts, #reissueTicket refuses a caller whose guard fails',
+    'moves.send':
+      'create-move-routes.test.ts, #moves.send over a set refuses a credential that was removed after the access check',
   };
 
   await ctx.createTestImage('base');
@@ -1446,11 +1445,6 @@ test('it refuses every procedure above read scope for a token removed after the 
 
   await ctx.client.imps.create({ name: 'plot-7', image: 'base' });
 
-  // a move ticket is for a host this impd trusts
-  const sender = buildMockHostKey();
-
-  await ctx.client.hosts.trust({ name: 'sender', key: sender });
-
   const [keyed] = await ctx.client.tokens
     .list()
     .then((tokens) => tokens.filter((token) => token.name === 'keyed'));
@@ -1474,9 +1468,6 @@ test('it refuses every procedure above read scope for a token removed after the 
     'leases.renew': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
     'leases.release': { name: 'plot-7', label: 'ci' },
     'leases.list': {},
-    'moves.prepare': { name: 'plot-7' },
-    'moves.facts': undefined,
-    'moves.receive': { name: 'plot-10', bytes: 1024, from: sender.kid },
     'moves.abort': { name: 'plot-7' },
     'checkpoints.create': { name: 'plot-7', label: 'before' },
     'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },

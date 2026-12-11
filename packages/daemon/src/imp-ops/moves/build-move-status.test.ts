@@ -23,9 +23,6 @@ test.each([
 ])('#buildMoveStatus reports $name', (row) => {
   const status = buildMoveStatus({
     imp: { moveState: row.moveState },
-    task: undefined,
-    row: undefined,
-    last: undefined,
     received: undefined,
     ticket: {
       id: 'ticket-1',
@@ -47,18 +44,15 @@ test.each([
   expect(status.set).toStrictEqual(row.expected);
 });
 
-test.each([
-  { name: 'a set ticket', kind: 'set' as const, expected: { ticketId: 'r1', peer: 'host:sender' } },
-  { name: 'a stream ticket', kind: 'stream' as const, expected: undefined },
-])('#buildMoveStatus reports the receive of $name on a receiving imp', (row) => {
+test('#buildMoveStatus reports the receive of a receiving imp', () => {
   const status = buildMoveStatus({
     imp: { moveState: 'receiving' },
-    task: undefined,
-    row: undefined,
-    last: undefined,
     ticket: undefined,
-    received: { id: 'r1', kind: row.kind, peer_issuer: 'host:sender' },
+    received: { id: 'r1', peer_issuer: 'host:sender' },
   });
 
-  expect(status.receive).toStrictEqual(row.expected);
+  expect(status).toStrictEqual({
+    state: 'receiving',
+    receive: { ticketId: 'r1', peer: 'host:sender' },
+  });
 });

@@ -1,8 +1,6 @@
 import type { Insertable, Selectable, Updateable } from 'kysely';
 import type { DB } from './db';
-import type { ImpDatabase, ImpQueries } from './open-database';
-import { probeSlotFree } from './probe-slot-free';
-import type { LiveCheck, LiveGuard } from './types';
+import type { ImpQueries } from './open-database';
 
 export type MoveTicketRow = Selectable<DB['move_tickets']>;
 
@@ -25,18 +23,6 @@ export async function readSetTicketText(db: ImpQueries, id: string): Promise<str
   const secret = row?.set_secret;
 
   return secret === undefined || secret === null ? undefined : `${id}.${secret}`;
-}
-
-export function readStagedMoveTicket(
-  db: ImpQueries,
-  impId: string,
-): Promise<MoveTicketRow | undefined> {
-  return db
-    .selectFrom('move_tickets')
-    .selectAll()
-    .where('imp_id', '=', impId)
-    .where('receipt', 'is not', null)
-    .executeTakeFirst();
 }
 
 export function listMoveTickets(db: ImpQueries): Promise<MoveTicketRow[]> {
@@ -66,54 +52,12 @@ export async function readSlotReservation(
   return row?.id;
 }
 
-export function createMoveTicketInFreeSlot(
-  db: ImpDatabase,
-  row: NewMoveTicketRow & { readonly slot: number },
-  now: number,
-  guard?: LiveGuard,
-): Promise<boolean> {
-  return db.transaction().execute(async (trx) => {
-    await guard?.(trx);
-
-    if (!(await probeSlotFree(trx, row.slot, now))) {
-      return false;
-    }
-
-    await writeMoveTicket(trx, row);
-
-    return true;
-  });
-}
-
 export async function updateMoveTicket(
   db: ImpQueries,
   id: string,
   fields: Updateable<DB['move_tickets']>,
 ): Promise<void> {
   await db.updateTable('move_tickets').set(fields).where('id', '=', id).execute();
-}
-
-// `check` runs first in the transaction that claims the stream, so a claim by a caller whose key
-// was removed writes nothing.
-export function claimMoveTicketStream(
-  db: ImpDatabase,
-  id: string,
-  at: number,
-  check?: LiveCheck,
-): Promise<boolean> {
-  return db.transaction().execute(async (trx) => {
-    await check?.(trx);
-
-    const marked = await trx
-      .updateTable('move_tickets')
-      .set({ stream_used_at: at })
-      .where('id', '=', id)
-      .where('stream_used_at', 'is', null)
-      .where('kind', '=', 'stream')
-      .executeTakeFirst();
-
-    return marked.numUpdatedRows > 0n;
-  });
 }
 
 // Marks a set ticket read, so the expirer leaves it, and returns the time of the mark, which an
@@ -197,16 +141,6 @@ export async function listReissueChain(db: ImpQueries, id: string): Promise<stri
   }
 
   return chain;
-}
-
-// removes the ticket and each ticket that it was reissued from
-export async function removeMoveTicketChain(db: ImpQueries, id: string): Promise<void> {
-  const chain = await listReissueChain(db, id);
-
-  await db
-    .deleteFrom('move_tickets')
-    .where('id', 'in', [id, ...chain])
-    .execute();
 }
 
 export async function removeMoveTickets(

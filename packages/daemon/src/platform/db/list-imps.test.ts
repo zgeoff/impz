@@ -3,7 +3,6 @@ import { sql } from 'kysely';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
-import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
@@ -28,7 +27,6 @@ import {
   updateImpMove,
   updateImpRequest,
 } from './list-imps';
-import { writeMovedLeases } from './list-leases';
 import { writeTokenRecord } from './list-token-records';
 import { writeMoveTicket } from './read-move-ticket';
 import { requireLiveCredential } from './require-live-credential';
@@ -891,27 +889,6 @@ test('#updateImpCommitted takes the move mark off and commits the imp’s ticket
 
   expect(committed.moveState).toBeNull();
   expect(ticket.committed_at).toBe(1_800_000_000_000);
-});
-
-test('#updateImpCommitted logs the commit, then a held change for the leases the move brought', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
-  );
-
-  await writeMovedLeases(ctx.db, imp.id, [buildMockLeaseRecord({ until: null })]);
-
-  const head = await ctx.db.log.readHead();
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([
-    { ev: 'ImpChanged', imp: committed, reason: 'updated', seq: head + 1, at: expect.any(Date) },
-    { ev: 'ImpChanged', imp: committed, reason: 'held', seq: head + 2, at: expect.any(Date) },
-  ]);
 });
 
 test('#updateImpCommitted logs only the commit for an imp with no lease', async () => {

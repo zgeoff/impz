@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
-import invariant from 'tiny-invariant';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -47,7 +46,6 @@ export async function writeCheckpointHistory(
   const source = await deps.storage.openMoveSource(
     request.params.impId,
     checkpoints.map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
-    'files',
   );
 
   const stageKey = toStageKey(request.operationId);
@@ -55,8 +53,6 @@ export async function writeCheckpointHistory(
   const diskBytes: number[] = [];
 
   try {
-    invariant(source.kind === 'files', 'a move source opened for files is files');
-
     const paths = source.checkpointPaths;
 
     await deps.diskBudget.withGrowingRoom((grow) => {

@@ -10,7 +10,6 @@ import { readImpById, writeImpMove } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { readMoveSend } from '../../platform/db/read-move-send';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -29,13 +28,13 @@ import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildMoveOpenRequest } from './build-move-open-request';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
+import { countDataBytes } from './count-data-bytes';
 import type { SendTickets } from './create-send-tickets';
 import { encodeMoveHeader } from './encode-move-header';
 import { haltRunning } from './halt-running';
 import { holdCheckpointHistory } from './hold-checkpoint-history';
 import { holdSetWarm } from './hold-set-warm';
 import { logSkipped } from './log-skipped';
-import { countDataBytes } from './move-frames';
 import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_START_KIND } from './move-start-kind';
 import { openMoveOnPeer } from './open-move-on-peer';
@@ -217,7 +216,6 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 throw buildPublicError(name);
               }
 
-              const send = await readMoveSend(deps.db, imp.id);
               const isTicketed = await readHasSendTicket(imp.id);
 
               // An operator's abort clears the mark of a start that has not recorded its ticket,
@@ -228,7 +226,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 (start) => start.targetId === imp.id && start.id !== ctx.operationId,
               );
 
-              if (send !== undefined || isTicketed || isStarting) {
+              if (isTicketed || isStarting) {
                 throw new ImpdError('CONFLICT', { message: `${name} has a move already` });
               }
 
@@ -251,7 +249,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 writeImpMove(trx, at, stopped.id, 'sending'),
               );
 
-              // the move transfers the disk's data, as a stream move counts it, and the disk's
+              // the move transfers the disk's data blocks alone, and the disk's
               // length bounds what the receiver accepts of the set; the memory adds its own
               const disk = await countDataBytes(deps.storage.resolveImpPaths(stopped.id).disk);
 
@@ -278,7 +276,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
 
           const imp = await readImpById(deps.db, ctx.params.impId);
 
-          if (imp?.moveState === 'sending' && (await readMoveSend(deps.db, imp.id)) === undefined) {
+          if (imp?.moveState === 'sending') {
             await withImpTransaction(deps.db, (trx, at) => writeImpMove(trx, at, imp.id, null));
           }
         },

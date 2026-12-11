@@ -67,7 +67,6 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
         return backend;
       },
     },
-    moveTimeoutMs: 120_000,
   });
 
   await hosts.source.storage.start({
@@ -168,7 +167,7 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.sourceRoot,
     ]);
 
-    expect(status).toMatchObject({ isDone: true, error: null });
+    expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
     expect(moved).toMatchObject({ id: created.id, state: 'stopped' });
     expect(moved.move).toBeUndefined();
     expect(checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['one']);
@@ -291,7 +290,7 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.sourceRoot,
     ]);
 
-    expect(status).toMatchObject({ isDone: true, error: null });
+    expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
     expect(moved).toMatchObject({
       id: created.id,
@@ -353,90 +352,6 @@ test.skipIf(readZfsTestPool() === null)(
 );
 
 test.skipIf(readZfsTestPool() === null)(
-  'it moves a restored imp to another ZFS host with every checkpoint and its disk',
-  async () => {
-    const ctx = await setupTest();
-
-    await seedLegacyZfsImage(ctx.sourceHost, 'sha256:real', (directory) => {
-      writeSyncedFile(join(directory, 'rootfs.ext4'), 'image');
-
-      return Promise.resolve();
-    });
-
-    await seedLegacyZfsImage(ctx.targetHost, 'sha256:real', (directory) => {
-      writeSyncedFile(join(directory, 'rootfs.ext4'), 'image');
-
-      return Promise.resolve();
-    });
-
-    await ctx.source.storage.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'one');
-
-    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-one');
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'two');
-
-    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-two');
-
-    await ctx.source.storage.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'three');
-
-    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-three');
-
-    writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'four');
-
-    const moving = await ctx.source.storage.openMoveSource(
-      'a',
-      [
-        { id: 'cp-one', key: 'a/cp-one' },
-        { id: 'cp-two', key: 'a/cp-two' },
-        { id: 'cp-three', key: 'a/cp-three' },
-      ],
-      'zfs',
-    );
-
-    ctx.stack.defer(() => moving.close());
-
-    if (moving.kind !== 'zfs') {
-      throw new Error('expected a ZFS move source');
-    }
-
-    const ids = ['cp-new1', 'cp-new2', 'cp-new3'];
-
-    const received = await ctx.target.storage.receiveMoveSnapshots(
-      'a',
-      moving.steps.map((step) => ({
-        isCheckpoint: step.checkpointId !== null,
-        dataset: step.dataset,
-        base: step.base,
-      })),
-      (index) => moving.steps[index]?.open().stdout ?? new ReadableStream(),
-      () => ids.shift() ?? 'cp-none',
-    );
-
-    const landed = await ctx.target.storage.openMoveSource(
-      'a',
-      received.map((checkpoint) => ({ id: checkpoint.id, key: `a/${checkpoint.id}` })),
-      'files',
-    );
-
-    ctx.stack.defer(() => landed.close());
-
-    if (landed.kind !== 'files') {
-      throw new Error('expected a files move source');
-    }
-
-    expect(moving.steps.map((step) => step.base)).toStrictEqual([null, 0, 0, 2]);
-
-    expect(
-      [...landed.checkpointPaths, landed.diskPath].map((path) => readFileSync(path, 'utf8')),
-    ).toStrictEqual(['one', 'two', 'three', 'four']);
-  },
-);
-
-test.skipIf(readZfsTestPool() === null)(
   'it lands a move from XFS on ZFS as a disk written block by block, checkpoints as snapshots',
   async () => {
     const ctx = await setupTest();
@@ -467,20 +382,12 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.target.storage.resolveImpPaths('a').disk,
     );
 
-    const landed = await ctx.target.storage.openMoveSource(
-      'a',
-      [
-        { id: 'cp-x0', key: 'a/cp-x0' },
-        { id: 'cp-x1', key: 'a/cp-x1' },
-      ],
-      'files',
-    );
+    const landed = await ctx.target.storage.openMoveSource('a', [
+      { id: 'cp-x0', key: 'a/cp-x0' },
+      { id: 'cp-x1', key: 'a/cp-x1' },
+    ]);
 
     ctx.stack.defer(() => landed.close());
-
-    if (landed.kind !== 'files') {
-      throw new Error('expected a files move source');
-    }
 
     expect(
       [...landed.checkpointPaths, landed.diskPath].map((path) => readFileSync(path, 'utf8')),

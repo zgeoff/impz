@@ -11,7 +11,7 @@ test('it listens on the API port with a 30 second idle timeout by default', () =
   });
 });
 
-test('it takes a build context larger than a move part, with a MiB of slack', () => {
+test('it takes a build context larger than a peer call body, with a MiB of slack', () => {
   const options = buildApiListenOptions({ apiPort: 7070, buildContextMaxBytes: 1024 ** 3 });
 
   expect(options.maxRequestBodySize).toBe(1025 * 1024 ** 2);

@@ -63,10 +63,10 @@ test('it adds no features object to a system.info that had none', async () => {
 
 test('it sends a procedure the release lacked to a path no impd has', async () => {
   const inner = mock((request: Request) => Promise.resolve(new Response(request.url)));
-  const older = buildStubImpdReleaseFetch(inner, { withoutProcedures: ['moves/facts'] });
+  const older = buildStubImpdReleaseFetch(inner, { withoutProcedures: ['moves/status'] });
 
   const response = await older.fetch(
-    new Request('http://impd.test/base/rpc/moves/facts', { method: 'POST' }),
+    new Request('http://impd.test/base/rpc/moves/status', { method: 'POST' }),
   );
 
   const text = await response.text();
@@ -139,7 +139,7 @@ test('it passes the answer of another procedure as it came', async () => {
 
   const older = buildStubImpdReleaseFetch(() => Promise.resolve(answer), {
     withoutFeatures: ['sessionLog'],
-    withoutProcedures: ['moves/facts'],
+    withoutProcedures: ['moves/status'],
     withoutFields: { 'imps/fork': ['grantsNotCopied'] },
     withFields: { 'imps/get': { host: 'peer' } },
   });

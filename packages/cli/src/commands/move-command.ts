@@ -77,7 +77,7 @@ export const moveCommand = defineCommand({
 
 type MoveClient = Pick<ImpClient, 'hosts' | 'imps' | 'moves' | 'system'>;
 
-export interface MoveRun {
+interface MoveRun {
   readonly name: string;
   readonly from: MoveClient;
   readonly to: MoveClient;

@@ -4,11 +4,11 @@ import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { readWarmHeader } from './check-warm-move';
 import type { SetMoveStartParts } from './create-set-move-start';
 import type { MoveHeader } from './move-header';
 import { pickMoveHeaderVersion } from './pick-move-header-version';
 import type { SetWarmPlan } from './read-set-warm-plan';
+import { readWarmHeader } from './read-warm-header';
 
 // The warm part of a set's header, and the header's version, for a sleeping imp. It carries the
 // snapshot's meta, the VM's identity and the guest's inside link, and none of the DNS answers that

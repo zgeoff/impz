@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { TEST_TOKEN } from '@impz/testing/test-token';
 import { call as callProcedure } from '@orpc/server';
 import { readImpById } from '../platform/db/list-imps';
 import { removeTokenRecord } from '../platform/db/list-token-records';
@@ -8,10 +9,7 @@ import { createUbuntuImage, setupMoveHosts } from '../test-utils/imp-ops/create-
 import { runSql } from '../test-utils/platform/run-sql';
 
 async function setupTest() {
-  const hosts = await setupMoveHosts({
-    source: { env: { IMP_MOVE_SETS: 'true' } },
-    target: { env: { IMP_MOVE_SETS: 'true' } },
-  });
+  const hosts = await setupMoveHosts();
 
   await createUbuntuImage(hosts.source);
   await createUbuntuImage(hosts.target);
@@ -80,3 +78,20 @@ test('#moves.send over a set refuses an imp that left its approved project after
     moveState: null,
   });
 });
+
+test.each(['prepare', 'facts', 'receive', 'reissue', 'resume'])(
+  'it answers moves.%s, a call of the move stream, as one it does not have',
+  async (call) => {
+    const ctx = await setupTest();
+
+    const answer = await ctx.source.impd.api.app.handle(
+      new Request(`http://impd.test/rpc/moves/${call}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${TEST_TOKEN}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ json: { name: 'dev' } }),
+      }),
+    );
+
+    expect(answer.status).toBe(404);
+  },
+);

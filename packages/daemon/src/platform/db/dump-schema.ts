@@ -25,7 +25,7 @@ const CUSTOM_IMPORTS = {
   ImpKind: '@impz/api',
   ImpState: '@impz/api',
   MoveState: '@impz/api',
-  MoveSendStep: './move-send-steps',
+  MoveSendStep: './types',
   SendOutcome: './types',
   SendPhase: './types',
   Scope: '@impz/api',

@@ -34,7 +34,6 @@ import { listMoveTickets, updateMoveTicket } from '../../platform/db/read-move-t
 import { readRepoPins } from '../../platform/db/read-repo-pins';
 import { readLatestSendTicket } from '../../platform/db/read-send-ticket';
 import { removeFinishedSendTickets } from '../../platform/db/remove-finished-send-tickets';
-import { updateImpMoveTicket } from '../../platform/db/update-imp-move-ticket';
 import { writeGrant } from '../../platform/db/write-grant';
 import {
   createUbuntuImage,
@@ -50,6 +49,7 @@ import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -483,7 +483,7 @@ test('it refuses a set whose header names another imp than its ticket, aborts it
 });
 
 test('it refuses a move over a set when the sender has the setting off', async () => {
-  const ctx = await setupMoveHosts({ target: { env: { IMP_MOVE_SETS: 'true' } } });
+  const ctx = await setupMoveHosts({ source: { env: { IMP_MOVE_SETS: 'false' } } });
 
   await createUbuntuImage(ctx.source);
 
@@ -1553,7 +1553,7 @@ test('it fails the receive at its settle, with no retry, when its staged copy be
   // a bug hands the staged copy to another ticket while the sender takes the accept
   ctx.setOnCall(async (call, forward) => {
     if (call === 'accept') {
-      await updateImpMoveTicket(ctx.target.db, created.id, 'the-other-ticket');
+      await seedImpMoveTicket(ctx.target, created.id, 'the-other-ticket');
     }
 
     return forward();

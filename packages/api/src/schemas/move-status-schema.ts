@@ -6,10 +6,6 @@ export const MoveStateSchema = z.enum(['sending', 'moved', 'receiving']);
 
 export type MoveState = z.infer<typeof MoveStateSchema>;
 
-// A caller passes a literal tailnet address, so no name lookup can send the
-// move's bytes elsewhere.
-const PeerUrlSchema = z.url({ protocol: /^https?$/u });
-
 const WarmHostShape = {
   firecrackerVersion: z.string(),
   snapshotVersion: z.string(),
@@ -27,7 +23,7 @@ const WarmHostShape = {
 // A move header, which an older or newer impd writes, reads the lenient schemas; a procedure's input
 // reads the strict ones, built from the same shapes.
 export const WarmHostSchema = z.object(WarmHostShape);
-export const WarmHostInputSchema = z.strictObject(WarmHostShape);
+const WarmHostInputSchema = z.strictObject(WarmHostShape);
 
 export type WarmHost = z.infer<typeof WarmHostSchema>;
 
@@ -68,36 +64,16 @@ export const WarmMoveInputSchema = z.strictObject({
 
 export type WarmMove = z.infer<typeof WarmMoveSchema>;
 
-export const MovePlanSchema = z.object({
-  bytes: z.int().nonnegative(),
-  checkpoints: z.int().nonnegative(),
-  warm: WarmMoveSchema.nullable(),
-});
-
-export type MovePlan = z.infer<typeof MovePlanSchema>;
-
 // A host's issuer, as `hosts.readKey` gives it
 export const MoveIssuerSchema = HostKeySchema.shape.kid;
-
-// A move that the sender drives to a target that minted a ticket for it
-const MoveSendStreamInputSchema = z.strictObject({
-  name: ImpRefSchema,
-  to: PeerUrlSchema,
-  ticket: z.string(),
-
-  // the target's issuer, which the ticket names; needed with `signedMoves`
-  peer: MoveIssuerSchema.optional(),
-});
 
 // A move over a set: `to` is the issuer of a host that this one trusts, or the name it was trusted
 // under, and the call opens the move on it, sends the set, and answers once the target has
 // committed
-const MoveSendSetInputSchema = z.strictObject({
+export const MoveSendInputSchema = z.strictObject({
   name: ImpRefSchema,
   to: z.union([MoveIssuerSchema, TrustedHostNameSchema]),
 });
-
-export const MoveSendInputSchema = z.union([MoveSendStreamInputSchema, MoveSendSetInputSchema]);
 
 // the phase of the sender's ticket of a move over a set
 const MoveSetPhaseSchema = z.enum(['open', 'fetched', 'accepted', 'committed']);
@@ -108,26 +84,6 @@ export const MoveSetSentSchema = z.object({
 });
 
 export type MoveSetSent = z.infer<typeof MoveSetSentSchema>;
-
-export const MoveResumeInputSchema = z.strictObject({
-  name: ImpRefSchema,
-  ticket: z.string().optional(),
-
-  // the target's issuer, needed with a new `ticket`
-  peer: MoveIssuerSchema.optional(),
-});
-
-export const MoveTicketSchema = z.object({
-  ticket: z.string(),
-  expiresAt: z.date(),
-  peerUrl: PeerUrlSchema,
-
-  // the target's own issuer, which the source names as `peer` when it sends; an older impd gives
-  // none
-  issuer: MoveIssuerSchema.optional(),
-});
-
-export type MoveTicket = z.infer<typeof MoveTicketSchema>;
 
 // The sender's ticket of a move over a set, with the outcome that it has on record
 const MoveSetStatusSchema = z.object({
@@ -149,12 +105,6 @@ const MoveReceiveStatusSchema = z.object({
 
 export const MoveStatusSchema = z.object({
   state: MoveStateSchema.nullable(),
-  peer: z.string().nullable(),
-  sentBytes: z.int().nonnegative(),
-  totalBytes: z.int().nonnegative(),
-
-  isDone: z.boolean(),
-  error: z.string().nullable(),
 
   // present for a move over a set, which has a ticket on the sender
   set: MoveSetStatusSchema.nullable().optional(),

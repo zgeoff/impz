@@ -1,11 +1,9 @@
 import { onTestFinished } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseImpRef } from '@impz/api';
-import type { MoveStatus } from '@impz/api';
+import type { MoveSetSent } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -257,71 +255,28 @@ export async function createMoveHosts(
     [target, targetKey.issuer],
   ]);
 
-  const waitForMoveFrom = (from: Readonly<TestImpd>, name: string): Promise<MoveStatus> =>
-    waitFor(
-      async () => {
-        const status = await from.client.moves.status({ name });
-
-        if (!status.isDone && status.error === null) {
-          throw new Error(`the move of ${name} never ended`);
-        }
-
-        return status;
-      },
-      { timeoutMs: options.moveTimeoutMs ?? 5000 },
-    );
-
-  const waitForMove = (name: string): Promise<MoveStatus> => waitForMoveFrom(source, name);
-
-  // the steps `impz move` runs, where a stop forces as `--stop` does
+  // the call `impz move` makes, after a stop that forces as `--stop` does
   const runMoveBetween = async (
     from: Readonly<TestImpd>,
     to: Readonly<TestImpd>,
     name: string,
     stop: boolean,
-  ): Promise<MoveStatus> => {
-    const info = await to.client.system.info();
-    const targetFacts = await to.client.moves.facts();
-
-    const plan = await from.client.moves.prepare({
-      name,
-      stop,
-      ...(stop && { force: true }),
-      targetStorage: info.storage.backend,
-      target: targetFacts,
-    });
-
-    // the ticket holds the imp's plain name, which its project does not change
-    const ref = parseImpRef(name);
-    const fromIssuer = issuers.get(from);
+  ): Promise<MoveSetSent> => {
     const toIssuer = issuers.get(to);
 
-    invariant(fromIssuer !== undefined && toIssuer !== undefined);
+    invariant(toIssuer !== undefined);
 
-    const imp = await from.client.imps.get({ name });
+    if (stop) {
+      await from.client.imps.stop({ name, force: true });
+    }
 
-    const ticket = await to.client.moves.receive({
-      name: ref?.kind === 'name' ? ref.name : name,
-      project: imp.project ?? null,
-      from: fromIssuer,
-      bytes: plan.bytes,
-      ...(plan.warm !== null && { warm: plan.warm }),
-    });
-
-    await from.client.moves.send({
-      name,
-      to: ticket.peerUrl,
-      ticket: ticket.ticket,
-      peer: toIssuer,
-    });
-
-    return waitForMoveFrom(from, name);
+    return from.client.moves.send({ name, to: toIssuer });
   };
 
-  const runMove = (name: string, stop = false): Promise<MoveStatus> =>
+  const runMove = (name: string, stop = false): Promise<MoveSetSent> =>
     runMoveBetween(source, target, name, stop);
 
-  const runMoveBack = (name: string): Promise<MoveStatus> =>
+  const runMoveBack = (name: string): Promise<MoveSetSent> =>
     runMoveBetween(target, source, name, false);
 
   return {
@@ -342,7 +297,6 @@ export async function createMoveHosts(
     targetIssuer: targetKey.issuer,
     runMove,
     runMoveBack,
-    waitForMove,
   };
 }
 

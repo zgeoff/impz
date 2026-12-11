@@ -36,11 +36,11 @@ const MovedBootSchema = z
   .object({ bootId: z.uuid(), cause: ColdBootCauseSchema, at: z.iso.datetime() })
   .readonly();
 
-export const MAX_MOVED_LEASES = 1024;
-export const MAX_LEASE_REMAINING_MS = 100 * 365 * 24 * 60 * 60 * 1000;
+const MAX_MOVED_LEASES = 1024;
+const MAX_LEASE_REMAINING_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 const LeaseOwnerTextSchema = z.string().min(1).max(256);
 
-export const MovedLeaseOwnerSchema = z.object({
+const MovedLeaseOwnerSchema = z.object({
   principal: LeaseOwnerTextSchema,
   label: LeaseLabelSchema,
   display: LeaseOwnerTextSchema,
@@ -52,8 +52,6 @@ const MovedLeaseSchema = MovedLeaseOwnerSchema.extend({
   remainingMs: z.int().nonnegative().max(MAX_LEASE_REMAINING_MS).nullable(),
   createdAt: z.coerce.date(),
 }).readonly();
-
-export type MovedLease = z.infer<typeof MovedLeaseSchema>;
 
 const FilteredGrantSchema = z.object({ secret: z.string(), filter: GrantFilterSchema }).readonly();
 
@@ -164,9 +162,6 @@ export const MoveHeaderSchema = z
   .readonly();
 
 export type MoveHeader = z.infer<typeof MoveHeaderSchema>;
-
-export const MOVE_PART_HEADER = 'x-imp-move-part';
-export const MOVE_FINISH_HEADER = 'x-imp-move-finish';
 
 // The annotation of a set's index that holds the header of the imp it carries, as the JSON that a
 // stream sends in its first frame

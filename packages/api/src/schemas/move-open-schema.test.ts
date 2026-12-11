@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { MoveOpenReplySchema, MoveOpenSchema } from './move-offer-schema';
+import { MoveOpenReplySchema, MoveOpenSchema } from './move-open-schema';
 
 test('#MoveOpenSchema refuses an open call that offers no form of the disk', () => {
   const parsed = MoveOpenSchema.safeParse({

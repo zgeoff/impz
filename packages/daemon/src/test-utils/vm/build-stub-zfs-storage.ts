@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { $ } from 'bun';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
@@ -32,14 +32,6 @@ export function buildStubZfsStorage(
       isUiomoveBugAllowed: options.isUiomoveBugAllowed === true,
     });
 
-    const writeDisk = (impId: string) => {
-      const disk = backend.resolveImpPaths(impId).disk;
-
-      if (!existsSync(disk)) {
-        writeFileSync(disk, 'disk');
-      }
-    };
-
     return {
       ...backend,
 
@@ -54,13 +46,6 @@ export function buildStubZfsStorage(
         }
 
         return bytes;
-      },
-      receiveMoveSnapshots: async (impId, steps, readStep, buildId) => {
-        const received = await backend.receiveMoveSnapshots(impId, steps, readStep, buildId);
-
-        writeDisk(impId);
-
-        return received;
       },
     };
   };

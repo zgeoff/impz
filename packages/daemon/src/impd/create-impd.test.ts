@@ -589,31 +589,6 @@ test('it removes a builder that a stopped impd left when it boots', async () => 
   expect(listImps(ctx.db)).resolves.toStrictEqual([]);
 });
 
-test('it drops a move ticket whose stream never came when it boots', async () => {
-  const ctx = await setupTest();
-
-  await writeMoveTicket(ctx.db, {
-    id: 'ticket',
-    secret_sha256: 'sha',
-    name: 'moved',
-    bytes: 1,
-    imp_id: null,
-    issued_at: 0,
-    stream_by: 0,
-    stream_used_at: null,
-    receipt: null,
-    commit_until: null,
-    committed_at: null,
-    slot: 0,
-  });
-
-  await ctx.restartImpd();
-
-  const tickets = await ctx.db.selectFrom('move_tickets').select('id').execute();
-
-  expect(tickets).toStrictEqual([]);
-});
-
 test('it ends a lease once its clock passes the lease end', async () => {
   const ctx = await setupTest();
 
