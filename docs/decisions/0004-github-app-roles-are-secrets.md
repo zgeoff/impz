@@ -7,9 +7,8 @@
 ## Decision
 
 The owner stores each GitHub App role as a separate `github-app` secret with its own copy of the
-App's private key. The owner sets the role's permissions in the secret. If the owner omits
-permissions, the tokens carry all permissions available to the App installation. For each grant, the
-caller chooses which repositories the tokens can access.
+App's private key and the role's permission set. For GitHub App tokens, a grant sets only repository
+scope. The owner uses a separate secret for a step that needs different permissions.
 
 See
 [how impd mints GitHub App tokens](../architecture/network/guest-credentials.md#token-renewal-and-revocation).
