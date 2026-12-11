@@ -174,6 +174,11 @@ An artifact is one OCI image manifest:
   a hole. Offsets and lengths are 4 KiB aligned, and a length runs from 4 KiB to 1 MiB. The records
   rise strictly, never overlap, and end within the checkpoint's disk length. A history has no
   parent.
+- The sender writes each record on 16 KiB bounds, with a length a multiple of 16 KiB, except a
+  record that ends at the disk's end. It sends a 16 KiB block that changed in part, or turned to
+  zeros in part, whole as data. A replay onto ZFS, whose disks keep 16 KiB records, then replaces
+  whole records, so it allocates no more than the delta's length while the earlier checkpoint keeps
+  the old records. The receiver accepts any record on 4 KiB bounds.
 
 The manifest holds no ID, no time and no retention, so the same bytes get the same digest on any
 host.

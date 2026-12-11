@@ -27,6 +27,10 @@ export const TEMPLATE_PLACEHOLDER_NAME = 'placeholder.ext4';
 // (u8: 0 data, 1 zero), then `length` bytes for a data record. A zero record punches a hole.
 export const DELTA_HEADER_BYTES = 13;
 export const DELTA_PAGE_BYTES = 4096;
+
+// The writer sends whole runs of a ZFS disk's 16 KiB records, so a replay that rewrites a record
+// leaves the earlier checkpoint's copy and allocates no more than the delta's length.
+export const DELTA_RUN_ALIGN_BYTES = 16 * 1024;
 export const DELTA_MAX_RECORD_BYTES = 1024 * 1024;
 export const DELTA_KIND_DATA = 0;
 export const DELTA_KIND_ZERO = 1;

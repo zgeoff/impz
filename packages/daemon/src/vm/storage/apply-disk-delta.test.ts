@@ -1,6 +1,10 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import invariant from 'tiny-invariant';
+import { runChecked } from '../../platform/process/run-command';
+import { createZfsTestDataset } from '../../test-utils/vm/create-zfs-test-dataset';
+import { readZfsTestPool } from '../../test-utils/vm/read-zfs-test-pool';
 import { applyDiskDelta } from './apply-disk-delta';
 import { DiskDeltaError } from './disk-delta-error';
 import { writeDiskDelta } from './write-disk-delta';
@@ -142,6 +146,53 @@ test('it writes no record for a disk equal to its base', async () => {
 
   expect(written).toStrictEqual({ deltaBytes: 0, diskBytes: 2 * 1024 ** 2 });
 });
+
+// The base's records stay in a snapshot, as an earlier checkpoint keeps them, so each record the
+// replay rewrites takes new space: `written` counts it.
+test.skipIf(readZfsTestPool() === null)(
+  'it takes no more new space on a zfs pool than the delta’s length when each 16 KiB record changed one page',
+  async () => {
+    const ctx = setupTest();
+
+    const stack = new AsyncDisposableStack();
+
+    onTestFinished(() => stack.disposeAsync());
+
+    const pool = readZfsTestPool();
+
+    invariant(pool !== null);
+
+    const dataset = await createZfsTestDataset(stack, pool);
+
+    await runChecked(['zfs', 'set', 'recordsize=16K', 'compression=off', dataset.root]);
+
+    const base = Buffer.from(crypto.getRandomValues(new Uint8Array(8 * 1024 ** 2)));
+    const current = Buffer.from(base);
+
+    for (let offset = 0; offset < current.length; offset += 16_384) {
+      current.set(crypto.getRandomValues(new Uint8Array(4096)), offset);
+    }
+
+    writeFileSync(ctx.path('base'), base);
+    writeFileSync(ctx.path('current'), current);
+
+    const delta = await writeDiskDelta(ctx.path('base'), ctx.path('current'), ctx.path('delta'));
+
+    const working = join(dataset.dataDir, 'working');
+    const poolName = dataset.root.split('/')[0] ?? dataset.root;
+
+    writeFileSync(working, base);
+
+    await runChecked(['zpool', 'sync', poolName]);
+    await runChecked(['zfs', 'snapshot', `${dataset.root}@checkpoint`]);
+    await applyDiskDelta({ delta: ctx.path('delta'), target: working, diskBytes: delta.diskBytes });
+    await runChecked(['zpool', 'sync', poolName]);
+
+    const written = await runChecked(['zfs', 'get', '-Hp', '-o', 'value', 'written', dataset.root]);
+
+    expect(Number(written.trim())).toBeLessThanOrEqual(delta.deltaBytes + 512 * 1024);
+  },
+);
 
 // Each row's records come after one valid record, which fills the disk's first 8 KiB with 5s;
 // the disk holds 1s elsewhere, and the refused record would change the page at 8 KiB or the first.

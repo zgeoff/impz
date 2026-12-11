@@ -103,11 +103,11 @@ the bound. Its publish carries only the part the receiver picked. Read
 The set carries the imp's checkpoints as one `checkpoint-history` artifact, on every pair of
 backends. The sender's `seal` step diffs each checkpoint against the one before it, oldest first, in
 1 MiB blocks, writes one delta per checkpoint as a layer of the history, and hashes the history
-before the `open`, as it hashes a sleep artifact. A delta lists each changed block as data, or as a
-hole where the block is now all zeros. The sender refuses an imp with more than 4096 checkpoints.
-The `open` call carries the number of checkpoints, the bytes of the history, and the largest disk
-length among them, and the ticket records all three. A pin never travels: a pinned checkpoint stays
-kept on the sender.
+before the `open`, as it hashes a sleep artifact. A delta lists each changed 16 KiB as data, or as a
+hole where all of the 16 KiB is now zeros, as [Artifacts](./artifacts.md#the-oci-layout) says. The
+sender refuses an imp with more than 4096 checkpoints. The `open` call carries the number of
+checkpoints, the bytes of the history, and the largest disk length among them, and the ticket
+records all three. A pin never travels: a pinned checkpoint stays kept on the sender.
 
 The receiver needs room for the disk's data once on either backend, because the imp's disk is a
 clone of the fetched disk that shares its blocks: a reflink on XFS, a ZFS clone on ZFS. It never
