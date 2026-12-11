@@ -70,8 +70,12 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
   await waitFor(`${first} to sleep`, () => assertState(first, 'sleeping'));
   await waitFor(`${second} to sleep`, () => assertState(second, 'sleeping'));
 
-  const firstOut = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', first, HOST_B);
-  const secondOut = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', second, HOST_B);
+  // Both at once: one warm move over a set took 30 s, and the journey has 60 s.
+  const [firstOut, secondOut] = await Promise.all([
+    runImpWith({ env: ctx.hosts.cliEnv }, 'move', first, HOST_B),
+    runImpWith({ env: ctx.hosts.cliEnv }, 'move', second, HOST_B),
+  ]);
+
   const firstMoved = await requireImp(first, ctx.hosts.hostB);
   const secondMoved = await requireImp(second, ctx.hosts.hostB);
 
