@@ -60,12 +60,10 @@ the running state. Killing a session can wake the imp.
 
 ## Output after reconnect
 
-When you open a fresh terminal attachment, you get bounded replay with an optional mode prelude. The
-CLI opens a fresh attachment after a lost connection. If you supply a terminal size on reattach, you
-can prompt a redraw. To resume by byte offset, pass the generation and the next raw output byte you
-need in `resumeFrom`. Count raw bytes from the reported offset and exclude the prelude. The offset
-in a detach or exit message is the starting offset plus the number of raw bytes impd passed to the
-socket. When you resume after a lost connection, track the bytes you've consumed.
+Output offsets count raw bytes within an execution generation and exclude the terminal mode prelude.
+On detach or exit, impd reports the next raw byte after the output it sent. See
+[CLI reattachment](../../guides/cli.md) and
+[resuming a session from a client](../../guides/client.md#resuming-a-session).
 
 When the generation matches, the guest agent resumes at any offset in the retained range, including
 at the end. For an offset before the range, the agent reports missing bytes with `gap` and starts at

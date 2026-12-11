@@ -28,7 +28,7 @@ Set `IMP_BACKUP_DATABASE=true` to put impd's database in each backup too, so a w
 brings back the named tokens, the SSH keys bound to them, the grants and the names of the secrets.
 It is off by default. restic encrypts the copy, which holds each token's hash but no token's secret
 and no secret's value
-([the database copy](../architecture/storage/backups.md#metadata-and-disk-copies)).
+([restored access records](../architecture/storage/backups.md#rebuilding-imps-and-access)).
 
 **Create the bucket first.** restic does not exit when the bucket is missing: it retries for
 minutes, and the first run then fails.

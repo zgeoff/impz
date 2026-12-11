@@ -70,10 +70,9 @@ For a set move, the source serves blobs within the ticket's set. The destination
 index and checks the fetched bytes against their declared sizes and digests. The destination can
 reuse an artifact it holds if the ID and digest match. Keep the move header checks separate from
 those byte checks. Before staging the imp, the destination checks the imp name and project, checks
-for a conflict with a local imp, and confirms that it has the image. It also checks that the disk
-length matches the header and that the rounded length fits the ticket's limit. The destination
-records the ticket when it creates the imp so it can find the copy for that ticket on a retry and
-leave copies for other tickets alone.
+for a conflict with a local imp. It also checks that the disk length matches the header and that the
+rounded length fits the ticket's limit. The destination records the ticket when it creates the imp
+so it can find the copy for that ticket on a retry and leave copies for other tickets alone.
 
 For a set move, the destination must have the image locally. The source leaves checkpoints,
 credential grants and imp leases behind. A direct stream can supply a missing image and carry
@@ -83,13 +82,14 @@ streaming.
 ## Saved memory
 
 A warm move carries the memory of a sleeping imp. The destination checks whether the saved VM can
-load on its Firecracker, kernel and CPU, and whether the storage paths and network match what the VM
-will reopen. The destination reserves the source's slot, the position that determines the imp's
-host-side network identity. The source refuses a warm move from a private network or a memory fork
-awaiting its first wake. Before making the copy runnable, the destination checks that the received
-memory and guest link fit its host. It verifies the hash of any transferred system drive before
-installing it under that hash. A committed warm copy stays asleep with its memory available for the
-next wake. See [Guest lifecycle](../guests/lifecycle.md) for wake and
+load on its Firecracker version, host kernel and CPU, and whether the storage paths and network
+match what the VM will reopen. The destination refuses a snapshot with an IPv6 prefix because the
+saved address belongs to the source host. The destination reserves the source's slot, the position
+that determines the imp's host-side network identity. The source refuses a warm move from a private
+network or a memory fork awaiting its first wake. Before making the copy runnable, the destination
+checks that the received memory and guest link fit its host. It verifies the hash of any transferred
+system drive before installing it under that hash. A committed warm copy stays asleep with its
+memory available for the next wake. See [Guest lifecycle](../guests/lifecycle.md) for wake and
 [Guest networking](../network/guest-networking.md) for the guest link.
 
 ## The source's outcome for a set move

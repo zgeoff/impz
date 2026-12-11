@@ -1,9 +1,9 @@
 # imp architecture
 
-You get a Linux computer with root access and its own kernel, and you can run Docker on it. Each
-computer, called an imp, runs as a Firecracker microVM. The host daemon, `impd`, keeps the imp's
-identity and disk across stops and starts. When an imp sleeps, impd saves the VM's memory for the
-next wake and releases its RAM reservation.
+The host daemon, `impd`, resolves requests against persistent host state and starts or resumes an
+imp's Firecracker VM when a request needs the guest. impd keeps the imp's identity and disk across
+stops and starts. When an imp sleeps, impd saves the VM's memory for the next wake and releases its
+RAM reservation.
 
 ```mermaid
 flowchart LR
@@ -21,10 +21,8 @@ flowchart LR
     Proxy -->|guest network| Workload
 ```
 
-Inside the VM, the guest agent runs commands and handles file operations for impd. The daemon
-reaches the guest agent over vsock, a socket between the host and guest that works independently of
-guest IP routing. The wake proxy accepts traffic for a published service and connects to the
-workload once the guest is up.
+impd can reach the guest agent before the guest network is up because vsock connects the host and
+guest independently of guest IP routing.
 
 ## Requests to an imp
 
@@ -69,10 +67,10 @@ flowchart LR
 The Linux release runs under systemd in a rootful Podman container. When you replace the container,
 imp state stays on the data mount. The API and wake proxy port mappings are bound to loopback. If
 you configure a tailnet, impd can serve traffic over Tailscale. On the public listener, `/mcp`
-requires an OAuth access token and refuses imp tokens. If you enable the SSH gateway, it checks
-access before asking the lifecycle service to start or resume the guest. Keep configured host jails
-and the guest workload container in place when you change mounts, devices, or process privileges.
-See [isolation](isolation.md).
+requires an OAuth access token or a configured service bearer token. If you enable the SSH gateway,
+it checks access before asking the lifecycle service to start or resume the guest. Keep configured
+host jails and the guest workload container in place when you change mounts, devices, or process
+privileges. See [isolation](isolation.md).
 
 The imp's slot and address are in its guest network lease. Tie the route to the imp you resolved so
 the wake proxy sends the request to the right guest. For outgoing traffic, the credential broker
@@ -95,7 +93,8 @@ keeps writable guest disks and stores sets of disk or snapshot parts as artifact
 an artifact's bytes available while another database record references it. Session logs, broker
 credential values, and the host's signing key are stored in files on the host. The daemon refuses to
 start if it detects a different backend for the data directory. See
-[artifacts](storage/artifacts.md).
+[artifacts](storage/artifacts.md). Reserve space for concurrent writes through the
+[shared disk budget](storage/artifacts.md#disk-admission).
 
 If you configure a restic repository, it stores disk copies with a manifest. You can use the
 manifest to see what the backup captured and what it deliberately excluded. The repository can hold

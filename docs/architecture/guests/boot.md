@@ -90,15 +90,11 @@ workload. The parked listener accepts ping and claim over vsock, so the host can
 agent before it supplies the real disk. impd holds the template while the restored VM can still use
 its memory.
 
-impd restores the parked guest under a `claiming` lease and swaps the drive's backing file before
-sending the claim. Before accepting a claim, the agent rounds any supplied size down to a sector
-boundary, checks that the disk is at least that large, and flushes stale block state. It sets the
-clock from a positive timestamp, sets the MAC and reseeds the kernel's random generator with fresh
-host entropy. The agent stays parked if the claim omits a hostname or IP address. Once the claim
-succeeds, the agent uses the imp's hostname and network settings and gives the boot a fresh ID. To
-let packets pass as services start, impd opens the lease after the claim reply and before waiting
-for the agent to finish starting. See [guest networking](../network/guest-networking.md) for how the
-lease connects the guest to the host.
+impd restores the parked guest under a `claiming` lease and attaches the imp's disk before sending
+the claim. The agent verifies that it can use the replacement disk before mounting it or starting
+the workload. impd opens the lease after the claim reply and before waiting for the agent to finish
+starting, so traffic stays blocked during claim and services can send their first packets. See
+[guest networking](../network/guest-networking.md) for how the lease connects the guest to the host.
 
 If a restore fails, fall back to a kernel boot only when the runtime gives up on the snapshot and
 cleans up the restored VM. A surviving VM can still hold the disk. If impd loses the lease during

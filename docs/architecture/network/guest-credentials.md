@@ -75,7 +75,9 @@ can specify a separate HTTP or HTTPS origin in a static rule. Return HTTP redire
 the broker sends the credential to the chosen origin alone. Strip guest copies of `Imp-Identity`,
 including underscore spellings, to reserve the header for broker-signed tokens. When you request
 identity in the rule and set `IMP_IDENTITY_ISSUER`, impd signs for the attributed imp and uses the
-guest-facing hostname as the token's audience, even when the upstream origin differs.
+guest-facing hostname as the token's audience, even when the upstream origin differs. Verify the
+token for its named audience and identify the imp by issuer and imp ID. Processes within the same
+imp share that identity.
 
 ## Token renewal and revocation
 

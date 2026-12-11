@@ -61,8 +61,8 @@ imp. For a bulk restore, use the newest snapshot within the time limit and repor
 ## Rebuilding imps and access
 
 Check all the imp names and host labels before writing, because an imp in a project can share a host
-label with an imp outside a project. Use `--merge` for a bulk restore onto a host that has imps.
-impd still refuses collisions during a merge. impd keeps a restored imp's ID if the ID is free.
+label with an imp outside a project. Keep these checks when restoring onto a host that already has
+imps. impd keeps a restored imp's ID if the ID is free.
 
 On restore, require an image entry for the imp's image digest. impd can reuse a local image with
 that digest. Replay checkpoints in manifest order onto one disk before writing the final captured

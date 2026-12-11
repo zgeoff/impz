@@ -55,12 +55,14 @@ impd can build a later snapshot on the memory a guest woke from if it can accoun
 changed since that wake. A failed snapshot can clear Firecracker’s dirty-page log, so impd falls
 back to a full capture when that log can no longer describe the difference.
 
-Before queuing `vm.wake`, impd checks snapshot compatibility and admits the guest. When Firecracker
-loads the snapshot, it reopens the system drive recorded in the snapshot, so compatibility depends
-on whether impd still has that drive. Remove the sleep tag when recording the start of resume,
-before the guest can write the disk. Keep the hold so impd can still use the files as a base. impd
-rejects an agent version that differs from the one recorded with the snapshot and commits `running`
-after the agent answers.
+Before queuing `vm.wake` for a sleeping imp, impd checks snapshot compatibility and admits the
+guest. The snapshot already holds the guest kernel. Firecracker reopens the recorded system drive,
+so keep that drive available for as long as the snapshot needs it. The host runtime, including
+Firecracker and the host kernel, must match along with recorded CPU details and applicable network
+settings. Remove the sleep tag when recording the start of resume, before the guest can write the
+disk. Keep the hold so impd can still use the files as a base. If the snapshot records an agent
+version, impd rejects a reply from a different version. impd commits `running` after the agent
+replies.
 
 When impd falls back to a cold boot before resume, it can keep the snapshot until the fresh boot
 passes admission. Drop the snapshot before launching that boot because the new guest can write the

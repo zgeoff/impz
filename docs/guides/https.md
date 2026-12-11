@@ -8,10 +8,9 @@ With `IMP_DOMAIN=imp.example.com`, every imp is at `https://<label>.imp.example.
 API is at `https://imp.example.com`. Both answer on the tailnet only, except the imps you make
 [public](#public-imps). impd gets one wildcard certificate from Let's Encrypt with the ACME DNS-01
 challenge, renews it, and keeps the DNS records pointed at the host's tailnet IP. Without
-`IMP_DOMAIN`, impd serves no HTTPS, and the
-[per-port URLs](../architecture/network/guest-networking.md#wake-proxy) stay the only tailnet URLs.
-To keep the bare domain for something else, such as a tunnel, set `IMP_API_HOST` and serve the API
-on [its own host](#the-api-on-its-own-host).
+`IMP_DOMAIN`, impd serves no HTTPS, and the [per-port URLs](./tailscale.md#url-scheme) stay the only
+tailnet URLs. To keep the bare domain for something else, such as a tunnel, set `IMP_API_HOST` and
+serve the API on [its own host](#the-api-on-its-own-host).
 
 This is the recommended way to give imps names. Tailscale Services can give each imp a name instead
 ([per-imp names](./tailscale.md#per-imp-names)), but that needs an API credential that reaches every

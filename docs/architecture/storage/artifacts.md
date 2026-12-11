@@ -96,6 +96,12 @@ saved disk's base snapshot. To stage a new stream, impd needs negotiated bounds 
 The receiver verifies the stream, limits staging with a dataset quota and checks the received
 dataset and disk before publication.
 
+## Disk admission
+
+A preflight check holds no space, so another operation can take the room it found. Reserve room
+through the shared disk ledger before writing so concurrent operations cannot spend the same free
+space.
+
 ## Reclaiming storage
 
 Retention marks a record `removing` when it has no tags, holders or child records. Keep that mark

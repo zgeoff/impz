@@ -150,7 +150,7 @@ misses no change. When the older impd changed an imp or a checkpoint, the client
 event and then the state of every imp ([Resume from a cursor](./events.md#resume-from-a-cursor)).
 Otherwise it gets the events after its cursor. impd tells the two cases apart with database triggers
 that it adds each time it opens the database
-([Durable work](../architecture/state/events.md#event-writes)).
+([Cursor history](../architecture/state/events.md#cursors-and-snapshots)).
 
 Releases 6.11.0, 6.11.1 and 6.11.2 add no such triggers. After a rollback from one of them, before
 any later release opened the database, do a full resync of each client of the event stream once the
