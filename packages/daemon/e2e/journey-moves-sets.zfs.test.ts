@@ -1,4 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { readImpdLogSince } from '@impz/e2e-harness/instance';
@@ -14,6 +17,7 @@ import {
   runImpWith,
   runShellInImp,
 } from '@impz/e2e-harness/run-imp';
+import { HOST_A, listAllHosts, writeBothHostsConfig } from '@impz/e2e-harness/send-host-rpc';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec, writeGuestFile } from '@impz/e2e-harness/wait-for-exec';
@@ -404,4 +408,72 @@ test('it finishes a move over a set when impd on the receiver is killed while it
 
   expect(logB).toContain('of kind move-receive was open at startup');
   expect(content).toBe('receiver-killed-ok\n');
+});
+
+test('it lists an imp as sending on A while its set moves, and leaves it on A to boot again after impz move --abort', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}abort`;
+
+  // The move config keeps B alone, so the listing gets one of its own.
+  const configDir = await mkdtemp(join(tmpdir(), 'imp-mvs-both-'));
+
+  ctx.stack.defer(() => rm(configDir, { recursive: true, force: true }));
+
+  const bothEnv = await writeBothHostsConfig(ctx.hosts, configDir);
+
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+
+  // random data the receiver takes seconds to fetch, so the abort lands inside the fetch
+  await runShellInImp(name, 'dd if=/dev/urandom of=/root/fill bs=1M count=768 2>/dev/null && sync');
+  await runImp('stop', name);
+
+  const sentAt = new Date();
+
+  const moving = Promise.allSettled([ctx.client.moves.send({ name, to: HOST_B })]);
+
+  await waitFor(
+    `B to fetch the set of ${name}`,
+    async () => {
+      const log = await readImpdLogSince(sentAt, ctx.hosts.hostB);
+
+      if (!log.includes(`imp=${name} fetching set move/`)) {
+        throw new Error(`B has not started the fetch of ${name}`);
+      }
+    },
+    { intervalMs: 100, timeoutMs: 30_000 },
+  );
+
+  const during = await listAllHosts(bothEnv, name);
+  const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B, '--abort');
+
+  await moving;
+
+  await waitFor(`${name} to be gone from B`, async () => {
+    const onTarget = await readImp(name, ctx.hosts.hostB);
+
+    expect(onTarget).toBeUndefined();
+  });
+
+  await runImp('start', name);
+  await waitFor(`${name} to boot on A`, () => assertState(name, 'running'));
+
+  expect(during.imps.filter((imp) => imp.host === HOST_A)).toStrictEqual([
+    { host: HOST_A, name, move: 'sending' },
+  ]);
+
+  expect(out).toContain('move aborted; it stays here');
 });
