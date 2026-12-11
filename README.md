@@ -18,7 +18,7 @@ something more polished or out-of-the-box, check them out.
 ## Why imps?
 
 When an imp sits idle, it goes to sleep: its memory goes to disk and its RAM goes back to the host.
-The next request to its URL wakes it in about a tenth of a second, with every process still running.
+The next request to its URL [wakes it](./docs/architecture/guests/lifecycle.md#sleep-and-wake) in about a tenth of a second, with every process still running.
 Checkpoint it before you let an agent loose, roll it back when the agent makes a mess, or fork it
 and try two things at once.
 
