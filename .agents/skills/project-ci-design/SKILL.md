@@ -43,5 +43,6 @@ metadata:
   that never reports.
 - Require no job of `main.yml`. Add a slow test as a job of `main.yml` with its `slow-tests` entry,
   and add it to the `needs` of `release`.
-- Put a job that runs only on a push after the tests in `main.yml`, behind the release condition of
-  `release`, as `attach` does.
+- Put a push-only job that builds what a release ships, such as `release-image`, in the `needs` of
+  `release`. Put a push-only job that acts on the release, such as `attach`, after `release`, behind
+  its release condition.

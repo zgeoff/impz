@@ -351,12 +351,13 @@ refuses `check:test-layout` in `.github/ci.yml`, so the `bun` job runs it as a s
 `ci:check-bun-pin` checks for one Bun version across the repo and the host image.
 
 Through `check:docs`, the shared checks run the docs checks of `@zgeoff/chex`. `bun run lint:docs`
-runs `scripts/ci/check-doc-citations.ts`, which fails on a `docs/` path or anchor cited outside
-Markdown that does not resolve, such as a code comment that names a page a docs rewrite moved.
-`chex links`, a shared check, fails on a broken relative link or anchor in a README or a page under
-`docs/`. `bun run check:docs` runs `chex prose length links readmes skill`, which fails on a prose
-fault, a README over its line limit or of none of the five kinds, or a skill fault, and only warns
-on a `docs/` page over its cap.
+sits outside `check:docs`, in the `scripts` list of `.github/ci.yml`. It runs
+`scripts/ci/check-doc-citations.ts`, which fails on a `docs/` path or anchor cited outside Markdown
+that does not resolve, such as a code comment that names a page a docs rewrite moved. `chex links`,
+a shared check, fails on a broken relative link or anchor in a README or a page under `docs/`.
+`bun run check:docs` runs `chex prose length links readmes skill`, which fails on a prose fault, a
+README over its line limit or of none of the five kinds, or a skill fault, and only warns on a
+`docs/` page over its cap.
 
 On a push to `main`, `main.yml` runs `pick-tests`, which reads `slow-tests` in `.github/ci.yml` and
 the files changed since the last passed run, then `checks`, then these jobs. Each one needs
@@ -455,8 +456,8 @@ serves imps. The repo is public, so a pull request from a fork would get a privi
 ### Other workflows
 
 In `pr.yml`, a newer push to a pull request cancels the checks of the older run. `main.yml` never
-cancels a run that has started, and the release jobs queue. It replaces only a waiting run, as the
-`main.yml` job table says.
+cancels a run that has started, and the release jobs queue. A newer push replaces only a waiting
+run.
 
 `deploy/bootstrap.sh` is generated, so that a server downloads one file to install. Its sources are:
 
