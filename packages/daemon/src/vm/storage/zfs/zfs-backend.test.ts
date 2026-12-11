@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { randomBytes } from 'node:crypto';
 import {
+  chmodSync,
   closeSync,
   existsSync,
   mkdirSync,
@@ -3607,6 +3608,60 @@ test('#openMoveSource tries every clone when one destroy fails, and removes the 
   const after = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
 
   expect({ left: left.length, after }).toStrictEqual({ left: 1, after: [] });
+});
+
+test('#openMoveSource removes only the folder of a clone on the next close when the first destroyed it and kept its folder', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  const source = await ctx.backend.openMoveSource([{ id: 'cp-one', key: 'a/cp-one' }]);
+
+  const [path] = source.checkpointPaths;
+
+  invariant(path !== undefined, 'the source has the checkpoint');
+
+  const directory = dirname(path);
+
+  // the stub mounts nothing, so the test makes the clone's mount folder, under a parent that takes
+  // no change, so the folder stays once the clone is destroyed
+  mkdirSync(directory, { recursive: true });
+  chmodSync(dirname(directory), 0o555);
+
+  // the test's temp folder may be gone by now, when its removal ran first
+  onTestFinished(() => {
+    if (existsSync(dirname(directory))) {
+      chmodSync(dirname(directory), 0o755);
+    }
+  });
+
+  const closed = source.close();
+
+  expect(closed).rejects.toThrow();
+
+  await Promise.allSettled([closed]);
+
+  chmodSync(dirname(directory), 0o755);
+
+  await source.close();
+
+  expect({
+    isFolderLeft: existsSync(directory),
+    clones: ctx.fake.listDatasets().filter((name) => name.includes('/mv-')),
+  }).toStrictEqual({ isFolderLeft: false, clones: [] });
 });
 
 test('#removeImpDisk logs a busy dataset once while a kernel oops holds it, not on each pass', async () => {

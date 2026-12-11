@@ -7,6 +7,7 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import { DiskFullError } from '../../vm/storage/disk-full-error';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { writeDiskDelta } from '../../vm/storage/write-disk-delta';
+import { closeMoveSource } from './close-move-source';
 import { roundToBlocks } from './round-to-blocks';
 import type { SealedHistory } from './sealed-history-schema';
 
@@ -98,7 +99,7 @@ export async function writeCheckpointHistory(
       });
     });
   } finally {
-    await source.close();
+    await closeMoveSource(source, request.impId);
   }
 
   const parts = checkpoints.map((_, index): DeltaPart => `delta-${index}`);

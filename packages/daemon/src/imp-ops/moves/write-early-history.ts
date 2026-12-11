@@ -2,7 +2,6 @@ import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -30,7 +29,7 @@ interface EarlyHistoryRequest {
 
 export type EarlyHistoryOutcome =
   | { readonly kind: 'written'; readonly early: EarlyHistory }
-  | { readonly kind: 'refused'; readonly error: ImpdError }
+  | { readonly kind: 'refused'; readonly error: unknown }
   | { readonly kind: 'discarded' };
 
 // Writes the history while the imp may still run and its checkpoints may change. A refusal for

@@ -17,20 +17,31 @@ interface ZfsMoveContext {
   readonly rootfsFile: string;
 }
 
+interface MoveClone {
+  readonly name: string;
+  readonly directory: string;
+  isDestroyed: boolean;
+}
+
 export function createZfsMoves(ctx: ZfsMoveContext): Pick<StorageBackend, 'openMoveSource'> {
   const openMoveFiles = async (snapshots: readonly string[]): Promise<MoveSource> => {
     const moveId = Bun.randomUUIDv7();
-    const clones: { name: string; directory: string }[] = [];
+    const clones: MoveClone[] = [];
 
-    // Tries every clone, and keeps each one it could not remove for the next close.
+    // Tries every clone, and keeps each one it could not remove for the next close, which skips
+    // the destroy of a clone whose destroy went through.
     const removeClones = async () => {
       await ctx.runSerial(async () => {
         const failures: string[] = [];
 
         for (const clone of clones.toReversed()) {
           try {
-            await ctx.removeMount(clone.directory);
-            await ctx.zfs.destroy(clone.name);
+            if (!clone.isDestroyed) {
+              await ctx.removeMount(clone.directory);
+              await ctx.zfs.destroy(clone.name);
+
+              clone.isDestroyed = true;
+            }
 
             ctx.removeMountDir(clone.directory);
             clones.splice(clones.indexOf(clone), 1);
@@ -53,7 +64,7 @@ export function createZfsMoves(ctx: ZfsMoveContext): Pick<StorageBackend, 'openM
 
           await ctx.zfs.clone(snapshot, name, { readonly: 'on' });
 
-          clones.push({ name, directory });
+          clones.push({ name, directory, isDestroyed: false });
 
           await ctx.setupMount(name, directory, true);
         }

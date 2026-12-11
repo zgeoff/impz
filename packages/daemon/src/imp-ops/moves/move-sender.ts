@@ -85,6 +85,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     },
 
     abort: async (target, guard) => {
+      const starts = await readOpenOperations(deps.db, { kind: MOVE_START_KIND });
       const imp = await readImpByTarget(deps.db, target);
 
       if (imp === undefined) {
@@ -100,7 +101,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       } else if (imp.moveState === 'sending' || imp.moveState === 'moved') {
         await removeMarkOrAbortTicket({ db: deps.db, tickets: deps.tickets }, imp);
       } else {
-        await requireNoUnmarkedStart(deps.db, imp);
+        await requireNoUnmarkedStart(deps.db, imp, starts);
       }
 
       const after = await readImpById(deps.db, imp.id);
