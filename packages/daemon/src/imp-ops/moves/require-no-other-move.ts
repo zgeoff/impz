@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -8,14 +9,14 @@ import { requireNoOtherStart } from './require-no-other-start';
 // record would then land on this start's mark.
 export async function requireNoOtherMove(
   db: ImpDatabase,
-  imp: Readonly<{ id: string }>,
-  request: Readonly<{ name: string; operationId: string }>,
+  imp: Readonly<{ id: string; name: string; project: string | null }>,
+  operationId: string,
 ): Promise<void> {
   const ticket = await readOpenSendTicket(db, imp.id);
 
   if (ticket !== undefined) {
-    throw new ImpdError('CONFLICT', { message: `${request.name} has a move already` });
+    throw new ImpdError('CONFLICT', { message: `${formatImpRef(imp)} has a move already` });
   }
 
-  await requireNoOtherStart(db, imp, request);
+  await requireNoOtherStart(db, imp, operationId);
 }

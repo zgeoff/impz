@@ -1,7 +1,5 @@
 import { join } from 'node:path';
-import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
-import { ImpdError } from '../../platform/errors/impd-error';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
 import type { ArtifactService, DeltaPart } from '../../vm/storage/artifacts/types';
@@ -23,7 +21,10 @@ interface CheckpointHistoryRequest {
   readonly signal: AbortSignal;
   readonly impId: string;
 
-  // oldest first
+  // the history's ID after its `ch-` prefix
+  readonly name: string;
+
+  // oldest first, no more than a move carries
   readonly checkpoints: readonly CheckpointRecord[];
 }
 
@@ -40,12 +41,6 @@ export async function writeCheckpointHistory(
 
   if (checkpoints.length === 0) {
     return undefined;
-  }
-
-  if (checkpoints.length > MAX_MOVED_CHECKPOINTS) {
-    throw new ImpdError('PRECONDITION_FAILED', {
-      message: `the imp has ${String(checkpoints.length)} checkpoints, and a move carries at most ${String(MAX_MOVED_CHECKPOINTS)}: delete some first`,
-    });
   }
 
   const source = await deps.storage.openMoveSource(
@@ -112,6 +107,7 @@ export async function writeCheckpointHistory(
     kind: 'checkpoint-history',
     origin: { impId: request.impId },
     operationId: request.operationId,
+    name: request.name,
     stageKey,
     parts,
     meta: null,

@@ -1,12 +1,16 @@
 import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { buildCheckpointLimitError } from './build-checkpoint-limit-error';
+import { buildHistoryName } from './build-history-name';
 import type { EarlyHistory } from './early-history-schema';
-import { isSameCheckpointList } from './is-same-checkpoint-list';
+import { pickEarlyHistoryFailure } from './pick-early-history-failure';
 import { removeCheckpointHistory } from './remove-checkpoint-history';
 import { writeCheckpointHistory } from './write-checkpoint-history';
 
@@ -17,38 +21,65 @@ interface EarlyHistoryDeps {
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 }
 
-// Writes the history while the imp may still run and its checkpoints may change. When the write
-// fails and the checkpoints changed under it, it leaves nothing and returns undefined; when they
-// did not, it throws, so a refusal comes before the imp stops.
+interface EarlyHistoryRequest {
+  readonly operationId: string;
+  readonly signal: AbortSignal;
+  readonly impId: string;
+  readonly maxCheckpoints: number;
+}
+
+export type EarlyHistoryOutcome =
+  | { readonly kind: 'written'; readonly early: EarlyHistory }
+  | { readonly kind: 'refused'; readonly error: ImpdError }
+  | { readonly kind: 'discarded' };
+
+// Writes the history while the imp may still run and its checkpoints may change. A refusal for
+// room or for the count comes back before the imp stops; any other failure leaves nothing behind
+// and the history to the seal.
 export async function writeEarlyHistory(
   deps: Readonly<EarlyHistoryDeps>,
-  request: Readonly<{ operationId: string; signal: AbortSignal; impId: string }>,
-): Promise<EarlyHistory | undefined> {
+  request: Readonly<EarlyHistoryRequest>,
+): Promise<EarlyHistoryOutcome> {
   const listed = await listCheckpoints(deps.db, request.impId);
 
+  if (listed.length > request.maxCheckpoints) {
+    return {
+      kind: 'refused',
+      error: buildCheckpointLimitError(listed.length, request.maxCheckpoints),
+    };
+  }
+
   const checkpoints = listed.toReversed();
-  const checkpointIds = checkpoints.map((checkpoint) => checkpoint.id);
+  const name = buildHistoryName(request.operationId, 'mark');
 
   try {
-    const history = await writeCheckpointHistory(deps, { ...request, checkpoints });
+    const history = await writeCheckpointHistory(deps, { ...request, name, checkpoints });
 
-    return { checkpointIds, ...(history !== undefined && { history }) };
+    return {
+      kind: 'written',
+      early: {
+        checkpointIds: checkpoints.map((checkpoint) => checkpoint.id),
+        ...(history !== undefined && { history }),
+      },
+    };
   } catch (error) {
-    const current = await listCheckpoints(deps.db, request.impId);
-
-    const currentIds = current.toReversed().map((checkpoint) => checkpoint.id);
-
-    if (request.signal.aborted || isSameCheckpointList(checkpointIds, currentIds)) {
+    // a cancel ends the start
+    if (request.signal.aborted) {
       throw error;
     }
 
-    getImpdLogger('move').info(
-      '{impId}: the checkpoints changed while their history was written, so the history is written once the imp stops: {error}',
-      { impId: request.impId, error: getErrorMessage(error) },
-    );
+    return await match(pickEarlyHistoryFailure(error))
+      .with({ kind: 'refused' }, (refused) => Promise.resolve(refused))
+      .with({ kind: 'discarded' }, async (discarded) => {
+        getImpdLogger('move').info(
+          '{impId}: the history written before the stop failed, so the seal writes it once the imp stops: {error}',
+          { impId: request.impId, error: getErrorMessage(error) },
+        );
 
-    await removeCheckpointHistory(deps, request.operationId);
+        await removeCheckpointHistory(deps, { operationId: request.operationId, name });
 
-    return undefined;
+        return discarded;
+      })
+      .exhaustive();
   }
 }

@@ -3,6 +3,7 @@ import type { MoveOpenReply, WarmHost } from '@impz/api';
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { Imps } from '../../imps/imps/imp-service';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
@@ -24,6 +25,7 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ArtifactSets } from '../artifact-sets/types';
 import type { ImpOpsConfig } from '../imp-ops-config';
+import { buildHistoryName } from './build-history-name';
 import { buildMoveOpenRequest } from './build-move-open-request';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
@@ -33,21 +35,21 @@ import { encodeMoveHeader } from './encode-move-header';
 import { haltRunning } from './halt-running';
 import { holdCheckpointHistory } from './hold-checkpoint-history';
 import { holdSetWarm } from './hold-set-warm';
+import { isSameCheckpointList } from './is-same-checkpoint-list';
 import { logSkipped } from './log-skipped';
-import { MarkUndoSchema } from './mark-undo-schema';
 import type { MarkUndo } from './mark-undo-schema';
 import { MOVE_HEADER_ANNOTATION } from './move-header';
 import { MOVE_START_KIND } from './move-start-kind';
 import { openMoveOnPeer } from './open-move-on-peer';
 import type { PeerSigner } from './peer-signer';
-import { probeHistoryCurrent } from './probe-history-current';
 import type { MoveHeaderDeps } from './read-move-header';
 import { readSetMoveHeader } from './read-set-move-header';
 import { readSetMoveStartProgress } from './read-set-move-start-progress';
 import { readSetWarmPlan } from './read-set-warm-plan';
 import { releaseMoveSet } from './release-move-set';
 import { removeCheckpointHistory } from './remove-checkpoint-history';
-import { removeUnticketedHistory } from './remove-unticketed-history';
+import { removeStartMark } from './remove-start-mark';
+import { requireCarriedCheckpoints } from './require-carried-checkpoints';
 import { requireFreshMoveTicket } from './require-fresh-move-ticket';
 import { requireNoOtherMove } from './require-no-other-move';
 import { requireNoOtherStart } from './require-no-other-start';
@@ -105,8 +107,8 @@ interface SetMoveStartDeps {
   readonly sets: Pick<ArtifactSets, 'publishSet' | 'releaseSet'>;
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 
-  // a pass of the artifact retention, which removes an early history the seal writes again
-  readonly readRetention: () => () => Promise<void>;
+  // the most checkpoints that a move carries
+  readonly maxCheckpoints: number;
   readonly readParts: () => SetMoveStartParts;
 
   // the operation runner, which exists before startup recovery runs, and so before the parts
@@ -186,21 +188,25 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             invariant(authorized !== undefined, 'the mark ran with no target of its start');
 
             // a later start that wrote its history beside this one would refuse this one's mark
-            await requireNoOtherStart(deps.db, existing, {
-              name: formatImpRef(existing),
-              operationId: ctx.operationId,
-            });
+            await requireNoOtherStart(deps.db, existing, ctx.operationId);
 
-            // The undo is on record before the history's staging, so a cut drops it. Until the
-            // mark's own record replaces this one, the undo leaves the imp's mark alone: it may be
-            // another start's.
+            // the undo is on record before the history's staging, so a cut drops it
             await ctx.writeUndo({ isBeforeMark: true } satisfies MarkUndo);
 
-            const early = await writeEarlyHistory(deps, {
+            const outcome = await writeEarlyHistory(deps, {
               operationId: ctx.operationId,
               signal: ctx.signal,
               impId: ctx.params.impId,
+              maxCheckpoints: deps.maxCheckpoints,
             });
+
+            const early = match(outcome)
+              .with({ kind: 'written' }, (written) => written.early)
+              .with({ kind: 'discarded' }, () => null)
+              .with({ kind: 'refused' }, (refused) => {
+                throw refused.error;
+              })
+              .exhaustive();
 
             const sizes = await parts.imps.lockImp(authorized, async (imp) => {
               const name = formatImpRef(imp);
@@ -209,11 +215,17 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 throw buildPublicError(name);
               }
 
-              await requireNoOtherMove(deps.db, imp, { name, operationId: ctx.operationId });
+              await requireNoOtherMove(deps.db, imp, ctx.operationId);
 
               if (imp.state !== 'running' && imp.state !== 'stopped' && imp.state !== 'sleeping') {
                 throw buildInvalidStateError(imp.state, ['running', 'stopped', 'sleeping'], 'move');
               }
+
+              // a checkpoint call takes this lock, so the list stays as read here
+              const ids = await requireCarriedCheckpoints(deps.db, imp.id, deps.maxCheckpoints);
+
+              const isHistoryCurrent =
+                early !== null && isSameCheckpointList(early.checkpointIds, ids);
 
               // a sleeping imp moves with its memory, so its plan is read before anything changes
               const warm =
@@ -230,16 +242,13 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
                 writeImpMove(trx, at, stopped.id, 'sending'),
               );
 
-              // the mark keeps every checkpoint call off the imp, so the list stays as read here
-              const isHistoryCurrent = await probeHistoryCurrent(deps.db, stopped.id, early);
-
               // The move transfers the disk's data blocks alone, and the disk's length bounds what
               // the receiver accepts of the set; the memory adds its own. The receiver's room
               // counts a disk's short last block as whole, as it counts the memory's.
               const disk = await countDataBytes(deps.storage.resolveImpPaths(stopped.id).disk);
 
               return {
-                ...(early !== undefined && { early }),
+                ...(early !== null && { early }),
                 isHistoryCurrent,
                 bytes:
                   roundToBlocks(disk) +
@@ -254,24 +263,7 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
             return toResult(sizes);
           }),
 
-        undo: async (ctx) => {
-          // the history is this start's own, whoever holds the imp's mark
-          await removeUnticketedHistory(deps, ctx.operationId);
-
-          const record = MarkUndoSchema.parse(ctx.undoRecord ?? {});
-
-          const isTicketed = await readHasSendTicket(ctx.params.impId);
-
-          if (isTicketed || record.isBeforeMark === true) {
-            return;
-          }
-
-          const imp = await readImpById(deps.db, ctx.params.impId);
-
-          if (imp?.moveState === 'sending') {
-            await withImpTransaction(deps.db, (trx, at) => writeImpMove(trx, at, imp.id, null));
-          }
-        },
+        undo: (ctx) => removeStartMark(deps, { ...ctx, impId: ctx.params.impId }),
       },
 
       // Seals the memory before the open, since the receiver's first-read deadline runs from its
@@ -312,7 +304,10 @@ export function createSetMoveStart(deps: Readonly<SetMoveStartDeps>): SetMoveSta
           const isTicketed = await readHasSendTicket(ctx.params.impId);
 
           if (!isTicketed) {
-            await removeCheckpointHistory(deps, ctx.operationId);
+            await removeCheckpointHistory(deps, {
+              operationId: ctx.operationId,
+              name: buildHistoryName(ctx.operationId, 'seal'),
+            });
           }
         },
       },

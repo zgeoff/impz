@@ -138,6 +138,10 @@ export interface CommitStagedRequest {
 
   // the durable operation that wrote the folder: a second commit under it finds the first
   readonly operationId: string;
+
+  // the ID after the kind's prefix, the operation's ID unless the operation commits a second
+  // artifact of the kind
+  readonly name?: string;
   readonly stageKey: string;
   readonly parts: readonly FilePart[];
   readonly meta: JsonValue;

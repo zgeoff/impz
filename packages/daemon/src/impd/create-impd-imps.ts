@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
@@ -244,7 +245,7 @@ export function createImpdImps(
     artifacts,
     sets: artifactSets,
     diskBudget: parts.storage.diskBudget,
-    readRetention: parts.storage.readRetention,
+    maxCheckpoints: deps.moves?.maxCheckpoints ?? MAX_MOVED_CHECKPOINTS,
     readParts: () => {
       invariant(moveStartHolder.parts, 'a move started before the moves were built');
 
