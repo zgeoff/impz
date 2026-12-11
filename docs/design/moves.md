@@ -81,7 +81,7 @@ record in `move_send_tickets`, `move_send_outcomes` and `move_send_reads`, which
 ### Opening a move over a set
 
 The sender opens the move. The sender's start first writes and hashes the imp's checkpoint history
-while the imp still runs, as below. It then stops a running imp (a sleeping imp stays asleep and
+before it marks the imp, as below. It then stops a running imp (a sleeping imp stays asleep and
 moves warm, as below), marks it `sending`, and calls `POST /move/open` on the receiver, a signed
 call with no ticket that carries the imp's name, its project, the bytes of data its disk holds, and
 the length of its disk. The receiver answers a set ticket and the time by which its first read must
@@ -103,12 +103,12 @@ stream.
 
 The set carries the imp's checkpoints as one `checkpoint-history` artifact, on every pair of
 backends. The sender's `mark` step writes the history before it takes the imp's lock, while the imp
-still runs. It diffs each checkpoint against the one before it, oldest first, in 16 KiB units,
-writes one delta per checkpoint as a layer of the history, and hashes the history, as it hashes a
-sleep artifact. A delta lists each changed 16 KiB block as data, or as a hole where the whole block
-is now zeros, as [Artifacts](./artifacts.md#the-oci-layout) says. Only then does the step stop and
-mark the imp. When the imp's checkpoints stay as they were until the mark, the diff never holds the
-imp stopped.
+keeps running, stopped or asleep as it was. It diffs each checkpoint against the one before it,
+oldest first, in 16 KiB units, writes one delta per checkpoint as a layer of the history, and hashes
+the history, as it hashes a sleep artifact. A delta lists each changed 16 KiB block as data, or as a
+hole where the whole block is now zeros, as [Artifacts](./artifacts.md#the-oci-layout) says. Only
+then does the step stop and mark the imp. When the imp's checkpoints stay as they were until the
+mark, the diff never holds the imp stopped.
 
 The imp is not yet marked while the history is written, so a checkpoint create, delete or restore
 runs beside the write as it runs on any imp. When a delete or a restore removes a checkpoint under
@@ -120,9 +120,11 @@ differ, its `seal` step removes the history and writes it again before the `open
 by the mark. A move never sends a history whose checkpoints differ from the imp's under the mark.
 
 The sender refuses an imp with more than 4096 checkpoints, or a history with no room, before the imp
-stops. An undo of the `mark` step removes the history it wrote. The `open` call carries the number
-of checkpoints, the bytes of the history, and the largest disk length among them, and the ticket
-records all three. A pin never travels: a pinned checkpoint stays kept on the sender.
+stops. When `seal` writes the history after the stop and finds no room, the start fails, and its
+undo clears the mark and leaves the imp stopped on the sender. An undo of the `mark` step removes
+the history it wrote. The `open` call carries the number of checkpoints, the bytes of the history,
+and the largest disk length among them, and the ticket records all three. A pin never travels: a
+pinned checkpoint stays kept on the sender.
 
 The receiver needs room for the disk's data once on either backend, because the imp's disk is a
 clone of the fetched disk that shares its blocks: a reflink on XFS, a ZFS clone on ZFS. It never
