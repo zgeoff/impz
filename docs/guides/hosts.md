@@ -256,6 +256,10 @@ move back to it finds its own image by either digest and sends no image. When th
 image by that name with another digest, the moved image's name gets a `-<8 hex>` suffix. A
 [template](./templates.md) stays a template, with the name of the imp it came from.
 
+A move over an artifact set sends no image, because the set carries the whole disk. A target without
+the image takes the imp anyway, and the imp keeps the image's name and digest with no copy of the
+image on that host.
+
 ### Leases
 
 A move carries the imp's live [leases](./leases.md) and holds. On the target, each one keeps the
