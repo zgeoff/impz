@@ -98,9 +98,8 @@ dataset and disk before publication.
 
 ## Disk admission
 
-A preflight check holds no space, so another operation can take the room it found. Reserve room
-through the shared disk ledger before writing so concurrent operations cannot spend the same free
-space.
+Any free space a preflight check finds stays available to other operations. Reserve space through
+the shared disk budget before writing so concurrent operations cannot use the same free space.
 
 ## Reclaiming storage
 

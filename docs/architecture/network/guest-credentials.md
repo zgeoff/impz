@@ -84,7 +84,7 @@ imp share that identity.
 The broker forwards the stored access token for an OAuth secret. On a `github-app` request, the
 broker checks the filter before minting and rechecks the grant before using the token. The broker
 caches installation tokens in memory by imp and secret version. Set GitHub App permissions in the
-secret's binding. The broker currently requests tokens for the entire installation. See the
+secret's binding. The broker requests tokens for the entire installation. See the
 [grant scope decision](../../decisions/0004-github-app-roles-are-secrets.md). The broker applies a
 grant's HTTP filter to requests and leaves the token's repository scope intact. If minting fails and
 no usable token is available, return `502` with a `mint-failed` refusal.

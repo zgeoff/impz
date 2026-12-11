@@ -43,13 +43,14 @@ translate the link the guest used with the host tap. The link stays in the imp r
 lease ends. Keep the link that memory holds until a cold boot can set a different one. impd refuses
 to start with namespaces disabled while stored leases still name namespaces.
 
-Check the guest's source before translating it. The guest must use its assigned inside addresses.
-IPv6 local discovery and multicast listener reports can use unspecified or link-local addresses. The
-namespace drops router advertisements and redirects. The host checks forwarded traffic against the
-slot's outside source addresses and checks return routes. The resolver and broker match source
-addresses to open leases, so preserve the address checks when changing lease attribution. Keep the
-gateway's resolver, broker and configured host listener ports subject to the host's input rules
-because the host uses separate rules for local services and forwarded traffic.
+Check the guest's source address before translating it. The guest must use its assigned inside
+addresses. For IPv6 local discovery and multicast listener reports, the guest can use unspecified or
+link-local addresses. The namespace drops router advertisements and redirects. The host checks
+forwarded traffic against the slot's outside source addresses and checks return routes. Preserve the
+address checks when changing lease attribution because the resolver and broker match source
+addresses to open leases. Keep the gateway's resolver, broker and configured host listener ports
+subject to the host's input rules because the host uses separate rules for local services and
+forwarded traffic.
 
 ## Lease ownership and reuse
 

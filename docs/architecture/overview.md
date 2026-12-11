@@ -1,9 +1,9 @@
 # imp architecture
 
-The host daemon, `impd`, resolves requests against persistent host state and starts or resumes an
-imp's Firecracker VM when a request needs the guest. impd keeps the imp's identity and disk across
-stops and starts. When an imp sleeps, impd saves the VM's memory for the next wake and releases its
-RAM reservation.
+The host daemon, `impd`, uses persistent host state to resolve requests. When a request needs the
+guest, impd starts or resumes the imp's Firecracker VM. impd keeps the imp's identity and disk
+across stops and starts. When an imp sleeps, impd saves the VM's memory for the next wake and
+releases the VM's RAM reservation.
 
 ```mermaid
 flowchart LR

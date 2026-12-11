@@ -91,10 +91,10 @@ agent before it supplies the real disk. impd holds the template while the restor
 its memory.
 
 impd restores the parked guest under a `claiming` lease and attaches the imp's disk before sending
-the claim. The agent verifies that it can use the replacement disk before mounting it or starting
-the workload. The agent reseeds the guest kernel with fresh host entropy before starting the
-workload. impd opens the lease after the claim reply and before waiting for the agent to finish
-starting, so traffic stays blocked during claim and services can send their first packets. See
+the claim. Before mounting the replacement disk or starting the workload, the agent verifies that it
+can use the disk. The agent reseeds the guest kernel with fresh host entropy before starting the
+workload. impd keeps traffic blocked until the claim reply, then opens the lease before waiting for
+the agent to finish starting, so services can send their first packets. See
 [guest networking](../network/guest-networking.md) for how the lease connects the guest to the host.
 
 If a restore fails, fall back to a kernel boot only when the runtime gives up on the snapshot and
