@@ -111,13 +111,20 @@ then does the step stop and mark the imp. When the imp's checkpoints stay as the
 mark, the diff never holds the imp stopped.
 
 The imp is not yet marked while the history is written, so a checkpoint create, delete or restore
-runs beside the write as it runs on any imp. When a delete or a restore removes a checkpoint under
-the write, the start goes on with no history, and the `seal` step writes one after the stop. On ZFS
-the write reads each checkpoint from a read-only clone, so a delete of that checkpoint succeeds at
-once, and ZFS destroys its snapshot when the write closes the clone. Under the imp's lock, after the
-mark, the sender compares the imp's checkpoints with those the history was written from. When they
-differ, its `seal` step removes the history and writes it again before the `open`, with the imp held
-by the mark. A move never sends a history whose checkpoints differ from the imp's under the mark.
+runs beside the write as it runs on any imp. An abort refuses with `CONFLICT` while the write runs,
+because the start would mark and move the imp after the abort returned; abort again once the start
+has marked the imp. When the write fails for any reason other than room, such as a delete or a
+restore that removes a checkpoint under it, the start drops what it wrote and goes on with no
+history, and the `seal` step writes one after the stop. On ZFS the write reads each checkpoint from
+a read-only clone, so a delete of that checkpoint succeeds at once, and ZFS destroys its snapshot
+when the write closes the clone.
+
+Under the imp's lock, before it stops and marks the imp, the sender compares the imp's checkpoints
+with those the history was written from, and refuses a list that has grown past 4096. When the lists
+differ, its `seal` step lets go of the history and writes a new one before the `open`, with the imp
+held by the mark. The new history takes an artifact ID of its own, so a retention pass that picked
+the first history never removes the files of the second. A move never sends a history whose
+checkpoints differ from the imp's under the mark.
 
 The sender refuses an imp with more than 4096 checkpoints, or a history with no room, before the imp
 stops. When `seal` writes the history after the stop and finds no room, the start fails, and its
