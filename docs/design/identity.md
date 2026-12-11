@@ -506,12 +506,12 @@ The host key and the trust list:
   it again before each dial and follows no redirect. Trusting a host also lets it open a move on
   this host, with `POST /move/open`, so trust only a host whose operator you trust to send imps
   here.
-- **A peer call is signed by one trusted key.** Each peer route, the `open` call of a move, the four
-  sender calls and the two set reads, takes only a request that a key of a `trusted_issuers` row
-  signed, with the issuer as the `keyid`. The signature must cover the method, the target URI,
-  `Content-Digest` when the request has a body, and the `Imp-Move-Ticket` header when the request
-  carries it. The `open` call carries no ticket. A request that fails here gets an unsigned answer
-  and writes no nonce, so a host that is not trusted cannot fill the nonce table.
+- **A peer call is signed by one trusted key.** Each peer route takes only a request that a key of a
+  `trusted_issuers` row signed, with the issuer as the `keyid`. The peer routes are the `open` call
+  of a move, the four sender calls and the two set reads. The signature must cover the method, the
+  target URI, `Content-Digest` when the request has a body, and the `Imp-Move-Ticket` header when
+  the request carries it. The `open` call carries no ticket. A request that fails here gets an
+  unsigned answer and writes no nonce, so a host that is not trusted cannot fill the nonce table.
 - **A sender serves its set over two more signed routes.** `GET /move/set/index` and
   `GET /move/set/blob/<sha256 hex>` answer the host that the sender's ticket names, for the set
   `move/<ticketId>`, under the same signature, ticket and nonce checks as the sender calls, and
@@ -541,8 +541,8 @@ The host key and the trust list:
   alone: the ticket's host is the caller, and the step has not expired or is one that outlives its
   ticket. The API audit log records the call with the actor `host` and the name the operator gave
   the host.
-- **Untrusting a host refuses its next call.** Each peer call checks the key again, and the `open`
-  call checks it in the transaction that writes the ticket.
+- **impd refuses the next call of a host you untrust.** Each peer call checks the key again, and the
+  `open` call checks it in the transaction that writes the ticket.
 - A controller signs a host credential for a host key with its own key, and the request carries that
   credential. impd checks that credential against the same bundle, in the same way.
 

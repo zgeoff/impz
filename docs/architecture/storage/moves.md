@@ -38,9 +38,9 @@ refusals, so its peer can verify which host replied and which request it answere
 Every move goes over an artifact set, for a running, stopped or sleeping imp. `IMP_MOVE_SETS` is on
 by default, and a host with it set to `false` refuses to start or open a move, as the source and as
 the destination. A move whose ticket was open before the change still finishes. With
-`impz move --stop`, the CLI stops the imp first, which can end its leases, so the imp moves without
-its memory. Without `--stop`, the source stops a running imp only if its leases allow it. A move
-refuses an imp with public exposure.
+`impz move --stop`, the CLI stops the imp first, so it moves without its memory. That stop can end
+the imp's leases. Without `--stop`, the source stops a running imp only if its leases allow it. A
+move refuses an imp with public exposure.
 
 `POST /move/open` checks the destination name and host label, the offered disk format and available
 space. The destination also limits how many live tickets each peer can hold and how many the host
@@ -64,10 +64,10 @@ against the ticket before fetching blobs listed in the index. Keep the fetched c
 within the ticket's space limit. The destination verifies the signed index and checks the fetched
 bytes against their declared sizes and digests. The destination can reuse an artifact if it holds
 one with the same ID and digest. Keep the move header checks separate from those byte checks. Before
-staging the imp, the destination checks the imp name and project, checks for a conflict with a local
-imp. The destination checks that the disk length matches the header and that the rounded length fits
-the ticket's limit. The destination records the ticket when it creates the imp, so a retry can find
-that ticket's copy and leave other tickets' copies alone.
+staging the imp, the destination checks the imp name and project, and checks for a conflict with a
+local imp. The destination checks that the disk length matches the header and that the rounded
+length fits the ticket's limit. The destination records the ticket when it creates the imp, so a
+retry can find that ticket's copy and leave other tickets' copies alone.
 
 The source sends the image's identity. Either host can lack the image. The source carries the imp's
 credential grants in the header and leaves its leases behind. Seal the checkpoint deltas before
@@ -130,7 +130,7 @@ lost, the destination holds the fetched artifacts while it retries.
 
 Migration 078 ends a move that an impd from before set moves had under way on its direct stream. The
 source takes the mark off its imp, which stays as the move found it. When the commit had already
-gone out, the destination may hold the imp too, so the source marks its imp `moved` instead, which
-refuses a start. Its warning tells the operator to clear the mark with `impz move --abort`, then to
-remove this copy with `impz rm` when the destination holds the imp. The destination deletes the
-stream's ticket, so its next start removes the staged imp that no ticket holds.
+gone out, the destination may hold the imp too, so the source marks its imp `moved` instead, and the
+imp refuses a start. impd logs a warning for it. Clear the mark with `impz move --abort`, then, when
+the destination holds the imp, remove this copy with `impz rm`. The destination deletes the stream's
+ticket, so its next start removes the staged imp that no ticket holds.

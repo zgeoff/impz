@@ -197,13 +197,13 @@ list again.
 The token may not grant a secret's value or change its hosts: secrets, and tokens, stay host-wide.
 
 In this version, such a token may not fork an imp or move one: `imps.fork` and `moves.send` fail
-with `FORBIDDEN` before they make anything, though a fork could copy only the grants on the list,
-and a move carries grants only to a target that trusts the source with `--grants`. `moves.abort`
-stays open to it. The refusal holds while the list names any secret, even one that is gone; a list
-cleared with `impz token set` lifts it. Grants stay with the imp through sleep, wake, a checkpoint
-restore and a restart of impd. A destroyed imp takes its grants with it, and an imp made from a
-[template](./templates.md) gets none. The fork and move refusal covers the token's dashboard
-sessions and the SSH keys bound to it too. `backups.restore` stays host-wide.
+with `FORBIDDEN` before they make anything. A fork could copy only the grants on the list, and a
+move carries grants only to a target that trusts the source with `--grants`, but impd refuses both
+for now. `moves.abort` stays open to it. The refusal holds while the list names any secret, even one
+that is gone; a list cleared with `impz token set` lifts it. Grants stay with the imp through sleep,
+wake, a checkpoint restore and a restart of impd. A destroyed imp takes its grants with it, and an
+imp made from a [template](./templates.md) gets none. The fork and move refusal covers the token's
+dashboard sessions and the SSH keys bound to it too. `backups.restore` stays host-wide.
 
 An impd older than 0.27.0 drops `grantable` unread and makes a token with no list. Before you send
 `grantable` from a client, check that `system.info()` has `features.grantableTokens`.
