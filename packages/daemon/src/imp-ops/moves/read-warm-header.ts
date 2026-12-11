@@ -1,4 +1,3 @@
-import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { WarmHost } from '@impz/api';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
@@ -23,7 +22,7 @@ interface WarmSendDeps {
   readonly config: Pick<ImpOpsConfig, 'subnet'>;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
-  readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
+  readonly egress: Pick<EgressService, 'readPolicy'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
   readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
@@ -53,7 +52,9 @@ export async function readWarmHeader(
     vm: readVmIdentity(deps.storage.resolveImpPaths(imp.id)),
     isDriveIncluded: warm.isDriveIncluded,
     link: lease?.link ?? storedLink,
-    answers: EGRESS_MODE_TRAITS[egress.mode].hasAllowList ? deps.egress.readAnswers(imp.slot) : [],
+
+    // the receiver resolves its own DNS answers, so the header carries none of the guest's
+    answers: [],
   };
 }
 

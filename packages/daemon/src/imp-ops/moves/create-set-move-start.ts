@@ -5,7 +5,6 @@ import type { OperationDefinition, OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import type { Imps } from '../../imps/imps/imp-service';
-import type { EgressService } from '../../network/egress/egress-service';
 import { readImpById, writeImpMove } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
@@ -101,7 +100,7 @@ export interface SetMoveStartParts {
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;
   readonly requirePeerUrl: (url: string) => string;
   readonly grants: MoveHeaderDeps['grants'];
-  readonly egress: MoveHeaderDeps['egress'] & Pick<EgressService, 'readAnswers'>;
+  readonly egress: MoveHeaderDeps['egress'];
   readonly record: SendTickets['recordHash'];
 
   // what a sleeping imp's move over a set needs of this host

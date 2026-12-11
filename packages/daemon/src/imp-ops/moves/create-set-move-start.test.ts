@@ -1412,10 +1412,7 @@ test.each([
       requirePeerUrl: (url) => url,
       record: () => Promise.reject(new Error('the step records no ticket')),
       grants: { listGrantDetails: () => Promise.resolve([]) },
-      egress: {
-        readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }),
-        readAnswers: () => [],
-      },
+      egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
       config: ctx.source.config,
       dataDir: '/data',
       sleepMemory: { read: () => Promise.resolve(null) },

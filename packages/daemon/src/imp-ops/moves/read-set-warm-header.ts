@@ -51,7 +51,7 @@ export async function readSetWarmHeader(
   const address = deriveSlotAddress(imp.slot, { subnet: parts.config.subnet, portBase: 0 });
 
   return {
-    header: { ...warm, answers: [] },
+    header: warm,
     version: pickMoveHeaderVersion(warm.link, buildHostTapLink(address)),
   };
 }
