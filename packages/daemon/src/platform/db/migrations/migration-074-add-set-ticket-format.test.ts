@@ -14,7 +14,7 @@ test('it reads a ticket from migration 073 as one for a disk file, with no strea
      VALUES ('t1', 'aa', 'web', 1, 1, 2)`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '074_add_set_ticket_format');
 
   const tickets = await runSql(db, 'SELECT id, format, stream_bytes FROM move_tickets');
 

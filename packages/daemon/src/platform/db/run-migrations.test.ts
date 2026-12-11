@@ -1219,7 +1219,7 @@ test('#runMigrations gives each send in flight the step its marks show in the mo
       ('b', 'http://100.64.0.2:7070', 'ticket-b', 1, NULL, 0),
       ('c', 'http://100.64.0.2:7070', 'ticket-c', 1, '{}', 0)`.execute(db);
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '041_add_move_send_steps');
 
   const rows = await db
     .selectFrom('move_sends')

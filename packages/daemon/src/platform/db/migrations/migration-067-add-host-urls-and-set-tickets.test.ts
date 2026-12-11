@@ -20,7 +20,7 @@ test('it keeps a trusted host and its ticket from migration 066 with no URL and 
      VALUES ('t1', 'aa', 'web', 1, 1, 2)`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '067_add_host_urls_and_set_tickets');
 
   const hosts = await runSql(db, 'SELECT url FROM trusted_issuers');
   const tickets = await runSql(db, 'SELECT kind, set_secret FROM move_tickets');

@@ -14,7 +14,7 @@ test('it keeps a ticket from migration 071 with no warm record', async () => {
      VALUES ('t1', 'aa', 'web', 1, 1, 2)`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '072_add_set_ticket_warm');
 
   const tickets = await runSql(db, 'SELECT id, warm FROM move_tickets');
 
