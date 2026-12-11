@@ -41,9 +41,9 @@ ships nothing.
   at the run's commit names. It installs nothing and runs no package code while it holds the token.
   It publishes `@impz/client`, and `@impz/testing` and `@impz/pulumi` once their variables are set.
   It publishes a release candidate under `next` and any other version under `latest`. A rerun of an
-  old run puts an older candidate under `next`, and a rerun of the newest run skips a version npm
-  holds, so it never moves `next` back. Move it yourself with
-  `npm dist-tag add @impz/client@<newest candidate> next`, and the same for each other package.
+  old run puts an older candidate under `next`. After one, move `next` back with
+  `npm dist-tag add @impz/client@<newest candidate> next`, and the same for each other package. A
+  rerun of the newest run skips a version npm holds, so it leaves `next` alone.
 
 When a newer push replaced the run of the tagged commit, which [the main run](./development.md#ci)
 allows, that commit has no build, so the release keeps no assets, its images stay untagged and npm
@@ -104,7 +104,7 @@ it to ship that candidate: the run of the tagged commit ships it like any releas
 package, binary, image and deploy script at the candidate's version, so its client and its impd
 agree. A candidate moves no `latest`:
 
-- npm gets each package the run publishes under the `next` dist-tag.
+- The run publishes each npm package under the `next` dist-tag.
 - `images` tags `imp-host` and `imp-base` with the candidate's version. It moves `imp-host:latest`,
   and `tap` updates the Homebrew formula, only for GitHub's latest release. GitHub marks the
   candidate as a prerelease and never makes a prerelease its latest release, so both stay on the
