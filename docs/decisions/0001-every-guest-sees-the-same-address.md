@@ -1,43 +1,32 @@
 # 0001: Every guest sees the same address
 
 - Date: 2026-11-30
+- Decided by: the owner
 - Status: decided
 
 ## Decision
 
-Every guest cold-booted after this change sees the same inside IPv4 address, gateway and MAC, and on
-Linux a fixed IPv6 ULA. On Linux each imp runs in its own network namespace, which translates the
-inside address to the slot's outside address. impd, the host's egress rules and the broker see only
-outside addresses. Only the imp's own namespace sees the inside address, and the namespace checks
-that the guest sends from that address, except for the IPv6 neighbour discovery allowed in the
-[guest network](../design/guest-network.md#inside-the-namespace) design. On macOS, `imp-net` alone
-sees the inside address and checks the sender.
+Every guest gets the same inside IPv4 address, gateway and MAC address at cold boot. On Linux hosts,
+guests also get the same IPv6 unique local address. On both Linux and macOS, the host assigns each
+slot its own outside addresses. The host firewall and broker use only those addresses.
+
+On Linux, the host translates between inside and outside addresses in each guest's own network
+namespace. In that namespace, the host accepts packets from the guest only if they use an assigned
+source address. IPv6 neighbor discovery is exempt from that check. On macOS, the guest network
+service handles the inside addresses and checks that packets come from the guest's assigned inside
+IPv4 address.
 
 ## Why
 
-- A saved VM holds its network settings in its memory. With one inside address, a memory fork, a
-  restore into another slot, a pool claim and a restore on macOS need no change to the guest's
-  network settings, and the guest's processes keep running.
-- Connections that were open across a restore into another slot break, because the outside address
-  changes. The guest opens new ones at once, with no change to its interface or routes. A wake in
-  the same slot keeps its connections, as today.
-- Re-identifying a guest means changing only its hostname, machine ID, SSH host keys and boot ID.
-- The host keeps one unique address per slot, so the egress rules, private networks and the broker
-  keep their shape.
+- A guest keeps its network settings in saved memory. Because the inside addresses stay fixed, imp
+  can reuse the saved interface and routes when it forks a guest or restores it into another slot.
+  The host uses the destination slot's outside addresses.
+- With distinct outside addresses, the host can apply egress rules and private network policy per
+  slot, and the broker can tell which guest sent a request.
 
 ## Rejected alternatives
 
-| Option                                                  | Why not                                                                                                     |
-| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| an address per slot inside the guest, as before         | every restore into another slot must change the guest's interface and routes while it runs                  |
-| one inside address with no namespace, told apart by tap | two guests with one address on one host need policy routing per tap, and replies can leave by the wrong tap |
-
-## Consequences
-
-- Build this from the [guest network](../design/guest-network.md) design.
-- The check that a guest sends only from its inside address moves from the host's per-slot nft chain
-  into the imp's namespace. The host still drops a packet from a veth whose source isn't that slot's
-  outside address.
-- An imp created before the change keeps its old inside link until its next cold boot.
-- On macOS, a restart of `imp-net` also breaks the guest's open connections, because `imp-net` holds
-  their host sockets.
+| Option                                                                                      | Why not                                                                                                                   |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Give each slot a different address inside the guest                                         | When restoring a guest into another slot, imp would have to change the guest's interface and routes while the guest runs. |
+| Use TAP interfaces alone to distinguish guests that share an inside address on a Linux host | The host would need routing rules for each TAP interface, and replies could leave through the wrong interface.            |
