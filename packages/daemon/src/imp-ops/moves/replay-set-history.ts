@@ -1,4 +1,3 @@
-import { rmSync } from 'node:fs';
 import { appendCheckpointEvent, listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -8,6 +7,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { toReplayDiskId } from '../../vm/storage/to-replay-disk-id';
 import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 import type { MoveHeader } from './move-header';
+import { removeReplayDisk } from './remove-replay-disk';
 
 interface SetHistoryDeps {
   readonly db: ImpDatabase;
@@ -41,7 +41,7 @@ export async function replaySetHistory(
 
   const workingId = toReplayDiskId(request.ticketId);
 
-  await removeWorkingDisk(deps, workingId);
+  await removeReplayDisk(deps.storage, request.ticketId);
 
   await deps.storage.createImpDisk(workingId, { kind: 'empty' });
 
@@ -62,7 +62,7 @@ export async function replaySetHistory(
       });
     }
   } finally {
-    await removeWorkingDisk(deps, workingId);
+    await removeReplayDisk(deps.storage, request.ticketId);
   }
 }
 
@@ -89,10 +89,4 @@ async function removeReceivedCheckpoints(
       await appendCheckpointEvent(trx, at, 'CheckpointRemoved', checkpoint);
     });
   }
-}
-
-async function removeWorkingDisk(deps: Readonly<SetHistoryDeps>, workingId: string): Promise<void> {
-  await deps.storage.removeImpDisk(workingId, []);
-
-  rmSync(deps.storage.resolveImpPaths(workingId).directory, { recursive: true, force: true });
 }

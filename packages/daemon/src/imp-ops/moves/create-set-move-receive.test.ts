@@ -2865,6 +2865,61 @@ test('it removes the staged imp after a restart when the first removal of a fail
   }).toStrictEqual({ staged: undefined, disks: [] });
 });
 
+test('it removes the working disk of a replay whose own removal of it failed, when the move aborts', async () => {
+  const failures = { isRemovalFailed: false };
+
+  const ctx = await setupTest({
+    target: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        const replays = { removals: 0 };
+
+        return {
+          ...backend,
+
+          // the replay removes its working disk once before it makes it, and fails the next time
+          removeImpDisk: (impId, checkpoints) => {
+            if (impId.startsWith('replay-')) {
+              replays.removals += 1;
+
+              if (replays.removals === 2 && !failures.isRemovalFailed) {
+                failures.isRemovalFailed = true;
+
+                return Promise.reject(new Error('the disk is busy'));
+              }
+            }
+
+            return backend.removeImpDisk(impId, checkpoints);
+          },
+        };
+      },
+    },
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+  await ctx.sendMove('dev');
+  await ctx.waitForAborted(created.id);
+
+  const imps = readdirSync(dirname(ctx.target.storage.resolveImpPaths(created.id).directory));
+
+  expect({
+    isRemovalFailed: failures.isRemovalFailed,
+    disks: imps.filter((name) => name.startsWith('replay-')),
+  }).toStrictEqual({ isRemovalFailed: true, disks: [] });
+});
+
 test('it moves an imp with 64 checkpoints, past the 64 artifacts that a bounded fetch takes', async () => {
   const ctx = await setupTest();
 

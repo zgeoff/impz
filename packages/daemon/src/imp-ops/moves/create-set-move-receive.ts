@@ -39,6 +39,7 @@ import {
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
 import { parseSetHeader } from './parse-set-header';
 import { releaseFetchedSet } from './release-fetched-set';
+import { removeReplayDisk } from './remove-replay-disk';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
@@ -421,7 +422,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       },
 
       // A failure leaves the staged imp to the create's undo, which destroys it with what the
-      // replay made of its checkpoints.
+      // replay made of its checkpoints. The replay's undo removes its working disk.
       replay: {
         onRestart: 'rerun',
         run: (ctx) =>
@@ -430,6 +431,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             const row = await requireRow(ctx.params.ticketId);
 
             const header = requireParsedHeader(progress, row);
+
+            await ctx.writeUndo({});
 
             await runSetMoveReplay(
               {
@@ -447,6 +450,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             return { result: progress };
           }),
+
+        undo: (ctx) => removeReplayDisk(deps.readParts().storage, ctx.params.ticketId),
       },
 
       // From here the receiver acts only on the sender's answer. The undo record, written before
