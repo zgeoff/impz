@@ -20,8 +20,6 @@ interface CheckpointHistoryDeps {
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 }
 
-const ROOM_STEP_BYTES = 64 * 1024 ** 2;
-
 // Writes the imp's checkpoints, oldest first, each as its delta from the one before, into one held
 // history artifact staged under the operation's own key, within room the disk budget grants, and
 // waits for its seal. A ZFS host reads each checkpoint from a read-only clone.
@@ -59,18 +57,10 @@ export async function writeCheckpointHistory(
     const paths = source.checkpointPaths;
 
     await deps.diskBudget.withGrowingRoom((grow) => {
-      const held = { bytes: 0 };
       const total = { bytes: 0 };
 
-      // Each check of the room reads the disk's usage, so the room grows past the need by what it
-      // held before, up to a step.
-      const growRoom = async (maxBytes: number, writtenBytes: number): Promise<void> => {
-        if (total.bytes + maxBytes > held.bytes) {
-          held.bytes = total.bytes + maxBytes + Math.min(held.bytes, ROOM_STEP_BYTES);
-
-          await grow(held.bytes, total.bytes + writtenBytes);
-        }
-      };
+      const growRoom = (recordBytes: number, writtenBytes: number): Promise<void> =>
+        grow(total.bytes + writtenBytes + recordBytes, total.bytes + writtenBytes);
 
       return deps.storage.writeArtifactTree(stageKey, async (directory) => {
         for (const [index, path] of paths.entries()) {

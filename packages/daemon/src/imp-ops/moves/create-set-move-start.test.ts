@@ -1,5 +1,14 @@
 import { expect, test } from 'bun:test';
-import { copyFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
+import { join } from 'node:path';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
@@ -378,7 +387,52 @@ test.each(['before-commit', 'after-commit'] as const)(
 );
 
 test('it refuses a move whose checkpoints’ history would pass the room above the disk reserve, and keeps the checkpoints', async () => {
-  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  // the host's free bytes, less those of each file in a folder that an artifact is written into,
+  // as a real disk's free bytes fall while the history is written
+  const room = { availableBytes: 1024 ** 4 };
+
+  const written = new Set<string>();
+
+  const ctx = await setupTest({
+    source: {
+      env: { IMP_DISK_RESERVE_GIB: '1' },
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+          writeArtifactTree: (key, write) =>
+            backend.writeArtifactTree(key, (directory) => {
+              written.add(directory);
+
+              return write(directory);
+            }),
+        };
+      },
+      boundaries: {
+        readDiskSpace: () => {
+          const files = [...written]
+            .filter((directory) => existsSync(directory))
+            .flatMap((directory) => readdirSync(directory).map((name) => join(directory, name)));
+
+          const writtenBytes = files.reduce((sum, path) => sum + statSync(path).size, 0);
+
+          return Promise.resolve({
+            usedBytes: 0,
+            availableBytes: room.availableBytes - writtenBytes,
+          });
+        },
+      },
+    },
+  });
+
   const created = await ctx.createImp('dev');
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
@@ -394,7 +448,7 @@ test('it refuses a move whose checkpoints’ history would pass the room above t
   await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
 
   // each delta takes 1 MiB and a header: the room holds one, and not both
-  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+  room.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
 
   const started = ctx.startMove('dev');
 
@@ -423,6 +477,25 @@ test('it starts a move whose checkpoints’ history fits the room above the disk
 
   await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
 
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = await ctx.startMove('dev');
+
+  expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
+test('it starts a move whose two equal checkpoints’ history fits the room above the disk reserve', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // the first delta takes 1 MiB and a header, and the second, of an unchanged disk, takes nothing
   ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
 
   const started = await ctx.startMove('dev');

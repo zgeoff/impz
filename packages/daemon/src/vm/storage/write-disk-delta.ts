@@ -10,16 +10,18 @@ import {
 } from './constants';
 import { readDataBlocks } from './read-data-blocks';
 import { readFully } from './read-fully';
+import type { DeltaRecord } from './types';
 import { writeFully } from './write-fully';
 
-// Writes the delta from `base`, or an empty disk, to `current`: each changed 4 KiB page, compared
-// in 1 MiB blocks that hold data in either file, as data or as zeros, awaiting `beforeBlock` with
-// the most the delta may take after each block. Answers its length and the disk's length.
+// Writes the delta from `base`, or an empty disk, to `current`, in 1 MiB blocks that hold data in
+// either file, awaiting `beforeRecords` with a block's record bytes and the length so far before it
+// writes them. Answers the delta's length and the disk's length.
 export async function writeDiskDelta(
   base: string | null,
   current: string,
   target: string,
-  beforeBlock: (maxBytes: number, writtenBytes: number) => Promise<void> = () => Promise.resolve(),
+  beforeRecords: (recordBytes: number, writtenBytes: number) => Promise<void> = () =>
+    Promise.resolve(),
 ): Promise<{ readonly deltaBytes: number; readonly diskBytes: number }> {
   const files: { current?: FileHandle; base?: FileHandle | undefined; target?: FileHandle } = {};
   const wanted = Buffer.alloc(DELTA_MAX_RECORD_BYTES);
@@ -57,12 +59,6 @@ export async function writeDiskDelta(
       const offset = block * DELTA_MAX_RECORD_BYTES;
       const length = Math.min(DELTA_MAX_RECORD_BYTES, size - offset);
 
-      // at most one record per page, each with its header
-      await beforeBlock(
-        written + length + (length / DELTA_PAGE_BYTES) * DELTA_HEADER_BYTES,
-        written,
-      );
-
       wanted.fill(0);
       present.fill(0);
 
@@ -72,7 +68,14 @@ export async function writeDiskDelta(
         await readFully(files.base, present, Math.min(length, compared - offset), offset);
       }
 
-      for (const run of collectDeltaRuns(wanted, present, length)) {
+      const runs = collectDeltaRuns(wanted, present, length);
+      const recordBytes = sumRecordBytes(runs);
+
+      if (recordBytes > 0) {
+        await beforeRecords(recordBytes, written);
+      }
+
+      for (const run of runs) {
         header.writeBigUInt64LE(BigInt(offset + run.offset), 0);
         header.writeUInt32LE(run.length, 8);
 
@@ -109,4 +112,11 @@ export async function writeDiskDelta(
 
 function roundToPages(bytes: number): number {
   return Math.ceil(bytes / DELTA_PAGE_BYTES) * DELTA_PAGE_BYTES;
+}
+
+function sumRecordBytes(runs: readonly DeltaRecord[]): number {
+  return runs.reduce(
+    (sum, run) => sum + DELTA_HEADER_BYTES + (run.kind === 'data' ? run.length : 0),
+    0,
+  );
 }
