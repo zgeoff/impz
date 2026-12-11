@@ -68,7 +68,7 @@ export async function writeEarlyHistory(
       throw error;
     }
 
-    return await match(pickEarlyHistoryFailure(error))
+    return match(pickEarlyHistoryFailure(error))
       .with({ kind: 'refused' }, (refused) => Promise.resolve(refused))
       .with({ kind: 'discarded' }, async (discarded) => {
         getImpdLogger('move').info(
