@@ -1,0 +1,93 @@
+import { join } from 'node:path';
+import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
+import invariant from 'tiny-invariant';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { ImpdError } from '../../platform/errors/impd-error';
+import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
+import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
+import type { ArtifactService, DeltaPart } from '../../vm/storage/artifacts/types';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { writeDiskDelta } from '../../vm/storage/write-disk-delta';
+import { roundToBlocks } from './round-to-blocks';
+import type { SealedHistory } from './sealed-history-schema';
+
+interface CheckpointHistoryDeps {
+  readonly db: ImpDatabase;
+  readonly storage: Pick<StorageBackend, 'openMoveSource' | 'writeArtifactTree'>;
+  readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
+}
+
+// Writes the imp's checkpoints, oldest first, each as its delta from the one before, into one
+// history artifact that the operation holds, staged under the operation's own key. A ZFS host
+// reads each checkpoint from a read-only clone.
+export async function writeCheckpointHistory(
+  deps: Readonly<CheckpointHistoryDeps>,
+  request: Readonly<{ operationId: string; impId: string }>,
+): Promise<SealedHistory | undefined> {
+  const listed = await listCheckpoints(deps.db, request.impId);
+
+  const checkpoints = listed.toReversed();
+
+  if (checkpoints.length === 0) {
+    return undefined;
+  }
+
+  if (checkpoints.length > MAX_MOVED_CHECKPOINTS) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `the imp has ${String(checkpoints.length)} checkpoints, and a move carries at most ${String(MAX_MOVED_CHECKPOINTS)}: delete some first`,
+    });
+  }
+
+  const source = await deps.storage.openMoveSource(
+    request.impId,
+    checkpoints.map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
+    'files',
+  );
+
+  const stageKey = toStageKey(request.operationId);
+  const layerBytes: number[] = [];
+  const diskBytes: number[] = [];
+
+  try {
+    invariant(source.kind === 'files', 'a move source opened for files is files');
+
+    const paths = source.checkpointPaths;
+
+    await deps.storage.writeArtifactTree(stageKey, async (directory) => {
+      for (const [index, path] of paths.entries()) {
+        const base = index === 0 ? null : (paths[index - 1] ?? null);
+        const part: DeltaPart = `delta-${index}`;
+
+        const written = await writeDiskDelta(base, path, join(directory, part));
+
+        layerBytes.push(written.deltaBytes);
+        diskBytes.push(written.diskBytes);
+      }
+    });
+  } finally {
+    await source.close();
+  }
+
+  const parts = checkpoints.map((_, index): DeltaPart => `delta-${index}`);
+
+  const artifact = await deps.artifacts.commitStaged({
+    kind: 'checkpoint-history',
+    origin: { impId: request.impId },
+    operationId: request.operationId,
+    stageKey,
+    parts,
+    meta: null,
+    holder: buildOperationHolder(request.operationId),
+  });
+
+  return {
+    artifactId: artifact.id,
+    checkpoints: checkpoints.map((checkpoint, index) => ({
+      label: checkpoint.label,
+      createdAtMs: checkpoint.createdAt.getTime(),
+      diskBytes: diskBytes[index] ?? checkpoint.diskBytes,
+    })),
+    checkpointBytes: layerBytes.reduce((sum, bytes) => sum + roundToBlocks(bytes), 0),
+  };
+}

@@ -26,12 +26,12 @@ function setupTest() {
 
       const basePath = base === null ? null : path('base');
 
-      await writeDiskDelta(basePath, path('current'), path('delta'));
+      const written = await writeDiskDelta(basePath, path('current'), path('delta'));
 
       await applyDiskDelta({
         delta: path('delta'),
         target: path('working'),
-        diskBytes: current.byteLength,
+        diskBytes: written.diskBytes,
       });
 
       return readFileSync(path('working'));
@@ -118,6 +118,19 @@ test('it rebuilds a disk shorter than its base', async () => {
   expect(rebuilt).toStrictEqual(current);
 });
 
+test('it rebuilds a disk whose last page is short as that page filled out with zeros', async () => {
+  const ctx = setupTest();
+  const current = Buffer.from('a disk of a few bytes');
+
+  const rebuilt = await ctx.roundTrip(null, current);
+
+  const expected = Buffer.alloc(4096);
+
+  current.copy(expected);
+
+  expect(rebuilt).toStrictEqual(expected);
+});
+
 test('it writes no record for a disk equal to its base', async () => {
   const ctx = setupTest();
   const base = Buffer.alloc(2 * 1024 ** 2, 1);
@@ -127,7 +140,7 @@ test('it writes no record for a disk equal to its base', async () => {
 
   const written = await writeDiskDelta(ctx.path('base'), ctx.path('current'), ctx.path('delta'));
 
-  expect(written).toBe(0);
+  expect(written).toStrictEqual({ deltaBytes: 0, diskBytes: 2 * 1024 ** 2 });
 });
 
 // Each row's records come after one valid record, which fills the disk's first 8 KiB with 5s;

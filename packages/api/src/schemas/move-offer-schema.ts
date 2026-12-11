@@ -5,6 +5,9 @@ import { ProjectNameSchema } from './project-name-schema';
 
 export const SystemDriveSchema = z.string().regex(/^[\da-f]{64}$/v);
 
+// the most checkpoints a move over a set carries, which keeps its history's manifest under 1 MiB
+export const MAX_MOVED_CHECKPOINTS = 4096;
+
 export const MoveOfferSchema = z.strictObject({
   imageDigest: z.string(),
   receivedImageDigest: z.string().nullable().default(null),
@@ -54,9 +57,8 @@ export const MoveFormatSchema = z.enum(['disk', 'zfs-stream']);
 
 export type MoveFormat = z.infer<typeof MoveFormatSchema>;
 
-// What a sender asks of a receiver to open a move over a set: the imp, the bytes of data the move
-// transfers, the length of the disk, a warm move's memory, which its bytes count, and the forms of
-// the disk the sender can send, with the most bytes a stream can take.
+// What a sender asks of a receiver to open a move over a set. A sender from before checkpoints
+// moved sends none of the checkpoint fields, and its set carries no checkpoints.
 export const MoveOpenSchema = z
   .strictObject({
     name: NameSchema,
@@ -66,6 +68,9 @@ export const MoveOpenSchema = z
     warm: MoveOpenWarmSchema.optional(),
     formats: z.array(MoveFormatSchema).min(1),
     streamBytes: z.int().positive().optional(),
+    checkpoints: z.int().nonnegative().max(MAX_MOVED_CHECKPOINTS).default(0),
+    checkpointBytes: z.int().nonnegative().default(0),
+    maxCheckpointDiskBytes: z.int().nonnegative().default(0),
   })
   .refine((open) => !open.formats.includes('zfs-stream') || open.streamBytes !== undefined, {
     message: 'a move that offers a zfs-stream gives its streamBytes',

@@ -12,14 +12,14 @@ import { readDataBlocks } from './read-data-blocks';
 import { readFully } from './read-fully';
 import { writeFully } from './write-fully';
 
-// Writes the delta that turns `base`, or an empty disk when it is null, into `current`: the 4 KiB
-// pages that differ, in 1 MiB blocks, as data records and as zero records for pages that are now
-// zero. Only the blocks that hold data in either file are compared. Answers the delta's length.
+// Writes the delta from `base`, or an empty disk, to `current`: each changed 4 KiB page, compared
+// in 1 MiB blocks that hold data in either file, as data or as zeros. Answers the delta's length,
+// and the length of the disk it rebuilds.
 export async function writeDiskDelta(
   base: string | null,
   current: string,
   target: string,
-): Promise<number> {
+): Promise<{ readonly deltaBytes: number; readonly diskBytes: number }> {
   const files: { current?: FileHandle; base?: FileHandle | undefined; target?: FileHandle } = {};
   const wanted = Buffer.alloc(DELTA_MAX_RECORD_BYTES);
   const present = Buffer.alloc(DELTA_MAX_RECORD_BYTES);
@@ -34,12 +34,8 @@ export async function writeDiskDelta(
 
     const currentStats = await files.current.stat();
 
-    const size = currentStats.size;
-
-    if (size % DELTA_PAGE_BYTES !== 0) {
-      throw new Error(`${current} is ${String(size)} bytes, not a whole number of 4 KiB pages`);
-    }
-
+    // an imp's disk is a whole number of MiB; a shorter tail reads as zeros up to its last page
+    const size = roundToPages(currentStats.size);
     const baseStats = files.base === undefined ? undefined : await files.base.stat();
     const baseSize = baseStats?.size ?? 0;
     const compared = Math.min(baseSize, size);
@@ -60,9 +56,10 @@ export async function writeDiskDelta(
       const offset = block * DELTA_MAX_RECORD_BYTES;
       const length = Math.min(DELTA_MAX_RECORD_BYTES, size - offset);
 
-      await readFully(files.current, wanted, length, offset);
-
+      wanted.fill(0);
       present.fill(0);
+
+      await readFully(files.current, wanted, length, offset);
 
       if (files.base !== undefined && offset < compared) {
         await readFully(files.base, present, Math.min(length, compared - offset), offset);
@@ -95,10 +92,14 @@ export async function writeDiskDelta(
 
     await files.target.sync();
 
-    return written;
+    return { deltaBytes: written, diskBytes: size };
   } finally {
     await files.current?.close();
     await files.base?.close();
     await files.target?.close();
   }
+}
+
+function roundToPages(bytes: number): number {
+  return Math.ceil(bytes / DELTA_PAGE_BYTES) * DELTA_PAGE_BYTES;
 }

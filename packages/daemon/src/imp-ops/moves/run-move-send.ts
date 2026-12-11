@@ -239,7 +239,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
     streams: options.streams,
     warm: warmHeader,
     version: pickMoveHeaderVersion(warmHeader?.link ?? null, buildHostTapLink(address)),
-    isCheckpointsKept: true,
+    checkpoints: 'listed',
     isGrantsKept: true,
     leases,
   });

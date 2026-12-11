@@ -23,8 +23,9 @@ export interface MoveHeaderParts {
   readonly warm: MoveHeader['warm'];
   readonly version: MoveHeader['version'];
 
-  // false for a set, which carries the imp's disk and nothing of its checkpoints
-  readonly isCheckpointsKept: boolean;
+  // `listed` for a stream, which sends every checkpoint the imp has now; a set names the ones its
+  // history carries, oldest first, as its seal read them
+  readonly checkpoints: 'listed' | MoveHeader['checkpoints'];
 
   // false for a set, which carries no grant: neither the secrets' names nor their filters
   readonly isGrantsKept: boolean;
@@ -49,8 +50,8 @@ export async function readMoveHeader(
     throw new Error(`${formatImpRef(imp)} has no image row`);
   }
 
-  const listed = parts.isCheckpointsKept ? await listCheckpoints(deps.db, imp.id) : [];
-  const checkpoints = listed.toReversed();
+  const listed = parts.checkpoints === 'listed' ? await listCheckpoints(deps.db, imp.id) : [];
+  const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
 
   const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
 

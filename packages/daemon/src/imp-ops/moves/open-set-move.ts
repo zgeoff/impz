@@ -79,11 +79,13 @@ export async function openSetMove(
     throw refuse('format', `this host takes none of the forms [${call.input.formats.join(', ')}]`);
   }
 
-  // The fetch stages the disk's data once, and the imp's disk is a clone of the staged file on
-  // either backend, which shares its blocks, so the move needs room for its data once. The check
-  // holds nothing: the receive holds that room from its fetch through the imp's creation.
+  // The imp's disk clones the staged disk, so the disk's data takes room once. A replay writes each
+  // delta again while the fetched deltas still sit on disk, so they take room twice. The check
+  // holds nothing: the receive holds the room from its fetch through the replay.
+  const bytes = picked.bytes + driveBytes + 2 * call.input.checkpointBytes;
+
   try {
-    await deps.diskBudget.checkRoom(picked.bytes + driveBytes);
+    await deps.diskBudget.checkRoom(bytes);
   } catch (error) {
     throw refuse('room', getErrorMessage(error), error);
   }
@@ -124,10 +126,13 @@ export async function openSetMove(
       kind: 'set',
       set_secret: created.secret,
       name: call.input.name,
-      bytes: picked.bytes + driveBytes,
+      bytes,
       disk_bytes: call.input.diskBytes,
       format: picked.format,
       stream_bytes: picked.streamBytes,
+      checkpoints: call.input.checkpoints,
+      checkpoint_bytes: call.input.checkpointBytes,
+      max_checkpoint_disk_bytes: call.input.maxCheckpointDiskBytes,
       imp_id: null,
       issued_at: at,
       stream_by: at + SET_FIRST_READ_MS,

@@ -231,12 +231,16 @@ test.each(
   },
 );
 
-test('it publishes the set with the header of the imp in its index, with no checkpoints and no image', async () => {
+test('it publishes the set with the header of the imp in its index, with its checkpoints and no image', async () => {
   const ctx = await setupTest();
   const created = await ctx.createImp('dev');
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
-  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'before' });
+
+  const checkpoint = await ctx.sourceApp.client.checkpoints.create({
+    name: 'dev',
+    label: 'before',
+  });
 
   const started = await ctx.startMove('dev');
 
@@ -260,12 +264,118 @@ test('it publishes the set with the header of the imp in its index, with no chec
     warm: header.warm,
   }).toStrictEqual({
     imp: { id: created.id, name: 'dev', project: null },
-    checkpoints: [],
+    checkpoints: [
+      { label: 'before', createdAt: new Date(checkpoint.createdAt), diskBytes: expect.any(Number) },
+    ],
     image: false,
     streams: null,
     warm: null,
   });
 });
+
+test('it carries the checkpoints oldest first as one history of deltas, which the set holds, and counts them in the ticket', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+
+  const started = await ctx.startMove('dev');
+
+  const histories = await runSql(
+    ctx.source.db,
+    "SELECT a.parts, h.holder FROM artifacts a JOIN artifact_holders h ON h.artifact_id = a.id WHERE a.kind = 'checkpoint-history'",
+  );
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${started.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({
+    histories,
+    manifests: index.manifests.length,
+    ticket: {
+      checkpoints: ticket?.checkpoints,
+      checkpointBytes: ticket?.checkpoint_bytes,
+      maxDiskBytes: ticket?.max_checkpoint_disk_bytes,
+    },
+  }).toStrictEqual({
+    histories: [{ parts: '["delta-0","delta-1"]', holder: `set:move/${started.ticketId}` }],
+    manifests: 2,
+
+    // each delta holds 2 MiB of data and two 13-byte record headers, so it rounds up to 3 MiB
+    ticket: { checkpoints: 2, checkpointBytes: 6 * 1024 ** 2, maxDiskBytes: 2 * 1024 ** 2 },
+  });
+});
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it keeps the checkpoints and leaves no history when impd restarts at the %s of the seal',
+  async (moment) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment,
+      step: { kind: 'move-start', name: 'seal' },
+    });
+
+    const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
+    const created = await ctx.createImp('dev');
+
+    await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+    writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+    void Promise.allSettled([ctx.startMove('dev')]);
+
+    await killer.stopped;
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await waitFor(async () => {
+      const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+      expect(operation?.state).toBe('failed');
+    });
+
+    await runArtifactRetention(ctx.source);
+
+    const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+
+    const histories = await runSql(
+      ctx.source.db,
+      "SELECT id FROM artifacts WHERE kind = 'checkpoint-history'",
+    );
+
+    const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+    expect({
+      labels: checkpoints.map((checkpoint) => checkpoint.label),
+      histories,
+      staged,
+    }).toStrictEqual({
+      labels: ['kept'],
+      histories: [],
+      staged: [],
+    });
+  },
+);
 
 test('it stops a running imp before it marks it sending', async () => {
   const ctx = await setupTest();
@@ -514,6 +624,7 @@ test('it leaves the imp sending and the set published when every undo runs after
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
       holdArtifact: () => Promise.reject(new Error('an undo holds nothing')),
       waitForSeals: () => Promise.reject(new Error('an undo waits for no seal')),
+      commitStaged: () => Promise.reject(new Error('an undo commits nothing')),
       releaseArtifact: (id) => {
         released.push(id);
 
@@ -979,6 +1090,7 @@ test.each([
       },
       holdArtifact: () => Promise.reject(new Error('stop')),
       waitForSeals: () => Promise.reject(new Error('stop')),
+      commitStaged: () => Promise.reject(new Error('stop')),
       releaseArtifact: () => Promise.resolve(),
     },
     sets: {

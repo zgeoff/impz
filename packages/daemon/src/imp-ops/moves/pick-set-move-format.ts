@@ -14,7 +14,7 @@ interface PickedFormat {
 // that the move's bytes count. Null when the sender offers no form this host takes.
 export function pickSetMoveFormat(
   isStreamReceivable: boolean,
-  input: Readonly<MoveOpen>,
+  input: Readonly<Pick<MoveOpen, 'bytes' | 'formats' | 'streamBytes' | 'warm'>>,
 ): PickedFormat | null {
   if (
     isStreamReceivable &&
