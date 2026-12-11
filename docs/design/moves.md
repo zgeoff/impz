@@ -37,7 +37,7 @@ sequenceDiagram
 ## Contracts
 
 ```ts
-await impz.moves.send({ name: "shop/pr-142", to: "cobalt" });
+await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 // → { ticketId: 'mt-0193…', phase: 'committed' }
 ```
 
@@ -45,18 +45,18 @@ await impz.moves.send({ name: "shop/pr-142", to: "cobalt" });
 // imp-ops/moves. Each host's ticket records its phase. The sender moves its copy on from the calls it
 // answers: the last blob of a fetch to 'fetched', an accept to 'accepted', and a 'moved' answer to
 // 'committed'.
-type MovePhase = "open" | "fetched" | "accepted" | "committed";
+type MovePhase = 'open' | 'fetched' | 'accepted' | 'committed';
 
 // The sender's record, one row per ticket. Written once; it never changes after.
 type SenderOutcome = {
   readonly ticketId: string;
-  readonly outcome: "moved" | "aborted";
+  readonly outcome: 'moved' | 'aborted';
   readonly atMs: number;
 };
 
 // The peer calls. Each is an RFC 9421 signed request. decide() checks every call but `open`, which
 // the receiver checks itself, as "Opening a move over a set" says.
-type MoveCall = "open" | "fetch" | "accept" | "abort" | "ask" | "done";
+type MoveCall = 'open' | 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 ```
 
 ### Phases
@@ -146,12 +146,11 @@ The sender's index of the set carries the imp's header in the annotation `dev.im
 name, project, ID, settings, boots, grants and the byte length of its disk. It carries each grant by
 secret name with its filter, and a scoped `github-app` grant with its scope, repo pins and the
 secret's binding, as a stream's header does. It carries no secret value. A header for a sleeping imp
-adds the warm
-move, the snapshot's meta, the VM's identity and the guest's link, and no DNS answer: the receiver
-resolves its own names. The header lists the checkpoints that the history carries, oldest first,
-each with its label, its time and its disk length. The receiver refuses a warm header on a cold
-ticket, and a cold header on a warm one. The receiver runs one durable operation per set ticket,
-`move-receive`, with these steps:
+adds the warm move, the snapshot's meta, the VM's identity and the guest's link, and no DNS answer:
+the receiver resolves its own names. The header lists the checkpoints that the history carries,
+oldest first, each with its label, its time and its disk length. The receiver refuses a warm header
+on a cold ticket, and a cold header on a warm one. The receiver runs one durable operation per set
+ticket, `move-receive`, with these steps:
 
 1. Claim the ticket: read the sender's index until the set appears in it, then mark the ticket
    claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
@@ -174,8 +173,9 @@ ticket, and a cold header on a warm one. The receiver runs one durable operation
    header. Record the ticket on the imp's row in the insert that creates it. For a warm set, create
    the imp in the ticket's slot, install the system drive after hashing it against the approved
    SHA-256, write the guest link and the VM identity with this host's own drive path, and tag the
-   fetched sleep artifact as the imp's sleep memory. Restore the header's grants onto the imp, and
-   log each one the target skips, as `grant <secret> not kept: <reason>`. Skip every lease.
+   fetched sleep artifact as the imp's sleep memory. Restore the header's grants onto the imp only
+   when the target trusts the sender with `--grants`, and log each one the target skips, or all of
+   them without it, as `grant <secret> not kept: <reason>`. Skip every lease.
 5. Replay the history. On a working disk of the ticket's own, started empty, apply each delta in
    turn, checking each record, and capture a checkpoint of the imp after each one, with the label
    and time from the header and a new ID. Then release the fetched set. When a rerun finds the

@@ -24,10 +24,10 @@ import type { ArtifactSets } from '../artifact-sets/types';
 import { askUntilAnswered } from './ask-until-answered';
 import { callSender, resolveSenderTarget } from './call-sender';
 import { commitReceivedImp } from './commit-received-imp';
-import { createGrants } from './create-grants';
 import { createMoveReceiveReconciler } from './create-move-receive-reconciler';
 import { createRoomHolds } from './create-room-holds';
 import type { RoomHolds } from './create-room-holds';
+import { createSetGrants } from './create-set-grants';
 import { createStagedImp } from './create-staged-imp';
 import { dropReceivedImp } from './drop-received-imp';
 import type { MoveHeader } from './move-header';
@@ -403,7 +403,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             // each grant write replaces the one before it, so a rerun that finds its imp kept
             // restores the same grants again
-            await createGrants(parts, header);
+            await createSetGrants({ db: deps.db, grants: parts.grants }, header, row.peer_issuer);
             await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });
             await writeMovedBoots(deps.db, header.imp.id, header.imp.coldBoots, parts.now());
 

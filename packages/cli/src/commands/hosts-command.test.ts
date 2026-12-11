@@ -559,6 +559,83 @@ test('#host trust --url stores the URL and #host trusted prints it', async () =>
   });
 });
 
+test('#host trust --grants sets isGrantsKept, and #host trusted shows it with and without --json', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+  const env = { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const trust = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-', '--grants'],
+    env,
+    stdin: JSON.stringify(key),
+  });
+
+  const text = await runCLIInProcess({ args: ['host', 'trusted'], env });
+  const json = await runCLIInProcess({ args: ['host', 'trusted', '--json'], env });
+  const rows = await ctx.client.hosts.list();
+
+  const shape = z.array(z.object({ isGrantsKept: z.boolean() }));
+
+  expect({
+    code: trust.code,
+    kept: rows.map((row) => row.isGrantsKept),
+    text: text.stdout,
+    json: shape.parse(JSON.parse(json.stdout)),
+  }).toStrictEqual({
+    code: 0,
+    kept: [true],
+    text: expect.stringMatching(/GRANTS[^\n]*\n[^\n]*\bkept\b/u),
+    json: [{ isGrantsKept: true }],
+  });
+});
+
+test('#host trust without --grants turns isGrantsKept off again', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+  const env = { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key, isGrantsKept: true });
+
+  await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-'],
+    env,
+    stdin: JSON.stringify(key),
+  });
+
+  const rows = await ctx.client.hosts.list();
+
+  expect(rows.map((row) => row.isGrantsKept)).toStrictEqual([false]);
+});
+
+test('#host trust --grants refuses an impd that reports no trustGrants, and sends nothing', async () => {
+  const ctx = await setupTest();
+
+  const older = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
+    withoutFeatures: ['trustGrants'],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-', '--grants'],
+    env: { ...ctx.env, IMP_URL: older.url, IMP_TOKEN: ctx.rootToken },
+    stdin: JSON.stringify(buildMockHostKey()),
+  });
+
+  const rows = await ctx.client.hosts.list();
+
+  expect({ result, calls: older.calls, rows }).toStrictEqual({
+    result: {
+      stdout: '',
+      stderr:
+        'impz: this impd is older than 9.0.0 and would refuse --grants unread and trust the host without it; nothing was changed. Upgrade impd, or use an older imp CLI\n',
+      code: 1,
+    },
+    calls: ['system/features'],
+    rows: [],
+  });
+});
+
 test('#host trust is a usage error without --key', async () => {
   const ctx = await setupTest();
 
@@ -636,6 +713,7 @@ test('#host trusted prints the rows, and the rows as JSON with --json', async ()
         keys: [key],
         thumbprints: rows[0]?.thumbprints,
         url: null,
+        isGrantsKept: false,
         createdAt: rows[0]?.createdAt.toISOString(),
       },
     ],

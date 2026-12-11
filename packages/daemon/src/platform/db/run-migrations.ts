@@ -79,6 +79,7 @@ import { MIGRATION_073_ADD_BROKER_AUDIT_DETAIL } from './migrations/migration-07
 import { MIGRATION_074_ADD_SET_TICKET_FORMAT } from './migrations/migration-074-add-set-ticket-format';
 import { MIGRATION_075_ADD_GRANT_SCOPE } from './migrations/migration-075-add-grant-scope';
 import { MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS } from './migrations/migration-076-add-set-move-checkpoints';
+import { MIGRATION_077_ADD_TRUSTED_HOST_GRANTS } from './migrations/migration-077-add-trusted-host-grants';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -159,6 +160,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '074_add_set_ticket_format': MIGRATION_074_ADD_SET_TICKET_FORMAT,
   '075_add_grant_scope': MIGRATION_075_ADD_GRANT_SCOPE,
   '076_add_set_move_checkpoints': MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS,
+  '077_add_trusted_host_grants': MIGRATION_077_ADD_TRUSTED_HOST_GRANTS,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

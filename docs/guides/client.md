@@ -236,6 +236,7 @@ added:
 | `project`, `labels` on `imps.update`                                         | `projects`          | 9.0.0  |
 | `memory` on `imps.fork`                                                      | `memoryForks`       | 9.0.0  |
 | `scope` on `grants.add`, `permissions` on a `github-app` secret              | `grantScopes`       | 9.0.0  |
+| `isGrantsKept` on `hosts.trust`                                              | `trustGrants`       | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no

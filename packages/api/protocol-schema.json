@@ -19778,6 +19778,9 @@
               "grantScopes": {
                 "type": "boolean"
               },
+              "trustGrants": {
+                "type": "boolean"
+              },
               "memoryForks": {
                 "type": "boolean"
               }
@@ -20094,6 +20097,9 @@
                 "type": "boolean"
               },
               "grantScopes": {
+                "type": "boolean"
+              },
+              "trustGrants": {
                 "type": "boolean"
               },
               "memoryForks": {
@@ -22117,6 +22123,10 @@
                 "null"
               ]
             },
+            "isGrantsKept": {
+              "default": false,
+              "type": "boolean"
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time"
@@ -22129,6 +22139,7 @@
             "keys",
             "thumbprints",
             "url",
+            "isGrantsKept",
             "createdAt"
           ],
           "additionalProperties": false
@@ -22185,6 +22196,9 @@
           "url": {
             "type": "string",
             "format": "uri"
+          },
+          "isGrantsKept": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -22265,6 +22279,10 @@
               "null"
             ]
           },
+          "isGrantsKept": {
+            "default": false,
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -22277,6 +22295,7 @@
           "keys",
           "thumbprints",
           "url",
+          "isGrantsKept",
           "createdAt"
         ],
         "additionalProperties": false

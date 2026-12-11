@@ -25,8 +25,9 @@ export const hostsContract = {
 
   list: base.meta(ACCESS.readHost).input(NoInputSchema).output(z.array(TrustedHostSchema)),
 
-  // The same name, issuer, key and URL again changes nothing. Another key or URL under the name, or
-  // the issuer under another name, fails with CONFLICT. The URL is where a move to the host goes.
+  // The same name, issuer, key and URL again sets only `isGrantsKept`, absent being false. Another
+  // key or URL under the name, or the issuer under another name, fails with CONFLICT. The URL is
+  // where a move to the host goes.
   trust: base
     .meta(ACCESS.manageHost)
     .input(
@@ -34,6 +35,7 @@ export const hostsContract = {
         name: TrustedHostNameSchema,
         key: HostKeySchema,
         url: HostUrlSchema.optional(),
+        isGrantsKept: z.boolean().optional(),
       }),
     )
     .output(TrustedHostSchema),

@@ -37,17 +37,18 @@ them on stderr too. The thumbprint (RFC 7638, SHA-256) covers the key and not th
 the issuer as well. The CLI never fetches a key from a peer, so `host trust` sends no saved token to
 another host.
 
-| Command                                             | What it does                                                                                                  |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `impz host key`                                     | Prints this host's key document; `--json` adds the issuer and thumbprint                                      |
-| `impz host trust <name> --key <file> [--url <url>]` | Trusts the key in the file, or in stdin for `-`, under `<name>`, with the URL that a move to the host goes to |
-| `impz host untrust <name>`                          | Removes the host                                                                                              |
-| `impz host trusted`                                 | Lists each trusted host with the thumbprint of its key and its URL                                            |
+| Command                                                        | What it does                                                                                                                                                                                      |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `impz host key`                                                | Prints this host's key document; `--json` adds the issuer and thumbprint                                                                                                                          |
+| `impz host trust <name> --key <file> [--url <url>] [--grants]` | Trusts the key in the file, or in stdin for `-`, under `<name>`, with the URL that a move to the host goes to, and with `--grants` keeps the grants of an imp that the host moves here over a set |
+| `impz host untrust <name>`                                     | Removes the host                                                                                                                                                                                  |
+| `impz host trusted`                                            | Lists each trusted host with the thumbprint of its key, its URL and whether it keeps grants                                                                                                       |
 
 - A name is 1 to 63 characters of lowercase letters, digits, `.`, `_` and `-`.
-- Trusting the same name, key and URL again changes nothing. A name that holds another key or
-  another URL, or an issuer that another name holds, fails with `CONFLICT`: untrust first. A key
-  rotation is not built yet.
+- Trusting the same name, key and URL again sets `--grants` to what the call says, and changes
+  nothing else, so a call without it turns it off. A name that holds another key or another URL, or
+  an issuer that another name holds, fails with `CONFLICT`: untrust first. A key rotation is not
+  built yet.
 - For moves over artifact sets ([`IMP_MOVE_SETS`](./configuration.md)), on both hosts give `--url`
   the other host's impd address on the tailnet, such as `http://100.64.0.7:7070`. The source calls
   the target to open the move, and the target reads the set from the source. Write a bare http or
@@ -67,7 +68,8 @@ another host.
   ([operations](./operations.md#restore)).
 
 The commands need an impd with the `hostTrust` feature, and a move needs `signedMoves` on both
-hosts.
+hosts. `--grants` needs the `trustGrants` feature on the host that trusts: against an older impd the
+CLI refuses it and sends nothing. An older impd that receives a set restores no grant.
 
 ## Placement
 
@@ -211,12 +213,18 @@ moves as an artifact set in one call, with no `--stop`; a sleeping imp takes its
 the target with its processes running. On each host, trust the other with a URL
 (`impz host trust --url`). `impz move` moves the imp over a set when the source reports `moveSets`
 and the command has no `--stop`. A target with the setting off refuses the move. The source aborts a
-move that the target does not start reading within 30 minutes. A move over a set keeps the imp's
-grants, as a stream does, and no checkpoint and no lease. The target matches a grant to its own
-secret by name, so a plain grant lands on whatever secret of that name the target holds. It skips a
-grant whose secret it lacks, and a scoped grant whose GitHub App secret differs from the source's,
-and logs each as skipped. Grant that secret again on the target. Trusting a host lets its imps
-arrive with their grants, so trust only a host whose secret names mean the same as yours.
+move that the target does not start reading within 30 minutes.
+
+A move over a set keeps no lease. It keeps the imp's grants only when the target trusts the source
+with `--grants` (`impz host trust <name> --grants`), because the call that moves an imp goes to the
+source alone, and nobody on the target has agreed to it. Without `--grants` the target keeps no
+grant and logs each one as `not kept`: grant the imp's secrets again on the target. With `--grants`
+the target matches each grant to its own secret by name, so a plain grant lands on whatever secret
+of that name the target holds, even one that reaches more hosts than the source's secret did. It
+skips a grant whose secret it lacks, and a scoped grant whose GitHub App secret differs from the
+source's, and logs each as skipped. Grant that secret again on the target. Pass `--grants` only for
+a host whose secret names mean the same as yours, and whose imps you let bring their grants here. A
+grant stays visible in `impz grants` on the target, and you can revoke it there.
 
 `impz explain <name>` shows a move over a set on a `move` line, while the move holds the imp and
 after it aborts. On the source, the line reads
@@ -246,7 +254,8 @@ holds no lock on storage for its length: other imps, backups and `impz gc` go on
 | The last 4 cold boots, so a client knows what ended its output | Leases from `leases.*`, with `--stop` (see below)                           |
 | Live leases and holds, each with the time it had left (1)      |                                                                             |
 
-(1) Not kept in a move over an artifact set.
+(1) Not kept in a move over an artifact set, except grants, which a target keeps only when it trusts
+the source with `--grants`.
 
 (2) A pin does not move: a pinned checkpoint stays kept on the source. To keep a moved checkpoint on
 the target, pin it again there. A move over an artifact set refuses an imp with more than 4096

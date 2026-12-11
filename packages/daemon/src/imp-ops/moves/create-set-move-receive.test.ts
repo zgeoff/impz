@@ -75,6 +75,9 @@ async function setupTest(
     target?: TestImpdOptions;
     isShared?: boolean;
 
+    // whether the target trusts the source with `--grants`
+    isGrantsKept?: boolean;
+
     // each kills the sender's impd in turn, as the killer of the next impd that starts
     killers?: readonly OperationKiller[];
 
@@ -103,6 +106,7 @@ async function setupTest(
     },
     target: { ...options.target, env: { ...options.target?.env, IMP_MOVE_SETS: 'true' } },
     ...(options.isShared !== undefined && { isShared: options.isShared }),
+    ...(options.isGrantsKept !== undefined && { isGrantsKept: options.isGrantsKept }),
     moveTimeoutMs: 30_000,
     hook:
       options.hook ??
@@ -872,8 +876,46 @@ test('it moves no lease, and logs it without a count of grants', async () => {
   expect(logs.some((line) => line.includes('lease(s)'))).toBe(true);
 });
 
-test('it keeps a plain grant, a filtered grant and a scoped github-app grant with its repo pins on the target', async () => {
+test('it keeps no grant, and logs each one with the fix, when the target trusts the sender without --grants', async () => {
+  const logs = captureImpdLogs();
+
   const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  for (const side of [ctx.source, ctx.target]) {
+    await side.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
+    await side.broker.addSecret({ name: 'claude', kind: 'anthropic', value: 'sk-ant-real' });
+  }
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
+
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'claude', null, {
+    filter: { methods: ['POST'], paths: ['/v1/messages'] },
+  });
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const rows = await listGrants(ctx.target.db, created.id);
+
+  const notKept = logs.filter((line) => line.includes('not kept'));
+
+  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect(rows).toStrictEqual([]);
+
+  expect(notKept).toStrictEqual([
+    expect.stringContaining(
+      'WARNING impd.move imp=dev grant npm not kept: host source is trusted without --grants; run impz host trust source --grants on this host, or grant again',
+    ),
+    expect.stringContaining(
+      'WARNING impd.move imp=dev grant claude not kept: host source is trusted without --grants; run impz host trust source --grants on this host, or grant again',
+    ),
+  ]);
+});
+
+test('it keeps a plain grant, a filtered grant and a scoped github-app grant with its repo pins on the target', async () => {
+  const ctx = await setupTest({ isGrantsKept: true });
 
   const app = createStubGithubAppEndpoint();
 
@@ -941,7 +983,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
 test('it leaves a scoped grant behind, and logs it, when the target’s secret is in another installation', async () => {
   const logs = captureImpdLogs();
 
-  const ctx = await setupTest();
+  const ctx = await setupTest({ isGrantsKept: true });
 
   const app = createStubGithubAppEndpoint();
 
@@ -988,7 +1030,7 @@ test('it leaves a scoped grant behind, and logs it, when the target’s secret i
 test('it leaves a plain grant behind, and logs it, when the target’s secret of that name is a github-app secret', async () => {
   const logs = captureImpdLogs();
 
-  const ctx = await setupTest();
+  const ctx = await setupTest({ isGrantsKept: true });
 
   const app = createStubGithubAppEndpoint();
 
@@ -1023,7 +1065,7 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
 test('it leaves each grant once when impd restarts after the create step wrote the first of them', async () => {
   const killer = buildOperationKiller({ stopAt: 1, moment: 'after-commit', table: 'grants' });
 
-  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+  const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
   await ctx.stockImages();
   await ctx.createStopped('dev');
@@ -1054,7 +1096,7 @@ test('it leaves each grant once when impd restarts after the create step wrote t
 });
 
 test('it leaves no grant row on the target when the sender aborts the move', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ isGrantsKept: true });
 
   await ctx.stockImages();
 
@@ -1218,7 +1260,7 @@ test('it finishes the abort of a refused set when impd restarts as the abort is 
 test('it keeps the fetched copy until the sender answers an abort that a restart cut after the imp could not be created', async () => {
   const killer = buildOperationKiller({ stopAt: 16, moment: 'after-commit' });
 
-  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+  const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
   await ctx.stockImages();
 
@@ -1273,7 +1315,7 @@ test.each(['before-commit', 'after-commit'] as const)(
     const killer = buildOperationKiller({ stopAt: 1, moment, table: 'imps' });
     const logs = captureImpdLogs();
 
-    const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+    const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
     await ctx.stockImages();
 
@@ -1397,7 +1439,7 @@ test('it fails the receive at its settle, with no retry, when its staged copy be
 test('it commits the imp once when impd restarts as the received imp is settled', async () => {
   const killer = buildOperationKiller({ stopAt: 4, moment: 'before-commit', table: 'imps' });
 
-  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+  const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
   await ctx.stockImages();
 
@@ -1826,7 +1868,7 @@ test.each([
 test('it holds the room of the received disk from the fetch until the imp is created', async () => {
   const killer = buildOperationKiller({ stopAt: 14, moment: 'after-commit' });
 
-  const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+  const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
   await ctx.stockImages();
 
@@ -2145,7 +2187,7 @@ test.each(
   async (row) => {
     const killer = buildOperationKiller({ stopAt: 1, moment: row.moment, step: row.step });
 
-    const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+    const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
     await ctx.stockImages();
 
@@ -3178,7 +3220,7 @@ test.each(
       step: { kind: MOVE_RECEIVE_KIND, name: row.name },
     });
 
-    const ctx = await setupTest({ target: { wrapDatabase: killer.wrap } });
+    const ctx = await setupTest({ isGrantsKept: true, target: { wrapDatabase: killer.wrap } });
 
     await ctx.stockImages();
 

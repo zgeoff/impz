@@ -52,6 +52,7 @@ export function buildTrustedRecord(
     name,
     keys: [host.key],
     url: null,
+    isGrantsKept: false,
     createdAt: new Date(0),
   };
 }

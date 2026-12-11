@@ -486,11 +486,12 @@ The host key and the trust list:
   since another spelling of the same bytes would give another thumbprint. Any other member, the
   private `d` too, fails the schema.
 - **The table.** `trusted_issuers` holds `issuer` (the primary key), `kind` (`host`; `controller`
-  comes later), `name` (unique), `keys` (a JSON array of JWKs) and `created_at`, and `url`, which
-  stays empty until `hosts.trust` gets one.
-- **One key per issuer for now.** Trusting the same name, issuer and key again changes nothing. A
-  name or an issuer already stored with anything different fails with `CONFLICT`: untrust first.
-  impd refuses to trust itself with `BAD_REQUEST`.
+  comes later), `name` (unique), `keys` (a JSON array of JWKs) and `created_at`, `url`, which stays
+  empty until `hosts.trust` gets one, and `is_grants_kept`, which is 0 until `hosts.trust` gets
+  `isGrantsKept` and says whether an imp that the host moves here over a set keeps its grants.
+- **One key per issuer for now.** Trusting the same name, issuer and key again changes nothing but
+  `isGrantsKept`. A name or an issuer already stored with anything different fails with `CONFLICT`:
+  untrust first. impd refuses to trust itself with `BAD_REQUEST`.
 - **The operator moves the key.** The CLI never fetches a peer's key. It prints the issuer and the
   thumbprint, computed from the exact document it sends, on stderr before the write.
 - **Access.** `hosts.readKey` is open to any caller, as `identity.jwks` is. `hosts.list` takes

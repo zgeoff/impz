@@ -46,6 +46,7 @@ const FEATURE_GAPS = {
   moveSets: 'does not take moves over sets',
   projects: 'has no projects or labels on an imp',
   grantScopes: 'is older than 9.0.0',
+  trustGrants: 'is older than 9.0.0',
   memoryForks: 'does not advertise memory forks',
 } as const satisfies Record<ImpdFeature, string>;
 

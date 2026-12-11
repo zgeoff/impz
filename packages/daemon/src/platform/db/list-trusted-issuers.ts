@@ -13,6 +13,9 @@ export interface TrustedIssuerRecord {
 
   // where a move to this host goes, or null when the host was trusted with none
   readonly url: string | null;
+
+  // whether an imp that this host moves here over a set keeps its grants
+  readonly isGrantsKept: boolean;
   readonly createdAt: Date;
 }
 
@@ -85,12 +88,13 @@ function readRecord(row: Readonly<Row>): TrustedIssuerRecord | null {
     name: row.name,
     keys,
     url: row.url,
+    isGrantsKept: row.is_grants_kept === 1,
     createdAt: new Date(row.created_at),
   };
 }
 
 // Runs the guard first in its transaction, and lets `pick` choose from every stored row whether the
-// row is written. A row that the list leaves out comes to `pick` with no keys, because it still
+// row is written (`insert`) or its `isGrantsKept` is set (`update`). A row that the list leaves out comes to `pick` with no keys, because it still
 // holds its name and issuer.
 export function writeTrustedIssuer<Choice extends { readonly action: string }>(
   db: ImpDatabase,
@@ -111,6 +115,7 @@ export function writeTrustedIssuer<Choice extends { readonly action: string }>(
           name: row.name,
           keys: [],
           url: row.url,
+          isGrantsKept: row.is_grants_kept === 1,
           createdAt: new Date(row.created_at),
         },
     );
@@ -126,8 +131,17 @@ export function writeTrustedIssuer<Choice extends { readonly action: string }>(
           name: record.name,
           keys: JSON.stringify(record.keys),
           url: record.url,
+          is_grants_kept: record.isGrantsKept ? 1 : 0,
           created_at: record.createdAt.getTime(),
         })
+        .execute();
+    }
+
+    if (choice.action === 'update') {
+      await trx
+        .updateTable('trusted_issuers')
+        .set({ is_grants_kept: record.isGrantsKept ? 1 : 0 })
+        .where('issuer', '=', record.issuer)
         .execute();
     }
 
