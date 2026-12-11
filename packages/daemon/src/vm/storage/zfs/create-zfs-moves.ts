@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { getErrorMessage } from '@impz/shared';
 import type { MoveSource, StorageBackend } from '../storage-backend';
 import type { ZfsKeys } from './create-zfs-keys';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
@@ -21,13 +22,25 @@ export function createZfsMoves(ctx: ZfsMoveContext): Pick<StorageBackend, 'openM
     const moveId = Bun.randomUUIDv7();
     const clones: { name: string; directory: string }[] = [];
 
+    // Tries every clone, and keeps each one it could not remove for the next close.
     const removeClones = async () => {
       await ctx.runSerial(async () => {
-        for (const clone of clones.splice(0).toReversed()) {
-          await ctx.removeMount(clone.directory);
-          await ctx.zfs.destroy(clone.name);
+        const failures: string[] = [];
 
-          ctx.removeMountDir(clone.directory);
+        for (const clone of clones.toReversed()) {
+          try {
+            await ctx.removeMount(clone.directory);
+            await ctx.zfs.destroy(clone.name);
+
+            ctx.removeMountDir(clone.directory);
+            clones.splice(clones.indexOf(clone), 1);
+          } catch (error) {
+            failures.push(`${clone.name}: ${getErrorMessage(error)}`);
+          }
+        }
+
+        if (failures.length > 0) {
+          throw new Error(`the move's clones could not be removed: ${failures.join('; ')}`);
         }
       });
     };

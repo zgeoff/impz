@@ -3566,6 +3566,49 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
   expect(ctx.fake.listSnapshots().filter((name) => name.includes('@mv-'))).toStrictEqual([]);
 });
 
+test('#openMoveSource tries every clone when one destroy fails, and removes the one left on the next close', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  for (const id of ['cp-one', 'cp-two', 'cp-three']) {
+    await seedLegacyZfsCheckpoint(ctx.host, 'a', id);
+  }
+
+  const source = await ctx.backend.openMoveSource([
+    { id: 'cp-one', key: 'a/cp-one' },
+    { id: 'cp-two', key: 'a/cp-two' },
+    { id: 'cp-three', key: 'a/cp-three' },
+  ]);
+
+  ctx.fake.failOnce((command) => command.startsWith('zfs destroy') && command.includes('/mv-'));
+
+  const closed = source.close();
+
+  expect(closed).rejects.toThrow();
+
+  await Promise.allSettled([closed]);
+
+  const left = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
+
+  await source.close();
+
+  const after = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
+
+  expect({ left: left.length, after }).toStrictEqual({ left: 1, after: [] });
+});
+
 test('#removeImpDisk logs a busy dataset once while a kernel oops holds it, not on each pass', async () => {
   const ctx = setupTest();
 
