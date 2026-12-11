@@ -105,13 +105,18 @@ package, binary, image and deploy script at the candidate's version, so its clie
 agree. A candidate moves no `latest`:
 
 - npm gets each package the run publishes under the `next` dist-tag.
-- GitHub marks the release as a prerelease, and `images` reads the newest release from GitHub's
-  latest release, which is never a prerelease. So `imp-host` and `imp-base` get the candidate's
-  version tag, and `imp-host:latest` and the Homebrew formula stay on the last full release.
+- `images` tags `imp-host` and `imp-base` with the candidate's version. It moves `imp-host:latest`,
+  and `tap` updates the Homebrew formula, only for GitHub's latest release. GitHub marks the
+  candidate as a prerelease and never makes a prerelease its latest release, so both stay on the
+  last full release.
 - The deploy scripts and the guides on `main` name the candidate's image until the full release.
 
-To ship the full release, follow
-[Ship the final version](https://github.com/zgeoff/tools/blob/main/docs/architecture/prereleases.md#ship-the-final-version).
+After a candidate ships, check that `npm view @impz/client dist-tags` shows it under `next` and the
+last full release under `latest`.
+
+To turn prerelease mode on or off, or to ship the full release, follow
+[Prereleases](https://github.com/zgeoff/tools/blob/main/docs/architecture/prereleases.md) in
+zgeoff/tools.
 
 ## A release that fails to tag
 
