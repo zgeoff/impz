@@ -541,8 +541,8 @@ The host key and the trust list:
   alone: the ticket's host is the caller, and the step has not expired or is one that outlives its
   ticket. The API audit log records the call with the actor `host` and the name the operator gave
   the host.
-- **Untrusting a host refuses its next call.** Each peer call checks the key again, and each write
-  of a move checks it in its own transaction.
+- **Untrusting a host refuses its next call.** Each peer call checks the key again, and the `open`
+  call checks it in the transaction that writes the ticket.
 - A controller signs a host credential for a host key with its own key, and the request carries that
   credential. impd checks that credential against the same bundle, in the same way.
 
