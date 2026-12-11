@@ -493,13 +493,13 @@ export function createFetchOperation(
         const isInserted = artifact.isNew ? await insertRow(artifact) : false;
 
         if (isInserted) {
-          // The row comes first, so a fetch that lost the race never touches the winner's files.
-          // A host with no streams staged none, so its rename finds nothing to move and fails.
+          // The row comes first, so a fetch that lost the race never touches the winner's files,
+          // and the key counts as moved first, since a move can fail after its rename.
+          moved.push(artifact.id);
+
           await (artifact.parts.includes('zfs-stream') && streams !== undefined
             ? streams.commit(toFetchStagePrefix(operationId), artifact.id)
             : deps.storage.renameArtifact(toFetchStageKey(operationId, artifact.id), artifact.id));
-
-          moved.push(artifact.id);
 
           if (artifact.parentId !== null) {
             await hold(artifact.parentId, `artifact:${artifact.id}`);

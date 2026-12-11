@@ -1363,6 +1363,41 @@ test('it moves an imp between two zfs hosts as a zfs-stream, and the target hold
   expect(logs).toSatisfyAny((line: string) => /fetching set move\/\S+ as zfs-stream/v.test(line));
 });
 
+test('it leaves no received dataset on a zfs target whose mount of the committed stream fails', async () => {
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  const ctx = await setupTest({
+    source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+    target: { createStorage: (dataDir) => targetZfs.createStorage(dataDir) },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  await ctx.createStopped('dev');
+
+  const before = targetZfs.readPool().listDatasets();
+
+  // the mount of the received dataset at its own key, after the commit renamed it out of staging
+  targetZfs
+    .readPool()
+    .failOnce(
+      (command) =>
+        command.startsWith('mount ') &&
+        command.includes('tank/b/artifacts/') &&
+        !command.includes('fetch-'),
+    );
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).catch(() => {});
+
+  await waitFor(() => {
+    const after = targetZfs.readPool().listDatasets();
+
+    expect(after.filter((name) => !before.includes(name))).toStrictEqual([]);
+  });
+});
+
 test.each([
   ['a zfs host to an xfs host', 'zfs', 'xfs'],
   ['an xfs host to a zfs host', 'xfs', 'zfs'],
