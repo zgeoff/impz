@@ -36,7 +36,7 @@ func (s *Supervisor) Logs(name string, req LogRequest, w *proto.Writer, done <-c
 	}
 	// opened before the reply, so what comes first and the follow meet at
 	// the same offset for everything written after it
-	cur, size, err := openLogFile(s.fsys, path)
+	cur, size, truncs, err := s.openFollowedLog(path)
 	if err != nil {
 		return err
 	}
@@ -57,7 +57,7 @@ func (s *Supervisor) Logs(name string, req LogRequest, w *proto.Writer, done <-c
 		cur.close()
 		return w.Write(proto.TypeStdoutEOF, nil)
 	}
-	return s.followLog(path, cur, w, done)
+	return s.followLog(path, cur, truncs, w, done)
 }
 
 type logFile struct {
@@ -84,6 +84,16 @@ func openLogFile(fsys fsroot.FS, path string) (*logFile, int64, error) {
 		return nil, 0, err
 	}
 	return &logFile{f: f, ino: inodeOf(fi)}, fi.Size(), nil
+}
+
+// The open and the count of copytruncates are taken under the lock that the
+// copytruncate holds, so a copytruncate counts after the open exactly when it
+// truncated the file the follow holds.
+func (s *Supervisor) openFollowedLog(path string) (*logFile, int64, uint64, error) {
+	s.truncMu.Lock()
+	defer s.truncMu.Unlock()
+	cur, size, err := openLogFile(s.fsys, path)
+	return cur, size, s.truncs[path], err
 }
 
 func (lf *logFile) close() {
@@ -204,12 +214,8 @@ func findLastLines(f *os.File, size int64, n int) (int64, int) {
 	return 0, min(found, n)
 }
 
-func (s *Supervisor) followLog(path string, cur *logFile, w *proto.Writer, done <-chan struct{}) error {
+func (s *Supervisor) followLog(path string, cur *logFile, truncs uint64, w *proto.Writer, done <-chan struct{}) error {
 	defer func() { cur.close() }()
-	truncs, _, err := s.readLogState(path)
-	if err != nil {
-		return err
-	}
 	t := time.NewTicker(followEvery)
 	defer t.Stop()
 	for {
@@ -237,7 +243,7 @@ func (s *Supervisor) followLog(path string, cur *logFile, w *proto.Writer, done 
 		}
 		truncs = now
 		if cur == nil && fi != nil {
-			cur, _, err = openLogFile(s.fsys, path)
+			cur, _, truncs, err = s.openFollowedLog(path)
 			if err != nil {
 				return err
 			}
