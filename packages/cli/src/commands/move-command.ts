@@ -11,14 +11,10 @@ import { requireMutualTrust } from './require-mutual-trust';
 /* @internal */
 export async function runMove(run: MoveRun): Promise<void> {
   if (run.mode === 'abort') {
-    const status = await run.from.moves.abort({ name: run.name });
+    // impd refuses with CONFLICT the abort of a move that the target committed
+    await run.from.moves.abort({ name: run.name });
 
-    const line =
-      status.set?.outcome === 'moved'
-        ? `${run.name}: ${run.toHost} had committed it already; the move is complete`
-        : `${run.name}: move aborted; it stays here`;
-
-    run.print(line);
+    run.print(`${run.name}: move aborted; it stays here`);
 
     return;
   }
