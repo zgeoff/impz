@@ -41,7 +41,9 @@ ships nothing.
   at the run's commit names. It installs nothing and runs no package code while it holds the token.
   It publishes `@impz/client`, and `@impz/testing` and `@impz/pulumi` once their variables are set.
   It publishes a release candidate under `next` and any other version under `latest`. A rerun of an
-  old run puts an older candidate under `next`, so rerun the newest run last.
+  old run puts an older candidate under `next`, and a rerun of the newest run skips a version npm
+  holds, so it never moves `next` back. Move it yourself with
+  `npm dist-tag add @impz/client@<newest candidate> next`, and the same for each other package.
 
 When a newer push replaced the run of the tagged commit, which [the main run](./development.md#ci)
 allows, that commit has no build, so the release keeps no assets, its images stay untagged and npm
