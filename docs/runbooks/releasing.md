@@ -94,6 +94,23 @@ a later `feat:` or `fix:` lands. To release such commits sooner, merge a commit 
 with the footer `Release-As: <version>`, such as `Release-As: 4.2.1`. release-please then opens the
 release PR for that version.
 
+## Prereleases
+
+While `release-please-config.json` sets prerelease mode on the root component, the release PR
+proposes a release candidate of the pending version, such as `9.0.0-rc` and then `9.0.0-rc.1`. Merge
+it to ship that candidate: the run of the tagged commit ships it like any release, with every
+package, binary, image and deploy script at the candidate's version, so its client and its impd
+agree. A candidate moves no `latest`:
+
+- npm gets each package the run publishes under the `next` dist-tag.
+- GitHub marks the release as a prerelease, and `images` reads the newest release from GitHub's
+  latest release, which is never a prerelease. So `imp-host` and `imp-base` get the candidate's
+  version tag, and `imp-host:latest` and the Homebrew formula stay on the last full release.
+- The deploy scripts and the guides on `main` name the candidate's image until the full release.
+
+To ship the full release, follow
+[Ship the final version](https://github.com/zgeoff/tools/blob/main/docs/architecture/prereleases.md#ship-the-final-version).
+
 ## A release that fails to tag
 
 The release App's token has no Workflows permission, so GitHub refuses it a tag on a merge commit
