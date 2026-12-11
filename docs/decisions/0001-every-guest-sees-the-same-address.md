@@ -8,13 +8,13 @@
 
 Every guest gets the same inside IPv4 address, gateway and MAC address at cold boot. On Linux hosts,
 guests also get the same IPv6 unique local address. On both Linux and macOS, the host assigns each
-slot its own outside addresses. The host firewall and broker use only those addresses.
+slot its own outside addresses. The host firewall and broker use only the outside addresses.
 
 On Linux, the host translates between inside and outside addresses in each guest's own network
 namespace. In that namespace, the host accepts packets from the guest only if they use an assigned
-source address. IPv6 neighbor discovery is exempt from that check. On macOS, the guest network
-service handles the inside addresses and checks that packets come from the guest's assigned inside
-IPv4 address.
+source address. The host exempts IPv6 neighbor discovery from that check. On macOS, the guest
+network service handles the inside addresses and checks that packets come from the guest's assigned
+inside IPv4 address.
 
 ## Why
 
@@ -30,3 +30,5 @@ IPv4 address.
 | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | Give each slot a different address inside the guest                                         | When restoring a guest into another slot, imp would have to change the guest's interface and routes while the guest runs. |
 | Use TAP interfaces alone to distinguish guests that share an inside address on a Linux host | The host would need routing rules for each TAP interface, and replies could leave through the wrong interface.            |
+
+See [guest networking](../architecture/network/guest-networking.md).

@@ -11,10 +11,10 @@ the Pulumi schema from the Zod schemas in imp's API contract.
 
 ## Why
 
-- We maintain one control API by using the same client in the provider and the CLI. We define shared
-  types once by generating the Pulumi schema from the API contract.
-- With a native provider, users can import existing resources, refresh their state and use the
-  provider from multiple Pulumi languages.
+- We use the same client in the provider and the CLI to maintain one control API. We generate the
+  Pulumi schema from the API contract to define shared types once.
+- Users of a native provider can import existing resources, refresh their state and use the provider
+  from multiple Pulumi languages.
 
 ## Rejected alternatives
 
