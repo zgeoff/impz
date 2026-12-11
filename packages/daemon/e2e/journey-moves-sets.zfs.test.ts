@@ -160,6 +160,56 @@ test('it moves a stopped imp between two zfs hosts as a zfs-stream, with the fil
   expect(content).toBe('stopped-ok\n');
 });
 
+test('it moves an imp over a set with its two checkpoints, and restores each of them on the target', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}history`;
+
+  await runImp(
+    'new',
+    name,
+    '--image',
+    resolveImageName('e2e-busybox'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
+
+  registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, name);
+
+  await waitForExec(name);
+  await writeGuestFile(name, '/root/state', 'first');
+  await runImp('checkpoint', name, 'cp1');
+  await writeGuestFile(name, '/root/state', 'second');
+  await runImp('checkpoint', name, 'cp2');
+  await writeGuestFile(name, '/root/state', 'third');
+  await runImp('stop', name);
+  await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B);
+
+  const onB = { target: ctx.hosts.hostB };
+
+  const listed = await ctx.clientB.checkpoints.list({ name });
+
+  await runImpWith(onB, 'restore', name, 'cp1');
+
+  const first = await waitFor(`${name} to boot cp1 on B`, () =>
+    runImpWith(onB, 'exec', name, '--', 'cat', '/root/state'),
+  );
+
+  await runImpWith(onB, 'restore', name, 'cp2');
+
+  const second = await waitFor(`${name} to boot cp2 on B`, () =>
+    runImpWith(onB, 'exec', name, '--', 'cat', '/root/state'),
+  );
+
+  expect({
+    labels: listed.map((checkpoint) => checkpoint.label).toSorted(),
+    first,
+    second,
+  }).toStrictEqual({ labels: ['cp1', 'cp2'], first: 'first\n', second: 'second\n' });
+});
+
 test('it moves a sleeping imp over a set with its memory, and a process that was counting keeps counting on the target', async () => {
   const ctx = await setupTest();
 
