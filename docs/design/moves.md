@@ -103,9 +103,9 @@ the bound. Its publish carries only the part the receiver picked. Read
 The set carries the imp's checkpoints as one `checkpoint-history` artifact, on every pair of
 backends. The sender's `seal` step diffs each checkpoint against the one before it, oldest first, in
 1 MiB blocks, writes one delta per checkpoint as a layer of the history, and hashes the history
-before the `open`, as it hashes a sleep artifact. A delta lists each changed 16 KiB as data, or as a
-hole where all of the 16 KiB is now zeros, as [Artifacts](./artifacts.md#the-oci-layout) says. The
-sender refuses an imp with more than 4096 checkpoints. The `open` call carries the number of
+before the `open`, as it hashes a sleep artifact. A delta lists each changed 16 KiB block as data,
+or as a hole where the whole block is now zeros, as [Artifacts](./artifacts.md#the-oci-layout) says.
+The sender refuses an imp with more than 4096 checkpoints. The `open` call carries the number of
 checkpoints, the bytes of the history, and the largest disk length among them, and the ticket
 records all three. A pin never travels: a pinned checkpoint stays kept on the sender.
 
@@ -154,12 +154,12 @@ ticket, and a cold header on a warm one. The receiver runs one durable operation
    claimed, so the expiry leaves it alone. The step fails once the ticket's first-read time has
    passed.
 2. Fetch the set, with the ticket's disk length as the limit on the size that the set declares.
-   Before any blob opens, refuse a set whose history has another number of layers than the ticket's
-   checkpoints, whose header lists other checkpoints than the history, whose layers pass the
-   ticket's history bytes, or whose checkpoint disk passes the ticket's largest one.
+   Before any blob opens, refuse a set whose history's layer count differs from the ticket's
+   checkpoint count, whose header lists other checkpoints than the history, whose layers pass the
+   ticket's history bytes, or whose largest checkpoint disk passes the ticket's.
 3. Check the header against the ticket and this host: the name, the project, a free host label, no
    imp of the same ID, and a disk whose length matches the set's disk and fits the ticket's disk
-   length. A host that lacks the imp's image still takes it, and the imp records the image by its
+   length. A host that lacks the imp's image still takes the imp, which records the image by its
    name and digest. On a refusal, send `abort` to the sender, and keep the copy until the sender
    answers `aborted`. For a warm set, also require exactly one `sleep` artifact and the
    `system-drive` artifact that the ticket asked for, and check the memory that the wake will read,
@@ -175,9 +175,10 @@ ticket, and a cold header on a warm one. The receiver runs one durable operation
    travel, without naming any.
 5. Replay the history. On a working disk of the ticket's own, started empty, apply each delta in
    turn, checking each record, and capture a checkpoint of the imp after each one, with the label
-   and time from the header and a new ID. Then release the fetched set. A rerun that finds the
-   fetched set still held drops the checkpoints and the working disk an earlier run left and starts
-   again; one that finds it released skips the replay, because the replay finished.
+   and time from the header and a new ID. Then release the fetched set. When a rerun finds the
+   fetched set still held, it drops the checkpoints and the working disk an earlier run left, and
+   starts again. When it finds the set released, it skips the replay, because an earlier run
+   finished it.
 6. Accept, then ask until the sender answers. Commit the imp on a `moved` answer (a warm imp lands
    `sleeping`, with its trust pending, and its first wake restores the memory with the agent socket
    of this host), and drop it on an `aborted` one.

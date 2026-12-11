@@ -87,7 +87,7 @@ dataset. Migration 074 adds `format` and `stream_bytes`.
 
 A set ticket for an imp with checkpoints records their number in `checkpoints`, the history's bytes
 in `checkpoint_bytes`, and the largest checkpoint disk in `max_checkpoint_disk_bytes`. Its `bytes`
-adds twice `checkpoint_bytes`, and the fetch's bound adds it once. Migration 075 adds the three
+counts `checkpoint_bytes` twice, and the fetch's bound counts it once. Migration 075 adds the three
 columns.
 
 ## The receiver's operation
@@ -165,8 +165,8 @@ host, and one host still has its files. Read the [moves design](../../design/mov
 and the rules these cuts test.
 
 - **The sender's start, before `record`:** a restart fails the `move-start` operation and undoes its
-  steps, so the imp stays on the sender with no mark, set, captured disk or checkpoint history, and
-  with its checkpoints. If `open` already ran, the receiver's ticket stays until its first-read
+  steps, so the imp stays on the sender with its checkpoints, and with no mark, set, captured disk
+  or checkpoint history. If `open` already ran, the receiver's ticket stays until its first-read
   deadline, and then the receiver drops it, because no set was ever readable.
 - **The sender's `record`:** the step resolves from the ticket's row. When the row was written, the
   start succeeds, whichever side of the step's own commit the cut fell, and the receiver then

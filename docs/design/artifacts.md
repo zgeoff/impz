@@ -78,7 +78,7 @@ interface CreateArtifactRequest {
 // `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list of
 // an imp's checkpoints shows it. `system-drive` is the guest's system drive that a warm move sends to
 // a host that lacks it: one `disk` part, whose meta holds the drive's SHA-256. `checkpoint-history`
-// is an imp's checkpoints that a move sends: one delta part per checkpoint, oldest first.
+// holds the checkpoints of an imp that a move sends: one delta part per checkpoint, oldest first.
 type ArtifactKind =
   | 'image'
   | 'template'
@@ -160,21 +160,20 @@ An artifact is one OCI image manifest:
 - The config blob, `application/vnd.impz.artifact.config.v1+json`, holds the artifact's kind, its
   parts, its parent's digest and its `meta`, in JSON canonical form (RFC 8785).
 - Each part is one uncompressed layer of the part's bytes, of type
-  `application/vnd.impz.part.<part>.v1`, except a `delta-<n>` part, as the history bullet below
-  says. A `disk` part is the raw ext4 image on every backend, so the same disk gets the same digest
-  on XFS, ZFS and APFS.
+  `application/vnd.impz.part.<part>.v1`, except a `delta-<n>` part, whose type is
+  `application/vnd.impz.part.disk-delta.v1` for every `n`. A `disk` part is the raw ext4 image on
+  every backend, so the same disk gets the same digest on XFS, ZFS and APFS.
 - A published `move-disk` carries exactly one of a `disk` part or a `zfs-stream` part. A
   `zfs-stream` part, `application/vnd.impz.part.zfs-stream.v1`, is one full `zfs send` of the
   move-disk's `@base`, with no flags. Its digest is the SHA-256 of the stream, and its size the
   stream's exact length. Only a move between two ZFS hosts publishes it, as
   [Moves](./moves.md#opening-a-move-over-a-set) says. The stream form is a manifest of its own, so
   its digest differs from the `disk` form's.
-- Each `delta-<n>` part of a `checkpoint-history` is a layer of the one type
-  `application/vnd.impz.part.disk-delta.v1`. A delta is a run of little-endian records, each an
-  offset (u64), a length (u32) and a kind (u8): data, followed by its bytes, or zero, which punches
-  a hole. Offsets and lengths are 4 KiB aligned, and a length runs from 4 KiB to 1 MiB. The records
-  rise strictly, never overlap, and end within the checkpoint's disk length. A history has no
-  parent.
+- Each `delta-<n>` part of a `checkpoint-history` is a delta, a run of little-endian records, each
+  an offset (u64), a length (u32) and a kind (u8): data, followed by its bytes, or zero, which
+  punches a hole. Offsets and lengths are 4 KiB aligned, and a length runs from 4 KiB to 1 MiB. The
+  records rise strictly, never overlap, and end within the checkpoint's disk length. A history has
+  no parent.
 - The sender writes each record on 16 KiB bounds, with a length a multiple of 16 KiB, except a
   record that ends at the disk's end. It sends a 16 KiB block that changed in part, or turned to
   zeros in part, whole as data. A replay onto ZFS, whose disks keep 16 KiB records, then replaces
@@ -288,9 +287,9 @@ interface ArtifactRepository {
 
 - A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
   `checkpoint`, `move-disk` or `system-drive`, `vmstate` and `mem` for a `sleep` or `boot-template`,
-  and `delta-0` up to one less than its layer count for a `checkpoint-history`. It refuses a set
-  whose artifact has other parts with `SET_INVALID`. A fetch for a `zfs-stream` move ticket instead
-  takes the `move-disk`'s one `zfs-stream` part. Every other fetch refuses a set that carries a
+  and `delta-0` to `delta-<n-1>` for a `checkpoint-history` of `n` layers. It refuses a set whose
+  artifact has other parts with `SET_INVALID`. A fetch for a `zfs-stream` move ticket instead takes
+  the `move-disk`'s one `zfs-stream` part. Every other fetch refuses a set that carries a
   `zfs-stream` part, before `zfs recv` sees a byte.
 - It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
   size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
