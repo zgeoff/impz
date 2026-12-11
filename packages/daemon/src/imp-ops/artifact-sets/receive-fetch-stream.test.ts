@@ -26,7 +26,12 @@ async function setupTest() {
   // a fetch of one stream, whose descriptor is the stream's own unless the test says otherwise
   const receive = (
     stream: Uint8Array,
-    descriptor: Partial<{ digest: string; size: number; diskBytes: number }> = {},
+    descriptor: Partial<{
+      digest: string;
+      size: number;
+      diskBytes: number;
+      quotaBytes: number;
+    }> = {},
   ) => {
     const digest = new Bun.CryptoHasher('sha256').update(stream).digest('hex');
 
@@ -40,7 +45,10 @@ async function setupTest() {
           digest: descriptor.digest ?? `sha256:${digest}`,
           size: descriptor.size ?? stream.byteLength,
         },
-        bounds: { quotaBytes: 64 * 1024 * 1024, diskBytes: descriptor.diskBytes ?? 4 },
+        bounds: {
+          quotaBytes: descriptor.quotaBytes ?? 64 * 1024 * 1024,
+          diskBytes: descriptor.diskBytes ?? 4,
+        },
       },
       {
         signal: new AbortController().signal,
@@ -121,6 +129,26 @@ test.each([
     expect(ctx.listStaged()).toStrictEqual([]);
   },
 );
+
+test('it refuses a stream that declares more bytes than its ticket allows before zfs recv reads a byte', async () => {
+  const ctx = await setupTest();
+
+  const document = JSON.stringify({
+    guid: 'g1',
+    baseGuid: null,
+    files: { 'rootfs.ext4': 'ZGlzaw==' },
+  });
+
+  const received = ctx.receive(Buffer.concat([buildMockSendBegin(), Buffer.from(document)]), {
+    quotaBytes: 64,
+  });
+
+  expect(received).rejects.toThrow(/over the 64 bytes its ticket allows/v);
+
+  await received.catch(() => {});
+
+  expect(ctx.listReceives()).toStrictEqual([]);
+});
 
 test('it refuses a compound stream before zfs recv reads a byte', async () => {
   const ctx = await setupTest();

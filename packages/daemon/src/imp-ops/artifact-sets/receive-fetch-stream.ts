@@ -31,6 +31,14 @@ export async function receiveFetchStream(
     );
   }
 
+  // the gate holds the stream to its declared length, so that length holds it to the ticket's bound
+  if (layer.size > fetch.bounds.quotaBytes) {
+    throw new ArtifactSetError(
+      'SET_INVALID',
+      `the zfs-stream of ${fetch.artifactId} declares ${String(layer.size)} bytes, over the ${String(fetch.bounds.quotaBytes)} bytes its ticket allows`,
+    );
+  }
+
   const blob = { mediaType: layer.mediaType, digest: layer.digest, sizeBytes: layer.size };
 
   getImpdLogger('artifact').info(

@@ -11,8 +11,8 @@ interface OpenFacts {
   readonly streamEstimateBytes?: number | undefined;
 }
 
-// The open call of a move over a set. A host that sends streams offers the disk as a stream
-// beside the file, with its bound.
+// The open call of a move over a set, which always names the forms of the disk it offers. A host
+// that sends streams offers the disk as a stream beside the file, with its bound.
 export function buildMoveOpenRequest(
   imp: Readonly<{ name: string; project: string | null }>,
   facts: Readonly<OpenFacts>,
@@ -24,10 +24,12 @@ export function buildMoveOpenRequest(
     project: imp.project,
     bytes: facts.bytes,
     diskBytes: facts.diskBytes,
-    ...(facts.streamEstimateBytes !== undefined && {
-      formats: ['disk', 'zfs-stream'],
-      streamBytes: toStreamBound(facts.streamEstimateBytes),
-    }),
+    ...(facts.streamEstimateBytes === undefined
+      ? { formats: ['disk'] }
+      : {
+          formats: ['disk', 'zfs-stream'],
+          streamBytes: toStreamBound(facts.streamEstimateBytes),
+        }),
     ...(warm !== undefined && {
       warm: {
         move: warm.move,

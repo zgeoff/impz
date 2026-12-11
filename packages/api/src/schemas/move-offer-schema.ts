@@ -64,7 +64,7 @@ export const MoveOpenSchema = z
     bytes: z.int().nonnegative(),
     diskBytes: z.int().positive(),
     warm: MoveOpenWarmSchema.optional(),
-    formats: z.array(MoveFormatSchema).min(1).default(['disk']),
+    formats: z.array(MoveFormatSchema).min(1),
     streamBytes: z.int().positive().optional(),
   })
   .refine((open) => !open.formats.includes('zfs-stream') || open.streamBytes !== undefined, {
@@ -74,7 +74,7 @@ export const MoveOpenSchema = z
 
 export type MoveOpen = z.infer<typeof MoveOpenSchema>;
 
-// what a sender writes, which leaves out the forms when it sends only a disk file
+// what a sender writes, before the receiver's parse fills in its defaults
 export type MoveOpenRequest = z.input<typeof MoveOpenSchema>;
 
 // The ticket that the receiver minted, when it drops the ticket unless it has read the set,
@@ -83,7 +83,7 @@ export const MoveOpenReplySchema = z.object({
   ticket: z.string(),
   firstReadByMs: z.int().nonnegative(),
   needsSystemDrive: z.boolean().default(false),
-  format: MoveFormatSchema.default('disk'),
+  format: MoveFormatSchema,
 });
 
 export type MoveOpenReply = z.infer<typeof MoveOpenReplySchema>;

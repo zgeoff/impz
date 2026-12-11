@@ -7,7 +7,13 @@ test('it offers the disk file alone with no stream estimate', () => {
     { bytes: 4096, diskBytes: 8192 },
   );
 
-  expect(request).toStrictEqual({ name: 'web', project: null, bytes: 4096, diskBytes: 8192 });
+  expect(request).toStrictEqual({
+    name: 'web',
+    project: null,
+    bytes: 4096,
+    diskBytes: 8192,
+    formats: ['disk'],
+  });
 });
 
 test('it offers a stream beside the file, bounded by its estimate, on a host that sends streams', () => {

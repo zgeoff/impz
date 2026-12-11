@@ -106,7 +106,16 @@ export async function openMoveOnPeer(
     });
   }
 
-  return MoveOpenReplySchema.parse(body);
+  const reply = MoveOpenReplySchema.parse(body);
+
+  // a receiver picks one of the forms the sender offered, and the sender publishes only that one
+  if (!input.formats.includes(reply.format)) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `${target.issuer} picked ${reply.format}, which this host did not offer`,
+    });
+  }
+
+  return reply;
 }
 
 // The reason that a receiver gives for refusing a warm move, which its caller reads to move the imp

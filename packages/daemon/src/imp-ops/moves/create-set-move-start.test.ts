@@ -867,6 +867,41 @@ test('it refuses a ticket id that the peer chose and this host uses already, and
   });
 });
 
+test('it refuses a reply that picks a form of the disk this host did not offer, and leaves the imp stopped', async () => {
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      const answer = await forward();
+
+      if (!request.url.endsWith('/move/open')) {
+        return answer;
+      }
+
+      const body: unknown = await answer.clone().json();
+
+      const reply = MoveOpenReplySchema.parse(body);
+
+      return hosts.signAnswer(Response.json({ ...reply, format: 'zfs-stream' }));
+    },
+  });
+
+  await ctx.createImp('web');
+
+  const starting = ctx.startMove('web');
+
+  expect(starting).rejects.toThrow(
+    `${ctx.targetIssuer} picked zfs-stream, which this host did not offer`,
+  );
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('web');
+
+  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
+  });
+});
+
 test('it refuses a start to a host that no longer trusts this one, and leaves it no ticket', async () => {
   const ctx = await setupTest();
 
