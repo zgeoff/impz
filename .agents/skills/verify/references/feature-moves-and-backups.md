@@ -7,8 +7,9 @@ sleeps. impd also backs imps up off the host with restic, and restores them.
 
 - move: `impz move <name> <host>` moves the imp to another saved host; `--stop` makes a cold move.
   Can't be driven: a run starts one host, and a move needs two that trust each other.
-- move over a set: a host with `IMP_MOVE_SETS` on receives a move as one set. A run leaves it off,
-  so drive the refusal alone.
+- move over a set: a host with `IMP_MOVE_SETS` on receives a move as one set, with the imp's
+  checkpoints. A run leaves it off, so drive the refusal alone, on an imp with checkpoints, and see
+  them still listed after it.
 - explain a move: `impz explain <name>` shows a `move` line while a move over a set holds the imp,
   and after its last move over a set aborted: on the source with the ticket, its phase, the outcome
   and the target, and on the target with the source and the ticket. Can't be driven: it needs a
