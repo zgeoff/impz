@@ -78,13 +78,26 @@ that the rounded length fits the ticket's limit. The destination records the tic
 the imp, so a retry can find that ticket's copy and leave other tickets' copies alone.
 
 In a set move, the source sends the image's identity. Either host can lack the image. The source
-leaves credential grants and imp leases behind. Seal the checkpoint deltas before opening the
-ticket. Replay the deltas oldest first on one working disk so checkpoints share unchanged blocks.
-Before retrying an interrupted replay, remove the ticket's partial checkpoints and working disk.
-Release the checkpoint history only after replay finishes so you can skip replay on a retry if you
-no longer hold the history. For a direct stream, require the image on the source. The stream can
-supply a missing image and carry checkpoints and grants. The source checks the destination's
-advertised capabilities before streaming.
+carries the imp's credential grants in the header and leaves its leases behind. Seal the checkpoint
+deltas before opening the ticket. Replay the deltas oldest first on one working disk so checkpoints
+share unchanged blocks. Before retrying an interrupted replay, remove the ticket's partial
+checkpoints and working disk. Release the checkpoint history only after replay finishes so you can
+skip replay on a retry if you no longer hold the history. For a direct stream, require the image on
+the source. The stream can supply a missing image and carry checkpoints and grants. The source
+checks the destination's advertised capabilities before streaming.
+
+The destination of a set move restores the grants only when it trusts the source with `--grants`
+(`is_grants_kept` on the trusted issuer, which migration 077 adds). The call that starts a set move
+goes to the source alone, so a destination that restored grants unasked would let a caller on the
+source attach the destination's own secrets by name. A stream needs no such opt-in, because
+`moves.receive` is a call on the destination by someone who may manage it. The create step reads the
+trusted issuer that the ticket names, and the settle step reads it again on each try of the commit,
+because the owner may turn `--grants` off at any time before the imp commits. When the issuer keeps
+no grants, or is no longer trusted, either step removes the staged imp's grants and logs each one as
+`grant <secret> not kept: <reason>`. Otherwise the destination restores the grants by the same rules
+as a stream: a scoped grant is skipped when the destination's secret has another binding. A grant
+write replaces the one before it, so a rerun after a restart leaves the same grants, and the grant
+rows go with the staged imp when an abort removes it.
 
 ## Saved memory
 
