@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { readImpdLogSince } from '@impz/e2e-harness/instance';
+import { readImpdLogSince, readToken, runChecked, runCommand } from '@impz/e2e-harness/instance';
 import { killImpd } from '@impz/e2e-harness/kill-impd';
 import { HOST_B, readMoveHosts } from '@impz/e2e-harness/move-hosts';
 import { registerMoveRemoval } from '@impz/e2e-harness/register-move-removal';
@@ -17,7 +17,7 @@ import {
   runImpWith,
   runShellInImp,
 } from '@impz/e2e-harness/run-imp';
-import { HOST_A, listAllHosts, writeBothHostsConfig } from '@impz/e2e-harness/send-host-rpc';
+import { HOST_A, listAllHosts } from '@impz/e2e-harness/send-host-rpc';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec, writeGuestFile } from '@impz/e2e-harness/wait-for-exec';
@@ -415,12 +415,23 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   const name = `${ctx.prefix}abort`;
 
-  // The move config keeps B alone, so the listing gets one of its own.
-  const configDir = await mkdtemp(join(tmpdir(), 'imp-mvs-both-'));
+  // The move config keeps B alone, and B is paused while the listing runs, so the listing gets a
+  // config that holds A alone: ls --all fails on a host that does not answer.
+  const configDir = await mkdtemp(join(tmpdir(), 'imp-mvs-a-'));
 
   ctx.stack.defer(() => rm(configDir, { recursive: true, force: true }));
 
-  const bothEnv = await writeBothHostsConfig(ctx.hosts, configDir);
+  const envA = { XDG_CONFIG_HOME: configDir };
+
+  const tokenA = await readToken(ctx.hosts.hostA);
+
+  await runImpWith(
+    { stdin: `${tokenA}\n`, env: envA },
+    'login',
+    ctx.hosts.hostA.apiUrl,
+    '--name',
+    HOST_A,
+  );
 
   await runImp(
     'new',
@@ -437,8 +448,7 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
 
   await waitForExec(name);
 
-  // twice the kill journeys' random data, so the listing and then the abort both land inside the
-  // fetch
+  // random data the receiver takes seconds to fetch, so the pause of B lands before its accept
   await runShellInImp(
     name,
     'dd if=/dev/urandom of=/root/fill bs=1M count=1536 2>/dev/null && sync',
@@ -462,9 +472,21 @@ test('it lists an imp as sending on A while its set moves, and leaves it on A to
     { intervalMs: 100, timeoutMs: 30_000 },
   );
 
-  const during = await listAllHosts(bothEnv, name);
+  // A paused B cannot accept, so A keeps the imp as sending however fast the fetch runs. The
+  // deferred unpause frees B when an assertion fails first; after the unpause below it fails
+  // unchecked.
+  const containerCLI = ctx.hosts.hostB.containerCLI;
+
+  await runChecked([containerCLI, 'pause', ctx.hosts.hostB.container]);
+
+  ctx.stack.defer(async () => {
+    await runCommand([containerCLI, 'unpause', ctx.hosts.hostB.container]);
+  });
+
+  const during = await listAllHosts(envA, name);
   const out = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', name, HOST_B, '--abort');
 
+  await runChecked([containerCLI, 'unpause', ctx.hosts.hostB.container]);
   await moving;
 
   await waitFor(`${name} to be gone from B`, async () => {
