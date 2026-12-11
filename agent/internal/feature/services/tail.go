@@ -36,7 +36,7 @@ func (s *Supervisor) Logs(name string, req LogRequest, w *proto.Writer, done <-c
 	}
 	// opened before the reply, so what comes first and the follow meet at
 	// the same offset for everything written after it
-	cur, size, truncs, err := s.openFollowedLog(path)
+	cur, size, err := s.openFollowedLog(path)
 	if err != nil {
 		return err
 	}
@@ -57,13 +57,19 @@ func (s *Supervisor) Logs(name string, req LogRequest, w *proto.Writer, done <-c
 		cur.close()
 		return w.Write(proto.TypeStdoutEOF, nil)
 	}
-	return s.followLog(path, cur, truncs, w, done)
+	return s.followLog(path, cur, w, done)
 }
 
 type logFile struct {
 	f      *os.File
 	ino    uint64
 	offset int64
+	// gen counts the copytruncates of the live log that offset already
+	// accounts for, and guard runs each read under the copytruncate's lock,
+	// refusing it once the file has been truncated past gen; both are unset
+	// for a file that no copytruncate touches
+	gen   uint64
+	guard func(read func()) bool
 }
 
 func openLogFile(fsys fsroot.FS, path string) (*logFile, int64, error) {
@@ -86,14 +92,27 @@ func openLogFile(fsys fsroot.FS, path string) (*logFile, int64, error) {
 	return &logFile{f: f, ino: inodeOf(fi)}, fi.Size(), nil
 }
 
-// The open and the count of copytruncates are taken under the lock that the
-// copytruncate holds, so a copytruncate counts after the open exactly when it
-// truncated the file the follow holds.
-func (s *Supervisor) openFollowedLog(path string) (*logFile, int64, uint64, error) {
+// The open, its count of copytruncates and each later read are taken under the
+// lock that the copytruncate holds, so a byte read from the file always belongs
+// to the generation that the count names.
+func (s *Supervisor) openFollowedLog(path string) (*logFile, int64, error) {
 	s.truncMu.Lock()
 	defer s.truncMu.Unlock()
 	cur, size, err := openLogFile(s.fsys, path)
-	return cur, size, s.truncs[path], err
+	if cur == nil {
+		return nil, size, err
+	}
+	cur.gen = s.truncs[path]
+	cur.guard = func(read func()) bool {
+		s.truncMu.Lock()
+		defer s.truncMu.Unlock()
+		if s.truncs[path] != cur.gen {
+			return false
+		}
+		read()
+		return true
+	}
+	return cur, size, nil
 }
 
 func (lf *logFile) close() {
@@ -106,7 +125,15 @@ func (lf *logFile) send(end int64, w *proto.Writer) error {
 	buf := make([]byte, tailBlock)
 	for lf.offset < end {
 		chunk := buf[:min(int64(len(buf)), end-lf.offset)]
-		k, err := lf.f.ReadAt(chunk, lf.offset)
+		var k int
+		var err error
+		read := func() { k, err = lf.f.ReadAt(chunk, lf.offset) }
+		if lf.guard == nil {
+			read()
+		} else if !lf.guard(read) {
+			// the rest from offset is in the copy, which the follow sends
+			return nil
+		}
 		if k > 0 {
 			if err := w.Write(proto.TypeStdout, chunk[:k]); err != nil {
 				return err
@@ -214,7 +241,7 @@ func findLastLines(f *os.File, size int64, n int) (int64, int) {
 	return 0, min(found, n)
 }
 
-func (s *Supervisor) followLog(path string, cur *logFile, truncs uint64, w *proto.Writer, done <-chan struct{}) error {
+func (s *Supervisor) followLog(path string, cur *logFile, w *proto.Writer, done <-chan struct{}) error {
 	defer func() { cur.close() }()
 	t := time.NewTicker(followEvery)
 	defer t.Stop()
@@ -229,23 +256,32 @@ func (s *Supervisor) followLog(path string, cur *logFile, truncs uint64, w *prot
 			return err
 		}
 		if cur != nil && (fi == nil || inodeOf(fi) != cur.ino) {
+			// no copytruncate reaches a file renamed away from the path
+			cur.guard = nil
 			if err := sendNew(cur, w); err != nil {
 				return err
 			}
 			cur.close()
 			cur = nil
 		}
-		if cur != nil && now != truncs {
+		if cur != nil && now != cur.gen {
 			if err := sendCopyRest(s.fsys, path, cur.offset, w); err != nil {
 				return err
 			}
 			cur.offset = 0
+			cur.gen = now
 		}
-		truncs = now
 		if cur == nil && fi != nil {
-			cur, _, truncs, err = s.openFollowedLog(path)
+			cur, _, err = s.openFollowedLog(path)
 			if err != nil {
 				return err
+			}
+			// a copytruncate between the stat and the open moved what the
+			// new file held into the copy
+			if cur != nil && cur.gen != now {
+				if err := sendCopyRest(s.fsys, path, 0, w); err != nil {
+					return err
+				}
 			}
 		}
 		if cur != nil {

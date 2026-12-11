@@ -65,23 +65,24 @@ type logStream struct {
 
 func startLogs(t *testing.T, s *Supervisor, name string, lines int, follow bool, cursor *proto.LogCursor) *logStream {
 	t.Helper()
-	ls, read := startLogsUnread(t, s, name, lines, follow, cursor)
+	ls, _, read := startLogsUnread(t, s, name, lines, follow, cursor)
 	read()
 	return ls
 }
 
 // startLogsUnread starts Logs with no reader on its stream, so Logs blocks on
-// its first write, the reply, until the test calls read.
-func startLogsUnread(t *testing.T, s *Supervisor, name string, lines int, follow bool, cursor *proto.LogCursor) (*logStream, func()) {
+// each write until the test takes the frame from r, or calls read, which
+// passes every later frame to ls.frames.
+func startLogsUnread(t *testing.T, s *Supervisor, name string, lines int, follow bool, cursor *proto.LogCursor) (*logStream, *proto.Reader, func()) {
 	t.Helper()
 	pr, pw := io.Pipe()
+	r := proto.NewReader(pr)
 	ls := &logStream{frames: make(chan proto.Frame, 1024), done: make(chan struct{}), result: make(chan error, 1)}
 	logsEnded := make(chan struct{})
 	var reading sync.Once
 	read := func() {
 		reading.Do(func() {
 			go func() {
-				r := proto.NewReader(pr)
 				for {
 					f, err := r.Next()
 					if err != nil {
@@ -124,7 +125,7 @@ func startLogsUnread(t *testing.T, s *Supervisor, name string, lines int, follow
 		ls.result <- err
 		pw.Close()
 	}()
-	return ls, read
+	return ls, r, read
 }
 
 func (ls *logStream) waitResponse(t *testing.T) {
@@ -278,8 +279,8 @@ func TestLogsFollowsTheRotatorsCopytruncate(t *testing.T) {
 		text := ""
 		ls.readUntil(t, &text, "after\n")
 
-		assert.Check(t, cmp.Equal(len(text), len("between\n")+regrown+len("after\n")))
-		assert.Check(t, strings.HasPrefix(text, "between\n"), "the text starts %q, want between, then the whole new file", shorten(text))
+		want := "between\n" + strings.Repeat("\x00", regrown) + "after\n"
+		assert.Check(t, text == want, "got %q, want between, then the whole new file", shorten(text))
 	})
 }
 
@@ -290,7 +291,7 @@ func TestLogsFollowsACopytruncateBetweenTheOpenAndTheFollow(t *testing.T) {
 		s := newManagedSupervisor(t)
 		path := filepath.Join(s.logDir, "web.log")
 		writeLog(t, path, maxLogSize+1, "old\n")
-		ls, read := startLogsUnread(t, s, "web", 0, true, nil)
+		ls, _, read := startLogsUnread(t, s, "web", 0, true, nil)
 		synctest.Wait()
 		appendTo(t, path, "between\n")
 		assert.NilError(t, s.copyTruncateLog(path))
@@ -303,8 +304,73 @@ func TestLogsFollowsACopytruncateBetweenTheOpenAndTheFollow(t *testing.T) {
 		ls.waitResponse(t)
 		ls.readUntil(t, &text, "after\n")
 
-		assert.Check(t, cmp.Equal(len(text), len("between\n")+regrown+len("after\n")))
-		assert.Check(t, strings.HasPrefix(text, "between\n"), "the text starts %q, want between, then the whole new file", shorten(text))
+		want := "between\n" + strings.Repeat("\x00", regrown) + "after\n"
+		assert.Check(t, text == want, "got %q, want between, then the whole new file", shorten(text))
+	})
+}
+
+// The rotation lands while the follow sits blocked on sending the first of
+// two blocks it read, so the second block is only in the copy.
+func TestLogsFollowsACopytruncateInTheMiddleOfARead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newManagedSupervisor(t)
+		path := filepath.Join(s.logDir, "web.log")
+		writeLog(t, path, maxLogSize+1, "old\n")
+		ls, r, read := startLogsUnread(t, s, "web", 0, true, nil)
+		reply, err := r.Next()
+		assert.NilError(t, err)
+		assert.Equal(t, reply.Type, proto.TypeResponse)
+		appendTo(t, path, strings.Repeat("x", 2*tailBlock))
+		time.Sleep(followEvery)
+		synctest.Wait()
+		first, err := r.Next()
+		assert.NilError(t, err)
+		assert.Equal(t, first.Type, proto.TypeStdout)
+		synctest.Wait()
+		assert.NilError(t, s.copyTruncateLog(path))
+		const regrown = maxLogSize + 4*tailBlock
+		assert.NilError(t, os.Truncate(path, regrown))
+		appendTo(t, path, "after\n")
+		text := string(first.Payload)
+
+		read()
+		ls.readUntil(t, &text, "after\n")
+
+		want := strings.Repeat("x", 2*tailBlock) + strings.Repeat("\x00", regrown) + "after\n"
+		assert.Check(t, text == want, "got %q, want both blocks, then the whole new file", shorten(text))
+	})
+}
+
+// The follow sees the rename, and the rotation lands while it sits blocked on
+// sending the first of the two blocks it reads from the renamed file, before
+// it opens the new one.
+func TestLogsFollowsACopytruncateOfTheNewFileBeforeItsOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newManagedSupervisor(t)
+		path := filepath.Join(s.logDir, "web.log")
+		appendTo(t, path, "a\n")
+		ls, r, read := startLogsUnread(t, s, "web", 0, true, nil)
+		reply, err := r.Next()
+		assert.NilError(t, err)
+		assert.Equal(t, reply.Type, proto.TypeResponse)
+		assert.NilError(t, os.Rename(path, path+".1"))
+		appendTo(t, path+".1", strings.Repeat("b", 2*tailBlock))
+		writeLog(t, path, maxLogSize+1, "c\n")
+		time.Sleep(followEvery)
+		synctest.Wait()
+		renamedEnd, err := r.Next()
+		assert.NilError(t, err)
+		assert.Equal(t, renamedEnd.Type, proto.TypeStdout)
+		synctest.Wait()
+		assert.NilError(t, s.copyTruncateLog(path))
+		appendTo(t, path, "d\n")
+		text := string(renamedEnd.Payload)
+
+		read()
+		ls.readUntil(t, &text, "d\n")
+
+		want := strings.Repeat("b", 2*tailBlock) + "c\n" + strings.Repeat("\x00", maxLogSize+1-len("c\n")) + "d\n"
+		assert.Check(t, text == want, "got %q, want the renamed file's end, then the whole new file", shorten(text))
 	})
 }
 
