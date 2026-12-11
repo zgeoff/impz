@@ -1,10 +1,9 @@
 # Moves between hosts
 
-A move gives another host the right to run the same imp. The source fences its copy with a move
-mark, and the destination stages its copy behind a mark of its own. The destination can make its
-copy runnable once the protocol establishes that the source has given up that right. The source
-keeps its copy until it has confirmation that the destination committed, so a lost reply can delay
-cleanup without letting both hosts run the imp.
+A move transfers the right to run an imp between hosts. The source marks its imp before sending
+data. The destination marks its copy when it creates it and makes it runnable only after the source
+gives up that right. The source waits for the destination to confirm the commit before removing its
+copy, so a lost reply can delay cleanup without letting both hosts run the imp.
 
 ```mermaid
 sequenceDiagram
@@ -21,7 +20,7 @@ sequenceDiagram
         D->>S: Done
     else Direct stream
         S->>D: Stream under a receive ticket
-        D->>D: Verify and stage the imp
+        D->>D: Stage the imp and verify the stream as it arrives
         D-->>S: Return the receipt
         S->>S: Check the receipt and mark moved
         S->>D: Commit
@@ -30,9 +29,9 @@ sequenceDiagram
     S->>S: Remove the source copy
 ```
 
-A move mark makes ordinary imp operations that wait for the imp lock fail with `MOVING`. A ticket
-binds a transfer to the trusted peer and the expected imp name and project. An artifact set is an
-index that carries the move header and names the artifacts the destination can fetch.
+When an imp carries a move mark, impd returns `MOVING` for ordinary operations that wait for its
+lock. A ticket binds a transfer to the trusted peer and the expected imp name and project. An
+artifact set is an index with the move header and the list of artifacts the destination can fetch.
 
 See [Saved artifacts](./artifacts.md) for artifact holds and
 [Durable operations](../state/operations.md) for how impd records work it can resume or undo.
@@ -40,93 +39,97 @@ See [Saved artifacts](./artifacts.md) for artifact holds and
 ## Tickets and staging
 
 The user authorizes the move through the control API. In production, the hosts use a separate peer
-protocol over the tailnet. A host checks the peer's signature and rejects stale or replayed
-requests. For a ticketed call, the peer must also present the ticket secret and sign as the host
-named on the ticket. After authentication, the host signs its reply for that request, including
-refusals, so the other host can verify who answered and which request the reply belongs to.
+protocol over the tailnet. The receiving host verifies the peer's signature and rejects stale or
+replayed requests. For a ticketed call, the peer must also present the ticket secret and sign as the
+host named on the ticket. After authentication, the receiving host signs each reply, including
+refusals, so its peer can verify which host replied and which request it answered.
 
-The CLI chooses a set move from the source's `IMP_MOVE_SETS` setting for a running, stopped or
-sleeping imp. The destination can refuse the open when its setting is off. Open tickets can finish
-after the setting changes. The CLI uses the direct stream with `impz move --stop`, which can end
-leases to move cold. A set move stops a running imp only if its leases allow it. Both paths refuse
-an imp with public exposure.
+The CLI uses the source's `IMP_MOVE_SETS` setting to choose a set move for a running, stopped or
+sleeping imp. The destination can refuse to open a ticket when its setting is off. The hosts can
+finish moves on tickets that were open when the setting changed. The CLI uses the direct stream with
+`impz move --stop`, which can end leases to move the imp without its memory. A set move stops a
+running imp only if its leases allow it. Both paths refuse an imp with public exposure.
 
 For a set move, `POST /move/open` checks the destination name and host label, the offered disk
-format and available space. It also limits how many live tickets a peer and the host can hold. Keep
-the disk's logical length separate from its storage budget so a sparse disk can fit even when its
-length exceeds free space. The destination takes a bounded ZFS stream when both hosts support it and
-the source offers it, or takes a disk file when offered. Without a restart, the destination holds
-room from fetch through creation, when the imp clones the staged disk and shares its blocks.
+format and available space. The destination also limits how many live tickets each peer can hold and
+how many the host can hold in total. Keep the disk's logical length separate from its storage budget
+so a sparse disk can fit even when its length exceeds free space. The destination takes a bounded
+ZFS stream when both hosts support it and the source offers it, or takes a disk file when offered.
+Without a restart, the destination reserves space from the start of the fetch through imp creation.
+At creation, the destination clones the staged disk, and the clone shares the staged disk's blocks.
 
 Keep the source's start operation responsible for the mark and artifact holds until it records the
-send ticket. A failure before that boundary unwinds the start, which can leave a previously running
-imp stopped. A recorded ticket takes over the move and makes the set available to its peer. The
-destination can pick up its ticket after a restart and drops an unclaimed ticket when the first-read
-deadline passes.
+send ticket. If the start fails before recording the ticket, the source undoes the start and can
+leave a previously running imp stopped. Once the source records the ticket, the move proceeds under
+that ticket and the peer can fetch the set. The destination can resume using its ticket after a
+restart. It drops an unclaimed ticket when the first-read deadline passes.
 
 ## Verifying the copy
 
-For a set move, the source serves blobs within the ticket's set. The destination checks the signed
-index and checks fetched bytes against their declared sizes and digests. It can reuse an artifact it
-already holds when the ID and digest match. Keep the move header checks separate from those byte
-checks. A valid set can still give the wrong imp name or project, collide with a local imp, refer to
-a missing image, or carry a disk whose length differs from the header or whose rounded length
-exceeds the ticket's limit. The destination checks those facts before it creates the staged imp and
-records the ticket on the imp as part of creation, so a retry can find its own copy and leave
-another ticket's copy alone.
+For a set move, the source serves blobs within the ticket's set. The destination verifies the signed
+index and checks the fetched bytes against their declared sizes and digests. The destination can
+reuse an artifact it holds if the ID and digest match. Keep the move header checks separate from
+those byte checks. Before staging the imp, the destination checks the imp name and project, checks
+for a conflict with a local imp, and confirms that it has the image. It also checks that the disk
+length matches the header and that the rounded length fits the ticket's limit. The destination
+records the ticket when it creates the imp so it can find the copy for that ticket on a retry and
+leave copies for other tickets alone.
 
-A set move requires the image on the destination and leaves checkpoints, credential grants and imp
-leases behind. A direct stream can supply a missing image and carry checkpoints and grants. The
-source checks the destination's advertised capabilities before streaming.
+For a set move, the destination must have the image locally. The source leaves checkpoints,
+credential grants and imp leases behind. A direct stream can supply a missing image and carry
+checkpoints and grants. The source checks the destination's advertised capabilities before
+streaming.
 
 ## Saved memory
 
 A warm move carries the memory of a sleeping imp. The destination checks whether the saved VM can
 load on its Firecracker, kernel and CPU, and whether the storage paths and network match what the VM
-will reopen. It reserves the source's slot, the position that gives the imp its host-side network
-identity. The source refuses a warm move from a private network or a memory fork awaiting its first
-wake. Before making the copy runnable, the destination checks that the received memory and guest
-link fit its host. It verifies the hash of any transferred system drive before installing it under
-that hash. A committed warm copy stays asleep with its memory available for the next wake. See
-[Guest lifecycle](../guests/lifecycle.md) for wake and
+will reopen. The destination reserves the source's slot, the position that determines the imp's
+host-side network identity. The source refuses a warm move from a private network or a memory fork
+awaiting its first wake. Before making the copy runnable, the destination checks that the received
+memory and guest link fit its host. It verifies the hash of any transferred system drive before
+installing it under that hash. A committed warm copy stays asleep with its memory available for the
+next wake. See [Guest lifecycle](../guests/lifecycle.md) for wake and
 [Guest networking](../network/guest-networking.md) for the guest link.
 
 ## The source's outcome for a set move
 
-The source records completed blob reads while the ticket is unexpired. At accept it can account for
-a whole artifact that the destination reused locally, even if some of its parts were read for
-another artifact. A partial read blocks acceptance if it includes parts that the destination read
-for no complete artifact. These records show what the source served. The destination sends `accept`
-after it has verified and staged its own copy.
+The source records completed blob reads while the ticket is unexpired. On `accept`, the source can
+count an artifact that the destination reused in full, even if the destination read some of its
+parts for another artifact. The source refuses `accept` if a partial read includes parts that the
+destination read for no complete artifact. Use these records to check what the source served. The
+destination sends `accept` after it has verified and staged its own copy.
 
-Keep the source's `moved` outcome and the source imp's `moved` mark in the same transaction. Accept,
-abort and expiration compete for that decision. If abort wins, the source clears its mark and the
-destination drops its copy. If accept wins, the source refuses to take the imp back. The destination
-commits locally on the `moved` outcome and sends `done` so the source can remove its imp and release
-the set. Expiry leaves a decided outcome intact so the destination can still learn it.
+Keep the source's `moved` outcome and the source imp's `moved` mark in the same transaction. The
+source can accept, abort or expire the move while the outcome is undecided. If the source aborts
+first, it clears its mark and the destination drops its copy. If the source accepts first, it
+refuses to take the imp back. The destination commits locally on the `moved` outcome and sends
+`done` so the source can remove its imp and release the set. Keep any recorded outcome after the
+ticket expires so the destination can still learn it.
 
-Record that `accept` may reach the source before sending it. After a lost reply or a restart, keep
-the staged copy and use `ask` to learn the recorded outcome. An answer without an outcome can lead
-to another accept. A signed reply that names a missing ticket counts as an abort only after the
-receiver can establish that the ticket has lapsed. Timeouts and other refusals keep the decision
-unresolved. The source records a request for cleanup before removing its copy, so a restart can
-finish an interrupted `done`.
+Before sending `accept`, record that the request may reach the source. After a lost reply or a
+restart, keep the staged copy and use `ask` to learn the recorded outcome. If the reply has no
+outcome, the destination can retry `accept`. If the source reports a missing ticket in a signed
+reply, count the reply as an abort only after the receiver can establish that the ticket has lapsed.
+On a timeout or other refusal, the destination keeps the outcome unresolved. The source records a
+request for cleanup before removing its copy, so a restart can finish an interrupted `done`.
 
-If verification fails before accept, the destination asks the source to abort. After a lost abort
-reply, the destination keeps the fetched artifacts held during retries.
+If verification fails before accept, the destination asks the source to abort. If the abort reply is
+lost, the destination holds the fetched artifacts while it retries.
 
 ## The destination's commit for a direct stream
 
-The destination verifies the signed parts, frame order and file digests before it issues a receipt.
-The receipt is signed with the ticket secret. The source compares the receipt's imp identity and
-file hashes and byte counts with what it sent, then saves it and marks the imp `moved` before
-requesting commit. Keep that receipt across a restart. The source removes its copy only after a
-signed commit reply names the imp in the saved receipt. A reissued ticket for a copy still awaiting
-commit lets the move resume without sending the disk again.
+The destination stages the imp while receiving the stream. It checks the signed parts, frame order
+and file digests before issuing a receipt. The destination signs the receipt with the ticket secret.
+The source checks the imp identity, file hashes and byte counts in the receipt against what it sent.
+It saves the receipt and marks the imp `moved` before requesting commit. Keep that receipt across a
+restart. The source removes its copy only after it verifies that the destination's signed commit
+reply identifies the same imp as the saved receipt. If the destination reissues a ticket for a copy
+still awaiting commit, the source can resume the move without resending the disk.
 
-For a staged imp, the destination settles commit and abort under the same imp lock. A commit makes
-the ticket's staged copy runnable. An abort that finds a committed ticket returns that outcome, so
-the source can finish safely. If the stream failed before the receipt and may have reached the
-destination, keep the source fenced until a signed abort reply confirms abort or has HTTP status
-`401`. Once the source records the receipt and marks the imp `moved`, a missing ticket leaves the
-outcome unresolved.
+For a staged imp, the destination settles commit and abort under the same imp lock. On commit, the
+destination makes the ticket's staged copy runnable. If it receives an abort for a committed ticket,
+it replies with that outcome so the source can finish safely. If the stream failed before the source
+received a receipt and may have reached the destination, keep the move mark on the source imp until
+a signed abort reply confirms abort or returns HTTP status `401`. Once the source records the
+receipt and marks the imp `moved`, a missing ticket leaves the outcome unresolved.

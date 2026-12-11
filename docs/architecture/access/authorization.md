@@ -1,123 +1,128 @@
 # Authorization
 
-impd identifies the caller before it decides what that caller can do on the host or on an imp. The
-decision pairs the scope of the operation with the resources that the caller's grants reach. A
-control API write can pass admission and still fail when impd checks the credential at the lock or
-write boundary. For an open connection, impd uses the checks and revocation signals of that
-protocol.
+impd identifies the caller, then checks whether the caller has a grant that covers both the
+operation's scope and the resources it targets on the host or on an imp. Even after impd admits a
+control API write, it can reject the write when it checks the credential at the lock or before
+writing. For an open connection, impd uses that protocol's checks and revocation signals.
 
-A principal is the caller impd derives from a credential. It carries a stable identity where one
-exists, the grants used to decide access, and the credential IDs and expiry that can end that
-access. An access grant pairs a scope with the resources it reaches.
+A principal is the caller impd derives from a credential. It includes a stable identity where one
+exists, the grants impd checks, and the credential IDs and expiry impd uses to end access. Each
+access grant pairs a scope with the resources it covers.
+
+See [guest session lifetimes](../guests/sessions.md),
+[how imps use host-held credentials](../network/guest-credentials.md), and
+[how hosts hand over an imp](../storage/moves.md).
 
 ## Caller identity
 
 On the control listener, impd tries bearer authentication before a dashboard session or a tailnet
-peer. It refuses a recognized bearer header with an invalid token, so a bad explicit credential
-cannot gain the authority of an ambient one. impd keeps the host's root token outside the token
-table and gives it `manage` on `all`. For a token it issues through the API, impd stores a hash and
-returns the secret at creation.
+peer. If impd recognizes a bearer header but the token is invalid, it rejects the request. The
+caller cannot fall back to a dashboard session or tailnet identity. impd keeps the host's root token
+outside the token table and grants it `manage` on `all`. For a token it issues through the API, impd
+stores a hash and returns the secret at creation.
 
-A dashboard cookie proves a token ID until the cookie expires. impd resolves that ID to the token's
+impd uses a dashboard cookie to verify a token ID until the cookie expires. It looks up the token's
 current grants and accepts the cookie only on routes that enable it and pass the same-origin check.
 A page served by an imp on another port can be same-site with the dashboard, so a same-site check
 alone would give the page access to the dashboard's credential.
 
 For tailnet access, impd requires a known host and checks any supplied origin against the request
-host and port. The browser's site metadata must indicate same-origin or direct navigation when that
-metadata is present. It uses the connected peer address or redeems a one-use handle from its own
-proxy over loopback, so a caller cannot supply its own peer address in a forwarded header. impd
+host and port. When the browser sends site metadata, impd requires it to indicate same-origin or
+direct navigation. impd uses the connected peer address or redeems a one-use handle from its own
+proxy over loopback, so a caller cannot set the peer address through a forwarded header. impd
 excludes the host's own tailnet addresses and applies the first configured rule that matches the
-peer resolved by Tailscale. Keep ownership tied to a stable identity. A tagged node needs a stable
-node ID to hold a lease or own an imp, because a later node can take its name.
+peer resolved by Tailscale. Require a stable node ID before a tagged node can hold a lease or own an
+imp, because a later node can take its name.
 
-A token-bound SSH key acts as the token's principal, with the key's binding as an additional
-credential that can be revoked. The gateway tries the binding before the host's `authorized_keys`,
-which grants unrestricted imp access. impd refuses to unbind a key while the file lists it, since
-the next login could otherwise gain access through the file.
+When a caller uses a token-bound SSH key, the gateway uses the token's principal and treats the key
+binding as an additional credential it can revoke. The gateway checks the binding before the host's
+`authorized_keys`, where listed keys have unrestricted imp access. impd refuses to unbind a key
+while the file lists it, because the next login could otherwise gain access through the file.
 
-Public `/mcp` verifies its own OAuth or service bearer. An OAuth grant carries the scope and imp
-limits the user approved. Check a legacy grant against its approving token's compatibility summary.
-A service credential needs a configured client to supply its imp limits. Keep the MCP session tied
-to its credential and pass the current request's principal through to RPC. Tool discovery uses
-scope, and RPC still checks the target of the tool call.
+For public `/mcp` requests, impd verifies the OAuth or service bearer token on that route. An OAuth
+grant carries the scope and imp limits the user approved. Check a legacy grant against its approving
+token's compatibility summary. Require a configured client for a service credential and use that
+client's imp limits. Keep the MCP session tied to its credential and pass the current request's
+principal to RPC. Use scope for tool discovery and check the target in RPC when the caller invokes a
+tool.
 
 In production, require a tailnet connection for host-to-host moves and authenticate the request's
-issuer with a trusted signing key. The ticket names the peer issuer allowed to act on it. Check the
-peer issuer alongside any phase and deadline checks, including on calls that can settle the move
-after expiry.
+issuer with a trusted signing key. Check that the peer issuer matches the issuer allowed by the
+ticket. Make that check alongside any phase and deadline checks, even on calls that can settle the
+move after expiry.
 
 ## Scope and reach
 
-Declare access on the RPC contract. impd refuses a caller procedure without a rule. Scope ranks
-`read`, `exec`, then `manage`, with each higher scope including the lower ones. Keep scope and reach
-on the same grant. A caller with `manage` on one project and `read` on another cannot combine the
-two to manage both. For a host target, require a grant on `all` at the scope the contract specifies.
+Declare access on the RPC contract. impd refuses calls to caller-facing procedures without an access
+rule. The scopes in order of increasing access are `read`, `exec`, and `manage`. Each includes the
+scopes below it. Require a single grant that covers both the scope and the target. A caller with
+`manage` on one project and `read` on another cannot combine the two to manage both. For a host
+target, require a grant on `all` at the scope the contract specifies.
 
-Match the imp's stored attributes. A selector combines its project, owner, label, and name
-conditions. A name selector with no projects reaches only imps outside a project. This preserves the
-reach of older tokens and other callers that supply scope and name patterns as a single grant. For
-tokens with explicit grants, keep the compatibility summary out of RPC target checks. The highest
-scope and the combined name patterns can describe authority that no single grant gives.
+Match the selector's project, owner, label, and name conditions against the imp's stored attributes.
+A name selector with no projects reaches only imps outside a project. This preserves the reach of
+older tokens and other callers that supply scope and name patterns as a single grant. When a token
+has explicit grants, use only those grants for RPC target checks. The compatibility summary combines
+the highest scope with all the name patterns, which can describe authority beyond any single grant.
 
-Check the imp the call would leave behind as well as the imp it names. For a placement change, one
-grant must cover the imp both before and after the change. For a fork, check the source and
-destination separately, using the source's project and labels where the caller leaves them out.
+Check the imp as it would be after the call as well as the imp the caller names. For a placement
+change, one grant must cover the imp both before and after the change. For a fork, check the source
+and destination separately. Use the source's project and labels where the caller leaves them out.
 Require a grant on `all` for an unnamed create because impd chooses the name.
 
-Check the other resources that creating an imp would expose. A create request that specifies
-networks needs `manage` on `all` because the imp can reach others on those networks. To create from
-a template with a recorded source name, require `manage` on the imp that matches its source, or
-host-wide authority if impd finds no match. Use the same resolved image for this check and for
-creation, so moving an alias cannot swap in another template.
+Check what else the caller would gain access to by creating an imp. If the caller specifies
+networks, require `manage` on `all` because the imp can reach others on those networks. To create
+from a template with a recorded source name, require `manage` on the imp that matches its source, or
+host-wide authority if impd finds no match. Use the same resolved image for the check and for
+creation, so changing an alias cannot swap in another template.
 
-Keep the limited image exception tied to both the image name and the registry reference. A scoped
-token with an image reference prefix can add an image by reference when its grants reach the image
-name and the reference matches the prefix. Require a digest on that path so retagging cannot change
-what impd pulls. Publishing a template from an imp requires host-wide authority.
+A caller with a scoped token and an image reference prefix can add an image by reference if the
+token's grants cover the image name and the registry reference matches the prefix. Require a digest
+on that path so retagging cannot change what impd pulls. Publishing a template from an imp requires
+host-wide authority.
 
-Apply reach to what the caller can see as well as what they can change. RPC returns `NOT_FOUND` for
-a named imp the read check hides and can return `FORBIDDEN` when the caller can see the imp but
+Check what the caller can see as well as what they can change. RPC returns `NOT_FOUND` when the
+caller names an imp they cannot read. RPC can return `FORBIDDEN` when the caller can see the imp but
 lacks the authority for the operation. Filter lists and event payloads by imp identity and
-attributes, so two imps with the same name cannot share visibility by accident. Event rows that impd
-cannot associate with an imp are visible only to host managers. Lease ownership follows the
-principal's identity across credentials that prove it, and a user who can read an imp sees only
+attributes, so two imps with the same name cannot share visibility by accident. Only host managers
+can see event rows that impd cannot associate with an imp. A caller keeps ownership of a lease
+across credentials that prove the same principal's identity. A user who can read an imp sees only
 their own lease details unless they have host-wide `manage`.
 
 ## Authority at the write
 
-Carry the resolved imp ID and the placement used for admission across waits. The ID prevents a
-reused name from redirecting the operation. Where the service compares placement under the imp lock,
-a changed project or labels yields `CONFLICT` before the caller's action. Run the write guard after
+Keep the resolved imp ID and the placement used for admission while the operation waits. Use the ID
+so a reused name cannot redirect the operation. Where the service compares placement under the imp
+lock, return `CONFLICT` before acting if the project or labels changed. Run the write guard after
 the lock or storage wait it covers, so callers whose credentials were removed or expired while
 queued cannot act on the earlier decision.
 
-The write guard checks the current time and any rows that back the credential. It refuses a missing
-backing row with `UNAUTHORIZED` and an expired credential with `FORBIDDEN`. If a token, dashboard
-session, or bound key draws grants from a token row, impd returns the current grants, secret
-delegation list, and image reference prefix. Keep the check in the transaction when the write
-depends on those rows. Where the operation decides again, use the returned authority. For example,
-imp creation checks the destination alongside insertion, and token creation checks that a single
-current grant covers each grant the caller wants to issue.
+The write guard checks the current time and any rows that back the credential. It returns
+`UNAUTHORIZED` if a backing row is missing and `FORBIDDEN` if the credential has expired. If a
+token, dashboard session, or bound key draws grants from a token row, impd returns the current
+grants, secret delegation list, and image reference prefix. Keep the check in the transaction when
+the write depends on those rows. If the operation checks access again, use what the guard returned.
+For example, check the destination when inserting a new imp. When creating a token, check that a
+single current grant covers each grant the caller wants to issue.
 
-For secret delegation, a scoped manager needs authority over the imp and a delegation entry for the
-secret's current generation. The generation changes when the secret is rebound, so the old entry
-cannot authorize the new binding. Recheck both in the grant transaction. OAuth and service callers
-cannot grant or revoke secrets, and callers with a secret delegation list cannot fork or move an
-imp.
+To delegate a secret, a scoped manager needs authority over the imp and a delegation entry for the
+secret's current generation. When someone rebinds the secret, the generation changes and the old
+entry can no longer authorize the binding. Recheck the manager's authority and the delegation entry
+in the grant transaction. OAuth and service callers cannot grant or revoke secrets, and callers with
+a secret delegation list cannot fork or move an imp.
 
 ## Open connections
 
-An exec ticket proves the right to open a connection for one imp ID. The browser can present this
-short-lived, single-use ticket without putting its bearer token in the URL. Redemption checks
-revocation, reloads token-backed grants where applicable, and checks current exec access to the imp.
-An exec socket checks scope again when a command starts or attaches. A tunnel socket checks exec
-access when it resolves an imp for a new open.
+A short-lived, single-use exec ticket proves the right to open a connection for one imp ID. A
+browser can present the ticket without putting its bearer token in the URL. When a caller redeems
+the ticket, impd checks revocation, reloads token-backed grants where applicable, and checks current
+exec access to the imp. Check scope again on an exec socket when a command starts or attaches. Check
+exec access on a tunnel socket when resolving an imp for a new open.
 
-impd closes exec and tunnel sockets and token-bound SSH connections on revocation of the credentials
-they watch. Revocation signals remember removals, so a connection that finishes opening after
-revocation closes too. Dashboard event streams end on logout, token removal, or session expiry, and
-check visibility as they read events.
+impd closes exec and tunnel sockets and token-bound SSH connections when any credential they watch
+is revoked. impd records removals in the revocation signals so it can close a connection even if it
+finishes opening after revocation. Dashboard event streams end on logout, token removal, or session
+expiry, and impd checks visibility as it reads events.
 
 Public MCP reauthenticates requests and periodically verifies the bearer on open event streams.
 Revocation can stop a command through its exec connection. A tool call can keep running after the
