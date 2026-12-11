@@ -40,8 +40,8 @@ ships nothing.
   `npm publish <tarball> --ignore-scripts` for each version that npm lacks and that the release tag
   at the run's commit names. It installs nothing and runs no package code while it holds the token.
   It publishes `@impz/client`, and `@impz/testing` and `@impz/pulumi` once their variables are set.
-  It publishes every version under `latest`, so a rerun of an old run puts an older version there;
-  rerun the newest run last.
+  It publishes a release candidate under `next` and any other version under `latest`. A rerun of an
+  old run puts an older candidate under `next`, so rerun the newest run last.
 
 When a newer push replaced the run of the tagged commit, which [the main run](./development.md#ci)
 allows, that commit has no build, so the release keeps no assets, its images stay untagged and npm
@@ -233,13 +233,13 @@ brew install --formula /tmp/impz.rb && brew test impz    # on a machine with bre
 The jobs after `release` are safe to run again: `images` leaves a version tag that exists, and
 `npm-publish` skips a version npm holds. Release files are the exception: a release gets all its
 files or the main run goes red, and the fix is to ship the next release. When you rerun more than
-one run, rerun the newest last, because `npm-publish` puts what it publishes under `latest`. A rerun
-runs the workflow and the step scripts of its own commit. When a job failed for a cause outside the
-repo, such as an outage, rerun the failed `images`, `tap` or `npm-publish` job of the run of the
-tagged commit. When the cause is in the workflow or a step script, push the fix to `main`. `images`,
-`tap` and `npm-publish` act only in the run of the commit that the release tags, so what they failed
-to publish stays missing until the next release, which ships with the fix. A fix to the sources
-needs a new release.
+one run, rerun the newest last, because `npm-publish` puts what it publishes under `latest` or
+`next`. A rerun runs the workflow and the step scripts of its own commit. When a job failed for a
+cause outside the repo, such as an outage, rerun the failed `images`, `tap` or `npm-publish` job of
+the run of the tagged commit. When the cause is in the workflow or a step script, push the fix to
+`main`. `images`, `tap` and `npm-publish` act only in the run of the commit that the release tags,
+so what they failed to publish stays missing until the next release, which ships with the fix. A fix
+to the sources needs a new release.
 
 ## A version tag that names another image
 
