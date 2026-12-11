@@ -2,64 +2,141 @@
 
 ## [9.0.0-rc](https://github.com/zgeoff/impz/compare/v8.25.0...v9.0.0-rc) (2026-12-11)
 
-
 ### ⚠ BREAKING CHANGES
 
-* **daemon:** grants.add requires scope for a github-app secret, and grants.details gains scope.
-* **daemon:** mint github-app tokens on demand per imp ([#1398](https://github.com/zgeoff/impz/issues/1398))
-* **api:** impd answers BAD_REQUEST, naming the field, to a call that sends a field its procedure does not define. A client that sends extra fields must send only the defined fields.
-* **daemon:** receive a move over a set, sent with one public call ([#1393](https://github.com/zgeoff/impz/issues/1393))
-* move impz to orpc 2.0 ([#1367](https://github.com/zgeoff/impz/issues/1367))
-* **api,daemon,cli,dashboard:** hold grants on tokens ([#1361](https://github.com/zgeoff/impz/issues/1361))
-* **api,daemon:** accept an imp reference on every way in ([#1352](https://github.com/zgeoff/impz/issues/1352))
-* **daemon:** resolve imp references in the imps routes ([#1349](https://github.com/zgeoff/impz/issues/1349))
-* **daemon:** check handler lists, leases and pins with decide ([#1341](https://github.com/zgeoff/impz/issues/1341))
-* **daemon:** check every api call with decide in the middleware ([#1338](https://github.com/zgeoff/impz/issues/1338))
+- **daemon:** grants.add requires scope for a github-app secret, and grants.details gains scope.
+- **daemon:** mint github-app tokens on demand per imp
+  ([#1398](https://github.com/zgeoff/impz/issues/1398))
+- **api:** impd answers BAD_REQUEST, naming the field, to a call that sends a field its procedure
+  does not define. A client that sends extra fields must send only the defined fields.
+- **daemon:** receive a move over a set, sent with one public call
+  ([#1393](https://github.com/zgeoff/impz/issues/1393))
+- move impz to orpc 2.0 ([#1367](https://github.com/zgeoff/impz/issues/1367))
+- **api,daemon,cli,dashboard:** hold grants on tokens
+  ([#1361](https://github.com/zgeoff/impz/issues/1361))
+- **api,daemon:** accept an imp reference on every way in
+  ([#1352](https://github.com/zgeoff/impz/issues/1352))
+- **daemon:** resolve imp references in the imps routes
+  ([#1349](https://github.com/zgeoff/impz/issues/1349))
+- **daemon:** check handler lists, leases and pins with decide
+  ([#1341](https://github.com/zgeoff/impz/issues/1341))
+- **daemon:** check every api call with decide in the middleware
+  ([#1338](https://github.com/zgeoff/impz/issues/1338))
 
 ### Features
 
-* **agent:** reidentify a restored guest ([#1373](https://github.com/zgeoff/impz/issues/1373)) ([8431937](https://github.com/zgeoff/impz/commit/8431937f55740b19372558140df0f7198b3fa258))
-* **api,daemon,cli,dashboard:** hold grants on tokens ([#1361](https://github.com/zgeoff/impz/issues/1361)) ([e19b6ee](https://github.com/zgeoff/impz/commit/e19b6ee3a68c6df33f7968f1451ee3c88b627b9f))
-* **api,daemon:** accept an imp reference on every way in ([#1352](https://github.com/zgeoff/impz/issues/1352)) ([7567529](https://github.com/zgeoff/impz/commit/75675295c3d0665d0c37d13bbad402dd99798401))
-* **api,daemon:** add a github-app secret kind ([#1372](https://github.com/zgeoff/impz/issues/1372)) ([5a70e5c](https://github.com/zgeoff/impz/commit/5a70e5c7da737b11af25a3d460931479d1ee2563))
-* **api:** refuse unknown fields in every procedure input ([#1396](https://github.com/zgeoff/impz/issues/1396)) ([0ad4644](https://github.com/zgeoff/impz/commit/0ad4644a7acbf55d358daf8c7cd681ff8744f142))
-* **cli,mcp:** fork a running imp's memory, on by default ([#1380](https://github.com/zgeoff/impz/issues/1380)) ([a0d1b32](https://github.com/zgeoff/impz/commit/a0d1b329a1462478ef2de2a2f322d9965e8192e2))
-* **daemon,cli,mcp:** take a project and labels on create, fork, update ([#1366](https://github.com/zgeoff/impz/issues/1366)) ([419c5db](https://github.com/zgeoff/impz/commit/419c5dbd699a44dafc801f051d018b2e977b19d1))
-* **daemon,cli:** sign every move call between hosts ([#1368](https://github.com/zgeoff/impz/issues/1368)) ([83b58db](https://github.com/zgeoff/impz/commit/83b58db1a639a09fa5e79044c164b380daf77771))
-* **daemon,cli:** trust other hosts' keys ([#1365](https://github.com/zgeoff/impz/issues/1365)) ([565f18d](https://github.com/zgeoff/impz/commit/565f18db3988eb022b10eff43ea6c34f4999ccea))
-* **daemon:** add the sender's ticket record for moves ([#1388](https://github.com/zgeoff/impz/issues/1388)) ([d897acf](https://github.com/zgeoff/impz/commit/d897acfe6a83839a03828c56b0350d5c4ca37328))
-* **daemon:** carry a set move's disk as a zfs-stream between zfs hosts ([#1407](https://github.com/zgeoff/impz/issues/1407)) ([724ae2b](https://github.com/zgeoff/impz/commit/724ae2b9f0229287655061b9bf5177fdb7f7cf0f))
-* **daemon:** carry an imp's checkpoints in a set move, as deltas ([#1409](https://github.com/zgeoff/impz/issues/1409)) ([56c1d1d](https://github.com/zgeoff/impz/commit/56c1d1d0860f7d4324caa58fa73d65159369b758))
-* **daemon:** carry sleeps and moved disks in artifact sets ([#1385](https://github.com/zgeoff/impz/issues/1385)) ([abc7971](https://github.com/zgeoff/impz/commit/abc7971d0bdd3e5bcc81829386fbdb9fa8ea859b))
-* **daemon:** check every api call with decide in the middleware ([#1338](https://github.com/zgeoff/impz/issues/1338)) ([e4386ef](https://github.com/zgeoff/impz/commit/e4386ef8ce990b911d5dcabf881f44db0ca115d6))
-* **daemon:** check handler lists, leases and pins with decide ([#1341](https://github.com/zgeoff/impz/issues/1341)) ([32d7562](https://github.com/zgeoff/impz/commit/32d756259cc5a589d27ef66d3eb037879411c52c))
-* **daemon:** fetch a sent set from its peer through the peer repository ([#1387](https://github.com/zgeoff/impz/issues/1387)) ([0481e62](https://github.com/zgeoff/impz/commit/0481e621f703ecd8bb43a7a81c3b42ca03f00360))
-* **daemon:** fork a running imp's memory behind a setting ([#1375](https://github.com/zgeoff/impz/issues/1375)) ([0401dc9](https://github.com/zgeoff/impz/commit/0401dc9ae3a442b32ca42fae1cb2b926f0f9ffa3))
-* **daemon:** make every way in produce a principal ([#1344](https://github.com/zgeoff/impz/issues/1344)) ([206e63f](https://github.com/zgeoff/impz/commit/206e63fb36df29ef82831a204b57fee5f5fcc6ce))
-* **daemon:** mint github-app tokens on demand per imp ([#1398](https://github.com/zgeoff/impz/issues/1398)) ([e419baf](https://github.com/zgeoff/impz/commit/e419bafd98acee1beb9b200f190c91ebc8afd105))
-* **daemon:** move a sleeping imp over a set and wake it from memory ([#1397](https://github.com/zgeoff/impz/issues/1397)) ([7d75288](https://github.com/zgeoff/impz/commit/7d75288e69c8d414b05f31d6c1af84510dc59feb))
-* **daemon:** open and start a move over a set ([#1390](https://github.com/zgeoff/impz/issues/1390)) ([b594e4e](https://github.com/zgeoff/impz/commit/b594e4eb659307e2feedb149eeeaeb8dd80653ea))
-* **daemon:** put exec, tunnels, ssh, mcp and cli placement on grants ([#1342](https://github.com/zgeoff/impz/issues/1342)) ([cd4273d](https://github.com/zgeoff/impz/commit/cd4273d27f12abbcd3904beab04e3d31febb6074))
-* **daemon:** re-read the caller's credential where each write happens ([#1363](https://github.com/zgeoff/impz/issues/1363)) ([2fc2ac5](https://github.com/zgeoff/impz/commit/2fc2ac547929b0c4ab534116aaf453528492cb91))
-* **daemon:** read the principal everywhere and delete the caller ([#1346](https://github.com/zgeoff/impz/issues/1346)) ([9d2b322](https://github.com/zgeoff/impz/commit/9d2b322870a3513912f61423a0e2ae46f3bfeb32))
-* **daemon:** receive a move over a set, sent with one public call ([#1393](https://github.com/zgeoff/impz/issues/1393)) ([9856685](https://github.com/zgeoff/impz/commit/98566851874f6aa4ac2170e9fd7fa0da2af38497))
-* **daemon:** resolve imp references in the imps routes ([#1349](https://github.com/zgeoff/impz/issues/1349)) ([cc7bc3a](https://github.com/zgeoff/impz/commit/cc7bc3accf0cfff439d96cea8ad88cd9b620d472))
-* **daemon:** restore boot templates as a durable operation ([#1379](https://github.com/zgeoff/impz/issues/1379)) ([edaccb1](https://github.com/zgeoff/impz/commit/edaccb1829510a8e9fed405f47616911baa68e06))
-* **daemon:** scope a github-app grant to a list of repos ([#1401](https://github.com/zgeoff/impz/issues/1401)) ([5425393](https://github.com/zgeoff/impz/commit/54253938b858b541893df78f88e50833fc5162f0))
-* **daemon:** serve an imp in a project at its own host label ([#1353](https://github.com/zgeoff/impz/issues/1353)) ([4a04473](https://github.com/zgeoff/impz/commit/4a04473aebcc5dca2a9f506f82424d2b90d7c6b4))
-* **daemon:** take the slot lease in the vm runtime's boot and wake ([#1369](https://github.com/zgeoff/impz/issues/1369)) ([d610fe5](https://github.com/zgeoff/impz/commit/d610fe5f53ad90e3950bcc196b1edee1f4f768ca))
-* **daemon:** wake a guest into a new identity through a claim wake ([#1374](https://github.com/zgeoff/impz/issues/1374)) ([bb1366f](https://github.com/zgeoff/impz/commit/bb1366f33b6e535692eb15a8ca7de959bfd15ae0))
-* move impz to orpc 2.0 ([#1367](https://github.com/zgeoff/impz/issues/1367)) ([7d98844](https://github.com/zgeoff/impz/commit/7d988448afb3992e83eb780b2852ee2e9f0faea8))
-* **release:** cut release candidates of the pending major ([#1410](https://github.com/zgeoff/impz/issues/1410)) ([589e121](https://github.com/zgeoff/impz/commit/589e121629c76b1e6e4af1fbe999fd44e4577c63))
-* **verify:** describe each feature as a map, on the new wringer ([#1395](https://github.com/zgeoff/impz/issues/1395)) ([1c3bf54](https://github.com/zgeoff/impz/commit/1c3bf5453d7b16665cddb87298f8f1239ffcf046))
-
+- **agent:** reidentify a restored guest ([#1373](https://github.com/zgeoff/impz/issues/1373))
+  ([8431937](https://github.com/zgeoff/impz/commit/8431937f55740b19372558140df0f7198b3fa258))
+- **api,daemon,cli,dashboard:** hold grants on tokens
+  ([#1361](https://github.com/zgeoff/impz/issues/1361))
+  ([e19b6ee](https://github.com/zgeoff/impz/commit/e19b6ee3a68c6df33f7968f1451ee3c88b627b9f))
+- **api,daemon:** accept an imp reference on every way in
+  ([#1352](https://github.com/zgeoff/impz/issues/1352))
+  ([7567529](https://github.com/zgeoff/impz/commit/75675295c3d0665d0c37d13bbad402dd99798401))
+- **api,daemon:** add a github-app secret kind ([#1372](https://github.com/zgeoff/impz/issues/1372))
+  ([5a70e5c](https://github.com/zgeoff/impz/commit/5a70e5c7da737b11af25a3d460931479d1ee2563))
+- **api:** refuse unknown fields in every procedure input
+  ([#1396](https://github.com/zgeoff/impz/issues/1396))
+  ([0ad4644](https://github.com/zgeoff/impz/commit/0ad4644a7acbf55d358daf8c7cd681ff8744f142))
+- **cli,mcp:** fork a running imp's memory, on by default
+  ([#1380](https://github.com/zgeoff/impz/issues/1380))
+  ([a0d1b32](https://github.com/zgeoff/impz/commit/a0d1b329a1462478ef2de2a2f322d9965e8192e2))
+- **daemon,cli,mcp:** take a project and labels on create, fork, update
+  ([#1366](https://github.com/zgeoff/impz/issues/1366))
+  ([419c5db](https://github.com/zgeoff/impz/commit/419c5dbd699a44dafc801f051d018b2e977b19d1))
+- **daemon,cli:** sign every move call between hosts
+  ([#1368](https://github.com/zgeoff/impz/issues/1368))
+  ([83b58db](https://github.com/zgeoff/impz/commit/83b58db1a639a09fa5e79044c164b380daf77771))
+- **daemon,cli:** trust other hosts' keys ([#1365](https://github.com/zgeoff/impz/issues/1365))
+  ([565f18d](https://github.com/zgeoff/impz/commit/565f18db3988eb022b10eff43ea6c34f4999ccea))
+- **daemon:** add the sender's ticket record for moves
+  ([#1388](https://github.com/zgeoff/impz/issues/1388))
+  ([d897acf](https://github.com/zgeoff/impz/commit/d897acfe6a83839a03828c56b0350d5c4ca37328))
+- **daemon:** carry a set move's disk as a zfs-stream between zfs hosts
+  ([#1407](https://github.com/zgeoff/impz/issues/1407))
+  ([724ae2b](https://github.com/zgeoff/impz/commit/724ae2b9f0229287655061b9bf5177fdb7f7cf0f))
+- **daemon:** carry an imp's checkpoints in a set move, as deltas
+  ([#1409](https://github.com/zgeoff/impz/issues/1409))
+  ([56c1d1d](https://github.com/zgeoff/impz/commit/56c1d1d0860f7d4324caa58fa73d65159369b758))
+- **daemon:** carry sleeps and moved disks in artifact sets
+  ([#1385](https://github.com/zgeoff/impz/issues/1385))
+  ([abc7971](https://github.com/zgeoff/impz/commit/abc7971d0bdd3e5bcc81829386fbdb9fa8ea859b))
+- **daemon:** check every api call with decide in the middleware
+  ([#1338](https://github.com/zgeoff/impz/issues/1338))
+  ([e4386ef](https://github.com/zgeoff/impz/commit/e4386ef8ce990b911d5dcabf881f44db0ca115d6))
+- **daemon:** check handler lists, leases and pins with decide
+  ([#1341](https://github.com/zgeoff/impz/issues/1341))
+  ([32d7562](https://github.com/zgeoff/impz/commit/32d756259cc5a589d27ef66d3eb037879411c52c))
+- **daemon:** fetch a sent set from its peer through the peer repository
+  ([#1387](https://github.com/zgeoff/impz/issues/1387))
+  ([0481e62](https://github.com/zgeoff/impz/commit/0481e621f703ecd8bb43a7a81c3b42ca03f00360))
+- **daemon:** fork a running imp's memory behind a setting
+  ([#1375](https://github.com/zgeoff/impz/issues/1375))
+  ([0401dc9](https://github.com/zgeoff/impz/commit/0401dc9ae3a442b32ca42fae1cb2b926f0f9ffa3))
+- **daemon:** make every way in produce a principal
+  ([#1344](https://github.com/zgeoff/impz/issues/1344))
+  ([206e63f](https://github.com/zgeoff/impz/commit/206e63fb36df29ef82831a204b57fee5f5fcc6ce))
+- **daemon:** mint github-app tokens on demand per imp
+  ([#1398](https://github.com/zgeoff/impz/issues/1398))
+  ([e419baf](https://github.com/zgeoff/impz/commit/e419bafd98acee1beb9b200f190c91ebc8afd105))
+- **daemon:** move a sleeping imp over a set and wake it from memory
+  ([#1397](https://github.com/zgeoff/impz/issues/1397))
+  ([7d75288](https://github.com/zgeoff/impz/commit/7d75288e69c8d414b05f31d6c1af84510dc59feb))
+- **daemon:** open and start a move over a set ([#1390](https://github.com/zgeoff/impz/issues/1390))
+  ([b594e4e](https://github.com/zgeoff/impz/commit/b594e4eb659307e2feedb149eeeaeb8dd80653ea))
+- **daemon:** put exec, tunnels, ssh, mcp and cli placement on grants
+  ([#1342](https://github.com/zgeoff/impz/issues/1342))
+  ([cd4273d](https://github.com/zgeoff/impz/commit/cd4273d27f12abbcd3904beab04e3d31febb6074))
+- **daemon:** re-read the caller's credential where each write happens
+  ([#1363](https://github.com/zgeoff/impz/issues/1363))
+  ([2fc2ac5](https://github.com/zgeoff/impz/commit/2fc2ac547929b0c4ab534116aaf453528492cb91))
+- **daemon:** read the principal everywhere and delete the caller
+  ([#1346](https://github.com/zgeoff/impz/issues/1346))
+  ([9d2b322](https://github.com/zgeoff/impz/commit/9d2b322870a3513912f61423a0e2ae46f3bfeb32))
+- **daemon:** receive a move over a set, sent with one public call
+  ([#1393](https://github.com/zgeoff/impz/issues/1393))
+  ([9856685](https://github.com/zgeoff/impz/commit/98566851874f6aa4ac2170e9fd7fa0da2af38497))
+- **daemon:** resolve imp references in the imps routes
+  ([#1349](https://github.com/zgeoff/impz/issues/1349))
+  ([cc7bc3a](https://github.com/zgeoff/impz/commit/cc7bc3accf0cfff439d96cea8ad88cd9b620d472))
+- **daemon:** restore boot templates as a durable operation
+  ([#1379](https://github.com/zgeoff/impz/issues/1379))
+  ([edaccb1](https://github.com/zgeoff/impz/commit/edaccb1829510a8e9fed405f47616911baa68e06))
+- **daemon:** scope a github-app grant to a list of repos
+  ([#1401](https://github.com/zgeoff/impz/issues/1401))
+  ([5425393](https://github.com/zgeoff/impz/commit/54253938b858b541893df78f88e50833fc5162f0))
+- **daemon:** serve an imp in a project at its own host label
+  ([#1353](https://github.com/zgeoff/impz/issues/1353))
+  ([4a04473](https://github.com/zgeoff/impz/commit/4a04473aebcc5dca2a9f506f82424d2b90d7c6b4))
+- **daemon:** take the slot lease in the vm runtime's boot and wake
+  ([#1369](https://github.com/zgeoff/impz/issues/1369))
+  ([d610fe5](https://github.com/zgeoff/impz/commit/d610fe5f53ad90e3950bcc196b1edee1f4f768ca))
+- **daemon:** wake a guest into a new identity through a claim wake
+  ([#1374](https://github.com/zgeoff/impz/issues/1374))
+  ([bb1366f](https://github.com/zgeoff/impz/commit/bb1366f33b6e535692eb15a8ca7de959bfd15ae0))
+- move impz to orpc 2.0 ([#1367](https://github.com/zgeoff/impz/issues/1367))
+  ([7d98844](https://github.com/zgeoff/impz/commit/7d988448afb3992e83eb780b2852ee2e9f0faea8))
+- **release:** cut release candidates of the pending major
+  ([#1410](https://github.com/zgeoff/impz/issues/1410))
+  ([589e121](https://github.com/zgeoff/impz/commit/589e121629c76b1e6e4af1fbe999fd44e4577c63))
+- **verify:** describe each feature as a map, on the new wringer
+  ([#1395](https://github.com/zgeoff/impz/issues/1395))
+  ([1c3bf54](https://github.com/zgeoff/impz/commit/1c3bf5453d7b16665cddb87298f8f1239ffcf046))
 
 ### Bug Fixes
 
-* **ci:** ignore every trailing comma in the breaking-change compare ([#1382](https://github.com/zgeoff/impz/issues/1382)) ([61a735f](https://github.com/zgeoff/impz/commit/61a735fc1fd27b8d2dfecd8e21ae46669f960bf2))
-* **daemon:** give a builder exec 10 s to connect, name the failed stage ([#1389](https://github.com/zgeoff/impz/issues/1389)) ([5f461e1](https://github.com/zgeoff/impz/commit/5f461e187bdefd582fcacddb74ea01c37607fa69))
-* **daemon:** serve a tailnet service from a socket named for its imp ([#1359](https://github.com/zgeoff/impz/issues/1359)) ([52491c5](https://github.com/zgeoff/impz/commit/52491c5947e0b3d86c9ef0b12a7e665379650ee6))
-* **deps:** update go to 1.27.5 and pkg/sftp to 1.13.13 ([#1408](https://github.com/zgeoff/impz/issues/1408)) ([3b74ffb](https://github.com/zgeoff/impz/commit/3b74ffb282a2e916d31df9f2c76dcf285bb196b9))
+- **ci:** ignore every trailing comma in the breaking-change compare
+  ([#1382](https://github.com/zgeoff/impz/issues/1382))
+  ([61a735f](https://github.com/zgeoff/impz/commit/61a735fc1fd27b8d2dfecd8e21ae46669f960bf2))
+- **daemon:** give a builder exec 10 s to connect, name the failed stage
+  ([#1389](https://github.com/zgeoff/impz/issues/1389))
+  ([5f461e1](https://github.com/zgeoff/impz/commit/5f461e187bdefd582fcacddb74ea01c37607fa69))
+- **daemon:** serve a tailnet service from a socket named for its imp
+  ([#1359](https://github.com/zgeoff/impz/issues/1359))
+  ([52491c5](https://github.com/zgeoff/impz/commit/52491c5947e0b3d86c9ef0b12a7e665379650ee6))
+- **deps:** update go to 1.27.5 and pkg/sftp to 1.13.13
+  ([#1408](https://github.com/zgeoff/impz/issues/1408))
+  ([3b74ffb](https://github.com/zgeoff/impz/commit/3b74ffb282a2e916d31df9f2c76dcf285bb196b9))
 
 ## [8.25.0](https://github.com/zgeoff/impz/compare/v8.24.0...v8.25.0) (2026-12-05)
 
