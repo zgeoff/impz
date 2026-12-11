@@ -33,7 +33,7 @@ export async function runMove(run: MoveRun): Promise<void> {
 export const moveCommand = defineCommand({
   name: 'move',
   description:
-    'Move an imp to another saved host, running, stopped or asleep with its memory (see docs/guides/hosts.md)',
+    'Move an imp to another saved host: a running or stopped one cold, a sleeping one with its memory (see docs/guides/hosts.md)',
   args: {
     name: nameArg,
     to: { type: 'positional', description: 'saved host to move it to', required: true },
