@@ -298,13 +298,13 @@ pool whole. Every other pair of backends sends files: a ZFS source mounts read-o
 snapshots, as a backup does, and a ZFS target writes files over an empty disk dataset.
 
 A move over a set between two ZFS hosts carries the disk as one full `zfs send` of the move-disk's
-`@base`, as [the moves design](../../design/moves.md#opening-a-move-over-a-set) sets out, with no
-flags. Each read of that blob runs the send again from the same snapshot, which lives as long as the
+`@base`, with no flags, as [the moves design](../../design/moves.md#opening-a-move-over-a-set) sets
+out. Each read of that blob runs the send again from the same snapshot, which lives as long as the
 artifact. The receiver checks the stream's begin record before `zfs recv` reads a byte, and refuses
 anything but one full stream of one filesystem. It makes a staging dataset named for the fetch, with
 the ticket's bound as its quota, and receives the stream into a child of it with `zfs recv -u`
-alone. The fetch holds back the end of the stream until its length and digest match, for the reason
-above.
+alone. As the stream move's target does, the fetch holds back the stream's end until its length and
+digest match.
 
 After the receive, the receiver refuses a child that is not one filesystem with one snapshot,
 `@base`, whose root holds a regular `rootfs.ext4` of the disk's length and at most the image's

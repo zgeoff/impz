@@ -275,8 +275,8 @@ interface ArtifactRepository {
 - A fetch takes every part that the artifact's kind has: `disk` for an `image`, `template`,
   `checkpoint`, `move-disk` or `system-drive`, and `vmstate` and `mem` for a `sleep` or
   `boot-template`. It refuses a set whose artifact has other parts with `SET_INVALID`. A fetch for a
-  `zfs-stream` move ticket takes the `move-disk` as its one `zfs-stream` part instead, and every
-  other fetch refuses a set that carries a `zfs-stream` part before `zfs recv` sees a byte.
+  `zfs-stream` move ticket instead takes the `move-disk`'s one `zfs-stream` part. Every other fetch
+  refuses a set that carries a `zfs-stream` part, before `zfs recv` sees a byte.
 - It writes `mem` and `disk` sparse: it seeks over each all-zero page, and hashes every byte. The
   size it records is the bytes allocated. A publish still sends every byte, because an OCI layer has
   no holes.

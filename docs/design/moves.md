@@ -96,9 +96,9 @@ ZFS sender's `seal` step estimates the stream of the stopped disk with `zfs send
 plus 64 MiB. A ZFS receiver picks `zfs-stream` when it is offered, and any other receiver picks
 `disk`. The reply names the format, and the ticket records it with room for that format's bytes.
 
-The sender's capture hashes one send of the move-disk's `@base` and fails on a stream past the
-bound, and its publish carries only the part the receiver picked.
-[The storage doc](../architecture/storage/moves.md#zfs) describes the receive.
+The sender's capture hashes one send of the move-disk's `@base`, and fails when the stream passes
+the bound. Its publish carries only the part the receiver picked. Read
+[the storage doc](../architecture/storage/moves.md#zfs) for how the receiver takes the stream.
 
 The receiver needs room for the disk's data once on either backend, because the imp's disk is a
 clone of the fetched disk that shares its blocks: a reflink on XFS, a ZFS clone on ZFS. It never
