@@ -3538,7 +3538,7 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }]);
+  const source = await ctx.backend.openMoveSource([{ id: 'cp-one', key: 'a/cp-one' }]);
 
   const closing: { done: Promise<void> | null } = { done: null };
 
@@ -3556,14 +3556,12 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
     { isDryRun: false, isOrphans: true },
   );
 
-  const isReadOnly = [...source.checkpointPaths, source.diskPath].map((path) =>
-    ctx.fake.isReadOnlyAt(dirname(path)),
-  );
+  const isReadOnly = source.checkpointPaths.map((path) => ctx.fake.isReadOnlyAt(dirname(path)));
 
   await (closing.done ??= source.close());
 
   expect(swept).toStrictEqual({ dropped: [], kept: [] });
-  expect(isReadOnly).toStrictEqual([true, true]);
+  expect(isReadOnly).toStrictEqual([true]);
   expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
   expect(ctx.fake.listSnapshots().filter((name) => name.includes('@mv-'))).toStrictEqual([]);
 });

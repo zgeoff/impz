@@ -6,24 +6,18 @@ import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 interface ZfsMoveContext {
   readonly zfs: ZfsCommands;
   readonly datasets: { readonly staging: string };
-  readonly heldSnapshots: Set<string>;
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
-  readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly setupMount: (name: string, directory: string, isReadOnly?: boolean) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
   readonly removeMountDir: (directory: string) => void;
-  readonly buildDiskName: (impId: string) => string;
   readonly buildStagingDir: (name: string) => string;
   readonly keys: Pick<ZfsKeys, 'ensureBases' | 'resolveSnapshot'>;
   readonly rootfsFile: string;
 }
 
 export function createZfsMoves(ctx: ZfsMoveContext): Pick<StorageBackend, 'openMoveSource'> {
-  const openMoveFiles = async (
-    snapshots: readonly string[],
-    removeMoveSnapshot: () => Promise<void>,
-  ): Promise<MoveSource> => {
+  const openMoveFiles = async (snapshots: readonly string[]): Promise<MoveSource> => {
     const moveId = Bun.randomUUIDv7();
     const clones: { name: string; directory: string }[] = [];
 
@@ -36,8 +30,6 @@ export function createZfsMoves(ctx: ZfsMoveContext): Pick<StorageBackend, 'openM
           ctx.removeMountDir(clone.directory);
         }
       });
-
-      await removeMoveSnapshot();
     };
 
     try {
@@ -59,50 +51,24 @@ export function createZfsMoves(ctx: ZfsMoveContext): Pick<StorageBackend, 'openM
       throw error;
     }
 
-    const paths = clones.map((clone) => join(clone.directory, ctx.rootfsFile));
-
     return {
-      checkpointPaths: paths.slice(0, -1),
-      diskPath: paths.at(-1) ?? '',
+      checkpointPaths: clones.map((clone) => join(clone.directory, ctx.rootfsFile)),
       close: removeClones,
     };
   };
 
   return {
-    openMoveSource: async (impId, checkpoints) => {
-      const disk = `${ctx.buildDiskName(impId)}@mv-${Bun.randomUUIDv7()}`;
+    // reads each checkpoint from a read-only clone of its snapshot, and never the imp's live disk
+    openMoveSource: async (checkpoints) => {
+      const entries = await ctx.runSerial(async () => {
+        await ctx.keys.ensureBases(checkpoints.map((checkpoint) => checkpoint.key));
 
-      await ctx.runSnapshot(() => ctx.zfs.snapshot(disk));
+        return ctx.listAll();
+      });
 
-      ctx.heldSnapshots.add(disk);
-
-      const removeMoveSnapshot = async () => {
-        ctx.heldSnapshots.delete(disk);
-
-        await ctx.runSerial(() => ctx.zfs.destroyDeferred(disk));
-      };
-
-      try {
-        const entries = await ctx.runSerial(async () => {
-          await ctx.keys.ensureBases(checkpoints.map((checkpoint) => checkpoint.key));
-
-          return ctx.listAll();
-        });
-
-        const wanted = new Map<string, string | null>([
-          ...checkpoints.map((checkpoint): [string, string] => [
-            ctx.keys.resolveSnapshot(entries, checkpoint.key),
-            checkpoint.id,
-          ]),
-          [disk, null],
-        ]);
-
-        return await openMoveFiles([...wanted.keys()], removeMoveSnapshot);
-      } catch (error) {
-        await removeMoveSnapshot();
-
-        throw error;
-      }
+      return openMoveFiles(
+        checkpoints.map((checkpoint) => ctx.keys.resolveSnapshot(entries, checkpoint.key)),
+      );
     },
   };
 }

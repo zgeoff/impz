@@ -380,13 +380,12 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     dropUnnamed: (live, options) => removeUnnamed(live, options),
     resolveImpPaths,
 
-    // sends the files in place, since the move's fence keeps every writer off them
-    openMoveSource: (impId, checkpoints) =>
+    // reads the files in place, since a checkpoint's disk never changes once it is made
+    openMoveSource: (checkpoints) =>
       Promise.resolve({
         checkpointPaths: checkpoints.map((checkpoint) =>
           resolveArtifactPartPath(resolveKeyDirectory(checkpoint.key), 'disk'),
         ),
-        diskPath: resolveImpPaths(impId).disk,
         close: () => Promise.resolve(),
       }),
 

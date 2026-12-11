@@ -1,7 +1,6 @@
 import { join } from 'node:path';
 import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { toStageKey } from '../../vm/storage/artifacts/to-stage-key';
@@ -14,24 +13,30 @@ import { roundToBlocks } from './round-to-blocks';
 import type { SealedHistory } from './sealed-history-schema';
 
 interface CheckpointHistoryDeps {
-  readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'openMoveSource' | 'writeArtifactTree'>;
   readonly artifacts: Pick<ArtifactService, 'commitStaged' | 'waitForSeals'>;
   readonly diskBudget: Pick<DiskBudget, 'withGrowingRoom'>;
 }
 
+interface CheckpointHistoryRequest {
+  readonly operationId: string;
+  readonly signal: AbortSignal;
+  readonly impId: string;
+
+  // oldest first
+  readonly checkpoints: readonly CheckpointRecord[];
+}
+
 const ROOM_STEP_BYTES = 64 * 1024 ** 2;
 
-// Writes the imp's checkpoints, oldest first, each as its delta from the one before, into one held
+// Writes the checkpoints, oldest first, each as its delta from the one before, into one held
 // history artifact staged under the operation's own key, within room the disk budget grants, and
 // waits for its seal. A ZFS host reads each checkpoint from a read-only clone.
 export async function writeCheckpointHistory(
   deps: Readonly<CheckpointHistoryDeps>,
-  request: Readonly<{ operationId: string; signal: AbortSignal; params: { impId: string } }>,
+  request: Readonly<CheckpointHistoryRequest>,
 ): Promise<SealedHistory | undefined> {
-  const listed = await listCheckpoints(deps.db, request.params.impId);
-
-  const checkpoints = listed.toReversed();
+  const checkpoints = request.checkpoints;
 
   if (checkpoints.length === 0) {
     return undefined;
@@ -44,7 +49,6 @@ export async function writeCheckpointHistory(
   }
 
   const source = await deps.storage.openMoveSource(
-    request.params.impId,
     checkpoints.map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
   );
 
@@ -106,7 +110,7 @@ export async function writeCheckpointHistory(
 
   const artifact = await deps.artifacts.commitStaged({
     kind: 'checkpoint-history',
-    origin: { impId: request.params.impId },
+    origin: { impId: request.impId },
     operationId: request.operationId,
     stageKey,
     parts,
