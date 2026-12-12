@@ -4,7 +4,7 @@
 # base. Bumping it is a dependency change: review it like one.
 
 # Pull from mirror.gcr.io, Google's cache of Docker Hub, because CI's anonymous pulls hit its limit.
-FROM mirror.gcr.io/library/ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+FROM mirror.gcr.io/library/ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
 
 # Docker's packages, at apt's exact versions. A bump is a reviewed dependency
 # change: update these versions, the licence tags they imply and the licence
