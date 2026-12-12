@@ -62,7 +62,7 @@
       "@zgeoff/kysely-bun-sqlite": "0.5.4",
       "@zgeoff/mcp-auth": "0.5.5",
       "@zgeoff/oxlint-config": "0.16.7",
-      "@zgeoff/rig": "0.3.2",
+      "@zgeoff/rig": "0.3.17",
       "@zgeoff/std": "0.8.2",
       "@zgeoff/testing": "0.5.5",
       "acme-client": "5.4.0",
