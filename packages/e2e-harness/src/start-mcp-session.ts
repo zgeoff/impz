@@ -11,7 +11,6 @@ const ContentSchema = z.object({ type: z.string(), text: z.string() });
 
 const ToolResultSchema = z.object({
   content: z.array(ContentSchema),
-  structuredContent: z.record(z.string(), z.unknown()).optional(),
   isError: z.boolean(),
 });
 
@@ -21,7 +20,6 @@ const ToolsResponseSchema = z.object({ result: z.object({ tools: z.array(ToolNam
 
 export interface ToolResult {
   readonly content: readonly { readonly type: string; readonly text: string }[];
-  readonly structuredContent?: Readonly<Record<string, unknown>> | undefined;
   readonly isError: boolean;
 }
 

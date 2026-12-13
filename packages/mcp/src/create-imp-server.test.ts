@@ -183,7 +183,7 @@ test('it names the guard in the instructions it gives at initialize', async () =
         protocolVersion: '2025-11-25',
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'imp', title: 'imp', version: '1.2.3' },
-        instructions: expect.stringContaining('This server may touch imps named agent-*.'),
+        instructions: expect.stringContaining('You can use imps named agent-*.'),
       },
     },
   ]);
@@ -192,15 +192,15 @@ test('it names the guard in the instructions it gives at initialize', async () =
 test.each([
   [
     'read',
-    'imp runs persistent Linux microVMs ("imps") that sleep when idle and wake on use. This server may touch imps named home-*. This caller has the read scope, so it can only look: list imps, their URLs, the images, the checkpoints and what happened to the imps. Running commands, reading or writing files, and creating, checkpointing, forking or destroying an imp need a wider grant: exec or manage. Its tools: imp_list, imp_url, imp_image_list, imp_checkpoint_list, imp_event_list.',
+    'You can use imps named home-*. Imps are persistent Linux computers that sleep when idle and wake on use. You can inspect computers, images and checkpoints.',
   ],
   [
     'exec',
-    'imp runs persistent Linux microVMs ("imps") that sleep when idle and wake on use. This server may touch imps named home-*. This caller has the exec scope: list imps, their URLs, the images, the checkpoints and what happened to the imps, run commands and read and write files in an imp, and put one to sleep. Creating, checkpointing, restoring, forking or destroying an imp needs a manage grant. Its tools: imp_list, imp_sleep, imp_url, imp_image_list, imp_exec, imp_read_file, imp_write_file, imp_checkpoint_list, imp_event_list.',
+    'You can use imps named home-*. Imps are persistent Linux computers that sleep when idle and wake on use. You can also run commands, work with files and put computers to sleep.',
   ],
   [
     'manage',
-    'imp runs persistent Linux microVMs ("imps") that sleep when idle and wake on use. This server may touch imps named home-*. Create an imp, run commands and read and write files in it, checkpoint before a risky change, fork to try two fixes (a memory fork also copies the running processes), read what happened to the imps, and destroy what you no longer need. Its tools: imp_list, imp_create, imp_destroy, imp_sleep, imp_url, imp_fork, imp_image_list, imp_exec, imp_read_file, imp_write_file, imp_checkpoint, imp_checkpoint_list, imp_restore, imp_checkpoint_delete, imp_event_list.',
+    'You can use imps named home-*. Imps are persistent Linux computers that sleep when idle and wake on use. Checkpoint before risky changes. Fork to try alternatives. Destroy only computers you no longer need.',
   ],
 ] as const)(
   'it names only the %s tools in the instructions it gives at initialize',
@@ -269,17 +269,19 @@ test('it lists every tool to a manage caller', async () => {
     'imp_create',
     'imp_destroy',
     'imp_sleep',
-    'imp_url',
+    'imp_inspect',
     'imp_fork',
-    'imp_image_list',
+    'imp_list_images',
     'imp_exec',
-    'imp_read_file',
-    'imp_write_file',
+    'imp_output',
+    'imp_stop',
+    'imp_read',
+    'imp_edit',
+    'imp_write',
     'imp_checkpoint',
-    'imp_checkpoint_list',
+    'imp_list_checkpoints',
     'imp_restore',
-    'imp_checkpoint_delete',
-    'imp_event_list',
+    'imp_delete_checkpoint',
   ]);
 });
 
@@ -311,10 +313,9 @@ test('it lists only the read tools to a read caller on a server a manage caller 
 
   expect(tools.map((tool) => tool.name)).toStrictEqual([
     'imp_list',
-    'imp_url',
-    'imp_image_list',
-    'imp_checkpoint_list',
-    'imp_event_list',
+    'imp_inspect',
+    'imp_list_images',
+    'imp_list_checkpoints',
   ]);
 });
 
@@ -344,9 +345,11 @@ test('it marks the destructive tools with a destructive hint', async () => {
     'imp_destroy',
     'imp_fork',
     'imp_exec',
-    'imp_write_file',
+    'imp_stop',
+    'imp_edit',
+    'imp_write',
     'imp_restore',
-    'imp_checkpoint_delete',
+    'imp_delete_checkpoint',
   ]);
 });
 
@@ -684,8 +687,7 @@ test('it runs a call that reuses the id of a call cancelled while its arguments 
       jsonrpc: '2.0',
       id: 7,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { imps: [] },
+        content: [{ type: 'text', text: 'No matches.' }],
         isError: false,
       },
     },
@@ -753,10 +755,6 @@ test('it still answers a cancelled create, so the agent learns the name of what 
 
   invariant(made);
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(made));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(sentAtCancel).toStrictEqual([]);
   expect(made.name).toStartWith('agent-');
 
@@ -765,15 +763,7 @@ test('it still answers a cancelled create, so the agent learns the name of what 
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-        },
+        content: [{ type: 'text', text: expect.stringContaining(made.name) }],
         isError: false,
       },
     },
@@ -824,10 +814,6 @@ test('it still answers a cancelled fork, so the agent learns the name of what it
 
   invariant(fork);
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(fork));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(sentAtCancel).toStrictEqual([]);
   expect(fork.name).toStartWith('agent-');
 
@@ -836,16 +822,7 @@ test('it still answers a cancelled fork, so the agent learns the name of what it
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-          grantsNotCopied: [],
-        },
+        content: [{ type: 'text', text: expect.stringContaining(fork.name) }],
         isError: false,
       },
     },
@@ -873,7 +850,7 @@ test('it still answers a cancelled restore, so the agent learns the state of the
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_restore', arguments: { name: 'agent-src', checkpoint: 'cp' } },
+      params: { name: 'imp_restore', arguments: { imp: 'agent-src', checkpoint: 'cp' } },
     }),
     context,
   );
@@ -893,10 +870,6 @@ test('it still answers a cancelled restore, so the agent learns the state of the
 
   const restored = await ctx.client.imps.get({ name: 'agent-src' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(restored));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(sentAtCancel).toStrictEqual([]);
 
   expect(ctx.sent).toStrictEqual([
@@ -904,15 +877,7 @@ test('it still answers a cancelled restore, so the agent learns the state of the
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-        },
+        content: [{ type: 'text', text: expect.stringContaining(restored.name) }],
         isError: false,
       },
     },
@@ -955,7 +920,7 @@ test('it stops reporting progress for a cancelled call', async () => {
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', command: 'stubborn' },
+        arguments: { imp: 'dev', command: 'stubborn' },
         _meta: { progressToken: 'p' },
       },
     }),

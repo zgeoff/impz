@@ -4,6 +4,8 @@ import type { ImpGuard } from './imp-guard';
 import type { ToolClient } from './tools/tool-client';
 
 export interface McpCaller {
+  readonly key?: string;
+  readonly ends?: AbortSignal | null;
   readonly client: ToolClient;
   readonly guard: ImpGuard;
   readonly scope: Scope;

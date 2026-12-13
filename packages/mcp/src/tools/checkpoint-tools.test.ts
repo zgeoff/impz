@@ -1,7 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import * as z from 'zod';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
@@ -57,7 +56,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_checkpoint', arguments: { name: 'dev', label: 'cp1' } },
+      params: { name: 'imp_checkpoint', arguments: { imp: 'dev', label: 'cp1' } },
     }),
     {
       reply: ctx.reply,
@@ -73,18 +72,15 @@ test.each([
 
   const checkpoints = await ctx.rootClient.checkpoints.list({ name: 'dev' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const stored: unknown = JSON.parse(JSON.stringify(checkpoints[0]));
-
   expect(checkpoints).toHaveLength(1);
+  expect(checkpoints).toPartiallyContain({ label: 'cp1' });
 
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { checkpoint: stored },
+        content: [{ type: 'text', text: 'Saved cp1 on dev.' }],
         isError: false,
       },
     },
@@ -111,7 +107,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_checkpoint_list', arguments: { name: 'dev' } },
+      params: { name: 'imp_list_checkpoints', arguments: { imp: 'dev' } },
     }),
     {
       reply: ctx.reply,
@@ -127,9 +123,6 @@ test.each([
 
   const checkpoints = await ctx.rootClient.checkpoints.list({ name: 'dev' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const stored: unknown = JSON.parse(JSON.stringify(checkpoints));
-
   expect(checkpoints).toPartiallyContain({ label: 'cp1' });
 
   expect(ctx.sent).toStrictEqual([
@@ -137,8 +130,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { checkpoints: stored },
+        content: [{ type: 'text', text: expect.stringContaining('cp1  ') }],
         isError: false,
       },
     },
@@ -165,7 +157,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_restore', arguments: { name: 'dev', checkpoint: 'cp1' } },
+      params: { name: 'imp_restore', arguments: { imp: 'dev', checkpoint: 'cp1' } },
     }),
     {
       reply: ctx.reply,
@@ -181,24 +173,12 @@ test.each([
 
   const restored = await ctx.rootClient.imps.get({ name: 'dev' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(restored));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-        },
+        content: [{ type: 'text', text: `Restored dev from cp1 (${restored.state}).` }],
         isError: false,
       },
     },
@@ -225,7 +205,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_checkpoint_delete', arguments: { name: 'dev', checkpoint: 'cp1' } },
+      params: { name: 'imp_delete_checkpoint', arguments: { imp: 'dev', checkpoint: 'cp1' } },
     }),
     {
       reply: ctx.reply,
@@ -248,8 +228,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: '{\n  "deleted": "cp1"\n}' }],
-        structuredContent: { deleted: 'cp1' },
+        content: [{ type: 'text', text: 'Deleted cp1 on dev.' }],
         isError: false,
       },
     },
@@ -267,7 +246,7 @@ test('it answers a restore to a checkpoint that does not exist with an isError r
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_restore', arguments: { name: 'dev', checkpoint: 'nope' } },
+      params: { name: 'imp_restore', arguments: { imp: 'dev', checkpoint: 'nope' } },
     }),
     {
       reply: ctx.reply,
