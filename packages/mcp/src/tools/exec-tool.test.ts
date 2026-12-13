@@ -81,7 +81,7 @@ test('it runs a command line through /bin/sh -c and returns its output', async (
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', command: 'echo hi', cwd: '/srv', env: { GREETING: 'hi' } },
+        arguments: { imp: 'dev', command: 'echo hi', cwd: '/srv', env: { GREETING: 'hi' } },
       },
     }),
     {
@@ -97,16 +97,7 @@ test('it runs a command line through /bin/sh -c and returns its output', async (
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: 0,
-          signal: null,
-          timedOut: false,
-          stdout: 'hi\n',
-          stderr: '',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'hi\n' }],
         isError: false,
       },
     },
@@ -144,7 +135,7 @@ test('it runs argv as it is, with stdin', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', argv: ['cat'], stdin: 'piped' } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', argv: ['cat'], stdin: 'piped' } },
     }),
     {
       reply: ctx.reply,
@@ -159,16 +150,7 @@ test('it runs argv as it is, with stdin', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: 0,
-          signal: null,
-          timedOut: false,
-          stdout: 'piped',
-          stderr: '',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'piped' }],
         isError: false,
       },
     },
@@ -204,7 +186,7 @@ test('it answers a non-zero exit as a result, not a tool error', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', argv: ['fail'] } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', argv: ['fail'] } },
     }),
     {
       reply: ctx.reply,
@@ -219,16 +201,7 @@ test('it answers a non-zero exit as a result, not a tool error', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: 3,
-          signal: null,
-          timedOut: false,
-          stdout: 'partial',
-          stderr: 'boom',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'partialboom\nExited with code 3.' }],
         isError: false,
       },
     },
@@ -262,7 +235,7 @@ test("it passes a requirement to impd, whose refusal comes back as the tool's er
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', argv: ['ls'], require: ['broker'] } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', argv: ['ls'], require: ['broker'] } },
     }),
     {
       reply: ctx.reply,
@@ -322,7 +295,7 @@ test('it runs a command whose broker requirement impd meets, with the broker var
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', argv: ['echo', 'hi'], require: ['broker'] },
+        arguments: { imp: 'dev', argv: ['echo', 'hi'], require: ['broker'] },
       },
     }),
     {
@@ -338,16 +311,7 @@ test('it runs a command whose broker requirement impd meets, with the broker var
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: 0,
-          signal: null,
-          timedOut: false,
-          stdout: 'hi\n',
-          stderr: '',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'hi\n' }],
         isError: false,
       },
     },
@@ -388,7 +352,7 @@ test('it refuses an unknown requirement before anything runs', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', argv: ['ls'], require: ['net'] } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', argv: ['ls'], require: ['net'] } },
     }),
     {
       reply: ctx.reply,
@@ -425,7 +389,7 @@ test('it refuses a call with neither command nor argv', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev' } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev' } },
     }),
     {
       reply: ctx.reply,
@@ -460,7 +424,7 @@ test('it refuses a call with both command and argv', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', command: 'x', argv: ['x'] } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', command: 'x', argv: ['x'] } },
     }),
     {
       reply: ctx.reply,
@@ -514,7 +478,7 @@ test('it refuses an outer exec in the agent, and nothing runs', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', argv: ['ls'], outer: true } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', argv: ['ls'], outer: true } },
     }),
     {
       reply: ctx.reply,
@@ -572,7 +536,7 @@ test('it keeps the head and the tail of a large output and counts what it droppe
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', command: 'flood 1000000', maxOutputBytes: 16_384 },
+        arguments: { imp: 'dev', command: 'flood 1000000', maxOutputBytes: 16_384 },
       },
     }),
     {
@@ -594,16 +558,7 @@ test('it keeps the head and the tail of a large output and counts what it droppe
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: 0,
-          signal: null,
-          timedOut: false,
-          stdout,
-          stderr: '',
-          stdoutDroppedBytes: 1_000_000 - 16_384,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: expect.stringContaining(stdout) }],
         isError: false,
       },
     },
@@ -643,7 +598,7 @@ test('it sends SIGTERM to a command at its timeout and reports timedOut', async 
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', command: 'sleepy', timeoutSeconds: 1 },
+        arguments: { imp: 'dev', command: 'sleepy', timeoutSeconds: 1 },
       },
     }),
     {
@@ -659,16 +614,7 @@ test('it sends SIGTERM to a command at its timeout and reports timedOut', async 
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: null,
-          signal: 'SIGTERM',
-          timedOut: true,
-          stdout: '',
-          stderr: '',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'Timed out (SIGTERM).' }],
         isError: false,
       },
     },
@@ -712,7 +658,7 @@ test('it opens no second exec to stop a command on an agent from before the grou
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', command: 'sleepy', timeoutSeconds: 1 },
+        arguments: { imp: 'dev', command: 'sleepy', timeoutSeconds: 1 },
       },
     }),
     {
@@ -736,16 +682,7 @@ test('it opens no second exec to stop a command on an agent from before the grou
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: null,
-          signal: 'SIGTERM',
-          timedOut: true,
-          stdout: '',
-          stderr: '',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'Timed out (SIGTERM).' }],
         isError: false,
       },
     },
@@ -783,7 +720,7 @@ test('it sends SIGKILL after the grace to a command that ignores SIGTERM', async
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', command: 'stubborn', timeoutSeconds: 1 },
+        arguments: { imp: 'dev', command: 'stubborn', timeoutSeconds: 1 },
       },
     }),
     {
@@ -813,16 +750,7 @@ test('it sends SIGKILL after the grace to a command that ignores SIGTERM', async
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: null,
-          signal: 'SIGKILL',
-          timedOut: true,
-          stdout: '',
-          stderr: '',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'Timed out (SIGKILL).' }],
         isError: false,
       },
     },
@@ -866,7 +794,7 @@ test('it stops a cancelled exec and sends no response', async () => {
       jsonrpc: '2.0',
       id: 7,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', command: 'stubborn' } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', command: 'stubborn' } },
     }),
     context,
   );
@@ -935,7 +863,7 @@ test('it never starts an exec whose cancel arrives while its arguments are check
       jsonrpc: '2.0',
       id: 7,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', command: 'echo hi' } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', command: 'echo hi' } },
     }),
     context,
   );
@@ -982,7 +910,7 @@ test('it stops every call in flight on close, as when the client goes away', asy
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', command: 'sleepy' } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', command: 'sleepy' } },
     }),
     {
       reply: ctx.reply,
@@ -1040,7 +968,7 @@ test('it sends a progress notification on each tick while a call with a progress
       method: 'tools/call',
       params: {
         name: 'imp_exec',
-        arguments: { name: 'dev', command: 'sleepy' },
+        arguments: { imp: 'dev', command: 'sleepy' },
         _meta: { progressToken: 'p1' },
       },
     }),
@@ -1112,7 +1040,7 @@ test('it boots a stopped imp for an exec', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', command: 'echo up' } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', command: 'echo up' } },
     }),
     {
       reply: ctx.reply,
@@ -1127,16 +1055,7 @@ test('it boots a stopped imp for an exec', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          exitCode: 0,
-          signal: null,
-          timedOut: false,
-          stdout: 'up\n',
-          stderr: '',
-          stdoutDroppedBytes: 0,
-          stderrDroppedBytes: 0,
-        },
+        content: [{ type: 'text', text: 'up\n' }],
         isError: false,
       },
     },
@@ -1172,7 +1091,7 @@ test('it leaves a stopped imp running after an exec', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'dev', command: 'echo up' } },
+      params: { name: 'imp_exec', arguments: { imp: 'dev', command: 'echo up' } },
     }),
     {
       reply: ctx.reply,
@@ -1185,4 +1104,91 @@ test('it leaves a stopped imp running after an exec', async () => {
   const imp = await ctx.rootClient.imps.get({ name: 'dev' });
 
   expect(imp.state).toBe('running');
+});
+
+test('it continues and stops a running command only for the owner and expires its output', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const guest = buildStubExecGuest();
+
+  await ctx.rootClient.imps.create({ name: 'dev' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  invariant(record);
+
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
+
+  ctx.stack.defer(() => agent.close());
+
+  const call = async (name: string, args: Readonly<Record<string, unknown>>, key = 'first') => {
+    let response = '';
+
+    await ctx.mcp.receive(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+      {
+        reply: (message) => {
+          response = message;
+        },
+        client: ctx.rootClient,
+        guard: buildImpGuard({ all: true }),
+        scope: 'exec',
+        key,
+      },
+    );
+
+    return response;
+  };
+
+  const started = await call('imp_exec', { imp: 'dev', command: 'sleepy', waitSeconds: 0 });
+
+  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(started)?.groups?.id;
+
+  invariant(command);
+
+  await waitFor(() => {
+    expect(guest.requests).toHaveLength(1);
+  });
+
+  const denied = await call('imp_stop', { command }, 'second');
+
+  expect(denied).toContain('Unknown or expired');
+
+  const running = await call('imp_output', { command, waitSeconds: 0 });
+
+  expect(running).toContain('still running');
+
+  const stopped = await call('imp_stop', { command });
+
+  expect(stopped).toContain('Stopped.');
+  expect(guest.signals).toContain('sleepy:15');
+
+  ctx.after.fire(600_000);
+
+  const expired = await call('imp_output', { command });
+
+  expect(expired).toContain('Unknown or expired');
+
+  const large = await call('imp_exec', { imp: 'dev', command: 'flood 10000' });
+
+  const id = /imp_output command ."(?<id>[a-f0-9-]+)/u.exec(large)?.groups?.id;
+
+  invariant(id);
+
+  expect(large.length).toBeLessThan(4500);
+
+  const replay = await call('imp_output', { command: id, offset: 2048 });
+
+  expect(replay).toContain('offset 6144');
+  expect(guest.requests).toHaveLength(2);
 });

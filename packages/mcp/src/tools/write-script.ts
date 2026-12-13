@@ -17,6 +17,10 @@ export const WRITE_SCRIPT = [
   'cat > "$tmp"',
   'if [ -e "$target" ]; then mode=$(stat -c %a "$target"); else mode=$(printf %o $((0666 & ~$(umask)))); fi',
   'chmod "$mode" "$tmp"',
+  'if [ -n "$2" ]; then',
+  '  digest=$(sha256sum < "$target") || exit 1',
+  `  [ "\${digest%% *}" = "$2" ] || { echo "file changed during edit; read it again" >&2; exit 1; }`,
+  'fi',
   'mv -f "$tmp" "$target"',
   'trap - EXIT',
 ].join('\n');

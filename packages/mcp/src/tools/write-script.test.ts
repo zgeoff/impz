@@ -191,3 +191,23 @@ test('it reads all the content of a write it refuses for a symlink it cannot res
     stderr: `cannot resolve the symlink ${link}\n`,
   });
 });
+
+test('it leaves a concurrent change in place when the file no longer matches the edit', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'notes');
+
+  writeFileSync(path, 'newer');
+
+  const digest = new Bun.CryptoHasher('sha256').update('before').digest('hex');
+
+  const process = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', path, digest], {
+    stdin: new TextEncoder().encode('edit'),
+    stderr: 'pipe',
+  });
+
+  const code = await process.exited;
+
+  expect(code).toBe(1);
+  expect(readFileSync(path, 'utf8')).toBe('newer');
+  expect(readdirSync(ctx.directoryPath)).toStrictEqual(['notes']);
+});

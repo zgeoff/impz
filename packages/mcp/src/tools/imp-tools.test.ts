@@ -12,7 +12,6 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { readSleepMeta } from '@impz/daemon/test-utils/vm/read-sleep-meta';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import * as z from 'zod';
 import { buildImpGuard, createPatternGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
@@ -77,7 +76,7 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
   };
 }
 
-test('it creates an imp and answers with it as impd stores it', async () => {
+test('it creates an imp and returns its reference and URL', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -99,10 +98,6 @@ test('it creates an imp and answers with it as impd stores it', async () => {
 
   const created = await ctx.rootClient.imps.get({ name: 'dev' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(created));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(created.state).toBe('running');
 
   expect(ctx.sent).toStrictEqual([
@@ -110,15 +105,7 @@ test('it creates an imp and answers with it as impd stores it', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-        },
+        content: [{ type: 'text', text: `Created ${created.name} (running).\n${created.url}` }],
         isError: false,
       },
     },
@@ -151,16 +138,6 @@ test('it lists the imps with their state', async () => {
   const dev = await ctx.rootClient.imps.get({ name: 'dev' });
   const off = await ctx.rootClient.imps.get({ name: 'off' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify([dev, off]));
-
-  const [storedDev, storedOff] = z
-    .tuple([
-      z.looseObject({ resources: z.looseObject({}) }),
-      z.looseObject({ resources: z.looseObject({}) }),
-    ])
-    .parse(json);
-
   expect(dev.state).toBe('running');
   expect(off.state).toBe('stopped');
 
@@ -169,28 +146,19 @@ test('it lists the imps with their state', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imps: [
-            {
-              ...storedDev,
-
-              // its awake time runs on the wall clock between the answer and the read
-              resources: { ...storedDev.resources, awakeMs: expect.any(Number) },
-            },
-            {
-              ...storedOff,
-              resources: { ...storedOff.resources, awakeMs: expect.any(Number) },
-            },
-          ],
-        },
+        content: [
+          {
+            type: 'text',
+            text: `dev  running  ${dev.image}  ${dev.memoryMib} MiB\noff  stopped  ${off.image}  ${off.memoryMib} MiB`,
+          },
+        ],
         isError: false,
       },
     },
   ]);
 });
 
-test('it gives the list as JSON text, dates as ISO strings, that parses to its structured content', async () => {
+test('it lists a compact summary once', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -211,11 +179,11 @@ test('it gives the list as JSON text, dates as ISO strings, that parses to its s
     },
   );
 
-  const Text = z.object({ text: z.string() });
-  const Result = z.object({ content: z.tuple([Text]), structuredContent: z.unknown() });
-  const result = z.object({ result: Result }).parse(ctx.sent[0]).result;
+  const response = JSON.stringify(ctx.sent[0]);
 
-  expect(JSON.parse(result.content[0].text)).toStrictEqual(result.structuredContent);
+  expect(response).not.toContain('structuredContent');
+  expect(response).not.toContain('resources');
+  expect(response).toContain('dev  running');
 });
 
 test('it hides the imps the guard does not allow from the list', async () => {
@@ -242,26 +210,14 @@ test('it hides the imps the guard does not allow from the list', async () => {
 
   const allowed = await ctx.rootClient.imps.get({ name: 'agent-one' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(allowed));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imps: [
-            {
-              ...stored,
-
-              // its awake time runs on the wall clock between the answer and the read
-              resources: { ...stored.resources, awakeMs: expect.any(Number) },
-            },
-          ],
-        },
+        content: [
+          { type: 'text', text: `agent-one  running  ${allowed.image}  ${allowed.memoryMib} MiB` },
+        ],
         isError: false,
       },
     },
@@ -269,10 +225,10 @@ test('it hides the imps the guard does not allow from the list', async () => {
 });
 
 test.each([
-  ['imp_destroy', { name: 'prod' }],
-  ['imp_restore', { name: 'prod', checkpoint: 'x' }],
-  ['imp_exec', { name: 'prod', command: 'echo hi' }],
-  ['imp_write_file', { name: 'prod', path: '/x', content: 'x' }],
+  ['imp_destroy', { imp: 'prod' }],
+  ['imp_restore', { imp: 'prod', checkpoint: 'x' }],
+  ['imp_exec', { imp: 'prod', command: 'echo hi' }],
+  ['imp_write', { imp: 'prod', path: '/x', content: 'x' }],
   ['imp_fork', { source: 'prod', name: 'agent-two' }],
   ['imp_fork', { source: 'agent-one', name: 'other' }],
   ['imp_create', { name: 'other' }],
@@ -353,26 +309,14 @@ test('it names a nameless create under the prefix', async () => {
 
   const imps = await ctx.rootClient.imps.list();
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(imps));
-  const [stored] = z.tuple([z.looseObject({ resources: z.looseObject({}) })]).parse(json);
-
-  expect(imps).toMatchObject([{ name: expect.stringMatching(/^agent-[a-z0-9]{8}$/u) }]);
+  expect(imps[0]?.name).toMatch(/^agent-[a-z0-9]{8}$/u);
 
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-        },
+        content: [{ type: 'text', text: expect.stringContaining(`Created ${imps[0]?.name}`) }],
         isError: false,
       },
     },
@@ -435,24 +379,12 @@ test('it creates an imp the allow-list names', async () => {
 
   const created = await ctx.rootClient.imps.get({ name: 'box' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(created));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-        },
+        content: [{ type: 'text', text: `Created box (${created.state}).\n${created.url}` }],
         isError: false,
       },
     },
@@ -470,7 +402,7 @@ test('it puts an imp to sleep', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_sleep', arguments: { name: 'dev' } },
+      params: { name: 'imp_sleep', arguments: { imp: 'dev' } },
     }),
     {
       reply: ctx.reply,
@@ -482,10 +414,6 @@ test('it puts an imp to sleep', async () => {
 
   const slept = await ctx.rootClient.imps.get({ name: 'dev' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(slept));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(slept.state).toBe('sleeping');
 
   expect(ctx.sent).toStrictEqual([
@@ -493,15 +421,7 @@ test('it puts an imp to sleep', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-        },
+        content: [{ type: 'text', text: 'dev is sleeping.' }],
         isError: false,
       },
     },
@@ -519,7 +439,7 @@ test("it answers with an imp's URLs", async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_url', arguments: { name: 'dev' } },
+      params: { name: 'imp_inspect', arguments: { imp: 'dev' } },
     }),
     {
       reply: ctx.reply,
@@ -534,14 +454,9 @@ test("it answers with an imp's URLs", async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          local: 'http://dev.imp.localhost:7080',
-          https: null,
-          public: null,
-          service: null,
-          tailnet: null,
-        },
+        content: [
+          { type: 'text', text: expect.stringContaining('local http://dev.imp.localhost:7080') },
+        ],
         isError: false,
       },
     },
@@ -559,7 +474,7 @@ test('it destroys an imp', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_destroy', arguments: { name: 'dev' } },
+      params: { name: 'imp_destroy', arguments: { imp: 'dev' } },
     }),
     {
       reply: ctx.reply,
@@ -578,8 +493,7 @@ test('it destroys an imp', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: '{\n  "destroyed": "dev"\n}' }],
-        structuredContent: { destroyed: 'dev' },
+        content: [{ type: 'text', text: 'Destroyed dev.' }],
         isError: false,
       },
     },
@@ -594,7 +508,7 @@ test("it answers impd's error as an isError result led by its code", async () =>
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_sleep', arguments: { name: 'ghost' } },
+      params: { name: 'imp_sleep', arguments: { imp: 'ghost' } },
     }),
     {
       reply: ctx.reply,
@@ -660,7 +574,7 @@ test('it lists the images', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_image_list', arguments: {} },
+      params: { name: 'imp_list_images', arguments: {} },
     }),
     {
       reply: ctx.reply,
@@ -672,9 +586,6 @@ test('it lists the images', async () => {
 
   const images = await ctx.rootClient.images.list();
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const stored: unknown = JSON.parse(JSON.stringify(images));
-
   expect(images).toPartiallyContain({ name: image.name });
 
   expect(ctx.sent).toStrictEqual([
@@ -682,8 +593,7 @@ test('it lists the images', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { images: stored },
+        content: [{ type: 'text', text: expect.stringContaining(image.name) }],
         isError: false,
       },
     },
@@ -708,7 +618,7 @@ test('it lists to a token for some imps the images that only other imps boot fro
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_image_list', arguments: {} },
+      params: { name: 'imp_list_images', arguments: {} },
     }),
     {
       reply: ctx.reply,
@@ -718,12 +628,10 @@ test('it lists to a token for some imps the images that only other imps boot fro
     },
   );
 
-  const Image = z.object({ name: z.string() });
-  const Listed = z.object({ structuredContent: z.object({ images: z.array(Image) }) });
-  const Answer = z.object({ result: Listed });
-  const images = Answer.parse(ctx.sent[0]).result.structuredContent.images;
+  const answer = JSON.stringify(ctx.sent[0]);
 
-  expect(images.map((image) => image.name)).toIncludeSameMembers(['ubuntu', 'alpine']);
+  expect(answer).toContain('ubuntu');
+  expect(answer).toContain('alpine');
 });
 
 test('it forks a sleeping imp from a checkpoint', async () => {
@@ -754,25 +662,14 @@ test('it forks a sleeping imp from a checkpoint', async () => {
 
   const forked = await ctx.rootClient.imps.get({ name: 'fork-a' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(forked));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-          grantsNotCopied: [],
-        },
+        content: [
+          { type: 'text', text: expect.stringContaining(`to ${forked.name} (${forked.state})`) },
+        ],
         isError: false,
       },
     },
@@ -803,25 +700,14 @@ test('it forks a stopped imp as it is now', async () => {
 
   const forked = await ctx.rootClient.imps.get({ name: 'fork-b' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(forked));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-          grantsNotCopied: [],
-        },
+        content: [
+          { type: 'text', text: expect.stringContaining(`to ${forked.name} (${forked.state})`) },
+        ],
         isError: false,
       },
     },
@@ -857,27 +743,16 @@ test('it names beside the fork the grants a scoped token could not copy', async 
     },
   );
 
-  const forked = await ctx.rootClient.imps.get({ name: 'dev-b' });
-
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(forked));
-  const stored = z.looseObject({ resources: z.looseObject({}) }).parse(json);
+  await ctx.rootClient.imps.get({ name: 'dev-b' });
 
   expect(ctx.sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: {
-            ...stored,
-
-            // its awake time runs on the wall clock between the answer and the read
-            resources: { ...stored.resources, awakeMs: expect.any(Number) },
-          },
-          grantsNotCopied: [{ secret: 'gh', reason: 'not-grantable' }],
-        },
+        content: [
+          { type: 'text', text: expect.stringContaining('Grants not copied: gh (not-grantable)') },
+        ],
         isError: false,
       },
     },
@@ -926,35 +801,23 @@ test('it reports beside the fork each grant it did not get', async () => {
     },
   );
 
-  const forked = await ctx.rootClient.imps.get({ name: 'dev-b' });
-
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(forked));
-  const read = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
-  // its awake time runs on the wall clock between the answer and the read
-  const wire = {
-    ...read,
-    resources: { ...read.resources, awakeMs: expect.any(Number) },
-  };
+  await ctx.rootClient.imps.get({ name: 'dev-b' });
 
   expect(sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: wire,
-          grantsNotCopied: [{ secret: 'gh', reason: 'not-grantable' }],
-        },
+        content: [
+          { type: 'text', text: expect.stringContaining('Grants not copied: gh (not-grantable)') },
+        ],
         isError: false,
       },
     },
   ]);
 });
 
-test('it reports an empty grant report beside a fork that got every grant', async () => {
+test('it omits an empty grant report beside a fork that got every grant', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -990,26 +853,14 @@ test('it reports an empty grant report beside a fork that got every grant', asyn
 
   const forked = await ctx.rootClient.imps.get({ name: 'dev-b' });
 
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(forked));
-  const read = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
-  // its awake time runs on the wall clock between the answer and the read
-  const wire = {
-    ...read,
-    resources: { ...read.resources, awakeMs: expect.any(Number) },
-  };
-
   expect(sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: wire,
-          grantsNotCopied: [],
-        },
+        content: [
+          { type: 'text', text: `Forked dev-a to dev-b (${forked.state}).\n${forked.url}` },
+        ],
         isError: false,
       },
     },
@@ -1051,37 +902,21 @@ test('it reports beside the fork why it got none of the grants', async () => {
     },
   );
 
-  const forked = await ctx.rootClient.imps.get({ name: 'dev-b' });
-
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(forked));
-  const read = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
-  // its awake time runs on the wall clock between the answer and the read
-  const wire = {
-    ...read,
-    resources: { ...read.resources, awakeMs: expect.any(Number) },
-  };
+  await ctx.rootClient.imps.get({ name: 'dev-b' });
 
   expect(sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          imp: wire,
-          grantsNotCopied: [],
-          grantsError:
-            "the source's grants could not be copied, so the fork has none; impd's log has the cause",
-        },
+        content: [{ type: 'text', text: expect.stringContaining('the fork has none') }],
         isError: false,
       },
     },
   ]);
 });
 
-test('it leaves the grant report out of a fork from an impd that sends none', async () => {
+test('it reports uncertainty of a fork from an impd that sends none', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -1118,32 +953,21 @@ test('it leaves the grant report out of a fork from an impd that sends none', as
     },
   );
 
-  const forked = await ctx.rootClient.imps.get({ name: 'dev-b' });
-
-  // oxlint-disable-next-line prefer-structured-clone -- the JSON round trip is the point
-  const json: unknown = JSON.parse(JSON.stringify(forked));
-  const read = z.looseObject({ resources: z.looseObject({}) }).parse(json);
-
-  // its awake time runs on the wall clock between the answer and the read
-  const wire = {
-    ...read,
-    resources: { ...read.resources, awakeMs: expect.any(Number) },
-  };
+  await ctx.rootClient.imps.get({ name: 'dev-b' });
 
   expect(sent).toStrictEqual([
     {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { imp: wire },
+        content: [{ type: 'text', text: expect.stringContaining('did not report') }],
         isError: false,
       },
     },
   ]);
 });
 
-test('it gives the fork as indented JSON text beside its structured content', async () => {
+test('it returns a single concise fork confirmation', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -1177,11 +1001,11 @@ test('it gives the fork as indented JSON text beside its structured content', as
     },
   );
 
-  const Text = z.object({ text: z.string() });
-  const Result = z.object({ content: z.tuple([Text]), structuredContent: z.unknown() });
-  const result = z.object({ result: Result }).parse(sent[0]).result;
+  const response = JSON.stringify(sent[0]);
 
-  expect(result.content[0].text).toBe(JSON.stringify(result.structuredContent, null, 2));
+  expect(response).not.toContain('structuredContent');
+  expect(response).not.toContain('resources');
+  expect(response).toContain('Forked dev-a to dev-b');
 });
 
 test('it creates an imp in a project with its labels', async () => {
@@ -1505,7 +1329,7 @@ test('it forks the memory of a running imp when memory is true', async () => {
 
   await ctx.createTestImage('ubuntu');
   await ctx.rootClient.imps.create({ name: 'dev' });
-  await ctx.callFork({ source: 'dev', name: 'dev-live', memory: true });
+  await ctx.callFork({ source: 'dev', name: 'dev-live', mode: 'memory' });
 
   const fork = await readImpByName(ctx.db, 'dev-live');
 
@@ -1543,7 +1367,7 @@ test('it answers a memory fork of a stopped imp with the refusal code', async ()
   await ctx.createTestImage('ubuntu');
   await ctx.rootClient.imps.create({ name: 'off' });
   await ctx.rootClient.imps.stop({ name: 'off' });
-  await ctx.callFork({ source: 'off', name: 'off-live', memory: true });
+  await ctx.callFork({ source: 'off', name: 'off-live', mode: 'memory' });
 
   expect(ctx.sent).toStrictEqual([
     {
@@ -1560,7 +1384,7 @@ test('it answers a memory fork of a stopped imp with the refusal code', async ()
 test('it refuses memory with a checkpoint before it calls impd', async () => {
   const ctx = await setupTest({ IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true' });
 
-  await ctx.callFork({ source: 'dev', name: 'dev-live', memory: true, checkpoint: 'one' });
+  await ctx.callFork({ source: 'dev', name: 'dev-live', mode: 'memory', checkpoint: 'one' });
 
   expect(ctx.sent).toStrictEqual([
     {
@@ -1570,7 +1394,7 @@ test('it refuses memory with a checkpoint before it calls impd', async () => {
         content: [
           {
             type: 'text',
-            text: 'a memory fork copies a running imp and takes no checkpoint: drop memory, or drop checkpoint',
+            text: 'a memory fork copies a running imp and takes no checkpoint: use disk mode or omit checkpoint',
           },
         ],
         isError: true,
@@ -1594,7 +1418,7 @@ test('it refuses a memory fork on an impd from before memory forks, and makes no
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_fork', arguments: { source: 'dev', name: 'dev-live', memory: true } },
+      params: { name: 'imp_fork', arguments: { source: 'dev', name: 'dev-live', mode: 'memory' } },
     }),
     {
       reply: ctx.reply,

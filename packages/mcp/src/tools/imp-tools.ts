@@ -1,6 +1,7 @@
 import {
   ImpCreateInputSchema,
   ImpRefSchema,
+  ImpStateSchema,
   LabelsSchema,
   NameSchema,
   ProjectNameSchema,
@@ -10,12 +11,14 @@ import { requireFeatures } from '@impz/client';
 import * as z from 'zod';
 import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
+import { PageInput, formatPage } from './format-page';
 
 export const ImpNameInput = ImpRefSchema.describe(
-  'The imp: its name, project/name or ID, from imp_list',
+  'The reference from imp_list, such as orchard or tools/build.',
 );
 
-const NameOnly = z.strictObject({ name: ImpNameInput });
+const Detail = z.enum(['resources', 'network', 'configuration']);
+const NameOnly = z.strictObject({ imp: ImpNameInput });
 
 const CreateProject = ProjectNameSchema.optional().describe(
   "The project the imp sits in: 3 to 30 lowercase letters, digits or hyphens, with no leading, trailing or doubled hyphen, such as 'shop'. The imp's name must then be 3 or more characters with no '--'. Omit for an imp in no project.",
@@ -51,18 +54,40 @@ export const IMP_TOOLS: readonly Tool[] = [
     name: 'imp_list',
     scope: 'read',
     description:
-      'List the imps this server may touch: name, state (running, sleeping, stopped, error), image, memory and URL. A sleeping or stopped imp wakes or boots by itself on the next exec, file or HTTP request.',
-    input: z.strictObject({}),
+      'Lists the reference, state, image and memory of up to 20 imps. Use it to find a computer you can reuse. For addresses and details about one imp, use imp_inspect.',
+    input: z.strictObject({
+      ...PageInput,
+      name: z.string().optional().describe('Part of the name, such as build. Omit for all names.'),
+      project: ProjectNameSchema.optional().describe(
+        'Project name, such as tools. Omit for all projects and ungrouped imps.',
+      ),
+      state: ImpStateSchema.optional().describe(
+        'Only show imps in this state. Omit for all states.',
+      ),
+    }),
     annotations: { title: 'List imps', readOnlyHint: true, openWorldHint: false },
-    run: async (_input, context) => {
-      const imps = await context.client.imps.list();
+    run: async (input, context) => {
+      const all = await context.client.imps.list();
+
+      const imps = all.filter(
+        (imp) =>
+          context.guard.isListed({ id: imp.id, project: imp.project ?? null, name: imp.name }) &&
+          (input.state === undefined || imp.state === input.state) &&
+          (input.project === undefined || imp.project === input.project) &&
+          imp.name.includes(input.name ?? ''),
+      );
 
       return {
-        data: {
-          imps: imps.filter((imp) =>
-            context.guard.isListed({ id: imp.id, project: imp.project ?? null, name: imp.name }),
-          ),
-        },
+        text: formatPage(imps, input.cursor, (imp) => {
+          const ref = formatImpRef(imp);
+
+          return [
+            context.guard.isAllowed(ref) ? ref : imp.id,
+            imp.state,
+            imp.image,
+            `${imp.memoryMib} MiB`,
+          ].join('  ');
+        }),
       };
     },
   }),
@@ -71,7 +96,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      'Create an imp, a persistent Linux microVM, and boot it, and return the imp. Use it when you need a new machine; to copy an existing imp with its disk, use imp_fork. Its disk survives sleeps and restarts until imp_destroy. Without a name, the server picks one inside its guard. Put the imp in a project to group it with others and to serve it at name--project; a token limited by name patterns cannot create in a project, and it cannot reach one afterwards. A cancel does not stop the create, and its result still comes back.',
+      'Creates a persistent Linux computer and returns its reference, state and URL. Use it for a fresh environment. To copy an existing computer use imp_fork. Cancelling a call leaves a creation in progress, so check imp_list before retrying.',
     input: z.strictObject({
       name: ImpCreateInputSchema.shape.name.describe(
         "The new imp's name: a lowercase letter, then up to 30 lowercase letters, digits or hyphens. Omit to have one picked.",
@@ -79,14 +104,16 @@ export const IMP_TOOLS: readonly Tool[] = [
       project: CreateProject,
       labels: CreateLabels,
       image: ImpCreateInputSchema.shape.image.describe(
-        "The image to boot, from imp_image_list; impd's default when omitted",
+        "The image to boot, such as alpine from imp_list_images; impd's default when omitted",
       ),
-      vcpus: ImpCreateInputSchema.shape.vcpus.describe("Virtual CPUs; impd's default when omitted"),
+      vcpus: ImpCreateInputSchema.shape.vcpus.describe(
+        "Virtual CPUs, such as 2; impd's default when omitted",
+      ),
       memoryMib: ImpCreateInputSchema.shape.memoryMib.describe(
-        "Guest memory in MiB; impd's default when omitted",
+        "Guest memory in MiB, such as 512; impd's default when omitted",
       ),
       httpPort: ImpCreateInputSchema.shape.httpPort.describe(
-        "The guest port the imp's URL forwards HTTP to (default 8080)",
+        "The guest port the imp's URL forwards HTTP to such as 3000. Omit for 8080.",
       ),
     }),
     annotations: {
@@ -109,14 +136,14 @@ export const IMP_TOOLS: readonly Tool[] = [
         ...(name !== null && { name }),
       });
 
-      return { data: { imp } };
+      return { text: `Created ${formatImpRef(imp)} (${imp.state}).\n${imp.url}` };
     },
   }),
   defineTool({
     name: 'imp_destroy',
     scope: 'manage',
     description:
-      'Destroy an imp: its VM, its disk and its checkpoints are deleted for good. Forks of it are separate imps and stay.',
+      'Permanently deletes an imp, its disk and its checkpoints and confirms the name. Use it when you have finished with the computer. To keep its files and free memory use imp_sleep. Independent forks survive.',
     input: NameOnly,
     annotations: {
       title: 'Destroy an imp',
@@ -125,18 +152,18 @@ export const IMP_TOOLS: readonly Tool[] = [
       openWorldHint: false,
     },
     run: async (input, context) => {
-      context.guard.require(input.name);
+      context.guard.require(input.imp);
 
-      await context.client.imps.destroy({ name: input.name });
+      await context.client.imps.destroy({ name: input.imp });
 
-      return { data: { destroyed: input.name } };
+      return { text: `Destroyed ${input.imp}.` };
     },
   }),
   defineTool({
     name: 'imp_sleep',
     scope: 'exec',
     description:
-      'Put a running imp to sleep: its memory goes to disk and it frees its RAM. The next exec, file or HTTP request wakes it where it left off, in about 100 ms.',
+      'Saves a running computer to disk and returns its state. Use it to release RAM while keeping your processes. The next command, file operation or HTTP request wakes it automatically.',
     input: NameOnly,
     annotations: {
       title: 'Sleep an imp',
@@ -146,26 +173,79 @@ export const IMP_TOOLS: readonly Tool[] = [
       openWorldHint: false,
     },
     run: async (input, context) => {
-      context.guard.require(input.name);
+      context.guard.require(input.imp);
 
-      const imp = await context.client.imps.sleep({ name: input.name });
+      const imp = await context.client.imps.sleep({ name: input.imp });
 
-      return { data: { imp } };
+      return { text: `${input.imp} is ${imp.state}.` };
     },
   }),
   defineTool({
-    name: 'imp_url',
+    name: 'imp_inspect',
     scope: 'read',
     description:
-      "The imp's HTTP URLs: `local` on the imp host, `https` when impd has a domain, and `tailnet` when impd is on a tailnet. A request wakes a sleeping imp and goes to its httpPort.",
-    input: NameOnly,
-    annotations: { title: 'Get URLs', readOnlyHint: true, openWorldHint: false },
+      'Shows one computer’s state, image, capacity and HTTP addresses. Use it to connect to a service or diagnose an error. Use imp_list to find a computer first.',
+    input: NameOnly.extend({
+      include: z
+        .array(Detail)
+        .optional()
+        .describe('Extra details to show, such as current resource samples. Omit for a summary.'),
+    }),
+    annotations: { title: 'Inspect an imp', readOnlyHint: true, openWorldHint: false },
     run: async (input, context) => {
-      context.guard.require(input.name);
+      context.guard.require(input.imp);
 
-      const urls = await context.client.imps.url({ name: input.name });
+      const query = { name: input.imp };
 
-      return { data: urls };
+      const [imp, urls] = await Promise.all([
+        context.client.imps.get(query),
+        context.client.imps.url(query),
+      ]);
+
+      const rows = [`${input.imp} · ${imp.state} · ${imp.image}`];
+
+      if (imp.error) {
+        rows.push(imp.error);
+      }
+
+      rows.push(
+        `${imp.vcpus} CPUs · ${imp.memoryMib} MiB memory · ${imp.diskMib} MiB disk · HTTP port ${imp.httpPort}`,
+      );
+
+      for (const [kind, url] of Object.entries(urls)) {
+        if (url) {
+          rows.push(`${kind} ${url}`);
+        }
+      }
+
+      if (input.include?.includes('resources')) {
+        rows.push(
+          JSON.stringify({
+            resources: imp.resources,
+            diskUsage: imp.diskUsage,
+            ramMib: imp.ramMib,
+            rssMib: imp.rssMib,
+          }),
+        );
+      }
+
+      if (input.include?.includes('network')) {
+        rows.push(JSON.stringify({ ip: imp.ip, port: imp.port, public: imp.public }));
+      }
+
+      if (input.include?.includes('configuration')) {
+        rows.push(
+          JSON.stringify({
+            labels: imp.labels,
+            owner: imp.owner,
+            createdAt: imp.createdAt,
+            lastActiveAt: imp.lastActiveAt,
+            maxMemoryMib: imp.maxMemoryMib,
+          }),
+        );
+      }
+
+      return { text: rows.join('\n') };
     },
   }),
   defineTool({
@@ -173,10 +253,12 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      "Create a new imp from another imp, and return it. A plain fork copies the disk, now or as it was at one of the source's checkpoints, and boots fresh: it has the files, not the running processes. A memory fork (memory: true) copies a running imp: the fork wakes with its processes running and a new identity, and the source's open exec streams end. A command that ignores the hangup may keep running on the source, so before you rerun a command whose stream ended, check on the source whether the original is still running or has already done its work, because a rerun can repeat side effects that cannot be undone. A memory fork takes no checkpoint, so it cannot be combined with checkpoint. Use a plain fork to try two approaches from the same files, and a memory fork to try two approaches from the same live state. To start from an image instead, use imp_create. A memory fork is refused with INVALID_STATE when the source is not running (start or wake it first, or fork its disk instead), with AGENT_OUTDATED when the source's agent is too old (fork its disk, or ask the operator to update the agent), and with PRECONDITION_FAILED when the host has memory forks off (fork its disk). The fork sits in the source's project with the source's labels, unless you name others. A token limited to some imps gives the fork only the source's secret grants it could make itself; grantsNotCopied names each grant the fork did not get, and grantsError says why it got none. A cancel does not stop the fork, and its result still comes back.",
+      'Copies an imp and returns the new reference, state, URL and any grants you did not receive. Use it to try changes independently. For a fresh computer use imp_create. A memory fork interrupts open command connections on the source. Check the original command before retrying because it may still be running. Cancelling the call does not stop the fork.',
     input: z.strictObject({
-      source: ImpRefSchema.describe('The imp to fork: its name, project/name or ID, from imp_list'),
-      name: NameSchema.optional().describe("The fork's name; omit to have one picked"),
+      source: ImpRefSchema.describe('The reference to copy from imp_list, such as tools/build.'),
+      name: NameSchema.optional().describe(
+        "The fork's name, such as trial; omit to have one picked",
+      ),
       project: ForkProject,
       labels: ForkLabels,
       checkpoint: z
@@ -184,13 +266,13 @@ export const IMP_TOOLS: readonly Tool[] = [
         .min(1)
         .optional()
         .describe(
-          "A checkpoint id or label of the source, from imp_checkpoint_list; the source's disk now when omitted. Not allowed with memory: true",
+          'A label or ID such as clean from imp_list_checkpoints. Omit for the current disk. Only available in disk mode.',
         ),
-      memory: z
-        .boolean()
-        .default(false)
+      mode: z
+        .enum(['disk', 'memory'])
+        .default('disk')
         .describe(
-          'true copies the running imp with its memory, so the fork wakes with its processes running; false (the default) boots the fork fresh from the disk',
+          'Omit for disk, which boots fresh from the files. Memory copies running processes too and requires a running source.',
         ),
     }),
     annotations: {
@@ -200,15 +282,15 @@ export const IMP_TOOLS: readonly Tool[] = [
       openWorldHint: false,
     },
     run: async (input, context) => {
-      if (input.memory && input.checkpoint !== undefined) {
+      if (input.mode === 'memory' && input.checkpoint !== undefined) {
         throw new Error(
-          'a memory fork copies a running imp and takes no checkpoint: drop memory, or drop checkpoint',
+          'a memory fork copies a running imp and takes no checkpoint: use disk mode or omit checkpoint',
         );
       }
 
       await requirePlacementFeature(context, input, 'make the fork without them');
 
-      if (input.memory) {
+      if (input.mode === 'memory') {
         await requireFeatures(context.client, {
           memoryForks: 'not be asked to make a memory fork',
         });
@@ -238,30 +320,41 @@ export const IMP_TOOLS: readonly Tool[] = [
         project,
         ...(input.labels !== undefined && { labels: input.labels }),
         ...(input.checkpoint !== undefined && { checkpoint: input.checkpoint }),
-        ...(input.memory && { memory: true }),
+        ...(input.mode === 'memory' && { memory: true }),
       });
 
-      // An older impd sends no grant report, so the fields stay out rather
-      // than empty: an empty list would claim nothing was skipped.
-      return {
-        data: {
-          imp,
-          ...(grantsNotCopied !== undefined && { grantsNotCopied }),
-          ...(grantsError !== undefined && { grantsError }),
-        },
-      };
+      const rows = [`Forked ${input.source} to ${formatImpRef(imp)} (${imp.state}).`, imp.url];
+
+      if (grantsError) {
+        rows.push(grantsError);
+      }
+
+      if (grantsNotCopied === undefined) {
+        rows.push('The host did not report which grants it copied.');
+      } else if (grantsNotCopied.length > 0) {
+        rows.push(
+          `Grants not copied: ${grantsNotCopied.map((grant) => `${grant.secret} (${grant.reason})`).join(', ')}`,
+        );
+      }
+
+      return { text: rows.join('\n') };
     },
   }),
   defineTool({
-    name: 'imp_image_list',
+    name: 'imp_list_images',
     scope: 'read',
-    description: 'List the images an imp can boot from, for imp_create.',
-    input: z.strictObject({}),
+    description:
+      'Lists up to 20 boot images with their architecture and aliases. Use it to choose an image for imp_create. To copy a working computer use imp_fork.',
+    input: z.strictObject(PageInput),
     annotations: { title: 'List images', readOnlyHint: true, openWorldHint: false },
-    run: async (_input, context) => {
+    run: async (input, context) => {
       const images = await context.client.images.list();
 
-      return { data: { images } };
+      return {
+        text: formatPage(images, input.cursor, (image) =>
+          [image.name, image.arch, ...image.aliases].join('  '),
+        ),
+      };
     },
   }),
 ];

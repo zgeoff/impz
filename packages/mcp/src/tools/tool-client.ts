@@ -8,6 +8,5 @@ export interface ToolClient {
   >;
   readonly images: Pick<ImpClient['images'], 'list'>;
   readonly checkpoints: Pick<ImpClient['checkpoints'], 'create' | 'list' | 'restore' | 'delete'>;
-  readonly events: Pick<ImpClient['events'], 'list'>;
   readonly openExec: ImpClient['openExec'];
 }

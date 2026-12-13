@@ -43,36 +43,43 @@ test.each([
 
     registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
-    expect(readToolData(created)).toMatchObject({ imp: { name, state: 'running' } });
+    expect(readToolData(created)).toStartWith(`Created ${name} (running).`);
 
-    const written = await ctx.session.runTool('imp_write_file', { name, path, content });
-    const read = await ctx.session.runTool('imp_read_file', { name, path });
+    const written = await ctx.session.runTool('imp_write', { imp: name, path, content });
+    const read = await ctx.session.runTool('imp_read', { imp: name, path });
 
     const listed = await ctx.session.runTool('imp_exec', {
-      name,
+      imp: name,
       command: `ls -la '/root/-odd dir'; stat -c %a '${path}'`,
     });
 
-    expect(readToolData(written)).toStrictEqual({ path, bytes: Buffer.byteLength(content) });
-    expect(readToolData(read)).toMatchObject({ content });
+    expect(readToolData(written)).toBe(`Wrote ${Buffer.byteLength(content)} bytes to ${path}.`);
+    expect(readToolData(read)).toBe('1  line one\n2  ünïcode\nEnd of file.');
 
-    expect(readToolData(listed)).toMatchObject({
-      exitCode: 0,
-      stdout: expect.toSatisfy(
-        (stdout: string) => !stdout.includes('.imp-write.') && stdout.trimEnd().endsWith('\n644'),
-      ),
-      stderr: '',
+    const edited = await ctx.session.runTool('imp_edit', {
+      imp: name,
+      path,
+      old: 'line one',
+      new: 'line two',
     });
 
-    await ctx.session.runTool('imp_exec', { name, command: `chmod 600 '${path}'` });
-    await ctx.session.runTool('imp_write_file', { name, path, content: 'again\n' });
+    expect(readToolData(edited)).toContain('line 1');
+
+    const secondLine = await ctx.session.runTool('imp_read', { imp: name, path, startLine: 2 });
+
+    expect(readToolData(secondLine)).toBe('2  ünïcode\nEnd of file.');
+    expect(readToolData(listed)).not.toContain('.imp-write.');
+    expect(readToolData(listed).trimEnd()).toEndWith('\n644');
+
+    await ctx.session.runTool('imp_exec', { imp: name, command: `chmod 600 '${path}'` });
+    await ctx.session.runTool('imp_write', { imp: name, path, content: 'again\n' });
 
     const mode = await ctx.session.runTool('imp_exec', {
-      name,
+      imp: name,
       command: `stat -c %a '${path}'; cat '${path}'`,
     });
 
-    expect(readToolData(mode)).toMatchObject({ exitCode: 0, stdout: '600\nagain\n', stderr: '' });
+    expect(readToolData(mode)).toBe('600\nagain\n');
   },
 );
 
@@ -88,33 +95,33 @@ test.each([
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
-  expect(readToolData(created)).toMatchObject({ imp: { name, state: 'running' } });
+  expect(readToolData(created)).toStartWith(`Created ${name} (running).`);
 
   await ctx.session.runTool('imp_exec', {
-    name,
+    imp: name,
     command:
       "mkdir -p '/root/-odd dir' && echo before > '/root/-odd dir/-target $(x).txt' && ln -sf '/root/-odd dir/-target $(x).txt' /root/link.txt",
   });
 
-  const linked = await ctx.session.runTool('imp_write_file', {
-    name,
+  const linked = await ctx.session.runTool('imp_write', {
+    imp: name,
     path: '/root/link.txt',
     content: 'through\n',
   });
 
   const after = await ctx.session.runTool('imp_exec', {
-    name,
+    imp: name,
     command: "[ -L /root/link.txt ] && echo link; cat '/root/-odd dir/-target $(x).txt'",
   });
 
-  const directory = await ctx.session.runTool('imp_write_file', {
-    name,
+  const directory = await ctx.session.runTool('imp_write', {
+    imp: name,
     path: '/root',
     content: 'x',
   });
 
   expect(linked.isError).toBeFalse();
-  expect(readToolData(after)).toMatchObject({ exitCode: 0, stdout: 'link\nthrough\n', stderr: '' });
+  expect(readToolData(after)).toBe('link\nthrough\n');
   expect(directory.isError).toBeTrue();
   expect(directory.content[0]?.text).toContain('/root is a directory');
 });
@@ -134,17 +141,17 @@ test('it carries bytes that are not UTF-8 as base64', async () => {
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
   readToolData(created);
 
-  await ctx.session.runTool('imp_write_file', {
-    name,
+  await ctx.session.runTool('imp_write', {
+    imp: name,
     path: '/tmp/bin.dat',
     content: bytes,
     encoding: 'base64',
   });
 
-  const asText = await ctx.session.runTool('imp_read_file', { name, path: '/tmp/bin.dat' });
+  const asText = await ctx.session.runTool('imp_read', { imp: name, path: '/tmp/bin.dat' });
 
-  const asBase64 = await ctx.session.runTool('imp_read_file', {
-    name,
+  const asBase64 = await ctx.session.runTool('imp_read', {
+    imp: name,
     path: '/tmp/bin.dat',
     encoding: 'base64',
   });
@@ -155,7 +162,7 @@ test('it carries bytes that are not UTF-8 as base64', async () => {
     '/tmp/bin.dat is not valid UTF-8; read it with encoding base64\n',
   );
 
-  expect(readToolData(asBase64)).toMatchObject({ bytes: 5, content: bytes });
+  expect(readToolData(asBase64)).toBe(bytes);
 });
 
 test.each([
@@ -174,14 +181,14 @@ test.each([
     readToolData(created);
 
     const result = await ctx.session.runTool('imp_exec', {
-      name,
+      imp: name,
       command: `nohup sh -c 'trap "" TERM HUP; sleep 301' >/dev/null 2>&1 & sleep 302`,
       timeoutSeconds: 2,
     });
 
     const left = await countGuestSleeps(name, '30[12]');
 
-    expect(readToolData(result)).toMatchObject({ timedOut: true });
+    expect(readToolData(result)).toContain('Timed out');
     expect(left).toBe(0);
   },
 );
@@ -202,14 +209,14 @@ test.each([
     readToolData(created);
 
     const result = await ctx.session.runTool('imp_exec', {
-      name,
+      imp: name,
       command: `setsid sh -c 'trap "" TERM HUP; sleep 304' >/dev/null 2>&1 & sleep 305`,
       timeoutSeconds: 2,
     });
 
     const left = await countGuestSleeps(name, '30[45]');
 
-    expect(readToolData(result)).toMatchObject({ timedOut: true });
+    expect(readToolData(result)).toContain('Timed out');
     expect(left).toBe(0);
   },
 );
@@ -229,13 +236,13 @@ test('it lets a job started with nohup and & outlive the call that started it', 
   readToolData(created);
 
   const started = await ctx.session.runTool('imp_exec', {
-    name,
+    imp: name,
     command: 'nohup sleep 303 >/tmp/job.log 2>&1 &',
   });
 
   const running = await countGuestSleeps(name, '303');
 
-  expect(readToolData(started)).toMatchObject({ exitCode: 0, timedOut: false });
+  expect(readToolData(started)).toBe('Done.');
   expect(running).toBe(1);
 });
 
@@ -278,9 +285,10 @@ test('it runs a 15 s command over HTTP for a token held to the prefix, and refus
   const startedAt = performance.now();
 
   const long = await agent.runTool('imp_exec', {
-    name,
+    imp: name,
     command: 'sleep 15; echo done',
     timeoutSeconds: 60,
+    waitSeconds: 30,
   });
 
   const seconds = (performance.now() - startedAt) / 1000;
@@ -297,7 +305,7 @@ test('it runs a 15 s command over HTTP for a token held to the prefix, and refus
 
   const ended = await agent.close();
 
-  expect(readToolData(long)).toMatchObject({ exitCode: 0, stdout: 'done\n', timedOut: false });
+  expect(readToolData(long)).toBe('done\n');
   expect(agent.readKeepalives()).toBeGreaterThanOrEqual(2);
   expect(outside.isError).toBeTrue();
   expect(outside.content[0]?.text).toStartWith('FORBIDDEN: ');

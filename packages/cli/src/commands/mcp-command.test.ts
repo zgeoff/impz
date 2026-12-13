@@ -239,7 +239,10 @@ test('it creates an imp through impd over stdio', async () => {
 
   expect(JSON.parse(answer)).toMatchObject({
     id: 3,
-    result: { isError: false, structuredContent: { imp: { name: 'agent-a', state: 'running' } } },
+    result: {
+      isError: false,
+      content: [{ type: 'text', text: expect.stringContaining('Created agent-a (running)') }],
+    },
   });
 
   expect(imps.map((imp) => imp.name)).toStrictEqual(['agent-a']);
@@ -298,7 +301,7 @@ test('it runs a command in the guest over stdio', async () => {
       jsonrpc: '2.0',
       id: 4,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'agent-a', command: 'echo from the guest' } },
+      params: { name: 'imp_exec', arguments: { imp: 'agent-a', command: 'echo from the guest' } },
     })}\n`,
   );
 
@@ -315,7 +318,7 @@ test('it runs a command in the guest over stdio', async () => {
 
   expect(JSON.parse(answer)).toMatchObject({
     id: 4,
-    result: { structuredContent: { exitCode: 0, stdout: 'from the guest\n' } },
+    result: { content: [{ type: 'text', text: 'from the guest\n' }] },
   });
 });
 
@@ -366,7 +369,7 @@ test('it stops a command still running in the guest when the client goes away', 
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+      params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
     })}\n`,
   );
 

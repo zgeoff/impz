@@ -5,6 +5,7 @@ import { createOutputCollector } from './create-output-collector';
 import type { CappedOutput } from './create-output-collector';
 
 export interface CappedRunOptions {
+  readonly onOutput?: (chunk: Uint8Array) => void;
   readonly argv: readonly string[];
   readonly stdin?: Uint8Array;
   readonly cwd?: string;
@@ -63,10 +64,11 @@ async function runToStop(
   const stderr = createOutputCollector(options.maxOutputBytes, options.headBytes);
 
   const reading = Promise.all([
-    drain(handle.stdout, stdout.push),
-    drain(handle.stderr, stderr.push),
+    drain(handle.stdout, options.onOutput ?? stdout.push),
+    drain(handle.stderr, options.onOutput ?? stderr.push),
   ]);
 
+  void waitSettled(reading);
   void writeStdin(handle, options.stdin);
 
   const stop = await waitForStop(handle, [options.signal, deadline]);
@@ -98,6 +100,14 @@ async function drain(
 ): Promise<void> {
   for await (const chunk of stream) {
     push(chunk);
+  }
+}
+
+async function waitSettled(promise: Promise<unknown>): Promise<void> {
+  try {
+    await promise;
+  } catch {
+    // the caller reads the outcome where it needs it
   }
 }
 
@@ -160,14 +170,6 @@ async function waitForStop(
   } finally {
     cancel.removeEventListener('abort', onCancel);
     deadline.removeEventListener('abort', onDeadline);
-  }
-}
-
-async function waitSettled(promise: Promise<unknown>): Promise<void> {
-  try {
-    await promise;
-  } catch {
-    // the caller reads the outcome where it needs it
   }
 }
 

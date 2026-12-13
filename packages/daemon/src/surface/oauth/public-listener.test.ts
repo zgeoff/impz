@@ -497,7 +497,7 @@ test('it ends a grant’s running command when the grant is revoked', async () =
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+          params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
         }),
       }),
       null,
@@ -651,7 +651,7 @@ test.each([['Bearer'], ['bearer']])(
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+          params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
         }),
       }),
       null,
@@ -753,7 +753,7 @@ test('it ends the grant a removed token approved, and its running command', asyn
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+          params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
         }),
       }),
       null,
@@ -876,7 +876,7 @@ test('it ends the running command of a grant an imp token approved once only tha
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+          params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
         }),
       }),
       null,
@@ -953,10 +953,9 @@ test('it lists only the read tools to a read grant', async () => {
 
   expect(listed.result.tools.map((tool) => tool.name)).toStrictEqual([
     'imp_list',
-    'imp_url',
-    'imp_image_list',
-    'imp_checkpoint_list',
-    'imp_event_list',
+    'imp_inspect',
+    'imp_list_images',
+    'imp_list_checkpoints',
   ]);
 });
 
@@ -992,7 +991,7 @@ test('it names only the read tools in the instructions it gives a read grant', a
   const initialized = z.object({ result: z.object({ instructions: z.string() }) }).parse(json);
 
   expect(initialized.result.instructions).toBe(
-    'imp runs persistent Linux microVMs ("imps") that sleep when idle and wake on use. This server may touch imps matching home-*. This caller has the read scope, so it can only look: list imps, their URLs, the images, the checkpoints and what happened to the imps. Running commands, reading or writing files, and creating, checkpointing, forking or destroying an imp need a wider grant: exec or manage. Its tools: imp_list, imp_url, imp_image_list, imp_checkpoint_list, imp_event_list.',
+    'You can use imps matching home-*. Imps are persistent Linux computers that sleep when idle and wake on use. You can inspect computers, images and checkpoints.',
   );
 });
 
@@ -1084,7 +1083,7 @@ test.each([
           jsonrpc: '2.0',
           id: 1,
           method: 'tools/call',
-          params: { name: 'imp_exec', arguments: { name, command: 'echo hi' } },
+          params: { name: 'imp_exec', arguments: { imp: name, command: 'echo hi' } },
         }),
       }),
       null,
@@ -1179,7 +1178,7 @@ test('it audits a grant’s change under its client and grant id', async () => {
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'imp_sleep', arguments: { name: 'dev-a' } },
+        params: { name: 'imp_sleep', arguments: { imp: 'dev-a' } },
       }),
     }),
     null,
@@ -1265,7 +1264,7 @@ test('it audits a grant’s change refused past its patterns as NOT_FOUND', asyn
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
-        params: { name: 'imp_sleep', arguments: { name: 'box' } },
+        params: { name: 'imp_sleep', arguments: { imp: 'box' } },
       }),
     }),
     null,
@@ -1679,7 +1678,7 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
             jsonrpc: '2.0',
             id: offset + 1,
             method: 'tools/call',
-            params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+            params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
           }),
         }),
         null,
@@ -1872,7 +1871,7 @@ test('it refuses a signed-in notification too large for the allowance with every
             jsonrpc: '2.0',
             id: offset + 1,
             method: 'tools/call',
-            params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+            params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
           }),
         }),
         null,
@@ -1981,7 +1980,7 @@ test('it ends a signed-in session with its DELETE with every slot held', async (
             jsonrpc: '2.0',
             id: offset + 1,
             method: 'tools/call',
-            params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+            params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
           }),
         }),
         null,
@@ -2064,7 +2063,7 @@ test.each([
 
   invariant(token.accessToken !== null);
 
-  const text = await ctx.callTool(token.accessToken, 'imp_exec', { name: imp, command: 'echo hi' });
+  const text = await ctx.callTool(token.accessToken, 'imp_exec', { imp, command: 'echo hi' });
 
   expect(text).toStartWith(code);
 });

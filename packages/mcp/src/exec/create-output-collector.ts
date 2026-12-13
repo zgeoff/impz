@@ -117,7 +117,7 @@ function countCharacterBytes(lead: number): number {
   return lead >= 0xc0 ? 2 : 1;
 }
 
-function getHeadEnd(head: Uint8Array): number {
+export function getHeadEnd(head: Uint8Array): number {
   for (let back = 1; back <= Math.min(MAX_CHARACTER_BYTES, head.byteLength); back++) {
     const start = head.byteLength - back;
     const byte = head[start] ?? 0;
