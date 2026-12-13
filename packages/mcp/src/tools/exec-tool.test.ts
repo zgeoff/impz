@@ -1126,7 +1126,9 @@ test('it continues and stops a running command only for the owner and expires it
     guest,
   );
 
-  ctx.stack.defer(() => agent.close());
+  ctx.stack.defer(() => {
+    agent.close();
+  });
 
   const limited = await ctx.rootClient.tokens.create({
     name: 'limited',
@@ -1169,7 +1171,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(started)?.groups?.['id'];
 
-  invariant(command);
+  invariant(command !== undefined);
 
   await waitFor(() => {
     expect(guest.requests).toHaveLength(1);
@@ -1206,7 +1208,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const id = /imp_output command ."(?<id>[a-f0-9-]+)/u.exec(large)?.groups?.['id'];
 
-  invariant(id);
+  invariant(id !== undefined);
 
   expect(large.length).toBeLessThan(4500);
 
@@ -1230,7 +1232,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const reference = /imp_output command ."(?<id>[a-f0-9-]+)/u.exec(previous)?.groups?.['id'];
 
-  invariant(reference);
+  invariant(reference !== undefined);
 
   for (const tool of ['imp_output', 'imp_stop']) {
     const unavailable = await call(tool, { command: reference });

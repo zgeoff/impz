@@ -24,7 +24,7 @@ interface Command {
   readonly forget: () => void;
   cursor: number;
   status?: string;
-  failure?: unknown;
+  failure?: Error;
 }
 
 interface Start {
@@ -114,7 +114,10 @@ export function createCommandStore(after: After) {
         command.status = 'Stopped.';
 
         if (!abort.signal.aborted) {
-          command.failure = error;
+          command.failure =
+            error instanceof Error
+              ? error
+              : new Error('Command failed unexpectedly.', { cause: error });
         }
       } finally {
         if (commands.has(id)) {
@@ -160,10 +163,10 @@ export type CommandStore = ReturnType<typeof createCommandStore>;
 
 function formatExit(result: Readonly<CappedRunResult>): string {
   if (result.timedOut) {
-    return `Timed out${result.signal ? ` (${result.signal})` : ''}.`;
+    return `Timed out${result.signal === null ? '' : ` (${result.signal})`}.`;
   }
 
-  if (result.signal) {
+  if (result.signal !== null) {
     return `Stopped by ${result.signal}.`;
   }
 
@@ -182,7 +185,10 @@ export async function waitForCommand(
 
   const timer = Promise.withResolvers<void>();
   const cancel = after(waitMs, timer.resolve);
-  const stop = () => timer.resolve();
+
+  const stop = () => {
+    timer.resolve();
+  };
 
   signal.addEventListener('abort', stop, { once: true });
 
@@ -285,8 +291,7 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
   }
 
   if (command.failure !== undefined) {
-    const reason =
-      command.failure instanceof Error ? command.failure.message : String(command.failure);
+    const reason = command.failure.message;
 
     throw new Error(
       [...rows, `Command interrupted: ${reason}. Check the imp before retrying.`].join('\n'),
@@ -295,7 +300,7 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
 
   if (running) {
     rows.push(`Command ${command.id} is still running. Use imp_output for more.`);
-  } else if (command.status) {
+  } else if (command.status !== undefined && command.status !== '') {
     rows.push(command.status);
   }
 

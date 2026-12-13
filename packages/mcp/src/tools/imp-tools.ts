@@ -204,7 +204,7 @@ export const IMP_TOOLS: readonly Tool[] = [
 
       const rows = [`${input.imp} · ${imp.state} · ${imp.image}`];
 
-      if (imp.error) {
+      if (imp.error !== undefined) {
         rows.push(imp.error);
       }
 
@@ -213,12 +213,12 @@ export const IMP_TOOLS: readonly Tool[] = [
       );
 
       for (const [kind, url] of Object.entries(urls)) {
-        if (url) {
+        if (url !== null) {
           rows.push(`${kind} ${url}`);
         }
       }
 
-      if (input.include?.includes('resources')) {
+      if (input.include?.includes('resources') === true) {
         rows.push(
           JSON.stringify({
             resources: imp.resources,
@@ -229,11 +229,11 @@ export const IMP_TOOLS: readonly Tool[] = [
         );
       }
 
-      if (input.include?.includes('network')) {
+      if (input.include?.includes('network') === true) {
         rows.push(JSON.stringify({ ip: imp.ip, port: imp.port, public: imp.public }));
       }
 
-      if (input.include?.includes('configuration')) {
+      if (input.include?.includes('configuration') === true) {
         rows.push(
           JSON.stringify({
             labels: imp.labels,
@@ -325,7 +325,7 @@ export const IMP_TOOLS: readonly Tool[] = [
 
       const rows = [`Forked ${input.source} to ${formatImpRef(imp)} (${imp.state}).`, imp.url];
 
-      if (grantsError) {
+      if (grantsError !== undefined) {
         rows.push(grantsError);
       }
 

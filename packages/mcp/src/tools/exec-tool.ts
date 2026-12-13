@@ -119,7 +119,9 @@ export const EXEC_TOOL: Tool = defineTool({
         }),
     });
 
-    const stop = () => command.abort.abort();
+    const stop = () => {
+      command.abort.abort();
+    };
 
     context.signal.addEventListener('abort', stop, { once: true });
 

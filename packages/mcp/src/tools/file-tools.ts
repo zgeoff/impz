@@ -251,7 +251,14 @@ async function writeFile(
   digest?: string,
 ) {
   const result = await runFileCommand(context, input.imp, {
-    argv: ['/bin/sh', '-c', WRITE_SCRIPT, 'sh', input.path, ...(digest ? [digest] : [])],
+    argv: [
+      '/bin/sh',
+      '-c',
+      WRITE_SCRIPT,
+      'sh',
+      input.path,
+      ...(digest === undefined ? [] : [digest]),
+    ],
     stdin: bytes,
     maxOutputBytes: STDERR_BYTES,
   });

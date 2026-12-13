@@ -13,7 +13,9 @@ test.each([
   async (encoding, line, offset, expected) => {
     const directory = mkdtempSync(join(tmpdir(), 'mcp-page-'));
 
-    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    onTestFinished(() => {
+      rmSync(directory, { recursive: true, force: true });
+    });
 
     const path = join(directory, 'lines');
 
