@@ -39,8 +39,7 @@ each `[write]` command but `publish`, so run no action there.
    ```bash
    bun verify mcp tools
    bun verify mcp call imp_list
-   bun verify mcp call imp_image_list
-   bun verify mcp call imp_event_list
+   bun verify mcp call imp_list_images
    ```
 
    See only the read tools, each with `inReadTools: true`, because a `read` client sees no other

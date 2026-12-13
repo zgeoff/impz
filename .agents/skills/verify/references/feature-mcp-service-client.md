@@ -10,9 +10,8 @@ reaches, and the client's scope limits which tools it sees.
 - tools: `mcp tools` lists every tool to a `manage` client, each marked whether it reads. A `read`
   client sees only the read tools. No launch target has a `read` client, so name it in
   `--not-reached`, and see it on prod when your task names prod, as [On prod](prod.md) says.
-- reads: `imp_list`, `imp_image_list` and `imp_event_list` list the imps, images and events in the
-  client's reach. Called with no cursor, `imp_event_list` gives each imp as it is now, so it lists
-  nothing while no imp in reach exists.
+- Use `imp_list` and `imp_list_images` to see computers and images. Pass a reference from `imp_list`
+  to `imp_inspect` to see addresses.
 - scope: the client creates and destroys imps named `wv-mcp-*`. impd answers `NOT_FOUND` for any
   other imp, even one that exists, and leaves it out of every list.
 - files, exec and checkpoints over MCP need a real VM: see
@@ -31,8 +30,8 @@ bun verify action create-imp --name wv-outside
 bun verify mcp tools
 bun verify mcp call imp_create --args '{"name":"wv-mcp-svc","image":"tiny"}'
 bun verify mcp call imp_list
-bun verify mcp call imp_sleep --args '{"name":"wv-outside"}'
-bun verify mcp call imp_destroy --args '{"name":"wv-mcp-svc"}'
+bun verify mcp call imp_sleep --args '{"imp":"wv-outside"}'
+bun verify mcp call imp_destroy --args '{"imp":"wv-mcp-svc"}'
 ```
 
 - See `imp_list` hold `wv-mcp-svc` and leave out `wv-outside`, which `imps list` shows exists.

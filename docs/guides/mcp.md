@@ -54,18 +54,55 @@ open a new session.
 2. Ask the agent to select a test imp from `imp_list`. If the grant allows the agent to create an
    imp, you can ask it to create one. If the grant selects a project or label, give the new imp an
    explicit name and the required project or labels.
-3. Ask the agent to run a check in that imp and read its output. For a job that needs to outlast a
-   call, start it in the background and redirect its output to a guest file.
-
-   ```sh
-   nohup ./run-checks </dev/null >/tmp/checks.log 2>&1 &
-   ```
-
-   Read `/tmp/checks.log` in a later call. If an old guest agent leaves processes running after a
-   cancel, see [upgrading an imp](./operations.md#upgrade).
-
-4. If you lose the reply to a create, fork or restore, check the imp before retrying. impd finishes
+3. Pass the reference you saw in `imp_list` as `imp`, for example `{"imp":"kiln/sample"}`. Use
+   `imp_inspect` for the computer's addresses. When you see a cursor, pass it with the same filters
+   for the next 20 results. Restart at page one if the list changes.
+4. Run a command with `imp_exec`, for example `{"imp":"kiln/sample","command":"pwd"}`. Read the text
+   in `content`. On success you get the output or `Done.` for a silent command. On failure you also
+   get the exit status. Check `isError` for a tool failure.
+5. If you lose the reply to a create, fork or restore, check the imp before retrying. impd finishes
    work it started for those calls.
+
+### Continue a command
+
+You wait up to 10 seconds by default. Set `waitSeconds` to zero to get a command reference right
+away. Pass that reference as `command` to `imp_output` for new output or to `imp_stop` to stop the
+command group. The command can run for 120 seconds by default. Set `timeoutSeconds` up to 1800 when
+you start it. A process that starts a separate session can survive a stop.
+
+You get up to 4096 bytes of combined output by default. When you see a gap, pass the suggested byte
+`offset` to `imp_output` to read earlier output without running the command again. Save larger logs
+in the guest if you need every byte. You can retrieve the first and last 512 KiB for up to ten
+minutes after exit. At capacity you lose the oldest completed results first.
+
+Use the same HTTP credential or keep the same stdio process open. You lose command references when
+the server restarts. If you lose a connection before you receive a reference, check what ran before
+retrying.
+
+### Work with files
+
+Read a file with `imp_read`, for example
+`{"imp":"kiln/sample","path":"/app/main.ts","startLine":40,"lines":5}`. Follow the suggested line
+and byte offset to continue a long line. Use `encoding` set to `base64` for binary data.
+
+For a small change use `imp_edit` with the same imp and path. Copy the exact text without line
+numbers into `old` and supply the replacement in `new`. Include more context if you see several
+matches, or set `replaceAll` to change them all. Use `imp_write` to replace the whole file. Avoid
+concurrent writes while editing.
+
+### Update an existing client
+
+Read plain text from `content` instead of parsing JSON or using `structuredContent`. Refresh the
+tool list. Pass `imp` for an existing computer. Keep `name` for a new one and `source` for the
+computer you fork. Use `mode` set to `memory` to copy running processes.
+
+| Previous call                                  | Use now                                                                                            |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `imp_url`                                      | `imp_inspect`                                                                                      |
+| `imp_image_list`                               | `imp_list_images`                                                                                  |
+| `imp_read_file`, `imp_write_file`              | `imp_read`, `imp_write`                                                                            |
+| `imp_checkpoint_list`, `imp_checkpoint_delete` | `imp_list_checkpoints`, `imp_delete_checkpoint`                                                    |
+| `imp_event_list`                               | Use the [events API](../architecture/state/events.md) for history or `imp_list` for current state. |
 
 ## Public route
 
