@@ -217,7 +217,10 @@ test('it refuses a second edit while another edit owns the same target', async (
   const path = join(ctx.directoryPath, 'notes');
 
   writeFileSync(path, 'before');
-  mkdirSync(`${path}.imp-edit-lock`);
+
+  const key = new Bun.CryptoHasher('sha256').update('notes\n').digest('hex');
+
+  mkdirSync(join(ctx.directoryPath, `.imp-edit-${key}`));
 
   const digest = new Bun.CryptoHasher('sha256').update('before').digest('hex');
 
@@ -230,4 +233,23 @@ test('it refuses a second edit while another edit owns the same target', async (
 
   expect(code).toBe(1);
   expect(readFileSync(path, 'utf8')).toBe('before');
+});
+
+test('it edits a file whose name fills the filename limit', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'a'.repeat(255));
+
+  writeFileSync(path, 'before');
+
+  const digest = new Bun.CryptoHasher('sha256').update('before').digest('hex');
+
+  const process = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', path, digest], {
+    stdin: new TextEncoder().encode('after'),
+    stderr: 'pipe',
+  });
+
+  const code = await process.exited;
+
+  expect(code).toBe(0);
+  expect(readFileSync(path, 'utf8')).toBe('after');
 });

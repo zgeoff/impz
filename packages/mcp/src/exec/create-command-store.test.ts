@@ -29,7 +29,7 @@ test('it marks the gap where bytes expired and resumes in the retained tail', ()
 
   const preview = readCommandOutput(command, 8);
 
-  expect(preview).toStartWith('<output>ef\n[... 14 bytes dropped ...]\nKLMNOP');
+  expect(preview).toStartWith('<output>ef</output>\n[... 14 bytes dropped ...]\n<output>KLMNOP');
   expect(preview).toContain('offset 20.');
   expect(readCommandOutput(command, 8, 20)).toStartWith('<output>ABCDEFGH');
 });

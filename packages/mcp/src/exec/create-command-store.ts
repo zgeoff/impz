@@ -244,10 +244,14 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
     preview.push(bytes.subarray(index, available));
 
     const page = preview.finish();
-    const text = formatCappedText({ ...page, droppedBytes: page.droppedBytes + missing });
+
+    const text = formatCappedText(
+      { ...page, droppedBytes: page.droppedBytes + missing },
+      formatGuestOutput,
+    );
 
     if (text) {
-      rows.push(formatGuestOutput(text));
+      rows.push(text);
     }
 
     if (missing) {

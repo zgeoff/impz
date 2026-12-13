@@ -78,8 +78,9 @@ minutes after exit. When the server reaches its command limit, it discards the o
 results first.
 
 Use the same HTTP credential or keep the same stdio process open. You still need exec access to the
-original computer to read output or stop a command. You lose command references when the server
-restarts. If you lose a connection before you receive a reference, check what ran before retrying.
+original computer to read output or stop a command. If an older host omits the imp ID, update impd
+before you rely on command continuation. You lose command references when the server restarts. If
+you lose a connection before you receive a reference, check what ran before retrying.
 
 ### Work with files
 

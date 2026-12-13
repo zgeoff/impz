@@ -3,7 +3,7 @@ import * as z from 'zod';
 import { readCommandOutput, waitForCommand } from '../exec/create-command-store';
 import { runCapped } from '../exec/run-capped';
 import { defineTool } from './define-tool';
-import type { Tool } from './define-tool';
+import type { Tool, ToolContext } from './define-tool';
 import { ImpNameInput } from './imp-tools';
 
 const DEFAULT_TIMEOUT_S = 120;
@@ -186,7 +186,7 @@ export const OUTPUT_TOOL: Tool = defineTool({
 
     // impd checks current exec access to the named imp on a lease query, even
     // when it has no leases. Read access alone would expose command output.
-    await context.client.leases.list({ name: command.impID ?? command.imp });
+    await requireCommandAccess(context.client, command.impID);
 
     return { text: readCommandOutput(command, input.maxOutputBytes, input.offset) };
   },
@@ -213,14 +213,23 @@ export const STOP_TOOL: Tool = defineTool({
 
     context.guard.require(command.imp);
 
-    await context.client.leases.list({ name: command.impID ?? command.imp });
+    await requireCommandAccess(context.client, command.impID);
 
     command.abort.abort();
 
     await command.done;
-
-    await context.client.leases.list({ name: command.impID ?? command.imp });
+    await requireCommandAccess(context.client, command.impID);
 
     return { text: readCommandOutput(command, DEFAULT_OUTPUT_BYTES) };
   },
 });
+
+async function requireCommandAccess(client: ToolContext['client'], impID: string | undefined) {
+  if (impID === undefined) {
+    throw new Error(
+      'Cannot confirm the original imp ID. Retry after startup. Older hosts need an impd update for command continuation.',
+    );
+  }
+
+  await client.leases.list({ name: impID });
+}

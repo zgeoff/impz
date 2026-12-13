@@ -78,11 +78,16 @@ export function createOutputCollector(maxBytes: number, headBytes: number): Outp
   };
 }
 
-export function formatCappedText(output: Readonly<CappedOutput>): string {
+export function formatCappedText(
+  output: Readonly<CappedOutput>,
+  format: (text: string) => string = (text) => text,
+): string {
   const decoder = new TextDecoder();
 
   if (output.droppedBytes === 0) {
-    return decoder.decode(mergeBytes([output.head, output.tail]));
+    const text = decoder.decode(mergeBytes([output.head, output.tail]));
+
+    return text.length > 0 ? format(text) : '';
   }
 
   const headEnd = getHeadEnd(output.head);
@@ -91,7 +96,7 @@ export function formatCappedText(output: Readonly<CappedOutput>): string {
   const tail = output.tail.subarray(tailStart);
   const dropped = output.droppedBytes + (output.head.byteLength - headEnd) + tailStart;
 
-  return `${decoder.decode(head)}\n[... ${String(dropped)} bytes dropped ...]\n${decoder.decode(tail)}`;
+  return `${format(decoder.decode(head))}\n[... ${String(dropped)} bytes dropped ...]\n${format(decoder.decode(tail))}`;
 }
 
 const MAX_CHARACTER_BYTES = 4;

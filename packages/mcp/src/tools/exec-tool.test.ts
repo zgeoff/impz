@@ -549,7 +549,7 @@ test('it keeps the head and the tail of a large output and counts what it droppe
 
   const stdout = [
     `HEAD${'x'.repeat(8192 - 4)}`,
-    `\n[... ${String(1_000_000 - 16_384)} bytes dropped ...]\n`,
+    `</output>\n[... ${String(1_000_000 - 16_384)} bytes dropped ...]\n<output>`,
     `${'x'.repeat(8192 - 4)}TAIL`,
   ].join('');
 
@@ -1214,4 +1214,27 @@ test('it continues and stops a running command only for the owner and expires it
 
   expect(replay).toContain('offset 6144');
   expect(guest.requests).toHaveLength(2);
+
+  const legacy: typeof ctx.rootClient = {
+    ...ctx.rootClient,
+    openExec: async (...args) => {
+      const { impId, ...handle } = await ctx.rootClient.openExec(...args);
+
+      expect(impId).toBe(record.id);
+
+      return handle;
+    },
+  };
+
+  const previous = await call('imp_exec', { imp: 'dev', command: 'flood 10000' }, 'first', legacy);
+
+  const reference = /imp_output command ."(?<id>[a-f0-9-]+)/u.exec(previous)?.groups?.['id'];
+
+  invariant(reference);
+
+  for (const tool of ['imp_output', 'imp_stop']) {
+    const unavailable = await call(tool, { command: reference });
+
+    expect(unavailable).toContain('Cannot confirm the original imp ID');
+  }
 });
