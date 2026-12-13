@@ -7,6 +7,7 @@ import { defineTool } from './define-tool';
 import type { Tool, ToolContext } from './define-tool';
 import { formatFilePage } from './format-file-page';
 import { ImpNameInput } from './imp-tools';
+import { READ_SCRIPT } from './read-script';
 import { WRITE_SCRIPT } from './write-script';
 
 const DEFAULT_READ_BYTES = 8 * 1024;
@@ -77,12 +78,13 @@ export const FILE_TOOLS: readonly Tool[] = [
           : [
               '/bin/sh',
               '-c',
-              'tail -n "+$2" < "$1" | tail -c "+$3" | head -c "$4"',
+              READ_SCRIPT,
               'sh',
               input.path,
               String(input.startLine),
-              String(input.offset + 1),
+              String(input.offset),
               count,
+              input.encoding,
             ];
 
       const result = await runFileCommand(context, input.imp, {

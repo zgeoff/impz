@@ -35,6 +35,7 @@ export interface ExecExit {
 }
 
 export interface ExecHandle {
+  readonly impId?: string;
   readonly started: Promise<ExecStarted>;
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
@@ -234,7 +235,7 @@ async function openHandle(
 
   void waitForOutcome();
 
-  return createHandle(session, {
+  const handle = createHandle(session, {
     started: started.promise,
     ended: ended.promise,
     isEnded: () => state.ended,
@@ -242,6 +243,8 @@ async function openHandle(
     stopSession,
     streams: [stdout.stream, stderr.stream],
   });
+
+  return issued.impId === undefined ? handle : { ...handle, impId: issued.impId };
 }
 
 function buildOutputStream(channel: 'stdout' | 'stderr', hooks: Readonly<OutputHooks>) {

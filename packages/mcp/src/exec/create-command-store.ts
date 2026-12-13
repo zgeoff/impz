@@ -1,5 +1,10 @@
 import type { After } from '../after';
-import { createOutputCollector, formatCappedText, getHeadEnd } from './create-output-collector';
+import {
+  createOutputCollector,
+  formatCappedText,
+  getHeadEnd,
+  getTailStart,
+} from './create-output-collector';
 import type { OutputCollector } from './create-output-collector';
 import type { CappedRunResult } from './run-capped';
 
@@ -12,6 +17,7 @@ interface Command {
   readonly id: string;
   readonly owner: string;
   readonly imp: string;
+  impID?: string;
   readonly abort: AbortController;
   readonly output: OutputCollector;
   readonly done: Promise<void>;
@@ -28,6 +34,7 @@ interface Start {
   readonly run: (
     signal: AbortSignal,
     push: (chunk: Uint8Array) => void,
+    bind: (id: string) => void,
   ) => Promise<CappedRunResult>;
 }
 
@@ -98,7 +105,9 @@ export function createCommandStore(after: After) {
 
     void (async () => {
       try {
-        const result = await input.run(abort.signal, output.push);
+        const result = await input.run(abort.signal, output.push, (impID) => {
+          command.impID = impID;
+        });
 
         command.status = formatExit(result);
       } catch (error) {
@@ -187,14 +196,20 @@ export async function waitForCommand(
 }
 
 export function readCommandOutput(command: Command, limit: number, offset?: number) {
-  if (command.failure !== undefined) {
+  const snapshot = command.output.finish();
+  const gap = snapshot.droppedBytes > 0;
+  const head = gap ? snapshot.head.subarray(0, getHeadEnd(snapshot.head)) : snapshot.head;
+  const tail = gap ? snapshot.tail.subarray(getTailStart(snapshot.tail)) : snapshot.tail;
+
+  const droppedBytes =
+    snapshot.droppedBytes +
+    (snapshot.head.length - head.length) +
+    (snapshot.tail.length - tail.length);
+
+  if (command.failure !== undefined && head.length + tail.length === 0) {
     throw command.failure;
   }
 
-  const snapshot = command.output.finish();
-  const head = snapshot.head;
-  const tail = snapshot.tail;
-  const droppedBytes = snapshot.droppedBytes;
   const running = command.status === undefined;
   const size = head.length + droppedBytes + tail.length;
   const rows: string[] = [];
@@ -221,16 +236,18 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
   }
 
   if (offset === undefined) {
-    const preview = createOutputCollector(limit, Math.floor(limit / 2));
+    const missing = index < head.length ? droppedBytes : 0;
+    const half = Math.floor(limit / 2);
+    const prefix = missing > 0 ? Math.min(half, head.length - index) : half;
+    const preview = createOutputCollector(limit, prefix);
 
     preview.push(bytes.subarray(index, available));
 
     const page = preview.finish();
-    const missing = index < head.length ? droppedBytes : 0;
     const text = formatCappedText({ ...page, droppedBytes: page.droppedBytes + missing });
 
     if (text) {
-      rows.push(text);
+      rows.push(formatGuestOutput(text));
     }
 
     if (missing) {
@@ -238,9 +255,10 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
     }
 
     if (page.droppedBytes) {
-      rows.push(
-        `Read more with imp_output command "${command.id}" offset ${index + getHeadEnd(page.head) + (index >= head.length ? droppedBytes : 0)}.`,
-      );
+      const next = index + getHeadEnd(page.head);
+      const position = next >= head.length ? next + droppedBytes : next;
+
+      rows.push(`Read more with imp_output command "${command.id}" offset ${position}.`);
     }
 
     command.cursor = total;
@@ -252,7 +270,7 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
     const text = new TextDecoder().decode(bytes.subarray(index, end));
 
     if (text) {
-      rows.push(text);
+      rows.push(formatGuestOutput(text));
     }
 
     if (end < available) {
@@ -262,6 +280,15 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
     }
   }
 
+  if (command.failure !== undefined) {
+    const reason =
+      command.failure instanceof Error ? command.failure.message : String(command.failure);
+
+    throw new Error(
+      [...rows, `Command interrupted: ${reason}. Check the imp before retrying.`].join('\n'),
+    );
+  }
+
   if (running) {
     rows.push(`Command ${command.id} is still running. Use imp_output for more.`);
   } else if (command.status) {
@@ -269,4 +296,16 @@ export function readCommandOutput(command: Command, limit: number, offset?: numb
   }
 
   return rows.join('\n') || 'Done.';
+}
+
+function formatGuestOutput(text: string) {
+  let tag = 'output';
+  let suffix = 0;
+
+  while (text.includes(`</${tag}>`)) {
+    suffix++;
+    tag = `output-${suffix}`;
+  }
+
+  return `<${tag}>${text}</${tag}>`;
 }

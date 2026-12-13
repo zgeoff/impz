@@ -69,7 +69,7 @@ test.each([
 
     expect(readToolData(secondLine)).toBe('2  ünïcode\nEnd of file.');
     expect(readToolData(listed)).not.toContain('.imp-write.');
-    expect(readToolData(listed).trimEnd()).toEndWith('\n644');
+    expect(readToolData(listed)).toEndWith('\n644\n</output>');
 
     await ctx.session.runTool('imp_exec', { imp: name, command: `chmod 600 '${path}'` });
     await ctx.session.runTool('imp_write', { imp: name, path, content: 'again\n' });
@@ -79,7 +79,7 @@ test.each([
       command: `stat -c %a '${path}'; cat '${path}'`,
     });
 
-    expect(readToolData(mode)).toBe('600\nagain\n');
+    expect(readToolData(mode)).toBe('<output>600\nagain\n</output>');
   },
 );
 
@@ -121,7 +121,7 @@ test.each([
   });
 
   expect(linked.isError).toBeFalse();
-  expect(readToolData(after)).toBe('link\nthrough\n');
+  expect(readToolData(after)).toBe('<output>link\nthrough\n</output>');
   expect(directory.isError).toBeTrue();
   expect(directory.content[0]?.text).toContain('/root is a directory');
 });
@@ -158,8 +158,8 @@ test('it carries bytes that are not UTF-8 as base64', async () => {
 
   expect(asText.isError).toBeTrue();
 
-  expect(asText.content[0]?.text).toStartWith(
-    '/tmp/bin.dat is not valid UTF-8; read it with encoding base64\n',
+  expect(asText.content[0]?.text).toBe(
+    '/tmp/bin.dat is not valid UTF-8; read it with encoding base64',
   );
 
   expect(readToolData(asBase64)).toBe(bytes);
@@ -305,7 +305,7 @@ test('it runs a 15 s command over HTTP for a token held to the prefix, and refus
 
   const ended = await agent.close();
 
-  expect(readToolData(long)).toBe('done\n');
+  expect(readToolData(long)).toBe('<output>done\n</output>');
   expect(agent.readKeepalives()).toBeGreaterThanOrEqual(2);
   expect(outside.isError).toBeTrue();
   expect(outside.content[0]?.text).toStartWith('FORBIDDEN: ');

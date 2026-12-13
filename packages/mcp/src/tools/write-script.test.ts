@@ -211,3 +211,23 @@ test('it leaves a concurrent change in place when the file no longer matches the
   expect(readFileSync(path, 'utf8')).toBe('newer');
   expect(readdirSync(ctx.directoryPath)).toStrictEqual(['notes']);
 });
+
+test('it refuses a second edit while another edit owns the same target', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'notes');
+
+  writeFileSync(path, 'before');
+  mkdirSync(`${path}.imp-edit-lock`);
+
+  const digest = new Bun.CryptoHasher('sha256').update('before').digest('hex');
+
+  const process = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', path, digest], {
+    stdin: new TextEncoder().encode('second'),
+    stderr: 'pipe',
+  });
+
+  const code = await process.exited;
+
+  expect(code).toBe(1);
+  expect(readFileSync(path, 'utf8')).toBe('before');
+});

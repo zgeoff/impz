@@ -97,7 +97,7 @@ test('it runs a command line through /bin/sh -c and returns its output', async (
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: 'hi\n' }],
+        content: [{ type: 'text', text: '<output>hi\n</output>' }],
         isError: false,
       },
     },
@@ -150,7 +150,7 @@ test('it runs argv as it is, with stdin', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: 'piped' }],
+        content: [{ type: 'text', text: '<output>piped</output>' }],
         isError: false,
       },
     },
@@ -201,7 +201,7 @@ test('it answers a non-zero exit as a result, not a tool error', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: 'partialboom\nExited with code 3.' }],
+        content: [{ type: 'text', text: '<output>partialboom</output>\nExited with code 3.' }],
         isError: false,
       },
     },
@@ -311,7 +311,7 @@ test('it runs a command whose broker requirement impd meets, with the broker var
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: 'hi\n' }],
+        content: [{ type: 'text', text: '<output>hi\n</output>' }],
         isError: false,
       },
     },
@@ -738,6 +738,7 @@ test('it sends SIGKILL after the grace to a command that ignores SIGTERM', async
   ctx.after.fire(1000);
 
   await waitFor(() => {
+    expect(guest.signals).toContain('stubborn:15');
     expect(ctx.after.countPending(50)).toBe(1);
   });
 
@@ -813,6 +814,7 @@ test('it stops a cancelled exec and sends no response', async () => {
   );
 
   await waitFor(() => {
+    expect(guest.signals).toContain('stubborn:15');
     expect(ctx.after.countPending(50)).toBe(1);
   });
 
@@ -1055,7 +1057,7 @@ test('it boots a stopped imp for an exec', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: 'up\n' }],
+        content: [{ type: 'text', text: '<output>up\n</output>' }],
         isError: false,
       },
     },
@@ -1126,7 +1128,20 @@ test('it continues and stops a running command only for the owner and expires it
 
   ctx.stack.defer(() => agent.close());
 
-  const call = async (name: string, args: Readonly<Record<string, unknown>>, key = 'first') => {
+  const limited = await ctx.rootClient.tokens.create({
+    name: 'limited',
+    scope: 'exec',
+    imps: ['other-*'],
+  });
+
+  const restricted = createImpClient({ url: ctx.url, token: limited.secret });
+
+  const call = async (
+    name: string,
+    args: Readonly<Record<string, unknown>>,
+    key = 'first',
+    client = ctx.rootClient,
+  ) => {
     let response = '';
 
     await ctx.mcp.receive(
@@ -1140,7 +1155,7 @@ test('it continues and stops a running command only for the owner and expires it
         reply: (message) => {
           response = message;
         },
-        client: ctx.rootClient,
+        client,
         guard: buildImpGuard({ all: true }),
         scope: 'exec',
         key,
@@ -1163,6 +1178,14 @@ test('it continues and stops a running command only for the owner and expires it
   const denied = await call('imp_stop', { command }, 'second');
 
   expect(denied).toContain('Unknown or expired');
+
+  const hidden = await call('imp_output', { command, waitSeconds: 0 }, 'first', restricted);
+
+  expect(hidden).toContain('NOT_FOUND');
+
+  const refused = await call('imp_stop', { command }, 'first', restricted);
+
+  expect(refused).toContain('NOT_FOUND');
 
   const running = await call('imp_output', { command, waitSeconds: 0 });
 

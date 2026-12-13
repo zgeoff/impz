@@ -234,7 +234,7 @@ test('it runs a command in an imp its token may touch', async () => {
 
   expect(body).toMatchObject({
     id: 1,
-    result: { isError: false, content: [{ type: 'text', text: 'hi\n' }] },
+    result: { isError: false, content: [{ type: 'text', text: '<output>hi\n</output>' }] },
   });
 });
 
@@ -1086,7 +1086,7 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
 
   expect(result).toMatchObject({
     isError: false,
-    content: [{ type: 'text', text: 'waited\n' }],
+    content: [{ type: 'text', text: '<output>waited\n</output>' }],
   });
 });
 
@@ -1207,7 +1207,7 @@ test('it keeps a call answered as server-sent events open through the wake proxy
   ).toMatchObject([
     {
       id: 1,
-      result: { isError: false, content: [{ type: 'text', text: 'waited\n' }] },
+      result: { isError: false, content: [{ type: 'text', text: '<output>waited\n</output>' }] },
     },
   ]);
 });

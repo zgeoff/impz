@@ -1,0 +1,18 @@
+export const READ_SCRIPT = [
+  'set -e',
+  'file=$1',
+  'line=$2',
+  'skip=$3',
+  'count=$4',
+  'if [ "$skip" -gt 0 ] && [ "$5" = utf8 ]; then',
+  '  sizes=$(tail -n "+$line" < "$file" | head -c "$skip" | wc -lc)',
+  '  read -r lines bytes <<EOF',
+  '$sizes',
+  'EOF',
+  '  if [ "$lines" -ne 0 ] || [ "$bytes" -ne "$skip" ]; then',
+  '    echo "offset exceeds the line; read again without offset" >&2',
+  '    exit 1',
+  '  fi',
+  'fi',
+  'tail -n "+$line" < "$file" | tail -c "+$((skip + 1))" | head -c "$count"',
+].join('\n');

@@ -125,7 +125,7 @@ export function getHeadEnd(head: Uint8Array): number {
   return head.byteLength;
 }
 
-function getTailStart(tail: Uint8Array): number {
+export function getTailStart(tail: Uint8Array): number {
   let start = 0;
 
   while (

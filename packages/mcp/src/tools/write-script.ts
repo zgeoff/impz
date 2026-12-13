@@ -18,9 +18,13 @@ export const WRITE_SCRIPT = [
   'if [ -e "$target" ]; then mode=$(stat -c %a "$target"); else mode=$(printf %o $((0666 & ~$(umask)))); fi',
   'chmod "$mode" "$tmp"',
   'if [ -n "$2" ]; then',
+  '  lock="$target.imp-edit-lock"',
+  '  mkdir "$lock" || { echo "cannot lock $target for editing; check for another edit and read the file again" >&2; exit 1; }',
+  '  trap \'rmdir "$lock"; rm -f "$tmp"; cat >/dev/null\' EXIT',
   '  digest=$(sha256sum < "$target") || exit 1',
   `  [ "\${digest%% *}" = "$2" ] || { echo "file changed during edit; read it again" >&2; exit 1; }`,
   'fi',
   'mv -f "$tmp" "$target"',
+  'if [ -n "$2" ]; then rmdir "$lock"; fi',
   'trap - EXIT',
 ].join('\n');

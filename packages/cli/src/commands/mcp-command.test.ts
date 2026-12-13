@@ -318,7 +318,7 @@ test('it runs a command in the guest over stdio', async () => {
 
   expect(JSON.parse(answer)).toMatchObject({
     id: 4,
-    result: { content: [{ type: 'text', text: 'from the guest\n' }] },
+    result: { content: [{ type: 'text', text: '<output>from the guest\n</output>' }] },
   });
 });
 

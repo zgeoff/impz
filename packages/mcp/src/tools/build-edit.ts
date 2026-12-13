@@ -5,12 +5,9 @@ export function buildEdit(content: string, old: string, replacement: string, rep
   const lines: number[] = [];
   let line = 1;
   let previous = 0;
+  const step = replaceAll ? old.length : 1;
 
-  for (
-    let index = content.indexOf(old);
-    index >= 0;
-    index = content.indexOf(old, index + old.length)
-  ) {
+  for (let index = content.indexOf(old); index >= 0; index = content.indexOf(old, index + step)) {
     count++;
 
     if (lines.length < 5) {

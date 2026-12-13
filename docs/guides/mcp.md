@@ -58,8 +58,9 @@ open a new session.
    `imp_inspect` for the computer's addresses. When you see a cursor, pass it with the same filters
    for the next 20 results. Restart at page one if the list changes.
 4. Run a command with `imp_exec`, for example `{"imp":"kiln/sample","command":"pwd"}`. Read the text
-   in `content`. On success you get the output or `Done.` for a silent command. On failure you also
-   get the exit status. Check `isError` for a tool failure.
+   in `content`. Look for guest text between matching tags such as `<output>` and `</output>`. Read
+   status and continuation instructions outside the tags. A silent success returns `Done.` Check
+   `isError` for a tool failure.
 5. If you lose the reply to a create, fork or restore, check the imp before retrying. impd finishes
    work it started for those calls.
 
@@ -76,9 +77,9 @@ in the guest if you need every byte. You can retrieve the first and last 512 KiB
 minutes after exit. When the server reaches its command limit, it discards the oldest completed
 results first.
 
-Use the same HTTP credential or keep the same stdio process open. You lose command references when
-the server restarts. If you lose a connection before you receive a reference, check what ran before
-retrying.
+Use the same HTTP credential or keep the same stdio process open. You still need exec access to the
+original computer to read output or stop a command. You lose command references when the server
+restarts. If you lose a connection before you receive a reference, check what ran before retrying.
 
 ### Work with files
 

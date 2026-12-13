@@ -101,8 +101,9 @@ export const EXEC_TOOL: Tool = defineTool({
       owner: context.owner,
       imp: input.imp,
       ends: context.ends,
-      run: (signal, onOutput) =>
+      run: (signal, onOutput, onTarget) =>
         runCapped(context.client.openExec, input.imp, {
+          onTarget,
           argv: input.argv ?? ['/bin/sh', '-c', input.command ?? ''],
           ...(input.stdin !== undefined && { stdin: new TextEncoder().encode(input.stdin) }),
           ...(input.cwd !== undefined && { cwd: input.cwd }),
@@ -139,7 +140,10 @@ export const EXEC_TOOL: Tool = defineTool({
 
       return { text };
     } catch (error) {
-      command.forget();
+      if (context.signal.aborted || command.cursor <= input.maxOutputBytes) {
+        command.forget();
+      }
+
       throw error;
     } finally {
       context.signal.removeEventListener('abort', stop);
@@ -180,6 +184,10 @@ export const OUTPUT_TOOL: Tool = defineTool({
 
     context.signal.throwIfAborted();
 
+    // impd checks current exec access to the named imp on a lease query, even
+    // when it has no leases. Read access alone would expose command output.
+    await context.client.leases.list({ name: command.impID ?? command.imp });
+
     return { text: readCommandOutput(command, input.maxOutputBytes, input.offset) };
   },
 });
@@ -204,9 +212,14 @@ export const STOP_TOOL: Tool = defineTool({
     const command = context.commands.get(context.owner, input.command);
 
     context.guard.require(command.imp);
+
+    await context.client.leases.list({ name: command.impID ?? command.imp });
+
     command.abort.abort();
 
     await command.done;
+
+    await context.client.leases.list({ name: command.impID ?? command.imp });
 
     return { text: readCommandOutput(command, DEFAULT_OUTPUT_BYTES) };
   },

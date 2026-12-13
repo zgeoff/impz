@@ -260,7 +260,7 @@ export const callerContract = {
         accessMeta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: 'refusals' } }),
       )
       .input(ImpRefInputSchema)
-      .output(z.object({ ticket: z.string(), expiresAt: z.date() })),
+      .output(z.object({ ticket: z.string(), expiresAt: z.date(), impId: z.string().optional() })),
   },
 
   sessions: {
