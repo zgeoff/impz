@@ -1,9 +1,9 @@
 import type { ExecHandle, ExecRequirement, ImpClient } from '@impz/client';
 import { ExecError } from '@impz/client';
-import { mergeBytes } from '@impz/shared';
 import type { After } from '../after';
-import { createOutputCollector, getHeadEnd } from './create-output-collector';
+import { createOutputCollector } from './create-output-collector';
 import type { CappedOutput } from './create-output-collector';
+import { readOutput } from './read-output';
 
 export interface CappedRunOptions {
   readonly onTarget?: (id: string) => void;
@@ -163,34 +163,6 @@ async function openStartedExec(
     cancelGrace?.();
     options.signal.removeEventListener('abort', cancel);
     deadline.removeEventListener('abort', cancel);
-  }
-}
-
-export async function readOutput(
-  stream: ReadableStream<Uint8Array>,
-  push: (chunk: Uint8Array) => void,
-  combined?: (chunk: Uint8Array) => void,
-): Promise<void> {
-  let pending: Uint8Array = new Uint8Array(0);
-
-  for await (const chunk of stream) {
-    if (combined === undefined) {
-      push(chunk);
-      continue;
-    }
-
-    const bytes = pending.length === 0 ? chunk : mergeBytes([pending, chunk]);
-    const end = getHeadEnd(bytes);
-
-    if (end > 0) {
-      combined(bytes.subarray(0, end));
-    }
-
-    pending = bytes.slice(end);
-  }
-
-  if (pending.length > 0) {
-    combined?.(pending);
   }
 }
 
