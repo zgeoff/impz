@@ -73,7 +73,8 @@ you start it. A process that starts a separate session can survive a stop.
 You get up to 4096 bytes of combined output by default. When you see a gap, pass the suggested byte
 `offset` to `imp_output` to read earlier output without running the command again. Save larger logs
 in the guest if you need every byte. You can retrieve the first and last 512 KiB for up to ten
-minutes after exit. At capacity you lose the oldest completed results first.
+minutes after exit. When the server reaches its command limit, it discards the oldest completed
+results first.
 
 Use the same HTTP credential or keep the same stdio process open. You lose command references when
 the server restarts. If you lose a connection before you receive a reference, check what ran before
@@ -85,7 +86,7 @@ Read a file with `imp_read`, for example
 `{"imp":"kiln/sample","path":"/app/main.ts","startLine":40,"lines":5}`. Follow the suggested line
 and byte offset to continue a long line. Use `encoding` set to `base64` for binary data.
 
-For a small change use `imp_edit` with the same imp and path. Copy the exact text without line
+For a small change, use `imp_edit` with the same imp and path. Copy the exact text without line
 numbers into `old` and supply the replacement in `new`. Include more context if you see several
 matches, or set `replaceAll` to change them all. Use `imp_write` to replace the whole file. Avoid
 concurrent writes while editing.

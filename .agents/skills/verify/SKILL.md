@@ -105,8 +105,7 @@ These hold for every feature, so keep them here and out of each map. The help ma
   whole run, so destroy each one before `done`. `destroy-imp` succeeds on an imp already gone, so
   run it first to clear one an earlier check left.
 - `mcp call` returns `ok: true` when the tool fails too. Read `data.isError`, and the reason in
-  `data.content`. To print one field of a long answer, add `--get`, such as `--get content[0].text`:
-  the command prints that value alone, with no envelope.
+  `data.content`. To print just one field, add `--get`, for example `--get 'content[0].text'`.
 - Leave `--expect-data` off every command. It fails on a mismatch and hides what impd did.
 - `imp-events` can miss a removal that impd sends just after `destroy-imp` answers, so read again
   when the last event is missing.

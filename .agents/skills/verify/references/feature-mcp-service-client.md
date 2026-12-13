@@ -6,15 +6,16 @@ reaches, and the client's scope limits which tools it sees.
 
 ## Sub-features
 
-- sign-in: the client signs in with the `client_credentials` grant. `doctor` checks it.
-- tools: `mcp tools` lists every tool to a `manage` client, each marked whether it reads. A `read`
-  client sees only the read tools. No launch target has a `read` client, so name it in
-  `--not-reached`, and see it on prod when your task names prod, as [On prod](prod.md) says.
+- Run `doctor` to check that the client signs in with the `client_credentials` grant.
+- As a `manage` client, run `mcp tools` to see every tool and which ones are read-only. A `read`
+  client sees only the read tools. No launch target has a `read` client, so include that check in
+  `--not-reached`. When your task names prod, follow [On prod](prod.md) to check the read tools
+  there.
 - Use `imp_list` and `imp_list_images` to see computers and images. Pass a reference from `imp_list`
   to `imp_inspect` to see addresses.
-- scope: the client creates and destroys imps named `wv-mcp-*`. impd answers `NOT_FOUND` for any
-  other imp, even one that exists, and leaves it out of every list.
-- files, exec and checkpoints over MCP need a real VM: see
+- Create and destroy imps named `wv-mcp-*`. For any other imp, even one that exists, impd answers
+  `NOT_FOUND` and leaves the imp out of every list.
+- Use a real VM to run commands, edit files and check restored contents. See
   [exec-and-files](feature-exec-and-files.md) and
   [checkpoints-and-forks](feature-checkpoints-and-forks.md).
 
@@ -34,7 +35,8 @@ bun verify mcp call imp_sleep --args '{"imp":"wv-outside"}'
 bun verify mcp call imp_destroy --args '{"imp":"wv-mcp-svc"}'
 ```
 
-- See `imp_list` hold `wv-mcp-svc` and leave out `wv-outside`, which `imps list` shows exists.
+- Check that `imp_list` includes `wv-mcp-svc` and omits `wv-outside`. Confirm that `wv-outside`
+  exists with `imps list`.
 - End with `bun verify action destroy-imp --name wv-outside`.
 
 ## Gotchas
