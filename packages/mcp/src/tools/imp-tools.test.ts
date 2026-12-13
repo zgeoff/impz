@@ -183,7 +183,44 @@ test('it lists a compact summary once', async () => {
 
   expect(response).not.toContain('structuredContent');
   expect(response).not.toContain('resources');
+  expect(response.length).toBeLessThan(180);
   expect(response).toContain('dev  running');
+});
+
+test('it filters by project, name and state and returns the qualified reference', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  for (const name of ['sample', 'trial']) {
+    await ctx.rootClient.imps.create({ name, project: 'tools' });
+  }
+
+  await ctx.rootClient.imps.create({ name: 'sample', project: 'garden' });
+  await ctx.rootClient.imps.create({ name: 'sample-off', project: 'tools' });
+  await ctx.rootClient.imps.sleep({ name: 'tools/sample-off' });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_list', arguments: { project: 'tools', name: 'amp', state: 'running' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: ctx.rootClient,
+      guard: buildImpGuard({ all: true }),
+      scope: 'read',
+    },
+  );
+
+  const response = JSON.stringify(ctx.sent);
+
+  expect(response).toContain('tools/sample  running');
+  expect(response).not.toContain('garden');
+  expect(response).not.toContain('trial');
+  expect(response).not.toContain('sample-off');
 });
 
 test('it hides the imps the guard does not allow from the list', async () => {

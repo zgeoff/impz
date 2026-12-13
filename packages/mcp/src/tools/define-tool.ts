@@ -59,7 +59,6 @@ export interface Tool {
 
 interface ToolOutput {
   readonly text: string;
-  readonly failed?: boolean;
 }
 
 interface ToolSpec<Input extends z.ZodObject> {
@@ -73,9 +72,11 @@ interface ToolSpec<Input extends z.ZodObject> {
 }
 
 export function defineTool<Input extends z.ZodObject>(spec: Readonly<ToolSpec<Input>>): Tool {
+  const { title, ...annotations } = spec.annotations;
+
   const definition: ToolDefinition = {
     name: spec.name,
-    title: spec.annotations.title,
+    title,
     description: spec.description,
     inputSchema: {
       ...JsonObjectSchema.parse(
@@ -83,7 +84,7 @@ export function defineTool<Input extends z.ZodObject>(spec: Readonly<ToolSpec<In
       ),
       type: 'object',
     },
-    annotations: spec.annotations,
+    annotations,
   };
 
   const cancellable = spec.cancellable ?? true;
@@ -97,7 +98,7 @@ export function defineTool<Input extends z.ZodObject>(spec: Readonly<ToolSpec<In
 
       return {
         content: [{ type: 'text', text: output.text }],
-        isError: output.failed ?? false,
+        isError: false,
       };
     } catch (error) {
       if (cancellable && context.signal.aborted) {

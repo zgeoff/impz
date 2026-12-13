@@ -99,7 +99,7 @@ export const IMP_TOOLS: readonly Tool[] = [
       'Creates a persistent Linux computer and returns its reference, state and URL. Use it for a fresh environment. To copy an existing computer use imp_fork. Cancelling a call leaves a creation in progress, so check imp_list before retrying.',
     input: z.strictObject({
       name: ImpCreateInputSchema.shape.name.describe(
-        "The new imp's name: a lowercase letter, then up to 30 lowercase letters, digits or hyphens. Omit to have one picked.",
+        'Name such as orchard. Start with a lowercase letter, then up to 30 lowercase letters, digits or hyphens. Omit for an assigned name.',
       ),
       project: CreateProject,
       labels: CreateLabels,
@@ -113,7 +113,7 @@ export const IMP_TOOLS: readonly Tool[] = [
         "Guest memory in MiB, such as 512; impd's default when omitted",
       ),
       httpPort: ImpCreateInputSchema.shape.httpPort.describe(
-        "The guest port the imp's URL forwards HTTP to such as 3000. Omit for 8080.",
+        'Guest HTTP port, such as 3000. Omit for 8080.',
       ),
     }),
     annotations: {

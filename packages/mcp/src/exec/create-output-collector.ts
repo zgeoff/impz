@@ -16,70 +16,65 @@ export interface OutputCollector {
 export function createOutputCollector(maxBytes: number, headBytes: number): OutputCollector {
   const headLimit = Math.min(headBytes, maxBytes);
   const tailLimit = maxBytes - headLimit;
-  const head: Uint8Array[] = [];
-  const tail: Uint8Array[] = [];
-  const counts = { head: 0, tail: 0, dropped: 0 };
 
-  const writeTail = (chunk: Uint8Array): void => {
-    if (tailLimit === 0) {
-      counts.dropped += chunk.byteLength;
+  // Copy into bounded storage. Keeping a view for each byte can retain a whole
+  // network buffer per byte while a command waits for its reader.
+  let head = new Uint8Array(0);
+  let tail = new Uint8Array(0);
 
-      return;
-    }
-
-    tail.push(chunk);
-
-    counts.tail += chunk.byteLength;
-
-    while (counts.tail > tailLimit) {
-      const [first] = tail;
-
-      if (first === undefined) {
-        break;
-      }
-
-      const excess = counts.tail - tailLimit;
-
-      if (first.byteLength <= excess) {
-        tail.shift();
-
-        counts.tail -= first.byteLength;
-        counts.dropped += first.byteLength;
-      } else {
-        tail[0] = first.subarray(excess);
-        counts.tail -= excess;
-        counts.dropped += excess;
-      }
-    }
-  };
+  let written = 0;
+  let cursor = 0;
 
   return {
     push: (chunk) => {
-      const room = headLimit - counts.head;
+      const take = Math.min(chunk.length, Math.max(0, headLimit - written));
 
-      if (room > 0) {
-        const taken = chunk.subarray(0, room);
+      if (take > 0) {
+        if (head.length < written + take) {
+          const next = new Uint8Array(
+            Math.min(headLimit, Math.max(4096, written + take, head.length * 2)),
+          );
 
-        head.push(taken);
+          next.set(head);
 
-        counts.head += taken.byteLength;
-
-        if (taken.byteLength === chunk.byteLength) {
-          return;
+          head = next;
         }
 
-        writeTail(chunk.subarray(room));
+        head.set(chunk.subarray(0, take), written);
+      }
 
+      written += chunk.length;
+
+      if (take === chunk.length || tailLimit === 0) {
         return;
       }
 
-      writeTail(chunk);
+      if (tail.length === 0) {
+        tail = new Uint8Array(tailLimit);
+      }
+
+      const remaining = chunk.subarray(Math.max(take, chunk.length - tailLimit));
+      const first = Math.min(remaining.length, tailLimit - cursor);
+
+      tail.set(remaining.subarray(0, first), cursor);
+      tail.set(remaining.subarray(first));
+
+      cursor = (cursor + remaining.length) % tailLimit;
     },
-    finish: () => ({
-      head: mergeBytes(head),
-      tail: mergeBytes(tail),
-      droppedBytes: counts.dropped,
-    }),
+    finish: () => {
+      const count = Math.min(tailLimit, Math.max(0, written - headLimit));
+
+      const last =
+        count === tailLimit
+          ? mergeBytes([tail.subarray(cursor), tail.subarray(0, cursor)])
+          : tail.slice(0, count);
+
+      return {
+        head: head.slice(0, written),
+        tail: last,
+        droppedBytes: Math.max(0, written - maxBytes),
+      };
+    },
   };
 }
 

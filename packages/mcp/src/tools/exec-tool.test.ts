@@ -1152,7 +1152,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const started = await call('imp_exec', { imp: 'dev', command: 'sleepy', waitSeconds: 0 });
 
-  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(started)?.groups?.id;
+  const command = /Command (?<id>[a-f0-9-]+) is still running/u.exec(started)?.groups?.['id'];
 
   invariant(command);
 
@@ -1181,7 +1181,7 @@ test('it continues and stops a running command only for the owner and expires it
 
   const large = await call('imp_exec', { imp: 'dev', command: 'flood 10000' });
 
-  const id = /imp_output command ."(?<id>[a-f0-9-]+)/u.exec(large)?.groups?.id;
+  const id = /imp_output command ."(?<id>[a-f0-9-]+)/u.exec(large)?.groups?.['id'];
 
   invariant(id);
 
