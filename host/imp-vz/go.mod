@@ -5,11 +5,11 @@ go 1.26.0
 toolchain go1.27.5
 
 require (
-	github.com/Code-Hex/vz/v3 v3.8.0
+	github.com/Code-Hex/vz/v4 v4.0.0
 	golang.org/x/sys v0.50.0
 )
 
 require (
 	github.com/Code-Hex/go-infinity-channel v1.0.0 // indirect
-	golang.org/x/mod v0.40.0 // indirect
+	golang.org/x/mod v0.43.0 // indirect
 )
