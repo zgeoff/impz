@@ -5,9 +5,9 @@ import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../imps/build-mock-new-image';
 import { buildMockNewImp } from '../imps/build-mock-new-imp';
 import { createTestDatabase } from './create-test-database';
-import { seedColdBootsCleared } from './seed-cold-boots-cleared';
+import { seedImpBeforeColdBoots } from './seed-imp-before-cold-boots';
 
-test('it leaves the imp with no cold boot', async () => {
+test('it leaves the imp with no cold boot on record', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
@@ -17,7 +17,7 @@ test('it leaves the imp with no cold boot', async () => {
   );
 
   await writeColdBoot(ctx.db, imp.id, { bootId: 'boot-1', cause: 'recovery', at: new Date(1000) });
-  await seedColdBootsCleared(ctx, imp.id);
+  await seedImpBeforeColdBoots(ctx, imp.id);
 
   const boots = await listColdBoots(ctx.db, imp.id);
 
