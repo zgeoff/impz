@@ -22,8 +22,8 @@ import {
   buildForbiddenError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
+import type { StreamedRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { StreamedRunner } from '../../platform/process/run-streamed';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';

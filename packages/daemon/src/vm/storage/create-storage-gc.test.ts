@@ -10,7 +10,7 @@ import { createSecretFiles } from '../../network/broker/secrets/secret-files';
 import { createImage } from '../../platform/db/create-image';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';

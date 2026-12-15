@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import type { runCommand } from '../../platform/process/run-command';
+import type { runCommand } from '@impz/process-bun';
 import { runConntrackFlush, runForwardRulesList, runPairFlush } from './run-forward-rules-list';
 
 test('#runForwardRulesList runs iptables -S FORWARD', async () => {

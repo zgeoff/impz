@@ -1,12 +1,12 @@
-import { buildExitError } from './run-command';
+import { buildExitError } from './build-exit-error';
 
-export interface StreamedCommand {
+interface StreamedCommand {
   readonly stdout: ReadableStream<Uint8Array>;
   readonly done: Promise<void>;
   readonly stop: () => Promise<void>;
 }
 
-export interface StreamRunner {
+interface StreamRunner {
   readonly readFrom: (argv: readonly string[]) => StreamedCommand;
 
   readonly writeTo: (argv: readonly string[], input: ReadableStream<Uint8Array>) => Promise<void>;

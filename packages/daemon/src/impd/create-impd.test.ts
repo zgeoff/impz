@@ -12,6 +12,7 @@ import {
   readOperationsOfKind,
 } from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
+import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
@@ -39,7 +40,7 @@ import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
-import { runChecked } from '../platform/process/run-command';
+import { runChecked } from '../platform/process/run-checked';
 import { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
 import { seedServiceFiles } from '../test-utils/identity/seed-service-files';
@@ -682,6 +683,9 @@ test('it closes the database it opened itself when it stops', async () => {
 
   const impd = await createImpd(config, {
     fetch,
+    runCommand,
+    runStreamed,
+    createStreamRunner,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({
@@ -803,6 +807,9 @@ test('it sets a lease end from the wall clock it was given', async () => {
 
   const impd = await createImpd(config, {
     fetch,
+    runCommand,
+    runStreamed,
+    createStreamRunner,
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
@@ -957,6 +964,9 @@ test('it answers /health without a token, not ready before the default image is 
 
   const impd = await createImpd(config, {
     fetch,
+    runCommand,
+    runStreamed,
+    createStreamRunner,
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },

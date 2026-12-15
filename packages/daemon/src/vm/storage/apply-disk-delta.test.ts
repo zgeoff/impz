@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 import { createZfsTestDataset } from '../../test-utils/vm/create-zfs-test-dataset';
 import { readZfsTestPool } from '../../test-utils/vm/read-zfs-test-pool';
 import { applyDiskDelta } from './apply-disk-delta';

@@ -1,7 +1,8 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { runChecked, runCommand } from '../../../platform/process/run-command';
+import { runChecked } from '../../../platform/process/run-checked';
 import type { planRootfs } from './plan-rootfs';
 import { readMkfsEnv } from './read-mkfs-env';
 import type { AttributeFix, LinkFix, TarUsage } from './types';

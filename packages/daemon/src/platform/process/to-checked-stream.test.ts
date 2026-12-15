@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createStreamRunner } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
-import { createStreamRunner } from './create-stream-runner';
-import type { StreamedCommand } from './create-stream-runner';
+import type { StreamedCommand } from './command-runner';
 import { toCheckedStream } from './to-checked-stream';
 
 test('it passes the output of a command that exits zero', async () => {

@@ -36,7 +36,6 @@ import { readSlotLease } from '../platform/db/read-slot-lease';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { runCommand } from '../platform/process/run-command';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createGroupIndex } from '../vm/backends/firecracker/create-group-index';
@@ -156,7 +155,7 @@ export function createImpdImps(
         jailerBin: config.jailerBin ?? 'jailer',
         firecrackerBin: Bun.which(config.firecrackerBin) ?? config.firecrackerBin,
         chrootBase: config.jailDir,
-        run: deps.runCommand ?? runCommand,
+        run: deps.runCommand,
         killCgroup: cgroups.kill,
       }),
       {
@@ -389,7 +388,7 @@ export function createImpdImps(
     cgroups,
     host,
     readExecEnv: parts.broker.readExecEnv,
-    runCommand: deps.runCommand ?? runCommand,
+    runCommand: deps.runCommand,
     storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,
     readDiskUsage: parts.storage.diskUsage.read,

@@ -1,3 +1,4 @@
+import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import type { Config } from './config';
 import { createImpd } from './impd/create-impd';
@@ -7,5 +8,11 @@ import { setupLogging } from './platform/process/setup-logging';
 export function startImpd(config: Config): Promise<Impd> {
   setupLogging();
 
-  return createImpd(config, { clock: systemClock, fetch });
+  return createImpd(config, {
+    clock: systemClock,
+    fetch,
+    runCommand,
+    runStreamed,
+    createStreamRunner,
+  });
 }

@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import { buildExitError } from '../../platform/process/run-command';
+import { buildExitError } from '../../platform/process/build-exit-error';
 
 export type NftRunner = (script: string) => Promise<void>;
 

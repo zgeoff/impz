@@ -16,9 +16,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
-import { runChecked, runCommand } from '../../../platform/process/run-command';
-import type { CommandRunner } from '../../../platform/process/run-command';
+import type { CommandRunner } from '../../../platform/process/command-runner';
+import { runChecked } from '../../../platform/process/run-checked';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';

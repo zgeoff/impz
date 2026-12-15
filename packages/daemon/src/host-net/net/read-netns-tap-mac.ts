@@ -1,6 +1,6 @@
+import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
-import { runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
+import type { CommandRunner } from '../../platform/process/command-runner';
 
 const LinksSchema = z.array(z.object({ address: z.string() }));
 

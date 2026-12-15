@@ -1,9 +1,10 @@
+import { runCommand } from '@impz/process-bun';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByLabel } from '../../platform/db/read-imp-by-label';
-import { runChecked, runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
+import type { CommandRunner } from '../../platform/process/command-runner';
+import { runChecked } from '../../platform/process/run-checked';
 import type { NetworkConfig } from '../network-config';
 import type { WakeProxy } from '../proxy/wake-proxy';
 import { isSlotTarget } from './is-slot-target';

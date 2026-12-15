@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import invariant from 'tiny-invariant';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createImageArtifactDeps } from './create-image-artifact-deps';

@@ -18,7 +18,7 @@ import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
 import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
 import { createArtifactRetention } from '../../vm/storage/artifacts/create-artifact-retention';
 import { createArtifactSealer } from '../../vm/storage/artifacts/create-artifact-sealer';

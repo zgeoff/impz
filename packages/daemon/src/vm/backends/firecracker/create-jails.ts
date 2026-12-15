@@ -14,11 +14,11 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { buildNetnsPath } from '../../../host-net/net/constants';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { parseMounts, readMounts as readHostMounts } from '../../../platform/process/read-mounts';
 import { listPids, readStatFields } from '../../../platform/process/read-stat-fields';
-import type { CommandRunner } from '../../../platform/process/run-command';
 import { writeRegularFile } from '../../files/write-regular-file';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { GROUP_RUN_FILE, UFFD_RUN_FILES } from '../../storage/vm-paths';

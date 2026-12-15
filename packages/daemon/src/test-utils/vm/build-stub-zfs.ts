@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import invariant from 'tiny-invariant';
-import type { CommandResult } from '../../platform/process/run-command';
+import type { CommandResult } from '../../platform/process/command-runner';
 import { buildStubZfsFiles } from './build-stub-zfs-files';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
 

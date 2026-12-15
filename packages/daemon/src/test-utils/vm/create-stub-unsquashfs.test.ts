@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { runCommand } from '../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
 import { createStubUnsquashfs } from './create-stub-unsquashfs';
 
 async function setupTest() {

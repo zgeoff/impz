@@ -131,6 +131,7 @@
         "@impz/durable": "workspace:*",
         "@impz/local-tar": "workspace:*",
         "@impz/mcp": "workspace:*",
+        "@impz/process-bun": "workspace:*",
         "@impz/shared": "workspace:*",
         "@logtape/logtape": "catalog:",
         "@opentelemetry/api": "catalog:",
@@ -275,6 +276,10 @@
         "tiny-invariant": "catalog:",
       },
     },
+    "packages/process-bun": {
+      "name": "@impz/process-bun",
+      "version": "0.0.0",
+    },
     "packages/pulumi": {
       "name": "@impz/pulumi",
       "version": "9.0.0-rc.1",
@@ -319,6 +324,7 @@
         "@impz/agent-protocol": "workspace:*",
         "@impz/api": "workspace:*",
         "@impz/daemon": "workspace:*",
+        "@impz/process-bun": "workspace:*",
         "@impz/shared": "workspace:*",
         "@logtape/logtape": "catalog:",
         "@orpc/client": "catalog:",
@@ -618,6 +624,8 @@
     "@impz/local-tar": ["@impz/local-tar@workspace:packages/local-tar"],
 
     "@impz/mcp": ["@impz/mcp@workspace:packages/mcp"],
+
+    "@impz/process-bun": ["@impz/process-bun@workspace:packages/process-bun"],
 
     "@impz/pulumi": ["@impz/pulumi@workspace:packages/pulumi"],
 

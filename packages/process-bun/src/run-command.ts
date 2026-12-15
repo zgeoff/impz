@@ -35,33 +35,3 @@ export async function runCommand(
 
   return { exitCode, stdout, stderr };
 }
-
-export type CommandRunner = (
-  argv: readonly string[],
-  options?: CommandOptions,
-) => Promise<CommandResult>;
-
-export async function runChecked(
-  argv: readonly string[],
-  options: CommandOptions = {},
-  run: CommandRunner = runCommand,
-): Promise<string> {
-  const result = await run(argv, options);
-
-  if (result.exitCode !== 0) {
-    throw buildExitError(argv, result);
-  }
-
-  return result.stdout;
-}
-
-export function buildExitError(
-  argv: readonly string[],
-  result: Readonly<
-    Pick<CommandResult, 'exitCode' | 'stderr'> & Partial<Pick<CommandResult, 'stdout'>>
-  >,
-): Error {
-  const output = result.stderr.trim() || (result.stdout ?? '').trim();
-
-  return new Error(`${argv.join(' ')} exited ${String(result.exitCode)}: ${output}`);
-}

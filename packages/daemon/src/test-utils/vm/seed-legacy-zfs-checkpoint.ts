@@ -1,4 +1,4 @@
-import type { CommandRunner } from '../../platform/process/run-command';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 
 // A checkpoint in the layout of a host that has not made one since the migration: a snapshot named

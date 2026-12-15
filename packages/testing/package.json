@@ -22,6 +22,7 @@
     "@impz/agent-protocol": "workspace:*",
     "@impz/api": "workspace:*",
     "@impz/daemon": "workspace:*",
+    "@impz/process-bun": "workspace:*",
     "@impz/shared": "workspace:*",
     "@logtape/logtape": "catalog:",
     "@orpc/client": "catalog:",

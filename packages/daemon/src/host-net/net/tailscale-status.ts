@@ -1,7 +1,7 @@
+import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
-import { runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
 
 export interface TailscaleStatus {
   readonly state: string | null;

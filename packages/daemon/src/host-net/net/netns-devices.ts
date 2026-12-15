@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import {
   buildNamespaceSteps,
   buildRulesetStep,

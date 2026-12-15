@@ -1,5 +1,5 @@
 import { lstatSync, rmSync } from 'node:fs';
-import { runCommand } from '../../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';

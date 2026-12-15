@@ -2,9 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import { PIN_INSPECT_FORMAT } from '../../imps/images/pull/pick-repo-digest';
-import { runCommand } from '../../platform/process/run-command';
 import { createStubDockerCli } from './create-stub-docker-cli';
 
 async function setupTest() {

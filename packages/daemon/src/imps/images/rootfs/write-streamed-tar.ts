@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
-import { buildExitError } from '../../../platform/process/run-command';
-import type { CommandResult } from '../../../platform/process/run-command';
+import { buildExitError } from '../../../platform/process/build-exit-error';
+import type { CommandResult } from '../../../platform/process/command-runner';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { ImageLimitError } from '../build/image-limit-error';
 import { createTarHeaderScanner } from './create-tar-header-scanner';

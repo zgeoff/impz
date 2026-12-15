@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { GATEWAY_IP6 } from './derive-guest-ip6';
 import type { SlotAddress } from './derive-slot-address';
 

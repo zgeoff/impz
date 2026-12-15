@@ -2,8 +2,8 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { updateEnv } from '@zgeoff/testing';
-import { runCommand } from '../../../platform/process/run-command';
 import { createStubOciFetch } from '../../../test-utils/imps/create-stub-oci-fetch';
 import { readOciConfig } from './read-oci-config';
 

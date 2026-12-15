@@ -1,4 +1,4 @@
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 
 // the copy runs under the imp's lock: a hung one costs the sleep a Full snapshot
 const CLONE_TIMEOUT_MS = 120_000;

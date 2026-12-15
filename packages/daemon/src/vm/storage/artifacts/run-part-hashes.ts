@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
-import type { CommandRunner } from '../../../platform/process/run-command';
-import { runChecked, runCommand } from '../../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
+import type { CommandRunner } from '../../../platform/process/command-runner';
+import { runChecked } from '../../../platform/process/run-checked';
 import { parsePartHashOutput } from './parse-part-hash-output';
 import type { PartHash } from './types';
 

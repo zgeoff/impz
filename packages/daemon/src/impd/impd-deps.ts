@@ -12,7 +12,11 @@ import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
 import type { BrokerDeps } from '../network/broker/broker-service';
 import type { EgressDeps } from '../network/egress/egress-service';
 import type { ImpDatabase } from '../platform/db/open-database';
-import type { CommandRunner } from '../platform/process/run-command';
+import type {
+  CommandRunner,
+  StreamRunner,
+  StreamedRunner,
+} from '../platform/process/command-runner';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { TestRegistryBoundaries } from '../resolve-test-registry';
@@ -84,7 +88,11 @@ export interface ImpdDeps {
     ipv6Prefix: string | null,
   ) => HostIdentity;
   readonly vms?: VmRunner;
-  readonly runCommand?: CommandRunner;
+
+  // the subprocess powers, which start-impd takes from @impz/process-bun
+  readonly runCommand: CommandRunner;
+  readonly runStreamed: StreamedRunner;
+  readonly createStreamRunner: () => StreamRunner;
   readonly taps?: TapDevices;
 
   // the devices of a guest's namespace, when IMP_GUEST_NETNS is true

@@ -1,4 +1,4 @@
-import type { CommandResult } from '../../platform/process/run-command';
+import type { CommandResult } from '../../platform/process/command-runner';
 
 export function buildStubMounts() {
   const calls: string[] = [];

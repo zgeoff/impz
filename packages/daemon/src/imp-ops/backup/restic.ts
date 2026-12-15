@@ -1,7 +1,7 @@
+import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import { runCommand } from '../../platform/process/run-command';
-import type { CommandResult } from '../../platform/process/run-command';
+import type { CommandResult } from '../../platform/process/command-runner';
 import type { BackupConfig, BackupKeep } from './backup-config';
 
 type ResticRunner = (
