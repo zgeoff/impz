@@ -4,6 +4,7 @@ import { rmSync, statSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadOrCreateBrokerCa } from './broker-ca';
 
 async function setupTest() {
@@ -162,6 +163,20 @@ test('it starts a leaf one day before the clock it is given', async () => {
 
   expect(new Date(new X509Certificate(leaf.certPem).validFrom)).toStrictEqual(
     new Date(Date.UTC(2029, 11, 31)),
+  );
+});
+
+test('it starts a new CA one day before the time the clock gives', async () => {
+  const ctx = await setupTest();
+
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 0, 1) });
+
+  clock.advance(3_600_000);
+
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), clock.now);
+
+  expect(new Date(new X509Certificate(authority.certPem).validFrom)).toStrictEqual(
+    new Date(Date.UTC(2029, 11, 31, 1)),
   );
 });
 

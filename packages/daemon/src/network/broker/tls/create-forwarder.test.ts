@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { verifyImpIdentity } from '@impz/client/identity';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { network } from '@impz/shared/test-utils/network';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
@@ -2220,4 +2221,54 @@ test('it signs the send again after a 401 with a new token that verifies', async
 
   expect(second[0]).not.toBe(first[0]);
   expect(caller).toMatchObject({ id: 'imp-1' });
+});
+
+test('it stamps the audit row of a forwarded request with the time of the clock', async () => {
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 5, 1, 12) });
+  const recordAudit = mock<(entry: NewAuditEntry) => void>();
+
+  network.use(http.get('https://api.github.com/user', () => HttpResponse.text('upstream body')));
+
+  const forward = createForwarder({
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+    findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'gh' })),
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit,
+    now: clock.now,
+  });
+
+  const response = await forward(
+    new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
+  );
+
+  await response.text();
+
+  expect(recordAudit.mock.calls.map(([entry]) => entry.at)).toStrictEqual([
+    new Date(Date.UTC(2030, 5, 1, 12)),
+  ]);
+});
+
+test('it stamps the audit row of a refused request with the time of the clock', async () => {
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 5, 1, 12) });
+  const recordAudit = mock<(entry: NewAuditEntry) => void>();
+
+  const forward = createForwarder({
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+    findCredential: () => Promise.resolve(null),
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    recordAudit,
+    now: clock.now,
+  });
+
+  await forward(
+    new Request('https://api.github.com/user', { headers: { host: 'api.github.com' } }),
+  );
+
+  expect(recordAudit.mock.calls.map(([entry]) => entry.at)).toStrictEqual([
+    new Date(Date.UTC(2030, 5, 1, 12)),
+  ]);
 });

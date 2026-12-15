@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { connect } from 'node:net';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import * as dnsPacket from 'dns-packet';
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
@@ -1372,8 +1373,8 @@ test.each([
 
 test('#createSocketErrorReport logs a refused reply once a minute at most, with a count of the rest', () => {
   const logs = captureImpdLogs();
-  const clock = { now: 0 };
-  const report = createSocketErrorReport(() => clock.now);
+  const clock = createFakeClock();
+  const report = createSocketErrorReport(clock.now);
 
   const refused = Object.assign(new Error('ECONNREFUSED: connection refused, send'), {
     code: 'ECONNREFUSED',
@@ -1383,7 +1384,7 @@ test('#createSocketErrorReport logs a refused reply once a minute at most, with 
   report(refused);
   report(refused);
 
-  clock.now = 60_000;
+  clock.advance(60_000);
 
   report(refused);
 
@@ -1395,8 +1396,8 @@ test('#createSocketErrorReport logs a refused reply once a minute at most, with 
 
 test('#createSocketErrorReport logs another socket error once a minute at most, with a count of the rest', () => {
   const logs = captureImpdLogs();
-  const clock = { now: 0 };
-  const report = createSocketErrorReport(() => clock.now);
+  const clock = createFakeClock();
+  const report = createSocketErrorReport(clock.now);
 
   const other = Object.assign(new Error('ENOBUFS: no buffer space available, send'), {
     code: 'ENOBUFS',
@@ -1404,12 +1405,12 @@ test('#createSocketErrorReport logs another socket error once a minute at most, 
 
   report(other);
 
-  clock.now = 30_000;
+  clock.advance(30_000);
 
   report(other);
   report(other);
 
-  clock.now = 60_000;
+  clock.advance(30_000);
 
   report(other);
 

@@ -1,4 +1,5 @@
 import { expect, mock, onTestFinished, setSystemTime, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
@@ -560,4 +561,33 @@ test('it drops the guest’s copy and adds no token for a rule without identity'
   invariant(plan.kind === 'open');
 
   expect([...plan.headers].filter(([name]) => name.includes('identity'))).toStrictEqual([]);
+});
+
+test('it times an upgrade’s open row from the time the clock gave when the request came in', async () => {
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 5, 1, 12) });
+  const recordAudit = mock<(entry: NewAuditEntry) => void>();
+
+  const plan = await planUpgrade(
+    {
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'realtime.example.com',
+      findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'rt' })),
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+      recordAudit,
+      now: clock.now,
+    },
+    new Request('https://realtime.example.com/socket', {
+      headers: { host: 'realtime.example.com', connection: 'Upgrade', upgrade: 'websocket' },
+    }),
+  );
+
+  invariant(plan.kind === 'open');
+
+  clock.advance(3000);
+  plan.audit.recordOpen();
+
+  expect(recordAudit.mock.calls.map(([entry]) => [entry.at, entry.durationMs])).toStrictEqual([
+    [new Date(Date.UTC(2030, 5, 1, 12) + 3000), 3000],
+  ]);
 });

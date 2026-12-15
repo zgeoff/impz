@@ -3,6 +3,7 @@ import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { EgressMode } from '@impz/api';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { buildRangeMatcher } from '../../../host-net/net/build-range-matcher';
 import { REFUSED_RANGES4 } from '../../../host-net/net/refused-ranges4';
@@ -1289,4 +1290,42 @@ test('#drainSource fails when its deadline passes before the listener accepts th
   ctx.stack.defer(() => front.stop());
 
   expect(front.drainSource('127.0.0.2')).rejects.toThrow(/in time/v);
+});
+
+test('it stamps a refused audit row with the time of the clock', async () => {
+  const ctx = setupTest();
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 5, 1, 12) });
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    recordAudit,
+    readPeer: () =>
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
+    maxConnectionsPerLease: 1,
+    now: clock.now,
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  await startStubBrokerGuestSocket(ctx.stack, { port: front.port, address: '127.0.0.2' });
+
+  const second = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  await second.reply;
+
+  expect(recordAudit.mock.calls.map(([entry]) => entry.at)).toStrictEqual([
+    new Date(Date.UTC(2030, 5, 1, 12)),
+  ]);
 });

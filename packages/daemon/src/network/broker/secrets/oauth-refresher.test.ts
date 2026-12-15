@@ -7,6 +7,7 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, delay, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { removeSecret } from '../../../platform/db/create-checked-grant';
@@ -2885,4 +2886,53 @@ test('it refuses a refresh whose credential went during the secret read, and sen
   await Promise.allSettled([refreshing]);
 
   expect(endpoint.requests).toStrictEqual([]);
+});
+
+test('it refreshes on a tick once the clock passes the point a token falls due', async () => {
+  const ctx = await setupTest();
+
+  const startedAt = Date.parse('2030-01-01T00:00:00Z');
+  const clock = createFakeClock({ startMs: startedAt });
+  const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
+
+  network.use(endpoint.handler);
+  endpoint.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
+
+  const valueFile = buildValueFile('codex');
+
+  ctx.files.write(
+    valueFile,
+    formatOAuthState(
+      buildMockOAuthStateFile({
+        refreshToken: 'fake-refresh-0',
+        refreshedAt: startedAt,
+        expiresAt: startedAt + 240 * 3_600_000,
+      }),
+    ),
+  );
+
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
+
+  const refresher = createOAuthRefresher({
+    db: ctx.db,
+    files: ctx.files,
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    now: clock.now,
+  });
+
+  await refresher.tick();
+
+  const sentBeforeExpiry = endpoint.requests.length;
+
+  clock.advance(230 * 3_600_000);
+
+  await refresher.tick();
+
+  expect([sentBeforeExpiry, endpoint.requests.length]).toStrictEqual([0, 1]);
 });

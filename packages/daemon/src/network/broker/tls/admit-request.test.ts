@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
@@ -208,3 +209,26 @@ test.each([
     });
   },
 );
+
+test('it stamps a refusal’s audit row with the time of the clock', async () => {
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 5, 1, 12) });
+  const recordAudit = mock<(entry: NewAuditEntry) => void>();
+
+  await admitRequest(
+    {
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'api.example.com',
+      findCredential: () => Promise.resolve(null),
+      recordAudit,
+      now: clock.now,
+    },
+    new Request('https://api.example.com/user', { headers: { host: 'api.example.com' } }),
+    performance.now(),
+    'request',
+  );
+
+  expect(recordAudit.mock.calls.map(([entry]) => entry.at)).toStrictEqual([
+    new Date(Date.UTC(2030, 5, 1, 12)),
+  ]);
+});
