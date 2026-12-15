@@ -403,6 +403,14 @@ export async function startTestImpd(
     },
   });
 
+  // a pause of impd's own, such as the retry of a state probe, moves the clock by its whole wait and
+  // returns at once, so no test has to advance the timers for it
+  const sleepOnClock = (durationMs: number): Promise<void> => {
+    clock.offsetMs += durationMs;
+
+    return Promise.resolve();
+  };
+
   const buildBoundaries = (
     identity: HostIdentity,
     runner: VmRunner,
@@ -422,7 +430,7 @@ export async function startTestImpd(
         info: TEST_SYSTEM_FILES,
       },
       logRpcFailure: printRpcFailure,
-      clock: { now: readClock, schedule: reconcilerTimers.schedule, sleep: reconcilerTimers.sleep },
+      clock: { now: readClock, schedule: reconcilerTimers.schedule, sleep: sleepOnClock },
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),

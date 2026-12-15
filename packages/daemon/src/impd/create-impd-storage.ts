@@ -73,7 +73,12 @@ export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): Imp
     ...deps.images,
   });
 
-  const diskUsage = createDiskUsageCache({ db: deps.db, storage, now: deps.clock.now });
+  const diskUsage = createDiskUsageCache({
+    db: deps.db,
+    storage,
+    now: deps.clock.now,
+    startTimer: deps.clock.schedule,
+  });
 
   return {
     storageGate,

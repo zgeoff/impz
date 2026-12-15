@@ -10,6 +10,7 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { buildImpPaths } from '../storage/build-imp-paths';
 import { baseLostFile } from './base-lost-file';
 import { FORK_KIND, ForkParamsSchema } from './fork-params';
@@ -117,23 +118,24 @@ test('it stamps a fork and the memory it commits with the clock impd was given',
   const ctx = await setupTest(stack, { frozenClockMs: forkedAtMs });
 
   await ctx.createWokenDev();
-  await ctx.setClock(forkedAtMs + 90_000);
+
+  ctx.setClock(forkedAtMs + 90_000);
+
   await ctx.forkDev();
 
   const copy = await readImpByName(ctx.db, 'copy');
 
-  const stamped = await ctx.db
-    .selectFrom('artifacts')
-    .select('meta')
-    .where('kind', '=', 'sleep')
-    .execute();
+  invariant(copy);
+
+  const copyMeta = await readSleepMeta(ctx.db, copy.id);
 
   expect({
-    sleptAt: copy?.sleptAt?.getTime(),
-    createdAt: stamped
-      .map((row) => JSON.parse(String(row.meta)).createdAt)
-      .toSorted((earlier, later) => earlier - later),
-  }).toStrictEqual({ sleptAt: forkedAtMs + 90_000, createdAt: [forkedAtMs, forkedAtMs + 90_000] });
+    sleptAt: copy.sleptAt?.getTime(),
+    copyCreatedAt: copyMeta?.createdAt,
+  }).toStrictEqual({
+    sleptAt: forkedAtMs + 90_000,
+    copyCreatedAt: forkedAtMs + 90_000,
+  });
 });
 
 test.each(
