@@ -3399,9 +3399,11 @@ test('it aborts a move whose set names more artifacts than the bounded fetch lim
   await ctx.createStopped('dev');
   await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
 
-  await expect(
-    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
-  ).rejects.toThrow(/the move was aborted/v);
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  expect(sending).rejects.toThrow(/the move was aborted/v);
+
+  await Promise.allSettled([sending]);
 });
 
 test('it moves an imp with more checkpoints than the 2 artifacts that a bounded fetch takes', async () => {
