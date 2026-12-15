@@ -883,6 +883,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
 
       return meta?.services;
     },
+    now: timers.now,
     startTimer: timers.schedule,
   });
 
@@ -959,6 +960,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
 
       return meta?.services;
     },
+    now: timers.now,
     startTimer: timers.schedule,
   });
 
@@ -1032,6 +1034,7 @@ test('it says the imp stopped when it stops after a step held it running', async
 
       return meta?.services;
     },
+    now: timers.now,
     startTimer: timers.schedule,
   });
 
@@ -1108,6 +1111,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
       return meta?.services;
     },
+    now: timers.now,
     startTimer: timers.schedule,
   });
 
@@ -1191,6 +1195,7 @@ test('it ends a follow with the error once its log fails to open five times in a
 
       return meta?.services;
     },
+    now: timers.now,
     startTimer: timers.schedule,
   });
 

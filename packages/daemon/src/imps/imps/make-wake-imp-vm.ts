@@ -245,10 +245,10 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
     await startCounting(context, imp, woken.handle);
     await checkMergeFlag(context, imp, woken.handle);
-    await updateImpActivity(context.db, imp.id, new Date());
+    await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
     if (woken.bootId !== undefined) {
-      await writeUnknownBoot(context.db, imp.id, woken.bootId, new Date());
+      await writeUnknownBoot(context.db, imp.id, woken.bootId, new Date(context.now()));
     }
 
     // the wake committed the row as running, in the step that saw the guest answer

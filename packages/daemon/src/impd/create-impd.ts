@@ -10,7 +10,7 @@ import { createBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
 import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
-import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
+import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { warnSharedLabels } from '../imps/imps/warn-shared-labels';
@@ -144,7 +144,7 @@ async function startImpdParts(
   await requireNoImpNamedLikeApiHost(db, config.https);
   await warnSharedLabels(db);
 
-  const kernelOops = boundaries.imps?.kernelOops ?? createKernelOopsWatch();
+  const kernelOops = boundaries.imps?.kernelOops ?? createKernelOopsWatch(HOST_TAINT_PATH, now);
 
   const storage =
     boundaries.storage ??

@@ -78,7 +78,7 @@ interface ServiceApiParts {
   // fails when the caller's credential is gone; a call from impd itself names no caller
   readonly requireLive?: (caller: Readonly<Principal> | undefined) => Promise<void>;
 
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly startTimer?: StartTimer;
 }
 
@@ -114,7 +114,7 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
     events: parts.events,
     requireLive: parts.requireLive ?? (() => Promise.resolve()),
     restart,
-    now: parts.now ?? Date.now,
+    now: parts.now,
     startTimer: parts.startTimer ?? startRealTimer,
   };
 

@@ -44,9 +44,11 @@ const HOST_KERNEL_LOG: KernelLog = {
   pidNamespacePath: '/proc/self/ns/pid',
 };
 
+export const HOST_TAINT_PATH = '/proc/sys/kernel/tainted';
+
 export function createKernelOopsWatch(
-  path = '/proc/sys/kernel/tainted',
-  now: () => number = Date.now,
+  path: string,
+  now: () => number,
   bootIdPath = '/proc/sys/kernel/random/boot_id',
   kernelLog: KernelLog = HOST_KERNEL_LOG,
 ): KernelOopsWatch {

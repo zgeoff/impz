@@ -27,7 +27,7 @@ import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { growFilesystem } from '../imps/imps/grow-disk-file';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
-import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
+import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
@@ -365,7 +365,7 @@ export function createImpdImps(
     hasForks: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
   });
 
-  const boundaries = resolveImpBoundaries(deps.imps ?? {});
+  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now);
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
@@ -546,7 +546,7 @@ export function createImpdImps(
   };
 }
 
-function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {
+function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>, now: () => number) {
   return {
     probeUffdDevice: boundaries.probeUffdDevice ?? (() => probeUffdDevice()),
     probeTransparentHugePages:
@@ -554,7 +554,7 @@ function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {
     growFilesystem: boundaries.growFilesystem ?? growFilesystem,
     sleep: boundaries.sleep ?? Bun.sleep,
     sleepTiming: boundaries.sleepTiming ?? { now: () => performance.now(), sleep: Bun.sleep },
-    kernelOops: boundaries.kernelOops ?? createKernelOopsWatch(),
+    kernelOops: boundaries.kernelOops ?? createKernelOopsWatch(HOST_TAINT_PATH, now),
     readNetBytes: boundaries.readNetBytes ?? ((tap: string) => readGuestNetBytes(tap)),
     ...(boundaries.openTap !== undefined && { openTap: boundaries.openTap }),
     ...(boundaries.now !== undefined && { now: boundaries.now }),

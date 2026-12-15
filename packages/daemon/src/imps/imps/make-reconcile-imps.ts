@@ -275,12 +275,15 @@ async function removeStaleOopsHolds(context: ImpHost, imps: readonly ImpRecord[]
   }
 }
 
-async function writeAdoptedBoot(context: ImpHost & ImpVms, imp: ImpRecord): Promise<void> {
+async function writeAdoptedBoot(
+  context: ImpHost & Pick<ImpClock, 'now'> & ImpVms,
+  imp: ImpRecord,
+): Promise<void> {
   try {
     const ping = await sendPing(dialImpAgent(context.vms, imp));
 
     if (ping.bootId !== undefined) {
-      await writeUnknownBoot(context.db, imp.id, ping.bootId, new Date());
+      await writeUnknownBoot(context.db, imp.id, ping.bootId, new Date(context.now()));
     }
   } catch (error) {
     getImpdLogger('imps')

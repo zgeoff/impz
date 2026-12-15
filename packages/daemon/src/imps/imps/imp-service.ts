@@ -148,6 +148,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
       runtime,
       events,
       requireLive: (caller) => requireLiveCaller(context.db, caller, context.now()),
+      now: context.now,
       readSleptServices: async (imp) => {
         const meta = await context.sleepMemory.readMeta(imp.id);
 

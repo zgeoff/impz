@@ -274,7 +274,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
       const imp = running.imp;
 
-      await updateImpActivity(context.db, imp.id, new Date());
+      await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
       const stream = await options.open(
         context.findPaths(imp.id),
@@ -431,7 +431,9 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
           sendPing(dial, INNER_PING_TIMEOUT_MS).catch(() => null),
         ]);
 
-        context.sessions.record(imp.id, toSeenSessions(activity.sessions, new Date()));
+        const seen = toSeenSessions(activity.sessions, new Date(context.now()));
+
+        context.sessions.record(imp.id, seen);
         context.sessionLogs.observe(findSessionLogImp(context, imp), activity.sessions);
 
         updateInner(context, imp.id, ping?.inner);
@@ -505,7 +507,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       const imp = ref === null ? undefined : await readImpByRef(context.db, ref);
 
       if (imp !== undefined) {
-        await updateImpActivity(context.db, imp.id, new Date());
+        await updateImpActivity(context.db, imp.id, new Date(context.now()));
       }
     },
 

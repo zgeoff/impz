@@ -8,7 +8,7 @@ import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { dropSleepMemory } from './drop-sleep-memory';
-import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
@@ -39,7 +39,7 @@ export interface VmReconciler {
 }
 
 export function createVmReconciler(
-  context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
+  context: ImpHost & Pick<ImpClock, 'now'> & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
   ops: ImpVmOps,
 ): VmReconciler {
   const stopOrphan = async (name: string, vm: AdoptedVm): Promise<boolean> => {
@@ -152,10 +152,10 @@ export function createVmReconciler(
         .with({ imp: imp.name })
         .info('adopted firecracker VM {vmId}, which a wake left', { vmId: handle.vmId });
 
-      await updateImpActivity(context.db, imp.id, new Date());
+      await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
       if (woken.bootId !== undefined) {
-        await writeUnknownBoot(context.db, imp.id, woken.bootId, new Date());
+        await writeUnknownBoot(context.db, imp.id, woken.bootId, new Date(context.now()));
       }
 
       return await ops.updateState(imp, {
