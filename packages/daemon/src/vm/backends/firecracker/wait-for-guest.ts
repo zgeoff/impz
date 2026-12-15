@@ -131,7 +131,7 @@ export async function waitForWokenGuest(
 
   timer.setMark('agent');
 
-  await sendResumed(createVsockDial(paths), Date.now());
+  await sendResumed(createVsockDial(paths), deps.clock.now());
 
   const firecrackerVersion = await deps.createClient(paths.apiSocket).readVersion();
 

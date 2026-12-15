@@ -7,6 +7,7 @@ import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protoco
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
@@ -352,6 +353,7 @@ test('#stopVm leaves the page handler running when it stops a stray', async () =
   const stray = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
 
   const handlerPid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile: paths.memFile,
@@ -384,6 +386,7 @@ test('#stopVm stops the page handler that only the group record names, and retur
   const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
 
   const handlerPid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile: paths.memFile,
@@ -583,6 +586,7 @@ test('#releaseVm stops the page handler of a VM whose process is already gone', 
   writeFileSync(paths.memFile, '');
 
   const handlerPid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile: paths.memFile,
@@ -611,6 +615,7 @@ test('#watchUffdHandler stops a VM whose page handler dies', async () => {
   const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
 
   const handlerPid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile: join(ctx.directoryPath, 'mem'),
@@ -771,6 +776,7 @@ test('#releaseVm stops the page handler of a VM whose mounts fail to release, an
   stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
 
   const handlerPid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile: paths.memFile,

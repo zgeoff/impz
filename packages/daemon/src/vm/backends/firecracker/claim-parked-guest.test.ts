@@ -10,6 +10,7 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { makeRecordingFirecrackerClient } from '../../../test-utils/vm/make-recording-firecracker-client';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
@@ -24,13 +25,18 @@ async function setupTest() {
 
   const paths = buildTestVmPaths(directory, 'i1');
   const events: string[] = [];
+  const claimedAt: (number | undefined)[] = [];
+  const clock = createFakeClock({ startMs: 1_700_000_000_000 });
 
   mkdirSync(paths.runDir, { recursive: true });
   startStubFirecrackerApi(paths.apiSocket);
 
   await startStubAgent(paths.vsockSocket, (socket, request) => {
-    if (decodeMessageFrame(RequestSchema, request).op === 'claim') {
+    const decoded = decodeMessageFrame(RequestSchema, request);
+
+    if (decoded.op === 'claim') {
       events.push('claim');
+      claimedAt.push(decoded.claim?.unixMs);
     }
 
     socket.end(
@@ -46,6 +52,7 @@ async function setupTest() {
     claimParkedGuest(
       {
         createClient: makeRecordingFirecrackerClient(events),
+        clock,
         jails: {
           setupDiskOwner: (_paths, user) => {
             events.push(`own ${user.uid}`);
@@ -72,7 +79,7 @@ async function setupTest() {
       },
     );
 
-  return { claim, events, paths };
+  return { claim, claimedAt, clock, events, paths };
 }
 
 test('#claimParkedGuest owns the disk of a jailed guest, then patches the drive, then claims', async () => {
@@ -96,4 +103,14 @@ test('#claimParkedGuest marks the patch and the claim', async () => {
   const marks = await ctx.claim(null);
 
   expect(Object.keys(marks)).toStrictEqual(['patch', 'claim']);
+});
+
+test('#claimParkedGuest sends the time of its clock as the guest clock', async () => {
+  const ctx = await setupTest();
+
+  ctx.clock.advance(2500);
+
+  await ctx.claim(null);
+
+  expect(ctx.claimedAt).toStrictEqual([1_700_000_002_500]);
 });

@@ -10,6 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
@@ -55,14 +56,18 @@ test('#buildTemplateVm releases the jail of a build before its files go to root,
 
   const memModes: string[] = [];
 
-  const building = createTemplateVm(plan, {
-    ...stub.jails,
-    release: (id) => {
-      memModes.push((lstatSync(plan.memFile).mode & 0o777).toString(8));
+  const building = createTemplateVm(
+    plan,
+    {
+      ...stub.jails,
+      release: (id) => {
+        memModes.push((lstatSync(plan.memFile).mode & 0o777).toString(8));
 
-      return stub.jails.release(id);
+        return stub.jails.release(id);
+      },
     },
-  });
+    { clock: systemClock },
+  );
 
   await waitFor(() => {
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
@@ -111,7 +116,7 @@ test('#buildTemplateVm binds the kernel and the system drive into a jailed build
     argv: buildStubFirecrackerArgv({ apiSocket: plan.paths.apiSocket, logPath: ctx.logPath }),
   });
 
-  const building = createTemplateVm(plan, stub.jails);
+  const building = createTemplateVm(plan, stub.jails, { clock: systemClock });
 
   await waitFor(() => {
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
@@ -151,7 +156,7 @@ test('#buildTemplateVm keeps a group record of the build VM while it runs, and r
     argv: buildStubFirecrackerArgv({ apiSocket: plan.paths.apiSocket, logPath: ctx.logPath }),
   });
 
-  const building = createTemplateVm(plan, stub.jails);
+  const building = createTemplateVm(plan, stub.jails, { clock: systemClock });
 
   await waitFor(() => {
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();
@@ -202,6 +207,7 @@ test('#buildTemplateVm configures the VM through the client factory it is given'
   });
 
   const building = createTemplateVm(plan, stub.jails, {
+    clock: systemClock,
     createClient: (socketPath, timeouts) => {
       sockets.push(socketPath);
 
@@ -238,7 +244,9 @@ test('#buildTemplateVm fails a build whose VM refuses its config', () => {
     }),
   });
 
-  expect(createTemplateVm(plan, stub.jails)).rejects.toThrow(/^template build failed: /u);
+  expect(createTemplateVm(plan, stub.jails, { clock: systemClock })).rejects.toThrow(
+    /^template build failed: /u,
+  );
 });
 
 test('#buildTemplateVm releases the jail of a build that fails, and leaves no snapshot', () => {
@@ -260,7 +268,7 @@ test('#buildTemplateVm releases the jail of a build that fails, and leaves no sn
     }),
   });
 
-  expect(createTemplateVm(plan, stub.jails)).rejects.toThrow();
+  expect(createTemplateVm(plan, stub.jails, { clock: systemClock })).rejects.toThrow();
   expect(stub.notes.at(-1)).toBe('release tpl-build');
   expect(existsSync(plan.snapshotDir)).toBeFalse();
 });
@@ -285,7 +293,7 @@ test('#buildTemplateVm boots a 2M build on 2 MiB pages and snapshots only the bl
     }),
   });
 
-  const building = createTemplateVm(plan, stub.jails);
+  const building = createTemplateVm(plan, stub.jails, { clock: systemClock });
 
   await waitFor(() => {
     expect(existsSync(plan.paths.apiSocket)).toBeTrue();

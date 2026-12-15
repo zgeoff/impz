@@ -1,4 +1,5 @@
 import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
+import type { Clock } from '@zgeoff/std';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { createZeroedFile, setupLogFile, writeRegularFile } from '../../files/write-regular-file';
@@ -27,6 +28,7 @@ export interface UffdHandlerPlan {
   readonly memFile: string;
   readonly jail: JailUser | null;
   readonly cgroup: ImpCgroup | null;
+  readonly clock: Pick<Clock, 'now'>;
 }
 
 export async function startUffdHandler(plan: Readonly<UffdHandlerPlan>): Promise<number> {
@@ -62,10 +64,10 @@ export async function startUffdHandler(plan: Readonly<UffdHandlerPlan>): Promise
 
   writeRegularFile(paths.uffdPidFile, `${String(child.pid)}\n`);
 
-  const deadline = Date.now() + SOCKET_WAIT_MS;
+  const deadline = plan.clock.now() + SOCKET_WAIT_MS;
 
   while (!existsSync(paths.uffdSocket)) {
-    if (child.exitCode !== null || Date.now() > deadline) {
+    if (child.exitCode !== null || plan.clock.now() > deadline) {
       stopPid(child.pid);
 
       throw new Error(

@@ -70,13 +70,14 @@ export interface FirecrackerLaunch {
   readonly netnsPath?: string | null;
   readonly group?: GroupLaunch | null;
   readonly spawn?: (argv: string[], options: SpawnOptions) => SpawnedProcess;
+  readonly clock: Pick<Clock, 'now'>;
 }
 
 export async function startFirecracker(
   command: readonly string[],
   paths: Readonly<Pick<VmPaths, 'apiSocket' | 'vsockSocket' | 'logFile' | 'pidFile'>>,
-  cgroupProcs: string | null = null,
-  launch: Readonly<FirecrackerLaunch> = {},
+  cgroupProcs: string | null,
+  launch: Readonly<FirecrackerLaunch>,
 ) {
   const group = launch.group ?? null;
   const mergeWrapper = launch.mergeWrapper ?? null;
@@ -107,12 +108,12 @@ export async function startFirecracker(
     throw error;
   }
 
-  const deadline = Date.now() + SOCKET_WAIT_MS;
+  const deadline = launch.clock.now() + SOCKET_WAIT_MS;
 
   // the socket file appears at bind(2), before Firecracker's listen(2), and a
   // call in between is refused; on a loaded host that gap is long enough to hit
   while (!(await probeListening(paths.apiSocket))) {
-    if (child.exitCode !== null || Date.now() > deadline) {
+    if (child.exitCode !== null || launch.clock.now() > deadline) {
       stopPid(child.pid);
 
       throw new Error(

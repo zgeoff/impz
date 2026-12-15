@@ -62,3 +62,16 @@ export function createUffdWatch(deps: Readonly<UffdWatchDeps>): UffdWatch {
     },
   };
 }
+
+const WATCH_INTERVAL_MS = 100;
+
+// ticks every 100 ms without holding the process open
+export function startWatchInterval(tick: () => void): () => void {
+  const timer = setInterval(tick, WATCH_INTERVAL_MS);
+
+  timer.unref();
+
+  return () => {
+    clearInterval(timer);
+  };
+}

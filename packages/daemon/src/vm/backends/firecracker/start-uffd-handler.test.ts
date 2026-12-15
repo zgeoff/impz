@@ -12,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
+import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { stopPid } from '../../../platform/process/read-stat-fields';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
@@ -54,6 +55,7 @@ test('#startUffdHandler starts the handler on the imp socket with the memory fil
   writeFileSync(memFile, 'guest pages');
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
@@ -83,6 +85,7 @@ test("#startUffdHandler hands the handler a zeroed file of the memory file's blo
   writeFileSync(paths.uffdTouchedFile, Buffer.from([1, 1, 1]));
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
@@ -111,6 +114,7 @@ test('#startUffdHandler lets the handler mark the blocks it serves in the file i
   handler.answerWarm({ touches: [3, 0, 3, 1] });
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
@@ -138,6 +142,7 @@ test('#startUffdHandler hands a jailed imp handler the jail user', async () => {
   writeFileSync(memFile, '');
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
@@ -166,11 +171,42 @@ test('#startUffdHandler refuses a handler that exits before its socket is up, wi
   writeFileSync(memFile, '');
 
   expect(
-    startUffdHandler({ handlerBin: handler.path, paths, memFile, jail: null, cgroup: null }),
+    startUffdHandler({
+      clock: systemClock,
+      handlerBin: handler.path,
+      paths,
+      memFile,
+      jail: null,
+      cgroup: null,
+    }),
   ).rejects.toThrowWithMessage(
     Error,
     /the page handler did not open its socket \(exit 1\): .*not enough 2 MiB pages/su,
   );
+});
+
+test('#startUffdHandler gives up on a handler with no socket once its clock passes the wait', () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const handlerBin = join(ctx.directoryPath, 'hanging-handler');
+  const memFile = join(ctx.directoryPath, 'mem');
+  const reads = { count: 0 };
+
+  // each read of the clock is 2 s later than the one before
+  const clock = {
+    now: () => {
+      reads.count += 1;
+
+      return reads.count * 2000;
+    },
+  };
+
+  writeFileSync(handlerBin, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
+  writeFileSync(memFile, '');
+
+  expect(
+    startUffdHandler({ clock, handlerBin, paths, memFile, jail: null, cgroup: null }),
+  ).rejects.toThrowWithMessage(Error, /the page handler did not open its socket \(exit null\)/u);
 });
 
 test('#startUffdHandler removes the files a handler of an earlier run left', async () => {
@@ -183,6 +219,7 @@ test('#startUffdHandler removes the files a handler of an earlier run left', asy
   writeFileSync(paths.uffdSocket, 'stale');
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
@@ -207,6 +244,7 @@ test('#startUffdHandler hands the handler zeroed counts as descriptor 4, over th
   writeStubUffdStats(paths.uffdStatsFile, { faults: 31, blocks: 12, serveNs: 9_000_000 });
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
@@ -267,6 +305,7 @@ test('#buildServedFilePath reads the memory file a handler serves after its name
   writeFileSync(memFile, 'template pages');
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
@@ -292,6 +331,7 @@ test('#stopUffdHandler stops the handler of an imp', async () => {
   writeFileSync(memFile, '');
 
   const pid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile,
