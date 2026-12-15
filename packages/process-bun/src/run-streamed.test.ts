@@ -35,7 +35,8 @@ test('it kills the command and rethrows when the callback throws', async () => {
     new AbortController().signal,
   );
 
-  await expect(run).rejects.toThrowWithMessage(Error, 'sink full');
+  const error = await run.catch((error_: unknown) => error_);
 
+  expect(error).toStrictEqual(new Error('sink full'));
   expect(() => process.kill(pid, 0)).toThrow();
 });
