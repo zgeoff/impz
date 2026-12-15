@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createImpClient } from '@impz/client';
@@ -9,6 +9,7 @@ import { listImps } from '@impz/daemon/host/platform/db/list-imps';
 import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
+import { buildStubFetch } from '@impz/daemon/test-utils/network/build-stub-fetch';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatRunPrefix } from './platform/format-run-prefix';
@@ -577,4 +578,48 @@ test('it refreshes the disk usage when the test advances the clock past the refr
   await waitFor(() => {
     expect(measures).toBeGreaterThan(0);
   });
+});
+
+test('it hands the fetch that a test boundary gives to impd', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'impd-fetch-'));
+
+  const oauthFile = join(dataDir, 'oauth.json');
+
+  stack.defer(() => rm(dataDir, { recursive: true, force: true }));
+
+  await writeFile(oauthFile, JSON.stringify({ clientId: 'id', clientSecret: 'secret' }), {
+    mode: 0o600,
+  });
+
+  const stubFetch = buildStubFetch(() => new Response('{}', { status: 500 }));
+
+  const harness = await startTestImpd(stack, {
+    dataDir,
+    env: {
+      TAILSCALE_AUTHKEY: 'tskey-auth-test',
+      IMP_TAILNET_NAMES: '1',
+      IMP_TAILNET_OAUTH_FILE: oauthFile,
+    },
+    boundaries: {
+      readTailscale: () =>
+        Promise.resolve({
+          state: 'Running',
+          hostname: 'host',
+          dnsName: 'host.tail1234.ts.net.',
+          ip: '100.64.0.1',
+          ips: ['100.64.0.1'],
+        }),
+      fetch: stubFetch,
+    },
+  });
+
+  await harness.createTestImage('ubuntu');
+  await harness.imps.createImp({ name: 'dev' });
+  await harness.client.imps.destroy({ name: 'dev' }).catch(() => {});
+
+  expect(stubFetch).toHaveBeenCalled();
 });

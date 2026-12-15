@@ -116,8 +116,9 @@ invented name.
   layer and the layers below it. The composition root sits above every layer: `main.ts` and
   `start-impd.ts` at the top of `src/`, and `create-impd.ts` with its siblings in `src/impd/`. They
   build impd from the layers. Create impd's real outside dependencies, such as the system clock and
-  `fetch`, only in `start-impd.ts`, and pass them down: the architecture lint fails a clock read or
-  a call to `fetch` in any file but `src/main.ts` and `src/start-*.ts`.
+  `fetch`, only in `start-impd.ts`, and pass them down: the architecture lint skips `packages/`
+  until the final move, so check by hand that no file but `src/main.ts` and `src/start-*.ts` reads
+  the clock or calls `fetch`.
 - The vm layer's folders, in `packages/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.

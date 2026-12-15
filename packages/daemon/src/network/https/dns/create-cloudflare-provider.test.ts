@@ -821,9 +821,17 @@ test('it waits for the TXT values on every nameserver of the zone', async () => 
 });
 
 test('it sends its calls through the fetch it is given, with the token', async () => {
-  const send = mock<(url: string, init: RequestInit) => Promise<Response>>(() =>
+  const send = mock<(url: string, init: RequestInit) => Promise<Response>>((url) =>
     Promise.resolve(
-      Response.json({ success: true, errors: [], messages: [], result: [], result_info: {} }),
+      Response.json({
+        success: true,
+        errors: [],
+        messages: [],
+        result: url.includes('/dns_records')
+          ? []
+          : [{ id: 'zone-1', name: 'example.com', name_servers: ['ns1.test'] }],
+        result_info: { page: 1, total_pages: 1 },
+      }),
     ),
   );
 
@@ -833,9 +841,14 @@ test('it sends its calls through the fetch it is given, with the token', async (
     clock: createFakeClock(),
   });
 
-  await provider.listA('example.com', 'managed by impd').catch(() => {});
+  await provider.listA('example.com', 'managed by impd');
 
-  expect(send).toHaveBeenCalled();
-  expect(send.mock.calls[0]?.[0]).toStartWith('https://api.cloudflare.com/client/v4/zones');
-  expect(new Headers(send.mock.calls[0]?.[1].headers).get('authorization')).toBe('Bearer cf-token');
+  expect(send.mock.calls.map((call) => call[0].split('?')[0])).toStrictEqual([
+    'https://api.cloudflare.com/client/v4/zones',
+    'https://api.cloudflare.com/client/v4/zones/zone-1/dns_records',
+  ]);
+
+  for (const call of send.mock.calls) {
+    expect(new Headers(call[1].headers).get('authorization')).toBe('Bearer cf-token');
+  }
 });

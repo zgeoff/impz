@@ -19,7 +19,7 @@ import { buildStubFirecrackerArgv } from '../../../test-utils/vm/start-stub-fire
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
 import { GROUP_RUN_FILE } from '../../storage/vm-paths';
 import { createTemplateVm } from './create-template-vm';
-import { createFirecrackerClient, createFirecrackerClientFactory } from './firecracker-client';
+import { createFirecrackerClient } from './firecracker-client';
 import { readGroupRecord } from './group-record';
 import { readPidFile } from './start-firecracker';
 
@@ -68,7 +68,7 @@ test('#buildTemplateVm releases the jail of a build before its files go to root,
     },
     {
       clock: systemClock,
-      createClient: createFirecrackerClientFactory(fetch),
+      createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
     },
   );
 
@@ -121,7 +121,7 @@ test('#buildTemplateVm binds the kernel and the system drive into a jailed build
 
   const building = createTemplateVm(plan, stub.jails, {
     clock: systemClock,
-    createClient: createFirecrackerClientFactory(fetch),
+    createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
   });
 
   await waitFor(() => {
@@ -164,7 +164,7 @@ test('#buildTemplateVm keeps a group record of the build VM while it runs, and r
 
   const building = createTemplateVm(plan, stub.jails, {
     clock: systemClock,
-    createClient: createFirecrackerClientFactory(fetch),
+    createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
   });
 
   await waitFor(() => {
@@ -256,7 +256,7 @@ test('#buildTemplateVm fails a build whose VM refuses its config', () => {
   expect(
     createTemplateVm(plan, stub.jails, {
       clock: systemClock,
-      createClient: createFirecrackerClientFactory(fetch),
+      createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
     }),
   ).rejects.toThrow(/^template build failed: /u);
 });
@@ -283,7 +283,7 @@ test('#buildTemplateVm releases the jail of a build that fails, and leaves no sn
   expect(
     createTemplateVm(plan, stub.jails, {
       clock: systemClock,
-      createClient: createFirecrackerClientFactory(fetch),
+      createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
     }),
   ).rejects.toThrow();
 
@@ -313,7 +313,7 @@ test('#buildTemplateVm boots a 2M build on 2 MiB pages and snapshots only the bl
 
   const building = createTemplateVm(plan, stub.jails, {
     clock: systemClock,
-    createClient: createFirecrackerClientFactory(fetch),
+    createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
   });
 
   await waitFor(() => {

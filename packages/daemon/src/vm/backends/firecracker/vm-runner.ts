@@ -26,7 +26,7 @@ import type { TemplateBuildPlan } from './create-template-vm';
 import { createUffdWatch, startWatchInterval } from './create-uffd-watch';
 import { createVmStopper } from './create-vm-stopper';
 import { createVsockDial } from './create-vsock-dial';
-import { createFirecrackerClientFactory } from './firecracker-client';
+import { createFirecrackerClient } from './firecracker-client';
 import type {
   BalloonStats,
   CreateFirecrackerClient,
@@ -236,7 +236,11 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
   const mergeWrapper = options.mergeWrapper ?? null;
   const sendUptimePing = options.sendUptimePing ?? sendPing;
   const procRoot = options.procRoot ?? '/proc';
-  const createClient = options.createClient ?? createFirecrackerClientFactory(options.fetch);
+
+  const createClient =
+    options.createClient ??
+    ((socketPath, timeouts) => createFirecrackerClient(options.fetch, socketPath, timeouts));
+
   const readFile = options.readFile;
   const uffdHandlerBin = options.uffdHandlerBin ?? null;
   const clock = options.clock ?? systemClock;

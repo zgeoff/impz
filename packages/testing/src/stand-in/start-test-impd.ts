@@ -466,8 +466,8 @@ export async function startTestImpd(
       logRpcFailure: printRpcFailure,
       clock: impdClock,
 
-      // the global fetch, which the test's HTTP stand-ins answer
-      fetch,
+      // the global fetch, which the test's HTTP stand-ins answer, unless the test passes its own
+      fetch: extra.fetch ?? fetch,
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),
