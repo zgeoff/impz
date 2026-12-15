@@ -1287,15 +1287,16 @@ test('#startResolverServer logs a reply that the kernel refuses after a guest we
   });
 });
 
-test('#startResolverServer logs a refused reply again once the clock it was given has gone a minute on', async () => {
+test('#startResolverServer holds a refused reply until the clock it was given has gone a minute on', async () => {
   const ports = claimFreePorts(1);
   const logs = captureImpdLogs();
-  const clock = createFakeClock();
+  const clock = createFakeClock({ startMs: Date.UTC(2026, 0, 1) });
+  const readsMs: number[] = [];
   const reached: string[] = [];
 
   const gates = new Map<string, PromiseWithResolvers<void>>();
 
-  for (const name of ['a.example', 'b.example']) {
+  for (const name of ['a.example', 'b.example', 'c.example']) {
     gates.set(name, Promise.withResolvers<void>());
   }
 
@@ -1311,7 +1312,15 @@ test('#startResolverServer logs a refused reply again once the clock it was give
 
       return message;
     },
-    { now: clock.now },
+    {
+      now: () => {
+        const nowMs = clock.now();
+
+        readsMs.push(nowMs);
+
+        return nowMs;
+      },
+    },
   );
 
   onTestFinished(() => {
@@ -1339,19 +1348,35 @@ test('#startResolverServer logs a refused reply again once the clock it was give
   await refuseReplyTo('a.example');
 
   await waitFor(() => {
-    expect(logs).toHaveLength(1);
+    expect(readsMs).toHaveLength(1);
   });
 
-  clock.advance(60_000);
+  clock.advance(59_999);
 
   await refuseReplyTo('b.example');
 
   await waitFor(() => {
-    expect(logs).toStrictEqual([
-      'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv',
-      'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv',
-    ]);
+    expect(readsMs).toHaveLength(2);
   });
+
+  clock.advance(1);
+
+  await refuseReplyTo('c.example');
+
+  await waitFor(() => {
+    expect(readsMs).toHaveLength(3);
+  });
+
+  expect(readsMs).toStrictEqual([
+    Date.UTC(2026, 0, 1),
+    Date.UTC(2026, 0, 1, 0, 0, 59, 999),
+    Date.UTC(2026, 0, 1, 0, 1),
+  ]);
+
+  expect(logs).toStrictEqual([
+    'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv',
+    'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv (1 more since the last)',
+  ]);
 });
 
 test('#startResolverServer reports a TCP query whose handler fails, and answers the next one', async () => {
