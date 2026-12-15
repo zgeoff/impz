@@ -8,4 +8,5 @@ export const ArtifactKindSchema = z.enum([
   'boot-template',
   'move-disk',
   'system-drive',
+  'checkpoint-history',
 ]);

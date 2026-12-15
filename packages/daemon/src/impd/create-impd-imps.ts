@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { MAX_MOVED_CHECKPOINTS } from '@impz/api';
 import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
@@ -234,6 +235,9 @@ export function createImpdImps(
     repositories: registry === undefined ? {} : { registry },
     connectPeer: peerRepositories.connect,
     readPeerCall: peerRepositories.readCall,
+    ...(deps.moves?.maxBoundedManifests !== undefined && {
+      maxBoundedManifests: deps.moves.maxBoundedManifests,
+    }),
   });
 
   const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };
@@ -243,6 +247,8 @@ export function createImpdImps(
     storage: deps.storage,
     artifacts,
     sets: artifactSets,
+    diskBudget: parts.storage.diskBudget,
+    maxCheckpoints: deps.moves?.maxCheckpoints ?? MAX_MOVED_CHECKPOINTS,
     readParts: () => {
       invariant(moveStartHolder.parts, 'a move started before the moves were built');
 

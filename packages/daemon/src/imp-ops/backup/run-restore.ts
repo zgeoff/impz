@@ -8,6 +8,7 @@ import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { openDatabase } from '../../platform/db/open-database';
@@ -162,7 +163,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     const templates = manifest.images.filter((image) => image.source === 'imp');
 
     const digests = new Set([
-      ...chosen.map((imp) => imp.imageDigest),
+      ...chosen.flatMap((imp) => (imp.absentImageName === undefined ? [imp.imageDigest] : [])),
       ...(all === true ? templates.map((image) => image.digest) : []),
     ]);
 
@@ -541,7 +542,15 @@ async function createRestoredImp(
       ...(imp.clonedDigest !== undefined && { imageDigest: imp.clonedDigest }),
       name: target.name,
       networkIds: networks.ids,
-      image: await deps.images.resolveImage(target.image),
+      image:
+        imp.absentImageName === undefined
+          ? await deps.images.resolveImage(target.image)
+          : {
+              kind: 'absent',
+              name: imp.absentImageName,
+              digest: imp.clonedDigest ?? imp.imageDigest,
+              arch: readHostGuestArch(),
+            },
       vcpus: imp.vcpus,
       memoryMib: imp.memoryMib,
       maxMemoryMib: imp.maxMemoryMib ?? undefined,

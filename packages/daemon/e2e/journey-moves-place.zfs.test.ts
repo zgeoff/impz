@@ -51,7 +51,16 @@ test('it creates on the saved host with the most free RAM for impz new --place',
 
   // A cold move gives B the tiny image, so only the room tells the two hosts
   // apart; without it the tie would go to A, first by name.
-  await runImp('new', seed, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'new',
+    seed,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, seed);
 
@@ -62,7 +71,16 @@ test('it creates on the saved host with the most free RAM for impz new --place',
 
   // A's sleeper counts its whole memory as taken, which leaves A less free RAM
   // than B.
-  await runImp('new', filler, '--image', resolveImageName('e2e-tiny'), '--memory', '1024');
+  await runImp(
+    'new',
+    filler,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '1024',
+    '--disk',
+    '4g',
+  );
 
   registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, filler));
 
@@ -79,6 +97,8 @@ test('it creates on the saved host with the most free RAM for impz new --place',
       resolveImageName('e2e-tiny'),
       '--memory',
       '256',
+      '--disk',
+      '4g',
       '--json',
     ],
     { env: bothEnv },

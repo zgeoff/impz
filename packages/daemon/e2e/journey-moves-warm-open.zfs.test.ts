@@ -34,7 +34,16 @@ test('it moves a sleeping open imp with its memory, and it reaches out at once o
 
   const open = `${ctx.prefix}open`;
 
-  await runImp('new', open, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'new',
+    open,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, open);
 
@@ -65,7 +74,7 @@ test('it moves a sleeping open imp with its memory, and it reaches out at once o
   const left = await readImp(open);
   const moved = await requireImp(open, ctx.hosts.hostB);
 
-  expect(out).toContain(`${open}: moved to ${HOST_B}, asleep with its memory`);
+  expect(out).toContain(`${open}: moved to ${HOST_B}`);
   expect(left).toBeUndefined();
   expect(moved.state).toBe('sleeping');
 

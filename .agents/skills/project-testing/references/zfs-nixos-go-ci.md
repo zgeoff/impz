@@ -55,7 +55,7 @@ and `IMP_TEST_ZFS_DIR` is a test's parent folder.
 | `IMP_ZFS_SHARD`               | `zfs-host-test.sh` | The share of the ZFS suites to run, as `<n>/<count>`. With neither this nor the suites, all    |
 | `IMP_ZFS_TEST_UNIT`           | `zfs-host-test.sh` | `0` skips the first `test-zfs.sh` run. CI sets it, and runs `test-zfs.sh` as a step of shard 1 |
 | `IMP_DEV_PORT_OFFSET`         | `zfs-host-test.sh` | The port offset of the `imp-zfs` dev instance                                                  |
-| `IMP_ZFS_ALLOW_UIOMOVE_BUG`   | `zfs-host-test.sh` | `0` refuses a module without the [zfs_uiomove fix](../../../../docs/architecture/host.md)      |
+| `IMP_ZFS_ALLOW_UIOMOVE_BUG`   | `zfs-host-test.sh` | `0` refuses a module without the zfs_uiomove fix                                               |
 | `IMP_ZFS_MODULE_VERSION_FILE` | both               | Where the loaded module's version is read, so a test can fake a loaded module                  |
 
 When a CI row sets both `IMP_ZFS_SHARD` and `IMP_ZFS_E2E_SUITES`, the script runs that share of the

@@ -8,10 +8,12 @@ import {
   isLegacyRequest,
 } from '@modelcontextprotocol/server';
 import type { AuthInfo, RequestId } from '@modelcontextprotocol/server';
+import { runAfter } from '../after';
 import { createCallRegistry } from '../create-call-registry';
 import { createCallerAuth, findCallerAuth } from '../create-caller-auth';
 import { createImpServer } from '../create-imp-server';
 import type { ImpServerOptions } from '../create-imp-server';
+import { createCommandStore } from '../exec/create-command-store';
 import { createLegacySessions } from './create-legacy-sessions';
 import type { LegacySession, SessionOwner } from './create-legacy-sessions';
 
@@ -49,6 +51,7 @@ const KEEPALIVE_MS = 5000;
 const DEFAULT_LIMITS = { perCaller: 16, total: 256, idleMs: 3_600_000 };
 
 export function createHttpTransport(options: Readonly<HttpTransportOptions>): HttpTransport {
+  const commands = createCommandStore(options.after ?? runAfter);
   const now = options.now ?? Date.now;
   const keepaliveMs = options.keepaliveMs ?? KEEPALIVE_MS;
   const challenge = options.challenge ?? 'Bearer';
@@ -64,7 +67,7 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
     limits: options.limits ?? DEFAULT_LIMITS,
     now,
     keepaliveMs,
-    createServer: (owner, calls) => createImpServer(options, owner, calls),
+    createServer: (owner, calls) => createImpServer(options, owner, calls, commands),
   });
 
   const modern = createMcpHandler(
@@ -75,7 +78,7 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
         throw new Error('an MCP request reached the server without its caller');
       }
 
-      return createImpServer(options, auth.caller, createCallRegistry());
+      return createImpServer(options, auth.caller, createCallRegistry(), commands);
     },
     { legacy: 'reject', keepAliveMs: keepaliveMs },
   );
@@ -306,6 +309,7 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
       await modern.close();
       await sessions.endAll();
       await Promise.all(running);
+      await commands.close();
     },
     readCallEnd: (response) => callEnds.get(response) ?? null,
   };

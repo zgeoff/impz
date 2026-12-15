@@ -35,7 +35,8 @@ export interface TrustBundle {
     queries?: ImpQueries,
   ) => Promise<TrustedIssuerRecord | null>;
 
-  // Trusting the same name, issuer, key and URL again returns the stored row and changes nothing.
+  // Trusting the same name, issuer, key and URL again returns the stored row, with its
+  // `isGrantsKept` set to the wanted one.
   readonly addIssuer: (
     wanted: Readonly<WantedTrust>,
     guard?: LiveGuard,
@@ -72,6 +73,7 @@ export function createTrustBundle(deps: Readonly<TrustBundleDeps>): TrustBundle 
         name: wanted.name,
         keys: [wanted.key],
         url: wanted.url,
+        isGrantsKept: wanted.isGrantsKept,
         createdAt: new Date(deps.now()),
       };
 

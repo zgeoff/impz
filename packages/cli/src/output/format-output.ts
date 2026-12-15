@@ -277,12 +277,13 @@ export function formatTokens(tokens: readonly WithOptionalGrantable<Token>[]): s
 
 export function formatTrustedHosts(hosts: readonly TrustedHost[]): string {
   return formatTable(
-    ['NAME', 'ISSUER', 'THUMBPRINT', 'URL', 'TRUSTED'],
+    ['NAME', 'ISSUER', 'THUMBPRINT', 'URL', 'GRANTS', 'TRUSTED'],
     hosts.map((host) => [
       host.name,
       host.issuer,
       host.thumbprints.join(','),
       host.url ?? '-',
+      host.isGrantsKept ? 'kept' : 'none',
       host.createdAt.toISOString(),
     ]),
   );
@@ -389,14 +390,25 @@ export function formatRefusedRequests(refused: readonly RefusedRequest[]): strin
   );
 }
 
-export function formatGrants(grants: readonly Grant[]): string {
+// an impd from before grant scopes sends no scope
+type ShownGrant = Omit<Grant, 'scope'> & { readonly scope?: Grant['scope'] | undefined };
+
+export function formatGrants(grants: readonly Readonly<ShownGrant>[]): string {
   return formatTable(
-    ['SECRET', 'METHODS', 'PATHS'],
+    ['SECRET', 'METHODS', 'PATHS', 'REPOS'],
     grants.map((grant) => [
       grant.secret,
       grant.filter?.methods?.join(',') ?? '*',
       grant.filter?.paths?.join(',') ?? '*',
+      formatScope(grant.scope),
     ]),
+  );
+}
+
+export function formatGrantScopes(grants: readonly Readonly<ShownGrant>[]): string {
+  return formatTable(
+    ['SECRET', 'REPOS'],
+    grants.map((grant) => [grant.secret, formatScope(grant.scope)]),
   );
 }
 
@@ -525,4 +537,13 @@ function formatGrantList(
   return grants === undefined || grants.length === 0
     ? none
     : grants.map((grant) => formatGrantSpelling(grant)).join(' ');
+}
+
+// a dash for a secret that takes no scope, and for a grant whose impd sent none
+function formatScope(scope: ShownGrant['scope']): string {
+  if (scope === null || scope === undefined) {
+    return '-';
+  }
+
+  return scope.repositories === 'all' ? 'all' : scope.repositories.join(',');
 }

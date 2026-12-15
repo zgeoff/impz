@@ -59,7 +59,7 @@ ensure_imp() {
   fi
 
   # The unit's seccomp profile, from the image it runs: Docker's default plus
-  # pivot_root for the jailer (docs/architecture/host.md#privileges).
+  # pivot_root for the jailer (docs/architecture/isolation.md#host-container).
   # A dry run pulls nothing, so it may have no image to read.
   local seccomp
   if dry && ! podman image inspect "$run_image" > /dev/null 2>&1; then
@@ -253,7 +253,7 @@ check_storage_live() {
 }
 
 # check_ipv6_live: with IPv6 on, the container has an IPv6 default route,
-# and impd took it (docs/architecture/network/networking.md#ipv6).
+# and impd took it.
 check_ipv6_live() {
   [ -n "$(podman exec imp-host ip -6 route show default)" ] ||
     die "imp-host has no IPv6 default route on the $HOST_NETWORK network"

@@ -1,118 +1,100 @@
-# macOS: host resources
+# macOS host resources
 
-- **Status:** draft
-
-The RAM governor, the resource sampler, the idle loop, sleep and host info read RAM, CPU and load
-through one `HostResources` interface, with a Linux and a macOS implementation. Every reader of one
-VM takes a `VmHandle` in place of a pid and an API socket. A reading that only Linux has, such as
-KSM or huge pages, is a field that is `null` on macOS, and a figure inside a shared shape, such as
-`VmRam.hugetlbMib`, is 0. The governor keeps its logic. On macOS it also follows the rules under
-[Constraints](#constraints), in place of the memory cgroup that macOS lacks.
+Use a macOS adapter for impd's `HostResources` interface. Account for guest RAM, sample the guest's
+CPU and memory use, and check for idle guests. Read guest process stats from the
+[Virtualization.framework helper](./vz-runner.md). Reserve the guest's full configured RAM before
+boot or wake. See [guest memory](../../architecture/guests/memory.md) and
+[guest lifecycle](../../architecture/guests/lifecycle.md#sleep-and-wake) for the Linux policy and
+sleep accounting.
 
 ## Shape
 
 ```mermaid
 flowchart LR
-  gov[RAM governor] --> hr[HostResources]
-  sampler[resource sampler] --> hr
-  idle[idle loop] --> hr
-  sleep[sleep] --> hr
-  info[host info] --> hr
-  hr --> linux["Linux: /proc, /sys, KSM"]
-  hr --> darwin["macOS: imp-vz /stats, sysctl"]
+  governor["RAM governor"] --> adapter["macOS resource readers"]
+  sampler["Resource sampler"] --> adapter
+  idle["Idle loop"] --> adapter
+  adapter -->|VM handle| helper["imp-vz stats"]
+  adapter --> host["macOS host readings"]
 ```
 
 ## Contracts
 
-```ts
-const ram = await resources.readVmRam(vm.handle);
-// → { ramMib: 812, hugetlbMib: 0 }
-resources.ksm;
-// → null on macOS
-```
+Use the `HostResources` and `VmMemory` types in the host resources module. Find the helper for the
+VM handle through the [VZ group record](./vz-runner.md#lifetime). Accept stats only if the reported
+guest PID matches the PID in the group's recorded process identity and that identity stays valid
+through the read. Record the configured RAM with the group before launch so the governor can charge
+that amount during recovery even if the imp has no row.
 
 ```ts
-// vm/host. Adapters: createLinuxHostResources, createDarwinHostResources, and a stub in test-utils.
-interface HostResources {
-  readonly readVmRam: (handle: VmHandle) => Promise<VmRam | null>; // null: the VM gave no answer
-  readonly readResidentRam: (handle: VmHandle) => Promise<VmRam | null>; // a cheap upper bound
-  readonly readUnsharedRamMib: (handle: VmHandle) => Promise<number | null>;
-  readonly readCpuTicks: (handle: VmHandle) => Promise<number | null>; // 100 per second
-  readonly readHeadroomMib: (handles: readonly VmHandle[]) => Promise<number>;
-  readonly readCpuInfo: () => string; // the text read-host-info parses, as now
-  readonly readKernel: () => string;
-  readonly hostCpus: number;
-  readonly cgroups: CpuCgroups | null; // macOS: null
-  readonly memoryLimit: MemoryLimit | null; // macOS: null
-  readonly hostLoad: { readonly read: () => HostLoad } | null; // macOS: null
-  readonly threads: {
-    readonly readThreadIds: (handle: VmHandle) => Promise<readonly number[]>;
-  } | null; // macOS: null
-  readonly hugePages: HugePageReaders | null; // macOS: null
-  readonly ksm: KsmReaders | null; // macOS: null
-}
+await resources.readVmRam(vm.handle); // { ramMib: 812, hugetlbMib: 0 }
+await resources.readVmMemory(vm.handle); // { ramMib: 812, rssMib: 604 }
+await resources.readCpuTicks(vm.handle); // 40211 at 100 ticks per second
 
-interface HugePageReaders {
-  readonly readPool: () => HugePagePool | null;
-  readonly readHugetlbMib: (handle: VmHandle) => Promise<number>;
-}
+await resources.readVmRam(staleHandle); // null
+await resources.readVmMemory(staleHandle); // { ramMib: null, rssMib: null }
+await resources.readCpuTicks(staleHandle); // null
 
-interface KsmReaders {
-  readonly readProfitMib: (handle: VmHandle) => Promise<number>;
-  readonly readHostStats: () => KsmHostStats | null;
-  readonly checkGuestMerge: (handle: VmHandle) => Promise<GuestMerge>;
+// VZ runner group record
+interface VzGroup {
+  // …existing fields
+  readonly memoryMib: number;
 }
 ```
-
-`VmRam`, `HugePagePool`, `HostLoad`, `KsmHostStats`, `CpuCgroups` and `MemoryLimit` keep their
-shapes.
 
 ## Constraints
 
-- On macOS, `readVmRam` returns the `phys_footprint` of the guest's
-  `com.apple.Virtualization.VirtualMachine` process, in MiB, as `ramMib`, and `hugetlbMib` is 0.
-  `readResidentRam` and `readUnsharedRamMib` return the same figure, so a governor check that
-  compares them finds no difference and does nothing.
-- The footprint didn't fall when the spike's balloon reclaimed memory, and it read the guest's full
-  size after a restore. On macOS, a balloon shrink lowers no imp's charge until the imp sleeps.
-- `readCpuTicks` reads the guest process's CPU time. The helper's own footprint and CPU time stay
-  out of every reading.
-- On macOS, `readHeadroomMib` reads the host's free and inactive pages through `sysctl`, with no
-  native calls in impd.
-- On macOS, admission reserves an imp's full `memoryMib` for a boot and a wake. macOS has no memory
-  cgroup to cap a guest at what admission charged.
-- On macOS, the governor counts a live helper that doesn't answer within 1 s at its full
-  `memoryMib`. The sampler skips that interval, and the idle check counts the imp as active.
-- On macOS, `cgroups` and `memoryLimit` are `null`, so impd applies no limit. It keeps `--cpu-limit`
-  and `--cpu-weight` in its settings, reports `cpu.limitsEnforced: false`, and logs
-  `CPU limits are kept, not applied` once at start.
-- Check `hostLoad`, `threads`, `hugePages`, `ksm`, `cgroups` or `memoryLimit` for `null` before
-  reading it, and skip that reading or limit when it is `null`.
-- The `ImpBoundaries` readers are synchronous today, and sleep calls them inline. They become
-  asynchronous, and sleep awaits them, because the macOS readers ask the helper over a socket.
-- `RamGovernorDeps.readLockedMib` stays with boot templates: it isn't a host reading.
+- Select the macOS adapter in `createImpdHost`. Keep cgroup setup and operations on the Linux path.
+- Use the helper's guest `footprintMib` for `readVmRam`, `readResidentRam` and `readUnsharedRamMib`.
+  Charge a running guest for its measured footprint, even after the balloon reduces guest RAM. If
+  the swap check before release shows that the footprint undercounts guest RAM, charge at least the
+  configured RAM. Exclude the helper's CPU and memory usage.
+- For `readVmMemory`, read stats once and map `footprintMib` to `ramMib` and `residentMib` to
+  `rssMib`. Use the helper's guest `cpuTicks` for CPU time.
+- Report `null` for `cgroups`, `memoryLimit`, `hostLoad`, `threads`, `hugePages` and `ksm`. Keep
+  stored CPU settings. Report that impd applies no CPU limits. Log that fact once at startup.
+- Supply the macOS kernel release, available CPU count and CPU model. If the model is unavailable,
+  use the host info reader's existing behavior for an unknown CPU model.
+- Return zero from `readHeadroomMib` on macOS. The governor adds the returned value to its RAM total
+  to cover memory that KSM might stop sharing.
+- Reserve the full configured `memoryMib` in the governor before a boot or wake can allocate guest
+  memory. Reserve that RAM for recovery and fallback boots too. Once the boot or wake commits and
+  impd verifies a guest RAM reading, replace the reservation with the running guest's RAM charge.
+  Count each group once.
+- After a restart, restore charges for every guest that may still be alive before admitting any
+  guests. Read those charges from the group records, including unresolved groups. Keep each charge
+  through teardown until the runner verifies that the guest has exited.
+- Limit each stats request to 1 s. Treat omitted guest figures and failed requests as missing
+  readings. Return `null` for an unavailable RAM or CPU reading and for each missing sampler memory
+  field.
+- If the guest process may still be alive and impd lacks a verified RAM reading, use configured RAM
+  for admission and budget enforcement, even after helper exit. Report that charge as reserved RAM.
+- If any CPU or memory field is missing, skip the sample and keep the last successful sample and
+  counter baseline for that VM ID. Show the last successful sample with its original timestamp. Omit
+  the sample and its RAM and RSS readings until the first successful sample.
+- If a CPU reading is missing, refresh the imp's last-active time. Require two valid CPU readings
+  for that VM ID after the gap before the idle loop can put the imp to sleep.
 
 ## Decisions
 
-- **The helper reports the guest's memory and CPU time.** impd then needs no native calls, and Bun's
-  FFI stays out of the daemon.
+- Read guest memory and CPU time through `imp-vz` to keep native calls out of impd.
+
+## Designer's calls and assumptions
+
+- The tester restored a guest holding 1.5 GiB while the host was swapping and measured 593 MiB RSS
+  and a 4,152 MiB footprint. The footprint stayed at 777 MiB throughout the balloon test. See the
+  [memory accounting spike](../spikes/vz-save-restore/results.md#check-5-which-process-holds-the-guests-ram).
+  Before release, repeat the swap check with a guest whose memory allocation you know. Confirm that
+  the measured footprint covers that allocation.
 
 ## Builder decides
 
-- Where the Linux readers move. They may stay in their files behind the new factory.
-- How the composition root picks the implementation for the platform, and how `ImpBoundaries` test
-  fields are filled from it.
-
-## Out of scope
-
-- KSM, huge pages and memory cgroups on macOS. macOS has none of them.
+- Decide how to pass the CPU model to the host info reader and how to share or reuse requests to the
+  helper.
 
 ## Open questions
 
-- **Which figure of the guest process falls with the balloon and still counts compressed and swapped
-  pages?** The
-  [spike](../spikes/vz-save-restore/results.md#check-5-which-process-holds-the-guests-ram) found
-  that `phys_footprint` misses the balloon and that the resident size misses compressed and swapped
-  pages. A rerun of its check 5 that also reads `TASK_VM_INFO`'s internal and compressed counts
-  settles it. Until then, the readers return `phys_footprint`, which read at or above the guest's
-  use at every step the spike measured.
+- **Which guest process measurement drops as the balloon reduces guest RAM and still counts
+  compressed and swapped pages?** Repeat check 5 of the memory accounting spike and read the
+  internal and compressed counts from `TASK_VM_INFO`. Use `phys_footprint` for RAM accounting until
+  a measurement supports a replacement.

@@ -1,7 +1,6 @@
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readMoveSend } from '../../platform/db/read-move-send';
 import { readOpenSendTicket, readSendTicket } from '../../platform/db/read-send-ticket';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { hashSecret } from '../../platform/secrets/hash-secret';
@@ -84,12 +83,11 @@ export async function recordSendTicketHash(
     }
 
     if (
-      (await readMoveSend(trx, imp.id)) !== undefined ||
       (await readOpenSendTicket(trx, imp.id)) !== undefined ||
       (await readSendTicket(trx, ticket.id)) !== undefined
     ) {
       throw new ImpdError('CONFLICT', {
-        message: `imp ${input.impId} has a send or a ticket already`,
+        message: `imp ${input.impId} has a ticket already`,
       });
     }
 

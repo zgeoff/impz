@@ -126,8 +126,7 @@ const SystemFeaturesSchema = z.object({
   hostTrust: z.boolean().optional(),
 
   // An impd without this signs no move request, checks none, and takes a move ticket with no
-  // issuer. `moves.receive` and `moves.reissue` take `from`, and `moves.send` and `moves.resume`
-  // take `peer`.
+  // issuer.
   signedMoves: z.boolean().optional(),
 
   // An impd with this on takes `moves.send` with `{ name, to }`, where `to` is the issuer of a
@@ -140,6 +139,14 @@ const SystemFeaturesSchema = z.object({
 
   // An impd without this refuses the `github-app` secret kind.
   githubAppSecrets: z.boolean().optional(),
+
+  // An impd without this drops `scope` on `grants.add` and `permissions` on `secrets.add` unread,
+  // and grants the whole installation.
+  grantScopes: z.boolean().optional(),
+
+  // An impd without this takes no `isGrantsKept` on `hosts.trust`, and restores no grant of an imp
+  // that arrives over a set.
+  trustGrants: z.boolean().optional(),
 
   // True on an impd that reads `memory` on `imps.fork`, not on a host that has memory forks on. An
   // impd without it drops `memory` unread and makes a disk fork.
@@ -175,6 +182,7 @@ const BadArtifactSchema = z.object({
     'boot-template',
     'move-disk',
     'system-drive',
+    'checkpoint-history',
   ]),
 
   // an image's or template's name tag, a checkpoint's label in its imp's scope, else null

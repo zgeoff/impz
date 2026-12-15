@@ -14,11 +14,11 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { AnnotationsSchema } from './annotations-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { createFetchOperation } from './create-fetch-operation';
-import type { FetchParams } from './create-fetch-operation';
 import { createLocalPeerRepository } from './create-local-peer-repository';
 import type { PeerCall, PeerTarget } from './create-peer-repository';
 import { createPublishOperation } from './create-publish-operation';
 import type { PublishParams } from './create-publish-operation';
+import type { FetchParams } from './fetch-params-schema';
 import { removeSetIndex } from './remove-set-index';
 import { SetDescriptorSchema } from './set-descriptor-schema';
 import type {
@@ -35,6 +35,9 @@ const FetchResultSchema = z.object({
 
 export interface ArtifactSetsDeps {
   readonly db: ImpDatabase;
+
+  // the most artifacts that a bounded fetch takes, in place of the 64 of production
+  readonly maxBoundedManifests?: number;
   readonly storage: Pick<
     StorageBackend,
     'openPart' | 'writeArtifactTree' | 'renameArtifact' | 'removeArtifact' | 'readArtifactKeys'
@@ -138,6 +141,9 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     isRoomHeld: (requestId) => heldRooms.has(requestId),
     resolveRepository: resolveFetchRepository,
     rememberFailure,
+    ...(deps.maxBoundedManifests !== undefined && {
+      maxBoundedManifests: deps.maxBoundedManifests,
+    }),
   });
 
   // Runs one operation to its end and returns its result, or throws what its step threw.
@@ -193,6 +199,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         artifactIds: [...request.artifactIds],
         holder: request.holder,
         annotations: { ...request.annotations },
+        streamIds: [...(request.streamIds ?? [])],
       });
 
       return SetDescriptorSchema.parse(result);
@@ -219,6 +226,9 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         tags: request.tags,
         maxBytes: request.maxBytes ?? null,
         roomBytes: request.roomBytes ?? null,
+        stream: request.stream ?? null,
+        history: request.history ?? null,
+        indexDigest: request.indexDigest ?? null,
       }).finally(() => {
         heldRooms.delete(requestId);
       });

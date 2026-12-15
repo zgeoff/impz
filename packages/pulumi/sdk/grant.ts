@@ -48,6 +48,7 @@ export class Grant extends pulumi.CustomResource {
 
     declare public readonly filter: pulumi.Output<outputs.GrantFilter | undefined>;
     declare public readonly imp: pulumi.Output<string>;
+    declare public readonly scope: pulumi.Output<outputs.GrantScope | undefined>;
     /**
      * A Secret's `ref`, which carries its generation, or the name of a secret that Pulumi doesn't manage.
      */
@@ -72,10 +73,12 @@ export class Grant extends pulumi.CustomResource {
             }
             resourceInputs["filter"] = args?.filter;
             resourceInputs["imp"] = args?.imp;
+            resourceInputs["scope"] = args?.scope;
             resourceInputs["secret"] = args?.secret;
         } else {
             resourceInputs["filter"] = undefined /*out*/;
             resourceInputs["imp"] = undefined /*out*/;
+            resourceInputs["scope"] = undefined /*out*/;
             resourceInputs["secret"] = undefined /*out*/;
         }
         opts = pulumi.mergeOptions(utilities.resourceOptsDefaults(), opts);
@@ -89,6 +92,7 @@ export class Grant extends pulumi.CustomResource {
 export interface GrantArgs {
     filter?: pulumi.Input<inputs.GrantFilterArgs | undefined>;
     imp: pulumi.Input<string>;
+    scope?: pulumi.Input<inputs.GrantScopeArgs | undefined>;
     /**
      * A Secret's `ref`, which carries its generation, or the name of a secret that Pulumi doesn't manage.
      */

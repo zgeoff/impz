@@ -1,162 +1,91 @@
-<div align="center">
-  <h1>impz documentation</h1>
-
-  <p>How impz is built, how to use it, and how to develop and release it.</p>
-
-  <p>
-    <a href="./architecture/overview.md">Architecture</a> •
-    <a href="#guides">Guides</a> •
-    <a href="#runbooks">Runbooks</a> •
-    <a href="../AGENTS.md">Agent Guidelines</a>
-  </p>
-</div>
+# impz documentation
 
 ## Architecture
 
-The parts of impz, what each one owns, and the rules that hold whatever a caller does.
+- [Follow a request through impz and find where each part runs and stores its data](./architecture/overview.md).
+- [What a guest, its workload and the host container can reach](./architecture/isolation.md).
 
-- [Overview](./architecture/overview.md) — the path of a request, the topology, the data and the
-  rules that cross every part, on one page
-- [Isolation](./architecture/isolation.md) — the VM, the jailer, cgroups, the host container, and
-  what keeps one imp from another
-- [The host](./architecture/host.md) — what the host gives, the container's privileges, why it gets
-  no Docker socket, and the host firewall
-- [Durable work](./architecture/durable-work.md) — the event log, operations that resume or undo
-  after a restart, and reconcilers
+### Access
 
-### Lifecycle
+- [How impd identifies callers, limits their access and checks permissions](./architecture/access/authorization.md).
 
-- [The lifecycle](./architecture/lifecycle/lifecycle.md) — states, the per-imp lock, leases, the
-  watchdog, stop and destroy, and recovery after a restart
-- [Sleep and wake](./architecture/lifecycle/sleep-and-wake.md) — the snapshot, the wake order,
-  snapshot identity, young guests and idle detection
-- [The RAM governor](./architecture/lifecycle/ram-governor.md) — the budget, admission, which imps
-  it sleeps, refusals and KSM
-- [Elastic memory](./architecture/lifecycle/elastic-memory.md) — virtio-mem, the grow and shrink
-  controller, the host limit and the limits on a max
-- [Boot templates](./architecture/lifecycle/boot-templates.md) — the template key, the build, the
-  restore and claim, and the risks a shared template accepts
+### Guests
 
-### Guest
-
-- [The agent](./architecture/guest/agent.md) — the two drives and the kernel, the boot, the inner
-  container, execs and services
-- [The agent protocol](./architecture/guest/protocol.md) — one request per vsock connection, the
-  frames, versions and errors
-- [Sessions](./architecture/guest/sessions.md) — sessions that outlive a client, generations, boots
-  and offsets, and session logs on the host
-
-### Storage
-
-- [Storage](./architecture/storage/storage.md) — the XFS and ZFS backends, system files,
-  checkpoints, restores and forks
-- [Disk space](./architecture/storage/disk-space.md) — disk sizes, the disk budget, usage and the
-  sweep of orphaned storage
-- [Images](./architecture/storage/images.md) — pulls and builds, where builds run, and template
-  images made from an imp's disk
-- [Artifacts](./architecture/storage/artifacts.md) — the artifact tables, the service, creating an
-  artifact and retention
-- [Backups](./architecture/storage/backups.md) — the restic repository, a backup run, the schedule
-  and restores
-- [Moves](./architecture/storage/moves.md) — a move between hosts, tickets, warm moves, and the rule
-  that keeps one live copy
+- [Follow an OCI image from pull or build to a running guest with its own identity](./architecture/guests/boot.md).
+- [How impd keeps process, disk and memory state consistent through sleep, wake, fork and restore](./architecture/guests/lifecycle.md).
+- [How impd budgets RAM, admits guests and chooses which imps to put to sleep](./architecture/guests/memory.md).
+- [Follow process output from the guest to attached clients and host logs](./architecture/guests/sessions.md).
 
 ### Network
 
-- [Networking](./architecture/network/networking.md) — addressing, the base firewall and IPv6
-- [Egress](./architecture/network/egress.md) — the egress policies, the firewall table, the resolver
-  and private networks
-- [Ingress](./architecture/network/ingress.md) — the wake proxy, HTTPS on a domain, public imps,
-  tailnet names, SSH and tunnels
-- [The credential broker](./architecture/network/broker.md) — grants, the broker's front port, and
-  secrets that never reach a guest
-- [Imp identity](./architecture/network/identity.md) — the signed token that names the imp to a
-  service, its key and the key change
+- [Follow an outbound request through the broker as it checks a grant and adds a credential](./architecture/network/guest-credentials.md).
+- [How the host uses guest leases to link addresses with routing, DNS, egress rules and the wake proxy](./architecture/network/guest-networking.md).
 
-### Control
+### State
 
-- [The API](./architecture/control/api.md) — the contract, the streams, exec and tunnels, the
-  clients, events, audit and telemetry
-- [Auth](./architecture/control/auth.md) — callers, scopes, the dashboard session, tailnet identity
-  and OAuth
+- [How clients catch up on committed changes and when they rebuild from a snapshot](./architecture/state/events.md).
+- [How impd records work and retries or undoes it after a crash](./architecture/state/operations.md).
 
-### Where things live
+### Storage
 
-Look up a part by area to find its folder or file and the doc that explains it.
+- [How impd seals, shares and reclaims disks and memory on XFS and ZFS](./architecture/storage/artifacts.md).
+- [What impd backs up, how it records gaps and what you can restore](./architecture/storage/backups.md).
+- [Follow two hosts as they copy an imp, verify the copy and hand over the right to run it](./architecture/storage/moves.md).
 
-| Area           | Code                                    | Holds                                                             | Doc                                                                |
-| -------------- | --------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------ |
-| Broker         | `packages/daemon/src/network/broker/`   | the front port, the CA, grants, OAuth refreshes and tunnels       | [the credential broker](./architecture/network/broker.md)          |
-| Egress         | `packages/daemon/src/network/egress/`   | the policies, the firewall table and the resolver                 | [egress](./architecture/network/egress.md)                         |
-| Tokens         | `packages/daemon/src/identity/token.ts` | the root token                                                    | [auth](./architecture/control/auth.md)                             |
-| Tokens         | `packages/daemon/src/identity/auth/`    | scoped tokens, callers, scopes and the dashboard session          | [auth](./architecture/control/auth.md)                             |
-| Tokens         | `packages/daemon/src/identity/oauth/`   | the OAuth server and the public MCP route                         | [auth](./architecture/control/auth.md)                             |
-| Images         | `packages/daemon/src/imps/images/`      | pulls, builds and template images                                 | [images](./architecture/storage/images.md)                         |
-| Images         | `images/`                               | the images that ship with impz                                    | [the images guide](./guides/images.md)                             |
-| Images         | `host/Dockerfile`                       | the guest kernel and the system drive, as build stages            | [the agent](./architecture/guest/agent.md#two-drives-and-a-kernel) |
-| Host lifecycle | `host/`                                 | the host image, its entrypoint and its setup scripts              | [the host](./architecture/host.md)                                 |
-| Host lifecycle | `deploy/`                               | the server bootstrap, the upgrade, the units and the NixOS module | [install](./guides/install.md)                                     |
+## Decisions
+
+- [Why every guest sees the same inside address](./decisions/0001-every-guest-sees-the-same-address.md).
+- [Why `imp-net` enforces guest network policy on macOS](./decisions/0002-imp-net-enforces-guest-policy-on-macos.md).
+- [Why we wrote the Pulumi provider in TypeScript](./decisions/0003-pulumi-provider-in-typescript.md).
+- [Why we store a GitHub App role as a secret and name only repos in a grant](./decisions/0004-github-app-roles-are-secrets.md).
+
+## Design
+
+- [How the same VM lifecycle code will run on Firecracker and Virtualization.framework](./design/vm-runtime.md).
+
+### macOS
+
+- [How impd and its helpers will run on macOS](./design/macos/README.md).
+- [How impd will clone disks and store saved VM memory on APFS](./design/macos/apfs-storage.md).
+- [How impd will account for guest RAM, sample CPU and detect idle guests on macOS](./design/macos/host-resources.md).
+- [How the forwarder will route guest traffic and enforce network rules](./design/macos/imp-net.md).
+- [How the helper will start, save and restore VMs with Virtualization.framework](./design/macos/vz-runner.md).
+
+### Spikes
+
+- [What the macOS VM experiment tested and how to run it](./design/spikes/vz-save-restore/README.md).
+- [What survived a restore, how long restores took and what remains untested](./design/spikes/vz-save-restore/results.md).
 
 ## Guides
 
-How to install, run and use impz.
-
-- [Install](./guides/install.md) — what impz needs, a dev instance, a server bootstrap and the
-  release image
-- [NixOS](./guides/nixos.md) — the NixOS module, what it sets, the env file and the Tailscale key
-- [Configuration](./guides/configuration.md) — every variable for impd, the host container, the dev
-  instance and the CLI
-- [The CLI](./guides/cli.md) — every command, sizes, exit codes and the console
-- [Images](./guides/images.md) — the shipped images, what a guest takes from an image, and your own
-- [A coding imp](./guides/coder.md) — the coder image, its credentials, and checking an image for
-  secrets
-- [Services and logs](./guides/services.md) — the processes an imp keeps running, and their logs
-- [Templates](./guides/templates.md) — an image made from an imp's disk, and what each copy gets of
-  its own
-- [Backups](./guides/backups.md) — backups, restores, a whole-host restore and the repository's
-  safety
-- [More than one host](./guides/hosts.md) — placing imps, listing every host, and moving an imp
-- [Credential connectors](./guides/connectors.md) — secrets and grants, and how the broker adds a
-  token to a request
-- [Imp identity for services](./guides/imp-identity.md) — the issuer, `--identity`, the key set and
-  what a service checks
-- [Tokens and identities](./guides/tokens.md) — scopes, imp patterns, tokens and tailnet identity
-- [Leases and holds](./guides/leases.md) — who holds an imp awake, and what a RAM refusal names
-- [Private networks](./guides/networks.md) — which imps reach which, and their internal names
-- [Tailscale](./guides/tailscale.md) — the tailnet node, the ACL, keys, HTTPS and DNS
-- [HTTPS on your own domain](./guides/https.md) — the wildcard certificate, its renewal and the DNS
-  records
-- [SSH](./guides/ssh.md) — `ssh box@imp`, keys, and what the gateway supports
-- [Benchmarks](./guides/bench.md) — `impz bench`, its scenarios and report, and comparing two builds
-- [Copying files](./guides/cp.md) — `impz cp` into and out of an imp
-- [Reverse forwards](./guides/reverse-forwards.md) — a port in an imp that reaches one on your
-  machine
-- [Session logs](./guides/session-logs.md) — a session's output kept on the host, and how to read it
-- [MCP server](./guides/mcp.md) — the tools a coding agent gets, and the guard on them
-- [The TypeScript client](./guides/client.md) — streaming, sessions and resume, errors, features and
-  the version check
-- [Testing against impd](./guides/testing-impd.md) — what the test impd's stand-in guest copies of
-  the real guest agent
-- [Dashboard](./guides/dashboard.md) — the web dashboard, its login, and how to build it
-- [Events, audit and telemetry](./guides/events.md) — the event stream, the audit log and
-  OpenTelemetry
-- [CPU limits and resource use](./guides/cpu-limits.md) — CPU limits and weights, and what impd
-  samples
-- [Operations](./guides/operations.md) — restarts, the RAM budget, logs, checks and troubleshooting
-
-## Runbooks
-
-- [Development](./runbooks/development.md) — the checks, the end-to-end harness, worktree dev
-  instances, git hooks, CI and the branch rules
-- [The e2e tailnet](./runbooks/e2e-tailnet.md) — the Headscale tailnet each e2e run starts, the test
-  tailnet of the names suite, and the tag, OAuth client and vault impz owns on the production
-  tailnet
-- [Releasing](./runbooks/releasing.md) — what release-please and the release jobs of the main run
-  do, and the steps they leave to you
-- [The guest kernel](./runbooks/kernel.md) — building the kernel, its pinned version, and checking
-  its config
+- [Set up and check backups, then restore one imp or a whole host](./guides/backups.md).
+- [Run commands from the CLI or TypeScript client, reconnect to sessions and read their logs](./guides/client.md).
+- [Build a coding imp, let it use host credentials and scan the image before sharing it](./guides/coder.md).
+- [Give an imp access to a service through a credential held on the host](./guides/connectors.md).
+- [Choose a host for an imp, list imps across hosts and move an imp](./guides/hosts.md).
+- [Set up wildcard HTTPS on your own domain and check DNS or certificate failures](./guides/https.md).
+- [Pull or build an image, make a template from an imp and roll out a new image version](./guides/images.md).
+- [Verify which imp called your service and rotate the keys your service trusts](./guides/imp-identity.md).
+- [Install a host, connect the CLI, open the dashboard and change host settings](./guides/install.md).
+- [Hold an imp awake and check why impd refused a lease for lack of RAM](./guides/leases.md).
+- [Connect an agent over stdio or HTTP and give it access to the imps it needs](./guides/mcp.md).
+- [Join imps to a private network and check that they can reach each other](./guides/networks.md).
+- [Install the NixOS module, change host settings and enable Tailscale](./guides/nixos.md).
+- [Restart or upgrade a host, clean up storage, limit CPU and inspect events and telemetry](./guides/operations.md).
+- [Declare impz resources and fetch the host's identity trust document with Pulumi](./guides/pulumi.md).
+- [Start a service in an imp and check its status and logs](./guides/services.md).
+- [Connect over SSH, copy files and forward a port in either direction](./guides/ssh.md).
+- [Join the host to your tailnet and reach imps there by name](./guides/tailscale.md).
+- [Test a client with a stand-in impd](./guides/testing.md).
+- [Grant scoped access with tokens or tailnet identity rules](./guides/tokens.md).
 
 ## Reference
 
-- [The agent protocol](./reference/agent-protocol.md) — every message impd and the guest agent
-  exchange, generated from the protocol's schema
+- [Look up the messages impd and the guest agent exchange](./reference/agent-protocol.md).
+
+## Runbooks
+
+- [Set up a worktree, run checks and benchmarks, or reproduce a CI failure](./runbooks/development.md).
+- [Set up the end-to-end test tailnet, check isolation or replace its OAuth client](./runbooks/e2e-tailnet.md).
+- [Build and check the guest kernel or smoke-test an arm64 guest](./runbooks/kernel.md).
+- [Ship a release, recover from failed release jobs and verify the Pulumi release](./runbooks/releasing.md).

@@ -634,10 +634,13 @@ test('it reads the params that an older impd stored for a registry fetch', async
     tags: 'keep',
     maxBytes: null,
     roomBytes: null,
+    stream: null,
+    history: null,
+    indexDigest: null,
   });
 });
 
-test('it keeps the peer, its issuer and its ticket ID, never the secret, in the stored params of a fetch', async () => {
+test('it keeps the peer, its issuer, its ticket ID, its stream, its history and its index, never the secret, in the stored params of a fetch', async () => {
   const ctx = await setupTest();
 
   const [, fetch] = ctx.target.sets.definitions;
@@ -650,6 +653,9 @@ test('it keeps the peer, its issuer and its ticket ID, never the secret, in the 
     tags: 'drop',
     maxBytes: 1024,
     roomBytes: 512,
+    stream: { quotaBytes: 2048, diskBytes: 4096 },
+    history: { layers: 3, maxBytes: 3 * 1024 ** 2 },
+    indexDigest: 'sha256:aa',
   } as const;
 
   expect(fetch?.parseParams(stored)).toStrictEqual(stored);

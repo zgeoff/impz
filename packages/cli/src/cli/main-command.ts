@@ -14,6 +14,7 @@ import { eventsCommand } from '../commands/events-command';
 import { explainCommand } from '../commands/explain-command';
 import { exposeCommand, unexposeCommand } from '../commands/expose-command';
 import { gcCommand } from '../commands/gc-command';
+import { grantCommand } from '../commands/grant-command';
 import { hostCommand, hostsCommand, loginCommand } from '../commands/hosts-command';
 import { identityCommand } from '../commands/identity-command';
 import { imageCommand, templateCommand } from '../commands/image-command';
@@ -40,7 +41,6 @@ import { oauthCommand } from '../commands/oauth-command';
 import { proxyCommand } from '../commands/proxy-command';
 import {
   auditCommand,
-  grantCommand,
   grantsCommand,
   revokeCommand,
   secretCommand,

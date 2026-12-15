@@ -70,7 +70,7 @@ func userMemoryCurrent() (int64, error) {
 	return strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 }
 
-// See docs/architecture/lifecycle/elastic-memory.md#how-the-guest-grows.
+// See docs/architecture/guests/memory.md#plugging-and-unplugging-memory.
 func Follower(p cmdline.Params) func() {
 	if !p.HotplugMemory {
 		return nil

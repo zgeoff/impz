@@ -6,6 +6,7 @@ import { OciIndexSchema } from './oci-index-schema';
 import { readServedBlobs } from './read-served-blobs';
 import { removeSetHolds } from './remove-set-holds';
 import { toSha256Digest } from './to-sha256-digest';
+import { toStreamForm } from './to-stream-form';
 import type { ArtifactRepository, BlobDescriptor } from './types';
 
 interface LocalPeerRepositoryDeps {
@@ -28,7 +29,14 @@ export function createLocalPeerRepository(
       .where('part_digests', 'is not', null)
       .execute();
 
-    const served = await readServedBlobs(deps.db, rows);
+    // a move-disk with a recorded stream serves its `zfs-stream` form too
+    const forms = rows.flatMap((row) => {
+      const stream = toStreamForm(row);
+
+      return stream === null ? [row] : [row, stream];
+    });
+
+    const served = await readServedBlobs(deps.db, forms);
 
     return served.get(blob.digest)?.sizeBytes === blob.sizeBytes;
   };

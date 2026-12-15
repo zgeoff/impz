@@ -621,6 +621,12 @@
               "githubAppSecrets": {
                 "type": "boolean"
               },
+              "grantScopes": {
+                "type": "boolean"
+              },
+              "trustGrants": {
+                "type": "boolean"
+              },
               "memoryForks": {
                 "type": "boolean"
               }
@@ -734,7 +740,8 @@
                         "sleep",
                         "boot-template",
                         "move-disk",
-                        "system-drive"
+                        "system-drive",
+                        "checkpoint-history"
                       ]
                     },
                     "name": {
@@ -2105,6 +2112,10 @@
               "null"
             ]
           },
+          "isGrantsKept": {
+            "default": false,
+            "type": "boolean"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -2117,6 +2128,7 @@
           "keys",
           "thumbprints",
           "url",
+          "isGrantsKept",
           "createdAt"
         ],
         "additionalProperties": false
@@ -2206,6 +2218,10 @@
                 "null"
               ]
             },
+            "isGrantsKept": {
+              "default": false,
+              "type": "boolean"
+            },
             "createdAt": {
               "type": "string",
               "format": "date-time"
@@ -2218,6 +2234,7 @@
             "keys",
             "thumbprints",
             "url",
+            "isGrantsKept",
             "createdAt"
           ],
           "additionalProperties": false

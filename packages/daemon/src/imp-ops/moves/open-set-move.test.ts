@@ -49,6 +49,7 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
     dataDir,
     readWarmHost: () => host,
     isMemoryReceivable: true,
+    isStreamReceivable: false,
     now: () => NOW_MS,
     ...overrides,
   };
@@ -56,7 +57,12 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
   let nonceCount = 0;
 
   const open = (
-    input: { name?: string; bytes?: number; diskBytes?: number; warm?: MoveOpen['warm'] } = {},
+    input: Partial<
+      Pick<
+        MoveOpen,
+        'name' | 'bytes' | 'diskBytes' | 'warm' | 'formats' | 'streamBytes' | 'checkpointBytes'
+      >
+    > = {},
     nonce?: string,
   ) => {
     nonceCount += 1;
@@ -69,6 +75,11 @@ async function setupTest(overrides: Partial<OpenSetMoveDeps> = {}) {
         project: null,
         bytes: input.bytes ?? 4096,
         diskBytes: input.diskBytes ?? 4096,
+        formats: input.formats ?? ['disk'],
+        checkpoints: input.checkpointBytes === undefined ? 0 : 2,
+        checkpointBytes: input.checkpointBytes ?? 0,
+        maxCheckpointDiskBytes: input.checkpointBytes === undefined ? 0 : 4096,
+        ...(input.streamBytes !== undefined && { streamBytes: input.streamBytes }),
         ...(input.warm !== undefined && { warm: input.warm }),
       },
     });
@@ -140,6 +151,7 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
       ticket: `${id}.${secret}`,
       firstReadByMs: ctx.nowMs + 30 * 60 * 1000,
       needsSystemDrive: false,
+      format: 'disk',
     },
     tickets: [
       expect.objectContaining({
@@ -156,9 +168,66 @@ test('it mints a cold set ticket for a trusted sender, and answers the first-rea
         peer_issuer: ctx.sender.issuer,
         project: null,
         stream_by: ctx.nowMs + 30 * 60 * 1000,
+        format: 'disk',
+        stream_bytes: null,
       }),
     ],
   });
+});
+
+test('it picks the stream that a sender offers on a host that receives streams, and holds room for its bound', async () => {
+  const asked: number[] = [];
+
+  const ctx = await setupTest({
+    isStreamReceivable: true,
+    diskBudget: {
+      checkRoom: (bytes) => {
+        asked.push(bytes);
+
+        return Promise.resolve();
+      },
+    },
+  });
+
+  const reply = await ctx.open({ formats: ['disk', 'zfs-stream'], streamBytes: 70_000_000 });
+  const tickets = await ctx.readTickets();
+
+  expect({ format: reply.format, asked, tickets }).toStrictEqual({
+    format: 'zfs-stream',
+    asked: [70_000_000],
+    tickets: [
+      expect.objectContaining({
+        bytes: 70_000_000,
+        format: 'zfs-stream',
+        stream_bytes: 70_000_000,
+      }),
+    ],
+  });
+});
+
+test('it picks the disk file on a host that receives no streams, though the sender offers one', async () => {
+  const ctx = await setupTest();
+  const reply = await ctx.open({ formats: ['disk', 'zfs-stream'], streamBytes: 70_000_000 });
+  const tickets = await ctx.readTickets();
+
+  expect({ format: reply.format, tickets }).toStrictEqual({
+    format: 'disk',
+    tickets: [expect.objectContaining({ bytes: 4096, format: 'disk', stream_bytes: null })],
+  });
+});
+
+test('it refuses a move that offers only a stream on a host that receives none, and writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const opened = ctx.open({ formats: ['zfs-stream'], streamBytes: 70_000_000 });
+
+  expect(opened).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  await opened.catch(() => {});
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([]);
 });
 
 test('it admits a sparse disk whose data fits the room though its length twice over does not', async () => {
@@ -194,6 +263,46 @@ test('it checks room for the data once, since the imp disk clones the fetched di
   await ctx.open({ bytes: 4096, diskBytes: 1024 ** 3 });
 
   expect(asked).toStrictEqual([4096]);
+});
+
+test('it refuses a move with room to fetch its checkpoints but not to replay them, and writes nothing', async () => {
+  const ctx = await setupTest({
+    diskBudget: {
+      checkRoom: (bytes) =>
+        bytes > 6 * 1024 ** 2 ? Promise.reject(new Error('no room')) : Promise.resolve(),
+    },
+  });
+
+  const refusal: unknown = await ctx
+    .open({ bytes: 1024 ** 2, checkpointBytes: 4 * 1024 ** 2 })
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+  const tickets = await ctx.readTickets();
+
+  expect({ refusal, tickets }).toStrictEqual({
+    refusal: expect.objectContaining({ code: 'DISK_FULL' }),
+    tickets: [],
+  });
+});
+
+test('it records the checkpoints of a move and counts their deltas twice in its bytes', async () => {
+  const ctx = await setupTest();
+
+  await ctx.open({ bytes: 1024 ** 2, checkpointBytes: 3 * 1024 ** 2 });
+
+  const tickets = await ctx.readTickets();
+
+  expect(tickets).toStrictEqual([
+    expect.objectContaining({
+      bytes: 7 * 1024 ** 2,
+      checkpoints: 2,
+      checkpoint_bytes: 3 * 1024 ** 2,
+      max_checkpoint_disk_bytes: 4096,
+    }),
+  ]);
 });
 
 test('it refuses with a fixed text when the setting is off, and writes nothing', async () => {

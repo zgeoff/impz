@@ -1,5 +1,6 @@
 import { toCanonicalJson } from '@impz/durable';
 import { CONFIG_MEDIA_TYPE, MANIFEST_MEDIA_TYPE } from './constants';
+import { toPartMediaType } from './to-part-media-type';
 import type { ArtifactManifestInput } from './types';
 
 // The canonical JSON of an artifact's config and of the manifest that names it, with no ID, no time
@@ -28,7 +29,7 @@ export function buildArtifactDocuments(
       size: Buffer.byteLength(config),
     },
     layers: input.parts.map((part) => ({
-      mediaType: `application/vnd.impz.part.${part.part}.v1`,
+      mediaType: toPartMediaType(part.part),
       digest: `sha256:${part.sha256}`,
       size: part.sizeBytes,
     })),

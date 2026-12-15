@@ -8,7 +8,6 @@ import { readChangedImps } from './read-changed-imps';
 test('it reports the imp of every call that changes an imp it names', () => {
   const notAnImp = new Set([
     'imps.create',
-    'moves.receive',
     'backups.restore',
     'leases.list',
     'images.build',

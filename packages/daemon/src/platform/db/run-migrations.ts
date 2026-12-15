@@ -76,6 +76,11 @@ import { MIGRATION_070_ADD_TICKET_REISSUED_FROM } from './migrations/migration-0
 import { MIGRATION_071_ADD_SYSTEM_DRIVE_ARTIFACTS } from './migrations/migration-071-add-system-drive-artifacts';
 import { MIGRATION_072_ADD_SET_TICKET_WARM } from './migrations/migration-072-add-set-ticket-warm';
 import { MIGRATION_073_ADD_BROKER_AUDIT_DETAIL } from './migrations/migration-073-add-broker-audit-detail';
+import { MIGRATION_074_ADD_SET_TICKET_FORMAT } from './migrations/migration-074-add-set-ticket-format';
+import { MIGRATION_075_ADD_GRANT_SCOPE } from './migrations/migration-075-add-grant-scope';
+import { MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS } from './migrations/migration-076-add-set-move-checkpoints';
+import { MIGRATION_077_ADD_TRUSTED_HOST_GRANTS } from './migrations/migration-077-add-trusted-host-grants';
+import { MIGRATION_078_END_STREAM_MOVES } from './migrations/migration-078-end-stream-moves';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -153,6 +158,11 @@ export const MIGRATIONS: Record<string, Migration> = {
   '071_add_system_drive_artifacts': MIGRATION_071_ADD_SYSTEM_DRIVE_ARTIFACTS,
   '072_add_set_ticket_warm': MIGRATION_072_ADD_SET_TICKET_WARM,
   '073_add_broker_audit_detail': MIGRATION_073_ADD_BROKER_AUDIT_DETAIL,
+  '074_add_set_ticket_format': MIGRATION_074_ADD_SET_TICKET_FORMAT,
+  '075_add_grant_scope': MIGRATION_075_ADD_GRANT_SCOPE,
+  '076_add_set_move_checkpoints': MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS,
+  '077_add_trusted_host_grants': MIGRATION_077_ADD_TRUSTED_HOST_GRANTS,
+  '078_end_stream_moves': MIGRATION_078_END_STREAM_MOVES,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

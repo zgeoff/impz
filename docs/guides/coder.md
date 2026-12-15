@@ -1,68 +1,49 @@
-# coder
+# Run Claude Code in a coding imp
 
-`coder` is an imp for a coding agent: the published base image with Claude Code and gh added, each
-pinned by version and sha256. The image holds no credential. The [credential broker](connectors.md)
-adds your Claude and GitHub tokens to the imp's requests to their hosts, and the guest holds only a
-placeholder.
+Use the `coder` example image to work on a GitHub repository with Claude Code. Keep your credentials
+on the host with the [credential broker](../architecture/network/guest-credentials.md).
+[Scan any Docker image](./images.md#build-and-scan-the-example-coding-image) you build from this
+example before sharing it.
 
-## Start a coding imp
+## Build the image and grant access
 
-1. Build the image from the repo root:
+1. Use an impz token with host-wide `manage` access to
+   [build the `coder` image](./images.md#build-and-scan-the-example-coding-image) and add secrets.
 
-   ```bash
-   impz image build images/examples/coder --name coder
-   ```
+2. [Add your Claude subscription token or API key](./connectors.md#add-a-claude-credential) as
+   `claude`. [Add a GitHub token](./connectors.md#secrets-and-grants) as `gh` with the repository
+   access and write permissions you need.
 
-2. Store your Claude credential. For a Claude subscription, make a long-lived token with
-   `claude setup-token` on your own machine, then paste it at the prompt:
-
-   ```bash
-   impz secret add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN
-   ```
-
-   For an API key, run `impz secret add claude --preset anthropic` instead, and say yes when Claude
-   Code asks to use the key in its first interactive session.
-
-3. Store a GitHub token, and paste it at the prompt: `impz secret add gh --preset github`.
-
-4. Start an imp from the image, and grant it both secrets:
+3. Boot the imp and grant access to Claude and GitHub.
 
    ```bash
    impz new box --image coder
    impz grant box claude
    impz grant box gh
+   impz exec box --require broker -- gh api user --jq .login
    ```
 
-   Expect: `impz exec box -- gh api user --jq .login` prints your GitHub login.
+   Check that the last command prints your GitHub login. If the command fails, follow the
+   [broker checks](./connectors.md#requiring-the-broker).
 
-5. Clone a repo, and open a shell in the imp:
+4. Open a fresh shell to get the proxy settings and credential placeholders.
 
    ```bash
-   impz exec box -- gh repo clone <owner>/<repo> /root/<repo>
-   impz console box
+   impz exec -t box --require broker -- bash
    ```
 
-6. In that shell, give git your name and email for commits, and run Claude Code on the repo:
+5. In the fresh shell, clone the repository over HTTPS and start Claude Code. Replace `<owner>` and
+   `<repo>` with the repository owner and name.
 
    ```bash
-   git config --global user.name '<your name>'
-   git config --global user.email '<your email>'
-   cd /root/<repo> && claude
+   git clone 'https://github.com/<owner>/<repo>.git' "/root/<repo>"
+   cd "/root/<repo>"
+   git config user.name '<your name>'
+   git config user.email '<your email>'
+   claude
    ```
 
-`git push` and `gh pr create` work in the imp with the broker's GitHub token.
-
-## Check an image for secrets
-
-[`check-no-secrets.sh`](../../images/examples/coder/check-no-secrets.sh) checks each layer of an
-image in the local Docker for the login files of Claude Code, gh and git, and for Anthropic and
-GitHub tokens. It checks the image's env and build history for them too. It finds no other kind of
-secret, so check the image for any other credential yourself. Run it on any image you build from
-this one before you share it:
-
-```bash
-docker build -t coder images/examples/coder
-images/examples/coder/check-no-secrets.sh coder
-```
-
-Expect: `check-no-secrets: ok (coder, sha256:<image_id>)`.
+   If Claude Code asks to use the API key, approve the request. Send a prompt and check that Claude
+   replies. If Claude Code asks you to sign in, check the Claude grant and start a fresh shell. If
+   you cannot push or create a pull request after cloning the repository, check the GitHub token's
+   write permissions.

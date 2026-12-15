@@ -379,14 +379,7 @@ export function updateImpCommitted(
 
     await writeTicketsCommitted(trx, { impId: id, ticketId: staged.move_ticket_id, committedAt });
 
-    const committed = await appendImpChange(trx, at, toImpRecord(updated), { reason: 'updated' });
-
-    // the leases came with the move, so this host's readers learn of them only now
-    if (updated.hold_until === null || updated.hold_until <= committedAt) {
-      return committed;
-    }
-
-    return appendImpChange(trx, at, committed, { reason: 'held' });
+    return appendImpChange(trx, at, toImpRecord(updated), { reason: 'updated' });
   });
 }
 

@@ -1,97 +1,72 @@
-# @impz/testing
+<div align="center">
+  <h1>@impz/testing</h1>
 
-A real [impd](https://github.com/zgeoff/impz), the imp host daemon, for the tests of code that
-drives impd through [`@impz/client`](https://www.npmjs.com/package/@impz/client). impd runs its own
-startup, API, broker and lifecycle in the test process, on stand-ins for the VMs and the host. A
-test starts one in about 50 ms, with no KVM host.
+  <p>
+    <a href="https://www.npmjs.com/package/@impz/testing"><img src="https://img.shields.io/npm/v/@impz/testing" alt="npm version"></a>
+    <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  </p>
 
-It runs on Bun only, under `bun test`: impd uses `bun:sqlite`. Each release matches the
-`@impz/client` release of the same version.
+  <p>
+    <a href="../../docs/README.md">Documentation</a>
+  </p>
+</div>
+
+**@impz/testing** runs impd, the imp host daemon, in your Bun test process with stand-ins for VMs
+and host services so you can test calls to impd without a KVM host.
+
+## Install
+
+Use Bun 1.4.3 or later and run the test daemon on Linux. Bun installs the matching version of
+`@impz/client` with the package.
 
 ```sh
 bun add --dev @impz/testing
 ```
 
-## Start and stop
+## Usage
+
+### Create an imp
+
+Save this as `imp.test.ts` and run it with `bun test imp.test.ts`.
 
 ```ts
-import { onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing';
 
-test('it creates an imp', async () => {
+test('it creates an imp from a test image', async () => {
   const impd = await startTestImpd();
 
   onTestFinished(impd.stop);
 
-  await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+  await impd.seedImage('alpine');
+  await impd.client.imps.create({ name: 'worker', image: 'alpine' });
+
+  const imp = await impd.client.imps.get({ name: 'worker' });
+
+  expect(imp.name).toBe('worker');
 });
 ```
 
-`startTestImpd(options)` takes:
+Register `impd.stop` with `onTestFinished` to stop impd and remove its temporary data even if the
+test fails. For more examples, see the [testing guide](../../docs/guides/testing.md).
 
-- `env`: impd settings, as the `IMP_*` variables impd reads at start. To turn on HTTPS or
-  OpenTelemetry export, add `acme-client` or the `@opentelemetry/*` exporters to your dev
-  dependencies: impd loads them, and this package lists them as optional peer dependencies.
-- `onLog`: a callback for each line impd logs. impd writes nothing to stderr.
-- `version`: the version that `system.info` and `system.features` report. Set an old one to test a
-  client's branch for an outdated impd.
-- `features`: feature flags merged into what `system.features` reports.
+## Features
 
-It returns:
+- **[Daemon tests](../../docs/guides/testing.md#control-the-test-daemon):** Test the impd API and
+  imp lifecycle in a Bun process.
+- **[Fault injection](../../docs/guides/testing.md#inject-faults):** Test how your client handles
+  failed requests and broken connections.
+- **[Test identity tokens](../../docs/guides/testing.md#sign-an-identity-token):** Test your
+  verifier without starting impd.
+- **[TCP reverse forwards](../../docs/guides/testing.md#connect-to-a-reverse-forward):** Connect to
+  a forward from a stand-in guest.
 
-| Field                 | What it is                                                                    |
-| --------------------- | ----------------------------------------------------------------------------- |
-| `url`                 | the fault proxy's API on a loopback port, for a client the test builds itself |
-| `impdUrl`             | impd's own API, which bypasses the proxy                                      |
-| `client`              | an `@impz/client` client on `url` with `TEST_TOKEN`, the root token           |
-| `seedImage(name)`     | adds an image of that name, which `imps.create` boots                         |
-| `startGuest(impName)` | starts the stand-in guest of a created imp, for reverse forwards              |
-| `fireTicker(label)`   | runs one of impd's periodic jobs now; no job runs on its own                  |
-| `stop()`              | stops impd and removes its data                                               |
+## Configuration
 
-It also returns the fault hooks `fail`, `stall`, `clearFaults`, `dropConnections`, `freeze`, `thaw`,
-`refuseExec`, `closeTunnels` and the recorded `calls`.
+Pass daemon settings to `startTestImpd` in `env`. See
+[how to configure the test daemon](../../docs/guides/testing.md#configuration).
 
-## Faults and identity tokens
+## Documentation
 
-`url` and `client` reach impd through a proxy that forwards every request and WebSocket until a test
-sets a fault.
-
-```ts
-impd.fail('imps/sleep', { code: 'CONFLICT', status: 409 }, { times: 1 });
-```
-
-`@impz/testing/identity` makes tokens that `verifyImpIdentity` from `@impz/client/identity` accepts,
-with no impd:
-
-```ts
-import { createTestIdentityIssuer } from '@impz/testing/identity';
-
-const issuer = await createTestIdentityIssuer({ issuer: 'host-a' });
-const token = await issuer.signToken({ id: 'imp-1', name: 'box', audience: 'tasks.imp.internal' });
-```
-
-For each fault and each issuer method, see
-[Testing against impd](https://github.com/zgeoff/impz/blob/main/docs/guides/testing-impd.md).
-
-## The stand-in guest
-
-An imp on this impd runs no VM, so nothing runs inside it. `startGuest(impName)` stands in for the
-imp's guest agent. Its `connect(port)` acts as a process in the imp that dials a reverse forward on
-that guest port, and returns a Node `Duplex`: what the test writes reaches the forward's local end,
-and what that end sends back is what the test reads.
-
-```ts
-const guest = await impd.startGuest('box');
-const stream = await guest.connect(4000);
-```
-
-The guest relays bytes and EOFs as the real guest agent's reverse forwards do, and drops its
-connections when the imp sleeps. For what it copies and what it does not, see
-[Testing against impd](https://github.com/zgeoff/impz/blob/main/docs/guides/testing-impd.md).
-
-## What this impd does not do
-
-It boots no VM, runs no command in an imp, and reaches no network. Test an exec, a file copy or an
-egress probe on a real impd host. The broker refuses every upstream.
+See the [impz docs](../../docs/README.md) and the
+[architecture overview](../../docs/architecture/overview.md).

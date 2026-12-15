@@ -18,6 +18,9 @@ interface CheckpointArtifactInput {
 
   // the time the checkpoint had where it came from
   readonly createdAt?: Date;
+
+  // the disk the checkpoint captures, when it is not the imp's own
+  readonly diskImpId?: string;
 }
 
 // The caller holds the imp's freeze, so the capture is of a consistent disk. The imp holds the new
@@ -29,7 +32,7 @@ export async function createCheckpointArtifact(
   const created = await deps.artifacts.createArtifact({
     kind: 'checkpoint',
     origin: { impId: input.impId },
-    source: { kind: 'imp-disk', impId: input.impId },
+    source: { kind: 'imp-disk', impId: input.diskImpId ?? input.impId },
     meta: { diskBytes: input.diskBytes },
     ...(input.createdAt !== undefined && { createdAtMs: input.createdAt.getTime() }),
     ...(input.label !== null && { tag: { scope: { imp: input.impId }, name: input.label } }),

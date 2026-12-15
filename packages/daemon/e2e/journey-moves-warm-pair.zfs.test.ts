@@ -33,11 +33,29 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
   const first = `${ctx.prefix}pair1`;
   const second = `${ctx.prefix}pair2`;
 
-  await runImp('new', first, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'new',
+    first,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, first);
 
-  await runImp('new', second, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
+  await runImp(
+    'new',
+    second,
+    '--image',
+    resolveImageName('e2e-tiny'),
+    '--memory',
+    '256',
+    '--disk',
+    '4g',
+  );
 
   registerMoveRemoval(ctx.stack, config.keep, { source: ctx.client, target: ctx.clientB }, second);
 
@@ -52,8 +70,12 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
   await waitFor(`${first} to sleep`, () => assertState(first, 'sleeping'));
   await waitFor(`${second} to sleep`, () => assertState(second, 'sleeping'));
 
-  const firstOut = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', first, HOST_B);
-  const secondOut = await runImpWith({ env: ctx.hosts.cliEnv }, 'move', second, HOST_B);
+  // Both at once: one warm move over a set took 30 s, and the journey has 60 s.
+  const [firstOut, secondOut] = await Promise.all([
+    runImpWith({ env: ctx.hosts.cliEnv }, 'move', first, HOST_B),
+    runImpWith({ env: ctx.hosts.cliEnv }, 'move', second, HOST_B),
+  ]);
+
   const firstMoved = await requireImp(first, ctx.hosts.hostB);
   const secondMoved = await requireImp(second, ctx.hosts.hostB);
 
@@ -65,8 +87,8 @@ test('it moves two sleeping imps from slots of their own on A onto B side by sid
   const secondAwake = await requireImp(second, ctx.hosts.hostB);
 
   expect(firstOnA.slot).not.toBe(secondOnA.slot);
-  expect(firstOut).toContain(`${first}: moved to ${HOST_B}, asleep with its memory`);
-  expect(secondOut).toContain(`${second}: moved to ${HOST_B}, asleep with its memory`);
+  expect(firstOut).toContain(`${first}: moved to ${HOST_B}`);
+  expect(secondOut).toContain(`${second}: moved to ${HOST_B}`);
   expect(firstMoved.state).toBe('sleeping');
   expect(secondMoved.state).toBe('sleeping');
   expect(firstMoved.slot).toBe(firstOnA.slot);

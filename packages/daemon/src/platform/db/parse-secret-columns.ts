@@ -2,10 +2,18 @@ import {
   BrokerRuleSchema,
   GithubAppConfigSchema,
   GrantFilterSchema,
+  GrantScopeSchema,
   OAuthConfigSchema,
   SecretKindSchema,
 } from '@impz/api';
-import type { BrokerRule, GithubAppConfig, GrantFilter, OAuthConfig, SecretKind } from '@impz/api';
+import type {
+  BrokerRule,
+  GithubAppConfig,
+  GrantFilter,
+  GrantScope,
+  OAuthConfig,
+  SecretKind,
+} from '@impz/api';
 import * as z from 'zod';
 import type { SecretRow } from './create-checked-grant';
 
@@ -44,6 +52,10 @@ export function parseEnv(json: string): string[] {
 
 export function parseFilter(json: string | null): GrantFilter | null {
   return json === null ? null : GrantFilterSchema.parse(JSON.parse(json));
+}
+
+export function parseScope(json: string | null): GrantScope | null {
+  return json === null ? null : GrantScopeSchema.parse(JSON.parse(json));
 }
 
 export function parseKind(kind: string): SecretKind {

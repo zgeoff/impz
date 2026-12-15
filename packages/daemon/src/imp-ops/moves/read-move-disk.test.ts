@@ -43,7 +43,7 @@ test('it reads the length of a sparse disk from its part digest, and not the siz
   await ctx.stretchDisk(8 * 1024 * 1024);
   await ctx.seal();
 
-  const disk = await readMoveDisk(ctx.db, [ctx.artifact.id]);
+  const disk = await readMoveDisk(ctx, [ctx.artifact.id]);
 
   expect(disk).toMatchObject({ logicalBytes: 8 * 1024 * 1024 });
 
@@ -54,7 +54,7 @@ test('it reads the length of a sparse disk from its part digest, and not the siz
 
 test('it says why a set holds no move-disk artifact', async () => {
   const ctx = await setupTest();
-  const disk = await readMoveDisk(ctx.db, []);
+  const disk = await readMoveDisk(ctx, []);
 
   expect(disk).toBeString();
 });

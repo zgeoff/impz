@@ -81,3 +81,22 @@ test('it never splits a character at a cut and counts its bytes as dropped', () 
   expect(output.droppedBytes).toBe(16);
   expect(formatCappedText(output)).toBe('😀\n[... 18 bytes dropped ...]\n😀');
 });
+
+test('it keeps snapshots independent of reused buffers and later writes', () => {
+  const collector = createOutputCollector(7, 2);
+
+  const chunk = new Uint8Array(1);
+
+  for (const byte of new TextEncoder().encode('abcdefghij')) {
+    chunk[0] = byte;
+
+    collector.push(chunk);
+  }
+
+  const before = collector.finish();
+
+  collector.push(new TextEncoder().encode('klmnopqr'));
+
+  expect(formatCappedText(before)).toBe('ab\n[... 3 bytes dropped ...]\nfghij');
+  expect(formatCappedText(collector.finish())).toBe('ab\n[... 11 bytes dropped ...]\nnopqr');
+});

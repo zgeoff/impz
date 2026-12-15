@@ -1,5 +1,5 @@
 // The message bodies of the agent protocol, which impd and the guest agent
-// speak over vsock (docs/architecture/guest/protocol.md). The proto schema is
+// speak over vsock. The proto schema is
 // the source of truth: `bun run gen:proto` writes the Go types, impd's
 // TypeScript types and this reference from it. Read it when you write or
 // review a client or an agent for the guest protocol and need a message's
@@ -234,7 +234,7 @@ export type Request = Message<"imp.agent.v1.Request"> & {
 
   /**
    * files.write, files.remove: the file's path under the read-only files
-   * root, 1 to 8 segments joined by "/" (docs/architecture/guest/agent.md#read-only-files).
+   * root, 1 to 8 segments joined by "/".
    *
    * @generated from field: optional string path = 27;
    */
@@ -249,9 +249,8 @@ export type Request = Message<"imp.agent.v1.Request"> & {
 
   /**
    * exec: the command starts without CAP_SYS_ADMIN and CAP_SYS_PTRACE, so
-   * nothing it starts can remount the read-only files writable
-   * (docs/architecture/guest/agent.md#read-only-files). An agent before 0.20.0
-   * ignores it.
+   * nothing it starts can remount the read-only files writable.
+   * An agent before 0.20.0 ignores it.
    *
    * @generated from field: optional bool drop_sys_admin = 29;
    */
@@ -467,7 +466,7 @@ export type RequestJson = {
 
   /**
    * files.write, files.remove: the file's path under the read-only files
-   * root, 1 to 8 segments joined by "/" (docs/architecture/guest/agent.md#read-only-files).
+   * root, 1 to 8 segments joined by "/".
    *
    * @generated from field: optional string path = 27;
    */
@@ -482,9 +481,8 @@ export type RequestJson = {
 
   /**
    * exec: the command starts without CAP_SYS_ADMIN and CAP_SYS_PTRACE, so
-   * nothing it starts can remount the read-only files writable
-   * (docs/architecture/guest/agent.md#read-only-files). An agent before 0.20.0
-   * ignores it.
+   * nothing it starts can remount the read-only files writable.
+   * An agent before 0.20.0 ignores it.
    *
    * @generated from field: optional bool drop_sys_admin = 29;
    */
@@ -594,7 +592,7 @@ export const LogCursorSchema: GenMessage<LogCursor, {jsonType: LogCursorJson}> =
 
 /**
  * What a guest restored from a boot template needs to become one imp
- * (docs/architecture/lifecycle/boot-templates.md#restore). The seed is mixed
+ * (docs/architecture/guests/boot.md#boot-templates). The seed is mixed
  * into the kernel's entropy pool before the CRNG reseeds.
  *
  * @generated from message imp.agent.v1.Claim
@@ -667,7 +665,7 @@ export type Claim = Message<"imp.agent.v1.Claim"> & {
 
 /**
  * What a guest restored from a boot template needs to become one imp
- * (docs/architecture/lifecycle/boot-templates.md#restore). The seed is mixed
+ * (docs/architecture/guests/boot.md#boot-templates). The seed is mixed
  * into the kernel's entropy pool before the CRNG reseeds.
  *
  * @generated from message imp.agent.v1.Claim

@@ -90,7 +90,7 @@ uninstall_firewall() {
   if ! grep -q 'hook input' <<< "$rules" &&
     ! { command -v ufw > /dev/null && ufw status 2> /dev/null | grep -q '^Status: active'; } &&
     ! systemctl -q is-active firewalld 2> /dev/null; then
-    warn "the host now has no inbound firewall; the platform must give one (docs/architecture/host.md#the-host-firewall)"
+    warn "the host now has no inbound firewall; the platform must give one"
   fi
 }
 

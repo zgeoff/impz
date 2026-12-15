@@ -165,9 +165,9 @@ test('#moves.abort ends at its one hour deadline when impd sends no answer', asy
   });
 });
 
-test('#moves.resume ends at its one hour deadline when impd sends no answer', async () => {
+test('#moves.send ends at its 6 hour deadline when impd sends no answer', async () => {
   const ctx = setupTest();
-  const call = ctx.client.moves.resume({ name: 'dev' });
+  const call = ctx.client.moves.send({ name: 'dev', to: 'cobalt' });
 
   await ctx.origin.longHeld;
 
@@ -177,11 +177,11 @@ test('#moves.resume ends at its one hour deadline when impd sends no answer', as
 
   fireNextTimer(ctx.clock);
 
-  expect(pendingMs).toBe(3_600_000);
+  expect(pendingMs).toBe(21_600_000);
 
   expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
-    message: 'impd sent no answer to moves.resume in an hour',
+    message: 'impd sent no answer to moves.send in 6 hours',
   });
 });
 

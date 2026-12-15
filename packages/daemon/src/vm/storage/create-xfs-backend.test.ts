@@ -625,7 +625,7 @@ test('#restoreImpDisk keeps the disk and removes the staged copy when halt fails
   expect(existsSync(`${ctx.backend.resolveImpPaths('a').disk}.new`)).toBeFalse();
 });
 
-test('#openMoveSource names the disk and the checkpoints a files move sends', async () => {
+test('#openMoveSource names the files of the checkpoints a move sends, in the order asked', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
@@ -633,46 +633,18 @@ test('#openMoveSource names the disk and the checkpoints a files move sends', as
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-2');
 
-  const source = await ctx.backend.openMoveSource(
-    'a',
-    [
-      { id: 'cp-1', key: 'a/cp-1' },
-      { id: 'cp-2', key: 'a/cp-2' },
-    ],
-    'files',
-  );
+  const source = await ctx.backend.openMoveSource([
+    { id: 'cp-1', key: 'a/cp-1' },
+    { id: 'cp-2', key: 'a/cp-2' },
+  ]);
 
   expect(source).toStrictEqual({
-    kind: 'files',
     checkpointPaths: [
       join(ctx.dataDir, 'imps', 'a', 'checkpoints', 'cp-1', 'disk.ext4'),
       join(ctx.dataDir, 'imps', 'a', 'checkpoints', 'cp-2', 'disk.ext4'),
     ],
-    diskPath: join(ctx.dataDir, 'imps', 'a', 'disk.ext4'),
     close: expect.toBeFunction(),
   });
-});
-
-test('#openMoveSource refuses a zfs move from an XFS host', async () => {
-  const ctx = await setupTest();
-
-  expect(ctx.backend.openMoveSource('a', [], 'zfs')).rejects.toThrowWithMessage(
-    Error,
-    'xfs: a move from an XFS host sends files',
-  );
-});
-
-test('#receiveMoveSnapshots refuses ZFS streams on an XFS host', async () => {
-  const ctx = await setupTest();
-
-  expect(
-    ctx.backend.receiveMoveSnapshots(
-      'a',
-      [],
-      () => new ReadableStream(),
-      () => 'cp-1',
-    ),
-  ).rejects.toThrowWithMessage(Error, 'xfs: only a ZFS host receives ZFS streams');
 });
 
 test('#createBackupCopy keeps the copy of an unchanged disk when it may be reused', async () => {

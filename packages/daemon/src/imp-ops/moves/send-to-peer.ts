@@ -1,4 +1,3 @@
-import { MOVE_RECEIVE_PATH } from '@impz/api';
 import { sendLongRequest } from '../../platform/process/send-long-request';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
@@ -24,12 +23,9 @@ interface PeerRequest {
   readonly deadlineMs?: number;
 }
 
-// Bun gives up on a silent answer after 360 s, but a part and the finish wait
-// on the target's disk for longer, so each request carries its own deadline.
-const PEER_DEADLINES_MS = {
-  stream: 60 * 60 * 1000,
-  control: 10 * 60 * 1000,
-} as const;
+// Bun gives up on a silent answer after 360 s, but a call may wait on the peer's disk for longer,
+// so each request carries its own deadline.
+const PEER_CONTROL_DEADLINE_MS = 10 * 60 * 1000;
 
 // A read that streams its answer: the sha256 of the blob it names, and how long the connection may
 // stay silent, before the answer and between its chunks
@@ -70,11 +66,7 @@ export async function sendToPeer(deps: PeerDeps, options: SendToPeerOptions): Pr
 
   const bytes = typeof body === 'string' ? new TextEncoder().encode(body) : body;
   const method = options.method ?? 'POST';
-
-  const durationMs =
-    init?.deadlineMs ??
-    options.stream?.idleMs ??
-    (path === MOVE_RECEIVE_PATH ? PEER_DEADLINES_MS.stream : PEER_DEADLINES_MS.control);
+  const durationMs = init?.deadlineMs ?? options.stream?.idleMs ?? PEER_CONTROL_DEADLINE_MS;
 
   const sentHeaders = signPeerRequest(deps.signer, {
     method,

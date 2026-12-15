@@ -1,39 +1,30 @@
 # 0002: imp-net enforces guest policy on macOS
 
 - Date: 2026-11-30
+- Decided by: the owner
 - Status: decided
 
 ## Decision
 
-On macOS, every guest frame goes through `imp-net`, a user-space forwarder that impd runs, and
-`imp-net` enforces each imp's network mode: `open`, `public`, `box` and `none`. The guest isolation
-boundary on a Mac is that process, where on Linux it is the kernel.
+On macOS, impd runs `imp-net` to enforce the guest's `open`, `public`, `box` or `none` network mode.
+Every guest frame passes through `imp-net`, which enforces guest network isolation. On Linux, the
+kernel enforces guest network policy.
 
 ## Why
 
-- macOS has no namespaces, no tap devices and no supported packet filter.
-- The file-handle attachment is the only Virtualization.framework attachment that hands every frame
-  to a process outside the VM with no restricted entitlement.
-- With `imp-net`, a Mac host runs the same network modes as a Linux host, so a user's commands and
-  an imp's policy don't change between them.
-- `imp-net` is built on gVisor's netstack, which is memory-safe Go, so a hostile frame is unlikely
-  to become code execution as impd's user.
+- Users run the same commands on macOS and Linux. Each network mode permits the same traffic on
+  both.
+- In November 2026, we had no network namespaces, TAP devices or supported host packet filter for
+  guest traffic on macOS. Without Apple's restricted networking entitlement, a host process could
+  receive every guest frame only through Virtualization.framework's file-handle attachment.
+  [Apple's file-handle attachment documentation](https://developer.apple.com/documentation/virtualization/vzfilehandlenetworkdeviceattachment)
+- `imp-net` uses gVisor's memory-safe Go network stack to reduce the risk that an attacker could use
+  a hostile frame to run code as impd's user.
 
 ## Rejected alternatives
 
-| Option                                          | Why not                                                                                                       |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| only `open` imps on the NAT attachment          | the Mac would enforce no policy, and `public`, `box` and `none` imps couldn't run there                       |
-| the bridged attachment with Apple's entitlement | Apple grants `com.apple.vm.networking` at its discretion with no timeline, and impd would still need a filter |
-| pf rules for each guest                         | Apple's developer support has said pf is not an API                                                           |
-
-## Consequences
-
-- A bug in `imp-net`'s frame handling can let a guest reach what its mode forbids, and `imp-net`
-  runs as impd's user, which can read impd's database and keys. Run a fuzz test of the frame parser
-  in CI before `imp-net` ships.
-- Ship impd on macOS only after you measure `imp-net`'s throughput: a guest's `iperf3` to the host
-  and a large download, against the same guest on the NAT attachment.
-- When `imp-net` restarts, every guest on the Mac loses its open connections. Until check 6 of the
-  save and restore spike shows that a running VM takes a new network connection, every running VM
-  restarts too.
+| Option                                           | Why not                                                                                                                                                                                                                                                                              |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Run only `open` guests on Apple's NAT attachment | Users would lose the `public`, `box` and `none` modes on macOS, and impd would stop enforcing guest network policy there.                                                                                                                                                            |
+| Use Apple's bridged attachment                   | In November 2026, Apple granted the required entitlement at its discretion and gave no timeline. impd would still need a separate filter. [Apple's bridged attachment documentation](https://developer.apple.com/documentation/virtualization/vzbridgednetworkdeviceattachment)      |
+| Use Packet Filter (PF) rules for each guest      | In 2024, Apple said it did not support PF as an API and warned that a product's rules can conflict with rules set by users, system services or other products. [Apple's Packet Filter guidance](https://developer.apple.com/documentation/technotes/tn3165-packet-filter-is-not-api) |

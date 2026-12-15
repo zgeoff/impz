@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { $ } from 'bun';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
@@ -13,8 +13,12 @@ export function buildStubZfsStorage(
   const moduleVersion = options.moduleVersion ?? '2.4.4';
   const made: { pool: StubZfs | null } = { pool: null };
 
+  // An impd that restarts makes its storage again on the same pool, as a real restart finds its
+  // datasets where it left them.
   const createStorage = (dataDir: string): StorageBackend => {
-    const zfs = buildStubZfs({ root, rootDir: dataDir });
+    const zfs = made.pool ?? buildStubZfs({ root, rootDir: dataDir });
+
+    zfs.restart();
 
     made.pool = zfs;
 
@@ -27,14 +31,6 @@ export function buildStubZfsStorage(
       readModuleVersion: () => moduleVersion,
       isUiomoveBugAllowed: options.isUiomoveBugAllowed === true,
     });
-
-    const writeDisk = (impId: string) => {
-      const disk = backend.resolveImpPaths(impId).disk;
-
-      if (!existsSync(disk)) {
-        writeFileSync(disk, 'disk');
-      }
-    };
 
     return {
       ...backend,
@@ -50,13 +46,6 @@ export function buildStubZfsStorage(
         }
 
         return bytes;
-      },
-      receiveMoveSnapshots: async (impId, steps, readStep, buildId) => {
-        const received = await backend.receiveMoveSnapshots(impId, steps, readStep, buildId);
-
-        writeDisk(impId);
-
-        return received;
       },
     };
   };

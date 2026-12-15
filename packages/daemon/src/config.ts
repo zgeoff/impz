@@ -168,7 +168,7 @@ const EnvSchema = z.object({
   IMP_PEER_URL: z.url().optional(),
   IMP_ARTIFACT_REGISTRY: ArtifactRegistrySchema.optional(),
   IMP_MOVE_TEST_CIDR: z.cidrv4().optional(),
-  IMP_MOVE_SETS: z.enum(['true', 'false']).default('false'),
+  IMP_MOVE_SETS: z.enum(['true', 'false']).default('true'),
   ...HttpsEnvSchema.shape,
   ...TailnetNamesEnvSchema.shape,
   ...PublicMcpEnvSchema.shape,

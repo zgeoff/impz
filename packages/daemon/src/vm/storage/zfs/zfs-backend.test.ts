@@ -20,9 +20,9 @@ import invariant from 'tiny-invariant';
 import { runChecked, runCommand } from '../../../platform/process/run-command';
 import type { CommandRunner } from '../../../platform/process/run-command';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
-import { buildStubMoveStream } from '../../../test-utils/imp-ops/build-stub-move-stream';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
+import { buildMockSendBegin } from '../../../test-utils/vm/build-mock-send-begin';
 import { StubZfsCrashError, buildStubZfs } from '../../../test-utils/vm/build-stub-zfs';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
@@ -35,7 +35,6 @@ import { buildWatchdogSlot } from '../build-imp-paths';
 import { buildLegacySleepKey } from '../build-legacy-sleep-key';
 import { buildSleepStageKey } from '../build-sleep-stage-key';
 import { countTreeBytes } from '../count-tree-bytes';
-import { CheckpointIdTakenError } from '../storage-backend';
 import { createZfsBackend } from './zfs-backend';
 
 function setupTest() {
@@ -3521,623 +3520,6 @@ test('#removeImpDisk leaves no watchdog slot behind, since it sits on the root d
   expect(existsSync(slot.snapshotDir)).toBeFalse();
 });
 
-test('#openMoveSource plans each checkpoint incremental from the one before, then the disk', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
-
-  const source = await ctx.backend.openMoveSource(
-    'a',
-    [
-      { id: 'cp-one', key: 'a/cp-one' },
-      { id: 'cp-two', key: 'a/cp-two' },
-    ],
-    'zfs',
-  );
-
-  ctx.stack.defer(() => source.close());
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  expect(source.steps.map((step) => [step.checkpointId, step.dataset, step.base])).toStrictEqual([
-    ['cp-one', 0, null],
-    ['cp-two', 0, 0],
-    [null, 0, 1],
-  ]);
-});
-
-test('#receiveMoveSnapshots lands each checkpoint and the disk a ZFS move sends', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const source = await ctx.backend.openMoveSource(
-    'a',
-    [
-      { id: 'cp-one', key: 'a/cp-one' },
-      { id: 'cp-two', key: 'a/cp-two' },
-    ],
-    'zfs',
-  );
-
-  const closing: { done: Promise<void> | null } = { done: null };
-
-  ctx.stack.defer(() => (closing.done ??= source.close()));
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  const ids = ['cp-moved1', 'cp-moved2'];
-
-  const received = await ctx.peer.backend.receiveMoveSnapshots(
-    'a',
-    source.steps.map((step) => ({
-      isCheckpoint: step.checkpointId !== null,
-      dataset: step.dataset,
-      base: step.base,
-    })),
-    (index) => source.steps[index]?.open().stdout ?? new ReadableStream(),
-    () => ids.shift() ?? 'cp-none',
-  );
-
-  await (closing.done ??= source.close());
-
-  expect(received.map((checkpoint) => checkpoint.id)).toStrictEqual(['cp-moved1', 'cp-moved2']);
-
-  expect(ctx.peer.fake.listSnapshots().filter((name) => name.includes('/disks/'))).toStrictEqual([
-    'tank/imp/disks/a@cp-moved1',
-    'tank/imp/disks/a@cp-moved2',
-  ]);
-
-  expect(ctx.peer.fake.readMountedAt(join(ctx.peer.dataDir, 'imps', 'a', 'disk'))).toBe(
-    'tank/imp/disks/a',
-  );
-
-  expect(ctx.peer.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual(
-    [],
-  );
-
-  expect(ctx.fake.listSnapshots().filter((name) => name.includes('@mv-'))).toStrictEqual([]);
-});
-
-test('#openMoveSource plans a restored imp as its retired checkpoints and a clone of them', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
-
-  await ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-three');
-
-  const source = await ctx.backend.openMoveSource(
-    'a',
-    [
-      { id: 'cp-one', key: 'a/cp-one' },
-      { id: 'cp-two', key: 'a/cp-two' },
-      { id: 'cp-three', key: 'a/cp-three' },
-    ],
-    'zfs',
-  );
-
-  ctx.stack.defer(() => source.close());
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  expect(source.steps.map((step) => [step.checkpointId, step.dataset, step.base])).toStrictEqual([
-    ['cp-one', 0, null],
-    ['cp-two', 0, 0],
-    ['cp-three', 1, 0],
-    [null, 1, 2],
-  ]);
-});
-
-test('#receiveMoveSnapshots lands a restored imp as a clone of its retired checkpoints', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
-
-  await ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-three');
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const source = await ctx.backend.openMoveSource(
-    'a',
-    [
-      { id: 'cp-one', key: 'a/cp-one' },
-      { id: 'cp-two', key: 'a/cp-two' },
-      { id: 'cp-three', key: 'a/cp-three' },
-    ],
-    'zfs',
-  );
-
-  ctx.stack.defer(() => source.close());
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  const ids = ['cp-moved1', 'cp-moved2', 'cp-moved3'];
-
-  await ctx.peer.backend.receiveMoveSnapshots(
-    'a',
-    source.steps.map((step) => ({
-      isCheckpoint: step.checkpointId !== null,
-      dataset: step.dataset,
-      base: step.base,
-    })),
-    (index) => source.steps[index]?.open().stdout ?? new ReadableStream(),
-    () => ids.shift() ?? 'cp-none',
-  );
-
-  const retired = ctx.peer.fake.listDatasets().find((name) => name.startsWith('tank/imp/retired/'));
-
-  invariant(retired !== undefined);
-
-  expect(ctx.peer.fake.readOrigin('tank/imp/disks/a')).toBe(`${retired}@cp-moved1`);
-
-  expect(ctx.peer.fake.listSnapshots().filter((name) => name.startsWith(retired))).toStrictEqual([
-    `${retired}@cp-moved1`,
-    `${retired}@cp-moved2`,
-  ]);
-});
-
-test('#receiveMoveSnapshots keeps the received disk snapshot through a GC before the rename', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }], 'zfs');
-
-  ctx.stack.defer(() => source.close());
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  const [checkpointStep, diskStep] = source.steps;
-
-  invariant(checkpointStep);
-  invariant(diskStep);
-
-  const dropped: unknown[] = [];
-
-  const streams = [
-    checkpointStep.open().stdout,
-    buildStubMoveStream(diskStep.open().stdout, {
-      onEnd: async () => {
-        const swept = await ctx.peer.backend.dropUnnamed(
-          {
-            impIds: new Set(),
-            checkpointIds: new Set(),
-            imageDigests: new Set(),
-            artifactKeys: new Set(),
-            openOperationIds: new Set(),
-            templateKeys: new Set(),
-          },
-          { isDryRun: false, isOrphans: false },
-        );
-
-        dropped.push(swept.dropped);
-      },
-    }),
-  ];
-
-  const received = await ctx.peer.backend.receiveMoveSnapshots(
-    'a',
-    source.steps.map((step) => ({
-      isCheckpoint: step.checkpointId !== null,
-      dataset: step.dataset,
-      base: step.base,
-    })),
-    (index) => streams[index] ?? new ReadableStream(),
-    () => 'cp-moved1',
-  );
-
-  expect(dropped).toStrictEqual([[]]);
-  expect(received.map((checkpoint) => checkpoint.id)).toStrictEqual(['cp-moved1']);
-
-  expect(ctx.peer.fake.readMountedAt(join(ctx.peer.dataDir, 'imps', 'a', 'disk'))).toBe(
-    'tank/imp/disks/a',
-  );
-
-  expect(ctx.peer.fake.listSnapshots().filter((name) => name.includes('@mv-'))).toStrictEqual([]);
-});
-
-test('#openMoveSource starts a forked disk with a full stream that carries nothing of the other imp', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-
-  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
-
-  const source = await ctx.backend.openMoveSource('b', [], 'zfs');
-
-  ctx.stack.defer(() => source.close());
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  expect(source.steps.map((step) => [step.checkpointId, step.dataset, step.base])).toStrictEqual([
-    [null, 0, null],
-  ]);
-});
-
-test('#receiveMoveSnapshots leaves nothing in staging and no disk when a stream breaks', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }], 'zfs');
-
-  ctx.stack.defer(() => source.close());
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  const [checkpointStep] = source.steps;
-
-  invariant(checkpointStep);
-
-  const streams = [
-    checkpointStep.open().stdout,
-    buildStubMoveStream(new Blob([]).stream(), { failAtEnd: new Error('the stream broke') }),
-  ];
-
-  expect(
-    ctx.peer.backend.receiveMoveSnapshots(
-      'a',
-      source.steps.map((step) => ({
-        isCheckpoint: step.checkpointId !== null,
-        dataset: step.dataset,
-        base: step.base,
-      })),
-      (index) => streams[index] ?? new ReadableStream(),
-      () => 'cp-new',
-    ),
-  ).rejects.toThrowWithMessage(Error, 'the stream broke');
-
-  expect(
-    ctx.peer.fake
-      .listDatasets()
-      .filter((name) => name.includes('/staging/') || name.includes('/disks/')),
-  ).toStrictEqual([]);
-});
-
-test('#receiveMoveSnapshots leaves nothing in the way of a retry when a first stream fails after its end record', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
-
-  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
-
-  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }], 'zfs');
-
-  ctx.stack.defer(() => source.close());
-
-  if (source.kind !== 'zfs') {
-    throw new Error('expected a ZFS move source');
-  }
-
-  const steps = source.steps;
-
-  const receiveSteps = steps.map((step) => ({
-    isCheckpoint: step.checkpointId !== null,
-    dataset: step.dataset,
-    base: step.base,
-  }));
-
-  const [checkpointStep] = steps;
-
-  invariant(checkpointStep);
-
-  const streams = [
-    buildStubMoveStream(checkpointStep.open().stdout, {
-      failAtEnd: new Error('the sum does not match'),
-    }),
-  ];
-
-  expect(
-    ctx.peer.backend.receiveMoveSnapshots(
-      'a',
-      receiveSteps,
-      (index) => streams[index] ?? new ReadableStream(),
-      () => 'cp-new',
-    ),
-  ).rejects.toThrowWithMessage(Error, 'the sum does not match');
-
-  const stagedAfterFailure = ctx.peer.fake
-    .listDatasets()
-    .filter((name) => name.includes('/staging/'));
-
-  const retried = await ctx.peer.backend.receiveMoveSnapshots(
-    'a',
-    receiveSteps,
-    (index) => steps[index]?.open().stdout ?? new ReadableStream(),
-    () => 'cp-new',
-  );
-
-  expect(stagedAfterFailure).toStrictEqual([]);
-  expect(retried.map((checkpoint) => checkpoint.id)).toStrictEqual(['cp-new']);
-});
-
-test('#receiveMoveSnapshots destroys each clone before its origin, whatever the plan numbers them', async () => {
-  const ctx = setupTest();
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  const streams = [
-    buildStubMoveStream(new Blob([JSON.stringify({ guid: 'g-one', baseGuid: null })]).stream()),
-    buildStubMoveStream(new Blob([JSON.stringify({ guid: 'g-two', baseGuid: 'g-one' })]).stream(), {
-      failAtEnd: new Error('the sum does not match'),
-    }),
-  ];
-
-  expect(
-    ctx.peer.backend.receiveMoveSnapshots(
-      'a',
-      [
-        { isCheckpoint: true, dataset: 1, base: null },
-        { isCheckpoint: false, dataset: 0, base: 0 },
-      ],
-      (index) => streams[index] ?? new ReadableStream(),
-      () => 'cp-new',
-    ),
-  ).rejects.toThrowWithMessage(Error, 'the sum does not match');
-
-  expect(ctx.peer.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual(
-    [],
-  );
-});
-
-test('#receiveMoveSnapshots refuses a peer plan that does not follow on before any receive', async () => {
-  const ctx = setupTest();
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  expect(
-    ctx.peer.backend.receiveMoveSnapshots(
-      'a',
-      [
-        { isCheckpoint: true, dataset: 0, base: null },
-        { isCheckpoint: false, dataset: 0, base: null },
-      ],
-      () => new ReadableStream(),
-      () => 'cp-new',
-    ),
-  ).rejects.toThrowWithMessage(Error, 'zfs: step 1 of the move does not follow on');
-
-  expect(ctx.peer.fake.commands.filter((command) => command.startsWith('zfs recv'))).toStrictEqual(
-    [],
-  );
-});
-
-test('#receiveMoveSnapshots refuses a move with no steps', async () => {
-  const ctx = setupTest();
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  expect(
-    ctx.peer.backend.receiveMoveSnapshots(
-      'a',
-      [],
-      () => new ReadableStream(),
-      () => 'cp-new',
-    ),
-  ).rejects.toThrowWithMessage(Error, 'zfs: a move with no steps');
-});
-
-test('#receiveMoveSnapshots refuses a move when every checkpoint id it picks is taken', async () => {
-  const ctx = setupTest();
-
-  await ctx.peer.backend.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(),
-    artifactKeys: new Set(),
-    openOperationIds: new Set(),
-    templateKeys: new Set(),
-  });
-
-  await ctx.peer.backend.createImpDisk('b', { kind: 'empty' });
-
-  await seedLegacyZfsCheckpoint(ctx.peer.host, 'b', 'cp-taken');
-
-  expect(
-    ctx.peer.backend.receiveMoveSnapshots(
-      'a',
-      [
-        { isCheckpoint: true, dataset: 0, base: null },
-        { isCheckpoint: false, dataset: 0, base: 0 },
-      ],
-      () => new ReadableStream(),
-      () => 'cp-taken',
-    ),
-  ).rejects.toThrowWithMessage(CheckpointIdTakenError, 'a snapshot named cp-taken exists already');
-
-  expect(ctx.peer.fake.commands.filter((command) => command.startsWith('zfs recv'))).toStrictEqual(
-    [],
-  );
-});
-
 test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves while the move holds them', async () => {
   const ctx = setupTest();
 
@@ -4156,19 +3538,11 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  const source = await ctx.backend.openMoveSource(
-    'a',
-    [{ id: 'cp-one', key: 'a/cp-one' }],
-    'files',
-  );
+  const source = await ctx.backend.openMoveSource([{ id: 'cp-one', key: 'a/cp-one' }]);
 
   const closing: { done: Promise<void> | null } = { done: null };
 
   ctx.stack.defer(() => (closing.done ??= source.close()));
-
-  if (source.kind !== 'files') {
-    throw new Error('expected a files move source');
-  }
 
   const swept = await ctx.backend.dropUnnamed(
     {
@@ -4182,16 +3556,112 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
     { isDryRun: false, isOrphans: true },
   );
 
-  const isReadOnly = [...source.checkpointPaths, source.diskPath].map((path) =>
-    ctx.fake.isReadOnlyAt(dirname(path)),
-  );
+  const isReadOnly = source.checkpointPaths.map((path) => ctx.fake.isReadOnlyAt(dirname(path)));
 
   await (closing.done ??= source.close());
 
   expect(swept).toStrictEqual({ dropped: [], kept: [] });
-  expect(isReadOnly).toStrictEqual([true, true]);
+  expect(isReadOnly).toStrictEqual([true]);
   expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
   expect(ctx.fake.listSnapshots().filter((name) => name.includes('@mv-'))).toStrictEqual([]);
+});
+
+test('#openMoveSource tries every clone when one destroy fails, and removes the one left on the next close', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  for (const id of ['cp-one', 'cp-two', 'cp-three']) {
+    await seedLegacyZfsCheckpoint(ctx.host, 'a', id);
+  }
+
+  const source = await ctx.backend.openMoveSource([
+    { id: 'cp-one', key: 'a/cp-one' },
+    { id: 'cp-two', key: 'a/cp-two' },
+    { id: 'cp-three', key: 'a/cp-three' },
+  ]);
+
+  ctx.fake.failOnce((command) => command.startsWith('zfs destroy') && command.includes('/mv-'));
+
+  const closed = source.close();
+
+  expect(closed).rejects.toThrow();
+
+  await Promise.allSettled([closed]);
+
+  const left = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
+
+  await source.close();
+
+  const after = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
+
+  expect({ left: left.length, after }).toStrictEqual({ left: 1, after: [] });
+});
+
+test('#openMoveSource removes only the folder of a clone on the next close when the first destroyed it and kept its folder', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  const source = await ctx.backend.openMoveSource([{ id: 'cp-one', key: 'a/cp-one' }]);
+
+  const [path] = source.checkpointPaths;
+
+  invariant(path !== undefined, 'the source has the checkpoint');
+
+  const directory = dirname(path);
+
+  const destroy = ctx.fake.blockBefore(
+    (command) => command.startsWith('zfs destroy') && command.includes('/mv-'),
+  );
+
+  const closed = source.close();
+
+  await destroy.reached;
+
+  // rmdir refuses a folder that isn't empty, even for root, so a file put in the clone's mount
+  // folder after its unmount keeps the folder once the destroy goes through
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, 'left'), '');
+
+  destroy.release();
+
+  expect(closed).rejects.toThrow();
+
+  await Promise.allSettled([closed]);
+
+  rmSync(join(directory, 'left'));
+
+  await source.close();
+
+  expect({
+    isFolderLeft: existsSync(directory),
+    clones: ctx.fake.listDatasets().filter((name) => name.includes('/mv-')),
+  }).toStrictEqual({ isFolderLeft: false, clones: [] });
 });
 
 test('#removeImpDisk logs a busy dataset once while a kernel oops holds it, not on each pass', async () => {
@@ -5431,6 +4901,248 @@ test('#dropUnnamed removes the staging dataset of an operation that ended and ke
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
   ).toStrictEqual([`tank/imp/artifacts/new-${runningOperation}`]);
+});
+
+test('#dropUnnamed with orphans removes the stream staging of a fetch that ended and keeps a running one', async () => {
+  const ctx = setupTest();
+  const deadOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+  const runningOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef9';
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = ctx.backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  for (const operationId of [deadOperation, runningOperation]) {
+    const document = JSON.stringify({
+      guid: `g-${operationId}`,
+      baseGuid: null,
+      files: { 'rootfs.ext4': 'ZGlzaw==' },
+    });
+
+    await streams.receive(
+      {
+        stageKey: `fetch-${operationId}-`,
+        artifactId: 'md-1',
+        quotaBytes: 64 * 1024 * 1024,
+        diskBytes: 4,
+      },
+      new Blob([buildMockSendBegin(), document]).stream(),
+    );
+  }
+
+  const swept = await ctx.backend.dropUnnamed(
+    {
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set([runningOperation]),
+      templateKeys: new Set(),
+    },
+    { isDryRun: false, isOrphans: true },
+  );
+
+  await ctx.backend.waitForReclaim();
+
+  expect(swept).toStrictEqual({
+    dropped: [{ kind: 'artifact', id: `fetch-${deadOperation}-` }],
+    kept: [],
+  });
+
+  expect(ctx.fake.listDatasets().filter((name) => name.includes('fetch-'))).toStrictEqual([
+    `tank/imp/artifacts/fetch-${runningOperation}-`,
+    `tank/imp/artifacts/fetch-${runningOperation}-/md-1`,
+  ]);
+});
+
+test('#streams.receive cancels the stream it was given when its staging dataset cannot be made', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = ctx.backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const cancelled: string[] = [];
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    cancel: () => {
+      cancelled.push('cancelled');
+    },
+  });
+
+  ctx.fake.failOnce((command) => command.startsWith('zfs create'));
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow(/zfs create/v);
+
+  await received.catch(() => {});
+
+  expect(cancelled).toStrictEqual(['cancelled']);
+});
+
+test('#streams.receive cancels the stream it was given at once when zfs recv fails while a read of it is pending', async () => {
+  const ctx = setupTest();
+
+  const backend = createZfsBackend({
+    dataDir: ctx.dataDir,
+    root: 'tank/imp',
+    run: ctx.fake.run,
+    readMounts: ctx.fake.readMounts,
+    readModuleVersion: () => '2.4.4',
+    streams: {
+      ...ctx.fake.streams,
+      writeTo: async (_argv, input) => {
+        const reader = input.getReader();
+
+        await reader.read();
+
+        void reader.read();
+        throw new Error('cannot receive: out of space');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => backend.waitForReclaim());
+
+  await backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const cancelled: string[] = [];
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    pull: () => new Promise<void>(() => {}),
+    cancel: () => {
+      cancelled.push('cancelled');
+    },
+  });
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow('cannot receive: out of space');
+
+  await received.catch(() => {});
+
+  expect(cancelled).toStrictEqual(['cancelled']);
+});
+
+test('#streams.receive removes its staging when zfs recv fails and cancelling the stream it was given rejects', async () => {
+  const ctx = setupTest();
+
+  const backend = createZfsBackend({
+    dataDir: ctx.dataDir,
+    root: 'tank/imp',
+    run: ctx.fake.run,
+    readMounts: ctx.fake.readMounts,
+    readModuleVersion: () => '2.4.4',
+    streams: {
+      ...ctx.fake.streams,
+      writeTo: async (_argv, input) => {
+        await input.getReader().read();
+
+        throw new Error('cannot receive: out of space');
+      },
+    },
+  });
+
+  ctx.stack.defer(() => backend.waitForReclaim());
+
+  await backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const streams = backend.streams;
+
+  invariant(streams !== undefined, 'a zfs backend receives streams');
+
+  const begin = buildMockSendBegin();
+
+  const body = new ReadableStream<Uint8Array>({
+    start: (controller) => {
+      controller.enqueue(begin);
+    },
+    cancel: () => Promise.reject(new Error('the sender is gone')),
+  });
+
+  const operationId = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const received = streams.receive(
+    {
+      stageKey: `fetch-${operationId}-`,
+      artifactId: 'md-1',
+      quotaBytes: 64 * 1024 * 1024,
+      diskBytes: 4,
+    },
+    body,
+  );
+
+  expect(received).rejects.toThrow('cannot receive: out of space');
+
+  await received.catch(() => {});
+  await backend.waitForReclaim();
+
+  expect(ctx.fake.listDatasets().filter((name) => name.includes('fetch-'))).toStrictEqual([]);
 });
 
 test('#dropUnnamed keeps an artifact dataset that no row names unless it takes orphans', async () => {

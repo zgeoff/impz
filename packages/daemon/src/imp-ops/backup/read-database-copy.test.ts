@@ -72,6 +72,7 @@ test('it copies the user imps and leaves out image builders', async () => {
       id: dev.id,
       name: newDev.name,
       imageId: image.id,
+      imageName: image.name,
       imageDigest: 'sha256:cloned',
       state: 'creating',
       vcpus: 2,
@@ -263,8 +264,8 @@ test('it copies the grants by secret name', async () => {
   const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
 
   expect(copy.grants).toStrictEqual([
-    { impId: imp.id, secretName: 'gh', filter: null },
-    { impId: imp.id, secretName: 'npm', filter: null },
+    { impId: imp.id, secretName: 'gh', filter: null, scope: null, repoPins: null },
+    { impId: imp.id, secretName: 'npm', filter: null, scope: null, repoPins: null },
   ]);
 });
 

@@ -1,7 +1,5 @@
 import { defineOperation, readOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
-import { isRecord } from '@zgeoff/std';
-import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -10,6 +8,7 @@ import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation
 import { buildPartDigests } from '../../vm/storage/artifacts/build-part-digests';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
+import { toPartMediaType } from '../../vm/storage/artifacts/to-part-media-type';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
@@ -19,66 +18,29 @@ import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ArtifactManifestSchema } from './artifact-manifest-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { collectParentsFirst } from './collect-parents-first';
-import { collectPartFiles } from './collect-part-files';
 import {
   ANNOTATION_ARTIFACT_ID,
   ANNOTATION_ARTIFACT_KIND,
   ANNOTATION_ARTIFACT_TAGS,
   ARTIFACT_FETCH_KIND,
 } from './constants';
+import { FetchParamsSchema } from './fetch-params-schema';
+import type { FetchParams } from './fetch-params-schema';
 import { FetchPlanSchema } from './fetch-plan-schema';
 import type { FetchPlan } from './fetch-plan-schema';
 import { isFetchableArtifactID } from './is-fetchable-artifact-id';
 import { makeRoomCounter } from './make-room-counter';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
+import { receiveFetchStream } from './receive-fetch-stream';
+import { requireHistoryWithin } from './require-history-within';
+import { requireTakenParts } from './require-taken-parts';
 import { MAX_BOUNDED_MANIFESTS, requireWithinBounds } from './require-within-bounds';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
 import { toFetchStagePrefix } from './to-fetch-stage-prefix';
-import { toPartMediaType } from './to-part-media-type';
+import { toIndexDigest } from './to-index-digest';
 import type { ArtifactRepository, FetchRepository } from './types';
 import { writeStagedArtifact } from './write-staged-artifact';
-
-const FetchRepositorySchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('registry') }),
-  z.object({
-    kind: z.literal('peer'),
-    url: z.string(),
-    issuer: z.string(),
-
-    // the ID of the ticket whose secret every read of the peer presents, read afresh at each dial
-    ticketId: z.string(),
-  }),
-]);
-
-const FetchParamsFieldsSchema = z.object({
-  requestId: z.string(),
-  name: z.string(),
-  repository: FetchRepositorySchema,
-  holder: z.string(),
-  tags: z.enum(['keep', 'drop']),
-
-  // the byte limit of the set, kept with the params so a restart enforces the same one
-  maxBytes: z.int().nonnegative().nullable().default(null),
-
-  // the most room the staging holds, kept with the params as the limit is; null holds what the
-  // fresh layers declare
-  roomBytes: z.int().nonnegative().nullable().default(null),
-});
-
-// Params that an older impd stored name the registry as `repositoryKind`, and no peer was ever
-// stored that way.
-const FetchParamsSchema = z.preprocess((value) => {
-  if (isRecord(value) && 'repositoryKind' in value && !('repository' in value)) {
-    const { repositoryKind, ...rest } = value;
-
-    return { ...rest, repository: { kind: repositoryKind } };
-  }
-
-  return value;
-}, FetchParamsFieldsSchema);
-
-export type FetchParams = z.infer<typeof FetchParamsFieldsSchema>;
 
 type StagedStep = FetchPlan['artifacts'][number];
 
@@ -86,7 +48,12 @@ interface FetchOperationDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<
     StorageBackend,
-    'writeArtifactTree' | 'renameArtifact' | 'removeArtifact' | 'openPart' | 'readArtifactKeys'
+    | 'writeArtifactTree'
+    | 'renameArtifact'
+    | 'removeArtifact'
+    | 'openPart'
+    | 'readArtifactKeys'
+    | 'streams'
   >;
   readonly artifacts: () => Pick<ArtifactService, 'waitForSeals'>;
   readonly now: () => number;
@@ -98,12 +65,16 @@ interface FetchOperationDeps {
   readonly isRoomHeld: (requestId: string) => boolean;
   readonly resolveRepository: (target: FetchRepository) => ArtifactRepository;
   readonly rememberFailure: (requestId: string, error: unknown) => void;
+
+  // the most artifacts that a bounded fetch takes, in place of the 64 of production
+  readonly maxBoundedManifests?: number;
 }
 
 export function createFetchOperation(
   deps: Readonly<FetchOperationDeps>,
 ): OperationDefinition<FetchParams, ImpTransaction> {
   const logger = getImpdLogger('artifact');
+  const maxManifests = deps.maxBoundedManifests ?? MAX_BOUNDED_MANIFESTS;
 
   const guard = async <T>(requestId: string, run: () => Promise<T>): Promise<T> => {
     try {
@@ -143,12 +114,19 @@ export function createFetchOperation(
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} is not a valid index`);
     }
 
-    const described = [];
-
-    if (params.maxBytes !== null && parsedIndex.data.manifests.length > MAX_BOUNDED_MANIFESTS) {
+    if (params.indexDigest !== null && toIndexDigest(index) !== params.indexDigest) {
       throw new ArtifactSetError(
         'SET_INVALID',
-        `set ${params.name} names ${String(parsedIndex.data.manifests.length)} manifests, over the ${String(MAX_BOUNDED_MANIFESTS)} that a bounded fetch takes`,
+        `set ${params.name} is not the index that its caller checked`,
+      );
+    }
+
+    const described = [];
+
+    if (params.maxBytes !== null && parsedIndex.data.manifests.length > maxManifests) {
+      throw new ArtifactSetError(
+        'SET_INVALID',
+        `set ${params.name} names ${String(parsedIndex.data.manifests.length)} manifests, over the ${String(maxManifests)} that a bounded fetch takes`,
       );
     }
 
@@ -184,7 +162,7 @@ export function createFetchOperation(
 
       const config = ArtifactConfigSchema.parse(JSON.parse(configText));
 
-      collectPartFiles(id, config.kind, config.parts);
+      requireTakenParts(id, config.kind, config.parts, params.stream !== null);
 
       const matchesLayers =
         manifest.layers.length === config.parts.length &&
@@ -217,6 +195,12 @@ export function createFetchOperation(
     }
 
     requireWithinBounds(params.name, params.maxBytes, described);
+    requireHistoryWithin(params.name, params.history, described);
+
+    // the staging dataset is the operation's own, so it holds one stream
+    if (described.filter((item) => item.config.parts.includes('zfs-stream')).length > 1) {
+      throw new ArtifactSetError('SET_INVALID', `set ${params.name} carries more than one stream`);
+    }
 
     if (new Set(described.map((item) => item.id)).size !== described.length) {
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} names an artifact twice`);
@@ -297,16 +281,20 @@ export function createFetchOperation(
     }
 
     const fresh = described.filter((item) => !existing.has(item.id));
+    const freshFiles = fresh.filter((item) => !item.config.parts.includes('zfs-stream'));
+    const freshStream = fresh.find((item) => item.config.parts.includes('zfs-stream'));
 
-    const freshBytes = fresh.reduce(
+    const freshBytes = freshFiles.reduce(
       (sum, item) => sum + item.layers.reduce((layerSum, layer) => layerSum + layer.size, 0),
       0,
     );
 
     const allocated = new Map<string, number>();
 
-    // refuses before the first byte lands when the files would eat into the host's reserve
-    const roomBytes = Math.min(params.roomBytes ?? freshBytes, freshBytes);
+    // refuses before the first byte lands when the files, or a stream's quota, would eat into the reserve
+    const roomBytes =
+      Math.min(params.roomBytes ?? freshBytes, freshBytes) +
+      (freshStream === undefined ? 0 : (params.stream?.quotaBytes ?? 0));
 
     // a room the caller names is less than the layers declare, so their data must stay within it
     const staging = {
@@ -316,12 +304,25 @@ export function createFetchOperation(
     };
 
     const stageFresh = async (): Promise<void> => {
-      for (const item of fresh) {
+      for (const item of freshFiles) {
         const key = toFetchStageKey(operationId, item.id);
 
         const stagedBytes = await writeStagedArtifact(deps.storage, key, item, staging);
 
         allocated.set(item.id, stagedBytes);
+      }
+
+      if (freshStream !== undefined) {
+        await receiveFetchStream(
+          deps.storage.streams,
+          {
+            operationId,
+            artifactId: freshStream.id,
+            layer: freshStream.layers[0],
+            bounds: params.stream,
+          },
+          staging,
+        );
       }
     };
 
@@ -451,15 +452,20 @@ export function createFetchOperation(
       }
     };
 
+    const streams = deps.storage.streams;
+
     try {
       for (const artifact of plan.artifacts) {
         const isInserted = artifact.isNew ? await insertRow(artifact) : false;
 
         if (isInserted) {
-          // the row comes first, so a fetch that lost the race never touches the winner's files
-          await deps.storage.renameArtifact(toFetchStageKey(operationId, artifact.id), artifact.id);
-
+          // The row comes first, so a fetch that lost the race never touches the winner's files,
+          // and the key counts as moved first, since a move can fail after its rename.
           moved.push(artifact.id);
+
+          await (artifact.parts.includes('zfs-stream') && streams !== undefined
+            ? streams.commit(toFetchStagePrefix(operationId), artifact.id)
+            : deps.storage.renameArtifact(toFetchStageKey(operationId, artifact.id), artifact.id));
 
           if (artifact.parentId !== null) {
             await hold(artifact.parentId, `artifact:${artifact.id}`);

@@ -46,7 +46,12 @@ import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 const impName = z.string().regex(/^wv-[a-z0-9-]+$/u, 'Name a verify imp wv-<name>.');
 const nameInput = z.strictObject({ name: impName });
 const tokenGrantsInput = z.strictObject({ covered: impName, outside: impName });
-const moveSetData = z.strictObject({ moveSets: z.boolean(), refused: z.string() });
+
+const moveSetData = z.strictObject({
+  moveSets: z.boolean(),
+  refused: z.string(),
+  message: z.string(),
+});
 
 const tokenGrantsData = z.strictObject({
   grants: z.array(z.unknown()),
@@ -60,6 +65,7 @@ const hostTrustData = z.strictObject({
   thumbprint: z.string(),
   listed: z.array(z.string()),
   url: z.string().nullable(),
+  grantsKept: z.array(z.boolean()),
   refused: z.string(),
   refusedUrl: z.string(),
   remaining: z.array(z.string()),
@@ -238,7 +244,7 @@ export function createVerifyRegistry(): Wringer {
     .action({
       name: 'try-host-trust',
       summary:
-        "Read this host's key, trust a new key as wv-peer with a URL, list it with the URL, be refused a second key under that name and the same key under another URL, untrust it and list none",
+        "Read this host's key, trust a new key as wv-peer with a URL, list it with the URL, trust it again with and without isGrantsKept, be refused a second key under that name and the same key under another URL, untrust it and list none",
       effect: 'write',
       targets: LAUNCH_TARGETS,
       input: noInput,
@@ -248,7 +254,7 @@ export function createVerifyRegistry(): Wringer {
     .action({
       name: 'try-move-set',
       summary:
-        'Read whether the host takes moves over sets, and ask it to move the imp to itself over one, which a host with the setting off refuses',
+        'Read whether the host takes moves over sets, and ask it to move the imp to a host it does not trust, which it refuses before it touches the imp',
       effect: 'write',
       targets: LAUNCH_TARGETS,
       input: nameInput,

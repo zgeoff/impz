@@ -1,8 +1,7 @@
 // Written by kysely-codegen from the migrated database: run
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
-import type { MoveSendStep } from "./move-send-steps";
-import type { SendOutcome, SendPhase } from "./types";
+import type { MoveSendStep, SendOutcome, SendPhase } from "./types";
 import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
@@ -49,7 +48,7 @@ export interface Artifacts {
   created_at: number;
   digest: string | null;
   id: string;
-  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk" | "system-drive";
+  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template" | "move-disk" | "system-drive" | "checkpoint-history";
   last_used_at: number;
   meta: string | null;
   origin_imp_id: string | null;
@@ -130,6 +129,8 @@ export interface Events {
 export interface Grants {
   filter: string | null;
   imp_id: string;
+  repo_pins: string | null;
+  scope: string | null;
   secret_generation: Generated<string>;
   secret_name: string;
 }
@@ -278,13 +279,17 @@ export interface MoveSendTickets {
 
 export interface MoveTickets {
   bytes: number;
+  checkpoint_bytes: Generated<number>;
+  checkpoints: Generated<number>;
   commit_until: number | null;
   committed_at: number | null;
   disk_bytes: number | null;
+  format: Generated<"disk" | "zfs-stream">;
   id: string;
   imp_id: string | null;
   issued_at: number;
   kind: Generated<"stream" | "set">;
+  max_checkpoint_disk_bytes: Generated<number>;
   name: string;
   peer_issuer: string | null;
   project: string | null;
@@ -294,6 +299,7 @@ export interface MoveTickets {
   set_secret: string | null;
   slot: number | null;
   stream_by: number;
+  stream_bytes: number | null;
   stream_used_at: number | null;
   warm: string | null;
 }
@@ -548,6 +554,7 @@ export interface TokenSshKeys {
 
 export interface TrustedIssuers {
   created_at: number;
+  is_grants_kept: Generated<number>;
   issuer: string;
   keys: string;
   kind: string;

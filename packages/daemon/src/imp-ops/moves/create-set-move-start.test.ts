@@ -1,13 +1,26 @@
 import { expect, test } from 'bun:test';
-import { copyFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  copyFileSync,
+  existsSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
+import { join } from 'node:path';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
+import { readImpByName, writeImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { readOpenSendTicket } from '../../platform/db/read-send-ticket';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   createUbuntuImage,
   createZfsUbuntuImage,
@@ -16,15 +29,19 @@ import {
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { buildPausedHistorySeal } from '../../test-utils/vm/build-paused-history-seal';
+import { buildPausedMoveSource } from '../../test-utils/vm/build-paused-move-source';
 import { buildSlowCommitStorage } from '../../test-utils/vm/build-slow-commit-storage';
+import { buildStubStorageFaults } from '../../test-utils/vm/build-stub-storage-faults';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
-import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
+import { buildArtifactsDir, buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { OciIndexSchema } from '../artifact-sets/oci-index-schema';
 import { createSetMoveStart } from './create-set-move-start';
 import { MOVE_HEADER_ANNOTATION, MoveHeaderSchema } from './move-header';
+import { createMoveSender } from './move-sender';
 
 async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
   const hosts = await setupMoveHosts({
@@ -123,18 +140,172 @@ test('it opens the ticket for the data of a disk that a zfs host keeps in its da
 
   const [ticket] = await ctx.readReceived();
 
+  // the receiver's room counts the one block that the data touches as whole
   expect({ bytes: ticket?.bytes, diskBytes: ticket?.disk_bytes }).toStrictEqual({
-    bytes: 'the data of a zfs disk'.length,
+    bytes: 1024 * 1024,
     diskBytes: imp.diskBytes,
   });
 });
 
-test('it publishes the set with the header of the imp in its index, with no checkpoints and no image', async () => {
+test('it offers a zfs host its disk as a zfs-stream bounded by the estimate, and records the stream beside the disk', async () => {
+  const sourceZfs = buildStubZfsStorage('tank/a');
+  const targetZfs = buildStubZfsStorage('tank/b');
+
+  const ctx = await setupTest({
+    source: { createStorage: sourceZfs.createStorage },
+    target: { createStorage: targetZfs.createStorage },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const started = await ctx.startMove('dev');
+  const [ticket] = await ctx.readReceived();
+
+  const layers = await runSql(
+    ctx.source.db,
+    "SELECT json_extract(part_digests, '$.parts.zfs-stream.sizeBytes') AS streamBytes FROM artifacts WHERE kind = 'move-disk'",
+  );
+
+  expect({ format: ticket?.format, streamBytes: ticket?.stream_bytes, layers }).toStrictEqual({
+    format: 'zfs-stream',
+    streamBytes: Math.ceil(1_048_576 * 1.1) + 64 * 1024 * 1024,
+    layers: [{ streamBytes: expect.toSatisfy((bytes: number) => bytes > 312) }],
+  });
+
+  expect(started).toMatchObject({ phase: 'open' });
+});
+
+test.each(
+  (['mark', 'seal', 'open', 'capture', 'publish'] as const).flatMap((name) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ name, moment })),
+  ),
+)(
+  'it leaves a zfs imp stopped with no set, no disk and no checkpoint clone when impd restarts at the $moment of its $name step',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: row.moment,
+      step: { kind: 'move-start', name: row.name },
+    });
+
+    const sourceZfs = buildStubZfsStorage('tank/a');
+    const targetZfs = buildStubZfsStorage('tank/b');
+
+    const ctx = await setupTest({
+      source: { createStorage: sourceZfs.createStorage, wrapDatabase: killer.wrap },
+      target: { createStorage: targetZfs.createStorage },
+    });
+
+    await createZfsUbuntuImage(ctx.source);
+    await createZfsUbuntuImage(ctx.target);
+
+    await ctx.createImp('dev');
+    await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+    void Promise.allSettled([ctx.startMove('dev')]);
+
+    await killer.stopped;
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await waitFor(async () => {
+      const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+      expect(operation?.state).toBe('failed');
+    });
+
+    await runArtifactRetention(ctx.source);
+
+    const imp = await ctx.readImp('dev');
+    const sets = await ctx.readSets();
+    const holders = await ctx.readHolders();
+    const disks = await ctx.readSourceDisks();
+
+    const moveClones = sourceZfs
+      .readPool()
+      .listDatasets()
+      .filter((name) => name.includes('/mv-'));
+
+    expect({
+      state: imp?.state,
+      moveState: imp?.moveState,
+      sets,
+      holders,
+      disks,
+      moveClones,
+    }).toStrictEqual({
+      state: 'stopped',
+      moveState: null,
+      sets: [],
+      holders: [],
+      disks: [],
+      moveClones: [],
+    });
+  },
+);
+
+test('it rolls back a start that an impd of 9.0.0-rc left open in its mark, and leaves the imp unmarked', async () => {
   const ctx = await setupTest();
   const created = await ctx.createImp('dev');
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
-  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'before' });
+
+  await withImpTransaction(ctx.source.db, (trx, at) =>
+    writeImpMove(trx, at, created.id, 'sending'),
+  );
+
+  const params = JSON.stringify({ requestId: 'r1', impId: created.id, issuer: ctx.targetIssuer });
+
+  await runSql(
+    ctx.source.db,
+    `INSERT INTO operations (id, kind, target_id, principal, params, state, current_step, cancel_requested, revision, created_at, started_at)
+     VALUES ('old', 'move-start', '${created.id}', 'impd', '${params}', 'running', 'mark', 0, 0, 0, 0)`,
+  );
+
+  await runSql(
+    ctx.source.db,
+    `INSERT INTO operation_steps (operation_id, position, name, state, started_at, undo_record) VALUES
+     ('old', 0, 'mark', 'running', 0, '{}'),
+     ('old', 1, 'seal', 'queued', NULL, NULL),
+     ('old', 2, 'open', 'queued', NULL, NULL),
+     ('old', 3, 'capture', 'queued', NULL, NULL),
+     ('old', 4, 'publish', 'queued', NULL, NULL),
+     ('old', 5, 'record', 'queued', NULL, NULL)`,
+  );
+
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  await waitFor(async () => {
+    const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+    expect(operation?.state).toBe('failed');
+  });
+
+  const imp = await ctx.readImp('dev');
+
+  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
+  });
+});
+
+test('it publishes the set with the header of the imp in its index, with its checkpoints and no image', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const checkpoint = await ctx.sourceApp.client.checkpoints.create({
+    name: 'dev',
+    label: 'before',
+  });
 
   const started = await ctx.startMove('dev');
 
@@ -158,10 +329,1216 @@ test('it publishes the set with the header of the imp in its index, with no chec
     warm: header.warm,
   }).toStrictEqual({
     imp: { id: created.id, name: 'dev', project: null },
-    checkpoints: [],
+    checkpoints: [
+      { label: 'before', createdAt: new Date(checkpoint.createdAt), diskBytes: expect.any(Number) },
+    ],
     image: false,
     streams: null,
     warm: null,
+  });
+});
+
+test('it carries the checkpoints oldest first as one history of deltas, which the set holds, and counts them in the ticket', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  writeFileSync(disk, Buffer.alloc(2 * 1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+
+  const started = await ctx.startMove('dev');
+
+  const histories = await runSql(
+    ctx.source.db,
+    "SELECT a.parts, h.holder FROM artifacts a JOIN artifact_holders h ON h.artifact_id = a.id WHERE a.kind = 'checkpoint-history'",
+  );
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${started.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({
+    histories,
+    manifests: index.manifests.length,
+    ticket: {
+      checkpoints: ticket?.checkpoints,
+      checkpointBytes: ticket?.checkpoint_bytes,
+      maxDiskBytes: ticket?.max_checkpoint_disk_bytes,
+    },
+  }).toStrictEqual({
+    histories: [{ parts: '["delta-0","delta-1"]', holder: `set:move/${started.ticketId}` }],
+    manifests: 2,
+
+    // each delta holds 2 MiB of data and two 13-byte record headers, so it rounds up to 3 MiB
+    ticket: { checkpoints: 2, checkpointBytes: 6 * 1024 ** 2, maxDiskBytes: 2 * 1024 ** 2 },
+  });
+});
+
+test.each(
+  (['mark', 'seal'] as const).flatMap((name) =>
+    (['before-commit', 'after-commit'] as const).map((moment) => ({ name, moment })),
+  ),
+)(
+  'it keeps the checkpoints and leaves no history when impd restarts at the $moment of the $name step',
+  async (row) => {
+    const killer = buildOperationKiller({
+      stopAt: 1,
+      moment: row.moment,
+      step: { kind: 'move-start', name: row.name },
+    });
+
+    const ctx = await setupTest({ source: { wrapDatabase: killer.wrap } });
+    const created = await ctx.createImp('dev');
+
+    await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+    writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+    await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+    void Promise.allSettled([ctx.startMove('dev')]);
+
+    await killer.stopped;
+
+    await ctx.source.restartImpd();
+    await ctx.source.moves.waitForRecovery();
+
+    await waitFor(async () => {
+      const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+      expect(operation?.state).toBe('failed');
+    });
+
+    await runArtifactRetention(ctx.source);
+
+    const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+
+    const histories = await runSql(
+      ctx.source.db,
+      "SELECT id FROM artifacts WHERE kind = 'checkpoint-history'",
+    );
+
+    const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+    expect({
+      labels: checkpoints.map((checkpoint) => checkpoint.label),
+      histories,
+      staged,
+    }).toStrictEqual({
+      labels: ['kept'],
+      histories: [],
+      staged: [],
+    });
+  },
+);
+
+test('it refuses a move whose checkpoints’ history would pass the room above the disk reserve, and keeps the checkpoints', async () => {
+  // the host's free bytes, less those of each file in a folder that an artifact is written into,
+  // as a real disk's free bytes fall while the history is written
+  const room = { availableBytes: 1024 ** 4 };
+
+  const written = new Set<string>();
+
+  const ctx = await setupTest({
+    source: {
+      env: { IMP_DISK_RESERVE_GIB: '1' },
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+          writeArtifactTree: (key, write) =>
+            backend.writeArtifactTree(key, (directory) => {
+              written.add(directory);
+
+              return write(directory);
+            }),
+        };
+      },
+      boundaries: {
+        readDiskSpace: () => {
+          const files = [...written]
+            .filter((directory) => existsSync(directory))
+            .flatMap((directory) => readdirSync(directory).map((name) => join(directory, name)));
+
+          const writtenBytes = files.reduce((sum, path) => sum + statSync(path).size, 0);
+
+          return Promise.resolve({
+            usedBytes: 0,
+            availableBytes: room.availableBytes - writtenBytes,
+          });
+        },
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // each delta takes 1 MiB and a header: the room holds one, and not both
+  room.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('not enough free disk');
+
+  await Promise.allSettled([started]);
+
+  const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+  const received = await ctx.readReceived();
+  const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+  expect({
+    labels: checkpoints.map((checkpoint) => checkpoint.label),
+    received,
+    staged,
+  }).toStrictEqual({ labels: ['two', 'one'], received: [], staged: [] });
+});
+
+test('it starts a move whose checkpoints’ history fits the room above the disk reserve', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = await ctx.startMove('dev');
+
+  expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
+test('it starts a move whose two equal checkpoints’ history fits the room above the disk reserve', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // the first delta takes 1 MiB and a header, and the second, of an unchanged disk, takes nothing
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  const started = await ctx.startMove('dev');
+
+  expect(started).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
+test('it reads the disk usage a few times, not once per changed block, as it writes a history that changes 200 blocks', async () => {
+  const reads = { count: 0 };
+
+  const ctx = await setupTest({
+    source: {
+      boundaries: {
+        readDiskSpace: () => {
+          reads.count += 1;
+
+          return Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 });
+        },
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  truncateSync(disk, 200 * 1024 ** 2);
+
+  const handle = openSync(disk, 'r+');
+
+  for (const block of Array.from({ length: 200 }, (_, index) => index)) {
+    writeSync(handle, Buffer.from([1]), 0, 1, block * 1024 ** 2);
+  }
+
+  closeSync(handle);
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const before = reads.count;
+
+  await ctx.startMove('dev');
+
+  expect(reads.count - before).toBeLessThanOrEqual(10);
+});
+
+test('it removes the files of a history named at its key when its write fails before the history’s row', async () => {
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) => {
+        const backend = createXfsBackend({
+          dataDir,
+          cloneFile: (source, target) => {
+            copyFileSync(source, target);
+
+            return Promise.resolve();
+          },
+        });
+
+        return {
+          ...backend,
+          renameArtifact: async (from, to) => {
+            await backend.renameArtifact(from, to);
+
+            if (to.startsWith('ch-')) {
+              throw new Error('impd stopped after the rename');
+            }
+          },
+        };
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('impd stopped after the rename');
+
+  await Promise.allSettled([started]);
+
+  const histories = await ctx.source.storage.readArtifactKeys('ch-');
+
+  expect(histories).toStrictEqual([]);
+});
+
+test('it opens the move on the receiver only once the checkpoints’ history is sealed', async () => {
+  const seal = { isOpenedFirst: false };
+  const paused = buildPausedHistorySeal();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(4096, 7));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.reached;
+
+  seal.isOpenedFirst = await waitFor(
+    async () => {
+      const received = await ctx.readReceived();
+
+      expect(received).toBeArrayOfSize(1);
+
+      return true;
+    },
+    { timeoutMs: 1000 },
+  ).catch(() => false);
+
+  paused.release();
+
+  const result = await started;
+
+  expect({ started: result, isOpenedFirst: seal.isOpenedFirst }).toStrictEqual({
+    started: { ticketId: expect.any(String), phase: 'open' },
+    isOpenedFirst: false,
+  });
+});
+
+test('it writes and seals the checkpoints’ history while the imp runs, and stops the imp only after', async () => {
+  const paused = buildPausedHistorySeal();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'before' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.reached;
+
+  const sealing = await ctx.readImp('dev');
+
+  paused.release();
+
+  await started;
+
+  const imp = await ctx.readImp('dev');
+
+  expect({
+    sealing: { state: sealing?.state, moveState: sealing?.moveState },
+    started: { state: imp?.state, moveState: imp?.moveState },
+  }).toStrictEqual({
+    sealing: { state: 'running', moveState: null },
+    started: { state: 'stopped', moveState: 'sending' },
+  });
+});
+
+test('it writes the checkpoints’ history once when they stay as they were until the imp stops', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  const reading = await ctx.readImp('dev');
+
+  paused.release();
+
+  await started;
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({
+    reading: { state: reading?.state, moveState: reading?.moveState },
+    opens: paused.countOpens(),
+    checkpoints: ticket?.checkpoints,
+  }).toStrictEqual({
+    reading: { state: 'running', moveState: null },
+    opens: 1,
+    checkpoints: 2,
+  });
+});
+
+test('it refuses a second start while the first writes its history, and the first start goes on', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+  const first = ctx.startMove('dev');
+
+  await paused.opened;
+
+  const second = ctx.startMove('dev');
+
+  expect(second).rejects.toThrow('has a move already');
+
+  await Promise.allSettled([second]);
+
+  paused.release();
+
+  const started = await first;
+  const sent = await ctx.readSendTicket(created.id);
+
+  expect({ opens: paused.countOpens(), sent: sent?.id }).toStrictEqual({
+    opens: 1,
+    sent: started.ticketId,
+  });
+});
+
+test('it leaves the mark of a start under way when a second start is refused', async () => {
+  const gate = Promise.withResolvers<void>();
+
+  const ctx = await setupTest({
+    hook: async (_request, forward) => {
+      await gate.promise;
+
+      return forward();
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+  const first = ctx.startMove('dev');
+
+  await waitFor(async () => {
+    const imp = await ctx.readImp('dev');
+
+    expect(imp?.moveState).toBe('sending');
+  });
+
+  const second = ctx.startMove('dev');
+
+  expect(second).rejects.toThrow('has a move already');
+
+  await Promise.allSettled([second]);
+
+  const during = await ctx.readImp('dev');
+
+  gate.resolve();
+
+  const started = await first;
+  const imp = await ctx.readImp('dev');
+  const sent = await ctx.readSendTicket(created.id);
+
+  expect({ during: during?.moveState, moveState: imp?.moveState, sent: sent?.id }).toStrictEqual({
+    during: 'sending',
+    moveState: 'sending',
+    sent: started.ticketId,
+  });
+});
+
+test('it writes the history again, with every checkpoint, when a checkpoint is made while the first history is written', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+
+  paused.release();
+
+  const result = await started;
+
+  const histories = await runSql(
+    ctx.source.db,
+    "SELECT a.parts, h.holder FROM artifacts a JOIN artifact_holders h ON h.artifact_id = a.id WHERE a.kind = 'checkpoint-history'",
+  );
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${result.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({
+    opens: paused.countOpens(),
+    labels: header.checkpoints.map((checkpoint) => checkpoint.label),
+    histories,
+    checkpoints: ticket?.checkpoints,
+  }).toStrictEqual({
+    opens: 2,
+    labels: ['first', 'second'],
+    histories: [{ parts: '["delta-0","delta-1"]', holder: `set:move/${result.ticketId}` }],
+    checkpoints: 2,
+  });
+});
+
+test('it writes the history again without a checkpoint deleted while the first history is written', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  writeFileSync(disk, Buffer.alloc(1024 ** 2, 2));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  await ctx.sourceApp.client.checkpoints.delete({ name: 'dev', checkpoint: 'first' });
+
+  paused.release();
+
+  const result = await started;
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${result.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  const [ticket] = await ctx.readReceived();
+
+  expect({
+    labels: header.checkpoints.map((checkpoint) => checkpoint.label),
+    checkpoints: ticket?.checkpoints,
+  }).toStrictEqual({ labels: ['second'], checkpoints: 1 });
+});
+
+test('it deletes a zfs checkpoint whose clone the mark reads before the imp stops, writes the history again without it, and leaves no clone or retired dataset', async () => {
+  const paused = buildPausedMoveSource();
+  const sourceZfs = buildStubZfsStorage('tank/a');
+
+  const ctx = await setupTest({
+    source: { createStorage: (dataDir) => paused.wrap(sourceZfs.createStorage(dataDir)) },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const disk = ctx.source.storage.resolveImpPaths(created.id).disk;
+
+  writeFileSync(disk, 'the first data');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'first' });
+
+  writeFileSync(disk, 'the second data');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'second' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  await ctx.sourceApp.client.checkpoints.delete({ name: 'dev', checkpoint: 'first' });
+
+  paused.release();
+
+  const result = await started;
+
+  await runArtifactRetention(ctx.source);
+
+  const kept = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+
+  const row = await ctx.source.db
+    .selectFrom('set_indexes')
+    .select('index_json')
+    .where('name', '=', `move/${result.ticketId}`)
+    .executeTakeFirstOrThrow();
+
+  const index = OciIndexSchema.parse(JSON.parse(row.index_json));
+
+  const header = MoveHeaderSchema.parse(
+    JSON.parse(index.annotations[MOVE_HEADER_ANNOTATION] ?? ''),
+  );
+
+  await waitFor(() => {
+    expect(
+      sourceZfs
+        .readPool()
+        .listDatasets()
+        .filter((name) => name.includes('/retired/') || name.includes('/mv-')),
+    ).toStrictEqual([]);
+  });
+
+  expect({
+    kept: kept.map((checkpoint) => checkpoint.label),
+    carried: header.checkpoints.map((checkpoint) => checkpoint.label),
+  }).toStrictEqual({ kept: ['second'], carried: ['second'] });
+});
+
+test('it refuses a move whose history has no room before it stops the imp, and keeps the imp running with its checkpoints', async () => {
+  const ctx = await setupTest({ source: { env: { IMP_DISK_RESERVE_GIB: '1' } } });
+  const created = await ctx.createImp('dev');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+  // the delta takes 1 MiB and a header, which the room above the reserve has no space for
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 512 * 1024;
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('not enough free disk');
+
+  await Promise.allSettled([started]);
+
+  const imp = await ctx.readImp('dev');
+  const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+  const staged = await ctx.source.storage.readArtifactKeys('new-');
+
+  expect({
+    state: imp?.state,
+    moveState: imp?.moveState,
+    labels: checkpoints.map((checkpoint) => checkpoint.label),
+    staged,
+  }).toStrictEqual({ state: 'running', moveState: null, labels: ['kept'], staged: [] });
+});
+
+test('it refuses a move whose history has no room before it stops the imp when a checkpoint is made during the write', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      env: { IMP_DISK_RESERVE_GIB: '1' },
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // the first delta takes 1 MiB and a header, which the room above the reserve has no space for
+  ctx.source.diskUsage.availableBytes = 1024 ** 3 + 512 * 1024;
+
+  paused.release();
+
+  expect(started).rejects.toThrow('not enough free disk');
+
+  await Promise.allSettled([started]);
+
+  const imp = await ctx.readImp('dev');
+
+  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+    state: 'running',
+    moveState: null,
+  });
+});
+
+test('it refuses a move of more checkpoints than it carries before it stops the imp, and keeps the imp running', async () => {
+  const ctx = await setupTest({ maxCheckpoints: 1 });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  const started = ctx.startMove('dev');
+
+  expect(started).rejects.toThrow('the imp has 2 checkpoints, and a move carries at most 1');
+
+  await Promise.allSettled([started]);
+
+  const imp = await ctx.readImp('dev');
+  const checkpoints = await ctx.sourceApp.client.checkpoints.list({ name: 'dev' });
+
+  expect({
+    state: imp?.state,
+    moveState: imp?.moveState,
+    labels: checkpoints.map((checkpoint) => checkpoint.label),
+  }).toStrictEqual({ state: 'running', moveState: null, labels: ['two', 'one'] });
+});
+
+test('it refuses a move whose checkpoints pass the limit while it writes their history, before it stops the imp', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    maxCheckpoints: 1,
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  paused.release();
+
+  expect(started).rejects.toThrow('the imp has 2 checkpoints, and a move carries at most 1');
+
+  await Promise.allSettled([started]);
+
+  const imp = await ctx.readImp('dev');
+
+  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+    state: 'running',
+    moveState: null,
+  });
+});
+
+test('it writes the history after the stop when the read before it fails, and the move goes on', async () => {
+  const faults = buildStubStorageFaults();
+  const sourceZfs = buildStubZfsStorage('tank/a');
+
+  const ctx = await setupTest({
+    source: { createStorage: (dataDir) => faults.wrap(sourceZfs.createStorage(dataDir)) },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, 'the first data');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  // a restore that retires the disk between the lookup of a snapshot and its clone
+  faults.failOnce(
+    'openMoveSource',
+    new Error("cannot open 'tank/a/imps/dev@cp-one': snapshot does not exist"),
+  );
+
+  const started = await ctx.startMove('dev');
+  const [ticket] = await ctx.readReceived();
+
+  expect({ started, checkpoints: ticket?.checkpoints }).toStrictEqual({
+    started: { ticketId: expect.any(String), phase: 'open' },
+    checkpoints: 1,
+  });
+});
+
+test('it removes on a later close each zfs clone whose first close failed, and the move goes on', async () => {
+  const sourceZfs = buildStubZfsStorage('tank/a');
+
+  const ctx = await setupTest({
+    source: { createStorage: (dataDir) => sourceZfs.createStorage(dataDir) },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, 'the first data');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  sourceZfs
+    .readPool()
+    .failOnce((command) => command.startsWith('zfs destroy') && command.includes('/mv-'));
+
+  const started = await ctx.startMove('dev');
+
+  const clones = sourceZfs
+    .readPool()
+    .listDatasets()
+    .filter((name) => name.includes('/mv-'));
+
+  expect({ started, clones }).toStrictEqual({
+    started: { ticketId: expect.any(String), phase: 'open' },
+    clones: [],
+  });
+});
+
+test('it keeps the files of a history written again after the stop when a late removal reaches the first history', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  paused.release();
+
+  const result = await started;
+  const [operation] = await readOperationsOfKind(ctx.source.db, 'move-start');
+
+  invariant(operation, 'the start ran');
+
+  // a retention pass that picked the first history before the start removed it reaches its files
+  await ctx.source.storage.removeArtifact(`ch-${operation.id}`);
+
+  const history = await ctx.source.db
+    .selectFrom('artifact_holders')
+    .select('artifact_id')
+    .where('holder', '=', `set:move/${result.ticketId}`)
+    .where('artifact_id', 'like', 'ch-%')
+    .executeTakeFirstOrThrow();
+
+  const parts = await Promise.all([
+    ctx.source.storage.readPartState(history.artifact_id, 'delta-0'),
+    ctx.source.storage.readPartState(history.artifact_id, 'delta-1'),
+  ]);
+
+  expect(parts).toStrictEqual(['present', 'present']);
+});
+
+test('it frees the room of the first history before it writes the history again after the stop', async () => {
+  const paused = buildPausedMoveSource();
+
+  // the host's free bytes, less those of each history's files, staged or committed, as a real
+  // disk's free bytes fall while a history is written and rise only once its files are gone
+  const room = { availableBytes: 1024 ** 4, artifactsDir: '' };
+
+  const ctx = await setupTest({
+    source: {
+      env: { IMP_DISK_RESERVE_GIB: '1' },
+      createStorage: (dataDir) => {
+        room.artifactsDir = buildArtifactsDir(dataDir);
+
+        return paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        );
+      },
+      boundaries: {
+        readDiskSpace: () => {
+          const entries = existsSync(room.artifactsDir)
+            ? readdirSync(room.artifactsDir, { recursive: true, withFileTypes: true })
+            : [];
+
+          const files = entries
+            .filter((entry) => entry.isFile() && /\/(?:ch|new)-[^/]+$/u.test(entry.parentPath))
+            .map((entry) => join(entry.parentPath, entry.name));
+
+          const writtenBytes = files.reduce((sum, path) => sum + statSync(path).size, 0);
+
+          return Promise.resolve({
+            usedBytes: 0,
+            availableBytes: room.availableBytes - writtenBytes,
+          });
+        },
+      },
+    },
+  });
+
+  const created = await ctx.createImp('dev');
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  writeFileSync(ctx.source.storage.resolveImpPaths(created.id).disk, Buffer.alloc(1024 ** 2, 1));
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'two' });
+
+  // the first delta takes 1 MiB and a header: the room holds one history, and not two
+  room.availableBytes = 1024 ** 3 + 1.5 * 1024 ** 2;
+
+  paused.release();
+
+  const result = await started;
+
+  expect(result).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
+test('it refuses an abort while a start writes its history, and the start goes on', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  const aborted = ctx.sourceApp.client.moves.abort({ name: 'dev' });
+
+  expect(aborted).rejects.toThrow('still starting');
+
+  await Promise.allSettled([aborted]);
+
+  paused.release();
+
+  const result = await started;
+
+  expect(result).toStrictEqual({ ticketId: expect.any(String), phase: 'open' });
+});
+
+test('it refuses an abort that read the imp before a start marked it and recorded its ticket', async () => {
+  const paused = buildPausedMoveSource();
+
+  const ctx = await setupTest({
+    source: {
+      createStorage: (dataDir) =>
+        paused.wrap(
+          createXfsBackend({
+            dataDir,
+            cloneFile: (source, target) => {
+              copyFileSync(source, target);
+
+              return Promise.resolve();
+            },
+          }),
+        ),
+    },
+  });
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'one' });
+
+  const started = ctx.startMove('dev');
+
+  await paused.opened;
+
+  // the start marks the imp, records its ticket and ends after the abort read the imp, and before
+  // it reads the ticket, which it then finds as it was before the start recorded it
+  const sender = createMoveSender({
+    db: ctx.source.db,
+    tickets: {
+      readImpTicket: async () => {
+        paused.release();
+
+        await started;
+      },
+      readStatusTicket: () => Promise.resolve(undefined),
+      abortTicket: () => Promise.reject(new Error('the abort reads no ticket')),
+    },
+  });
+
+  const aborted = sender.abort({ kind: 'name', name: 'dev' });
+
+  expect(aborted).rejects.toThrow('still starting');
+
+  await Promise.allSettled([aborted]);
+});
+
+test('it removes the history of a start that the mark refuses for a move under way, and holds no room', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImp('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });
+
+  const first = await ctx.startMove('dev');
+
+  const second = ctx.startMove('dev');
+
+  expect(second).rejects.toThrow('moving between hosts');
+
+  await Promise.allSettled([second]);
+
+  await runArtifactRetention(ctx.source);
+
+  const histories = await runSql(
+    ctx.source.db,
+    "SELECT h.holder FROM artifacts a JOIN artifact_holders h ON h.artifact_id = a.id WHERE a.kind = 'checkpoint-history'",
+  );
+
+  const all = await runSql(
+    ctx.source.db,
+    "SELECT id FROM artifacts WHERE kind = 'checkpoint-history'",
+  );
+
+  const staged = await ctx.source.storage.readArtifactKeys('new-');
+  const room = await ctx.source.diskBudget.readStatus();
+
+  expect({ histories, count: all.length, staged, pendingBytes: room.pendingBytes }).toStrictEqual({
+    histories: [{ holder: `set:move/${first.ticketId}` }],
+    count: 1,
+    staged: [],
+    pendingBytes: 0,
   });
 });
 
@@ -408,10 +1785,12 @@ test('it leaves the imp sending and the set published when every undo runs after
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
     storage: ctx.source.storage,
+    diskBudget: ctx.source.diskBudget,
     artifacts: {
       createArtifact: () => Promise.reject(new Error('an undo creates nothing')),
       holdArtifact: () => Promise.reject(new Error('an undo holds nothing')),
       waitForSeals: () => Promise.reject(new Error('an undo waits for no seal')),
+      commitStaged: () => Promise.reject(new Error('an undo commits nothing')),
       releaseArtifact: (id) => {
         released.push(id);
 
@@ -426,6 +1805,7 @@ test('it leaves the imp sending and the set published when every undo runs after
         return Promise.resolve();
       },
     },
+    maxCheckpoints: 4096,
     readParts: () => {
       throw new Error('an undo needs no part of the composition root');
     },
@@ -765,6 +2145,41 @@ test('it refuses a ticket id that the peer chose and this host uses already, and
   });
 });
 
+test('it refuses a reply that picks a form of the disk this host did not offer, and leaves the imp stopped', async () => {
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      const answer = await forward();
+
+      if (!request.url.endsWith('/move/open')) {
+        return answer;
+      }
+
+      const body: unknown = await answer.clone().json();
+
+      const reply = MoveOpenReplySchema.parse(body);
+
+      return hosts.signAnswer(Response.json({ ...reply, format: 'zfs-stream' }));
+    },
+  });
+
+  await ctx.createImp('web');
+
+  const starting = ctx.startMove('web');
+
+  expect(starting).rejects.toThrow(
+    `${ctx.targetIssuer} picked zfs-stream, which this host did not offer`,
+  );
+
+  await Promise.allSettled([starting]);
+
+  const imp = await ctx.readImp('web');
+
+  expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
+    state: 'stopped',
+    moveState: null,
+  });
+});
+
 test('it refuses a start to a host that no longer trusts this one, and leaves it no ticket', async () => {
   const ctx = await setupTest();
 
@@ -834,6 +2249,7 @@ test.each([
   const moveStart = createSetMoveStart({
     db: ctx.source.db,
     storage: ctx.source.storage,
+    diskBudget: ctx.source.diskBudget,
     artifacts: {
       createArtifact: () => {
         calls.push('createArtifact');
@@ -842,6 +2258,7 @@ test.each([
       },
       holdArtifact: () => Promise.reject(new Error('stop')),
       waitForSeals: () => Promise.reject(new Error('stop')),
+      commitStaged: () => Promise.reject(new Error('stop')),
       releaseArtifact: () => Promise.resolve(),
     },
     sets: {
@@ -852,6 +2269,7 @@ test.each([
       },
       releaseSet: () => Promise.resolve(),
     },
+    maxCheckpoints: 4096,
     readParts: () => ({
       imps: {
         lockImp: () => Promise.reject(new Error('the step locks no imp')),
@@ -871,10 +2289,7 @@ test.each([
       requirePeerUrl: (url) => url,
       record: () => Promise.reject(new Error('the step records no ticket')),
       grants: { listGrantDetails: () => Promise.resolve([]) },
-      egress: {
-        readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }),
-        readAnswers: () => [],
-      },
+      egress: { readPolicy: () => Promise.resolve({ mode: 'none', allow: [] }) },
       config: ctx.source.config,
       dataDir: '/data',
       sleepMemory: { read: () => Promise.resolve(null) },

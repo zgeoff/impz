@@ -3,18 +3,20 @@ import type { ArtifactRow } from '../../platform/db/artifact-row';
 import { buildArtifactDocuments } from '../../vm/storage/artifacts/build-artifact-documents';
 import { parsePartDigests } from '../../vm/storage/artifacts/parse-part-digests';
 import { toArtifact } from '../../vm/storage/artifacts/to-artifact';
-import type { PartName } from '../../vm/storage/artifacts/types';
-import { toPartMediaType } from './to-part-media-type';
+import { toPartMediaType } from '../../vm/storage/artifacts/to-part-media-type';
+import type { FilePart } from '../../vm/storage/artifacts/types';
 
 export interface ServedBlob {
   readonly digest: string;
   readonly mediaType: string;
   readonly sizeBytes: number;
 
-  // a document is rebuilt from the row, and a part is a file of the artifact's storage
+  // a document is rebuilt from the row, a file part is a file of the artifact's storage, and a
+  // `zfs-stream` part is a `zfs send` of the artifact's `@base`, run again for each read
   readonly origin:
     | { readonly kind: 'text'; readonly text: string }
-    | { readonly kind: 'part'; readonly storageKey: string; readonly part: PartName };
+    | { readonly kind: 'part'; readonly storageKey: string; readonly part: FilePart }
+    | { readonly kind: 'stream'; readonly storageKey: string };
 }
 
 // The blobs that an artifact serves: its manifest, its config and each part, named by the digests
@@ -76,7 +78,10 @@ export function buildServedBlobs(
     digest: entry.digest,
     mediaType: toPartMediaType(entry.part),
     sizeBytes: entry.sizeBytes,
-    origin: { kind: 'part', storageKey: artifact.storageKey, part: entry.part },
+    origin:
+      entry.part === 'zfs-stream'
+        ? { kind: 'stream', storageKey: artifact.storageKey }
+        : { kind: 'part', storageKey: artifact.storageKey, part: entry.part },
   }));
 
   return [...documents, ...files];

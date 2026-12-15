@@ -1,8 +1,9 @@
 import { hasPriorityValidationError, plugin } from 'gunshi/plugin';
-import type { CommandContext } from 'gunshi/plugin';
+import type { ArgSchema, CommandContext } from 'gunshi/plugin';
 import { checkHostName } from '../config/read-host-config';
 import type { CommandIO } from './command-io';
 import { renderUsage } from './render-usage';
+import { requireDeclaredOperands } from './require-declared-operands';
 import { CommandLineError } from './usage-error';
 
 export interface ImpzExtension {
@@ -44,6 +45,11 @@ export function buildImpzPlugin(io: CommandIO) {
           throw toCommandLineError(command);
         }
 
+        // a command that takes a list of operands checks its own, such as exec's command line
+        if (!hasOperandList(command)) {
+          requireDeclaredOperands(command);
+        }
+
         return run(command);
       });
     },
@@ -60,4 +66,10 @@ function toCommandLineError(ctx: Readonly<CommandContext>): CommandLineError {
     ctx.commandPath.join(' '),
     ctx.validationError ?? new AggregateError([], 'refused'),
   );
+}
+
+function hasOperandList(ctx: Readonly<CommandContext>): boolean {
+  const args: Readonly<Record<string, ArgSchema>> = ctx.args;
+
+  return Object.values(args).some((arg) => arg.type === 'positional' && arg.multiple === true);
 }

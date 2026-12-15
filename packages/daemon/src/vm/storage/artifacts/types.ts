@@ -3,6 +3,7 @@ import type { JsonValue } from '@impz/durable';
 import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import type { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
+import type { PART_NAMES } from './constants';
 
 // `move-disk` is the disk of a stopped imp that a move sends. It has a kind of its own, so no list
 // of an imp's checkpoints shows it. `system-drive` is the system drive that a warm move sends to a
@@ -14,9 +15,18 @@ export type ArtifactKind =
   | 'sleep'
   | 'boot-template'
   | 'move-disk'
-  | 'system-drive';
+  | 'system-drive'
 
-export type PartName = 'disk' | 'vmstate' | 'mem';
+  // every checkpoint that a move over a set carries, one `delta-<i>` part each, oldest first
+  | 'checkpoint-history';
+
+// the layer of a checkpoint history that holds the blocks its checkpoint changed
+export type DeltaPart = `delta-${number}`;
+
+export type PartName = (typeof PART_NAMES)[number] | DeltaPart;
+
+// the parts that are a file in the artifact's folder
+export type FilePart = Exclude<PartName, 'zfs-stream'>;
 
 export type ArtifactHolder =
   | `imp:${string}`
@@ -123,13 +133,17 @@ export interface CreateArtifactRequest {
 
 // The files of an artifact that its caller wrote into a staged folder
 export interface CommitStagedRequest {
-  readonly kind: 'sleep' | 'boot-template';
+  readonly kind: 'sleep' | 'boot-template' | 'checkpoint-history';
   readonly origin: { readonly impId: string } | null;
 
   // the durable operation that wrote the folder: a second commit under it finds the first
   readonly operationId: string;
+
+  // the ID after the kind's prefix, the operation's ID unless the operation commits a second
+  // artifact of the kind
+  readonly name?: string;
   readonly stageKey: string;
-  readonly parts: readonly PartName[];
+  readonly parts: readonly FilePart[];
   readonly meta: JsonValue;
   readonly tag?: Tag;
   readonly holder?: ArtifactHolder;

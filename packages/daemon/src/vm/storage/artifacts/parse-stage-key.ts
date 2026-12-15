@@ -5,8 +5,10 @@ const OPERATION_ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 const CREATE_STAGE = new RegExp(`^${CREATE_STAGE_PREFIX}(${OPERATION_ID})$`, 'u');
 
+// A fetch that receives a zfs-stream stages it in a dataset named by the bare prefix, with no
+// artifact's ID after the last dash.
 const FETCH_STAGE = new RegExp(
-  `^${FETCH_STAGE_PREFIX}(${OPERATION_ID})-[A-Za-z0-9][A-Za-z0-9-]*$`,
+  `^${FETCH_STAGE_PREFIX}(${OPERATION_ID})-(?:[A-Za-z0-9][A-Za-z0-9-]*)?$`,
   'u',
 );
 

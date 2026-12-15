@@ -62,7 +62,30 @@ async function setupTest() {
     },
   });
 
-  return Object.assign(harness, { stack, installs, unreachable });
+  const createScopedApp = async () => {
+    const app = createStubGithubAppEndpoint();
+
+    network.use(app.handler);
+    app.issue('ghs_fake', () => Date.now() + 3_600_000);
+
+    await harness.createTestImage('base');
+    await harness.client.imps.create({ name: 'dev' });
+
+    await harness.client.secrets.add({
+      name: 'app',
+      kind: 'github-app',
+      value: buildMockGithubAppKey().privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    });
+
+    await harness.client.secrets.add({
+      name: 'gh',
+      kind: 'github',
+      value: 'ghp_SECRETVALUE0123456789',
+    });
+  };
+
+  return Object.assign(harness, { stack, installs, unreachable, createScopedApp });
 }
 
 test('it stores a secret value in an owner-only file the row names', async () => {
@@ -412,6 +435,163 @@ test('it copies the grants of the source to a fork', async () => {
   expect(copied).toStrictEqual(['claude', 'gh']);
 });
 
+test('it refuses a grant of a github-app secret without a scope, and names the scope and --repos', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  expect(ctx.client.grants.add({ name: 'dev', secret: 'app' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringMatching(/scope.*--repos/u),
+  });
+
+  const names = await ctx.client.grants.list({ name: 'dev' });
+
+  expect(names).toStrictEqual([]);
+});
+
+test('it refuses a scope on a secret of another kind, naming the scope’s kind and the secret’s', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  expect(
+    ctx.client.grants.add({
+      name: 'dev',
+      secret: 'gh',
+      scope: { kind: 'github-app', repositories: 'all' },
+    }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringMatching(/github-app.*static/u),
+  });
+});
+
+test('it refuses a repo name with its owner, and says to drop the owner', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  expect(
+    ctx.client.grants.add({
+      name: 'dev',
+      secret: 'app',
+      scope: { kind: 'github-app', repositories: ['acme/widgets'] },
+    }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    data: {
+      issues: expect.toPartiallyContain({ message: expect.stringContaining('drop the owner') }),
+    },
+  });
+});
+
+test('it refuses a scope with a field it does not define', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  const scope = { kind: 'github-app', repositories: 'all', extra: true } as const;
+
+  expect(ctx.client.grants.add({ name: 'dev', secret: 'app', scope })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+});
+
+test('it refuses an empty list of repos', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  expect(
+    ctx.client.grants.add({
+      name: 'dev',
+      secret: 'app',
+      scope: { kind: 'github-app', repositories: [] },
+    }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+});
+
+test('it stores a grant’s scope, shows it in the details and names in the list, and replaces it when granted again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+  });
+
+  const first = await ctx.client.grants.details({ name: 'dev' });
+  const names = await ctx.client.grants.list({ name: 'dev' });
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
+
+  const second = await ctx.client.grants.details({ name: 'dev' });
+
+  expect(first).toStrictEqual([
+    {
+      secret: 'app',
+      filter: null,
+      scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+    },
+  ]);
+
+  expect(names).toStrictEqual(['app']);
+
+  expect(second).toStrictEqual([
+    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
+  ]);
+});
+
+test('it keeps the path filter beside the scope', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    filter: { methods: ['GET'] },
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  const grants = await ctx.client.grants.details({ name: 'dev' });
+
+  expect(grants).toStrictEqual([
+    {
+      secret: 'app',
+      filter: { methods: ['GET'] },
+      scope: { kind: 'github-app', repositories: ['widgets'] },
+    },
+  ]);
+});
+
+test('it copies each grant’s scope unchanged to a fork', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  });
+
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+
+  const grants = await ctx.client.grants.details({ name: 'copy' });
+
+  expect(grants).toStrictEqual([
+    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: ['widgets'] } },
+  ]);
+});
+
 test('it copies each grant’s filter to a fork', async () => {
   const ctx = await setupTest();
 
@@ -426,8 +606,8 @@ test('it copies each grant’s filter to a fork', async () => {
   const copied = await ctx.client.grants.details({ name: 'copy' });
 
   expect(copied).toStrictEqual([
-    { secret: 'gh', filter: { methods: ['GET'] } },
-    { secret: 'npm', filter: null },
+    { secret: 'gh', filter: { methods: ['GET'] }, scope: null },
+    { secret: 'npm', filter: null, scope: null },
   ]);
 });
 
@@ -450,8 +630,12 @@ test('it lists each grant with its filter, and null for a grant of the whole hos
   const grants = await ctx.client.grants.details({ name: 'dev' });
 
   expect(grants).toStrictEqual([
-    { secret: 'gh', filter: { methods: ['GET', 'HEAD'], paths: ['/repos/*/*/issues', '/user'] } },
-    { secret: 'npm', filter: null },
+    {
+      secret: 'gh',
+      filter: { methods: ['GET', 'HEAD'], paths: ['/repos/*/*/issues', '/user'] },
+      scope: null,
+    },
+    { secret: 'npm', filter: null, scope: null },
   ]);
 });
 
@@ -479,7 +663,7 @@ test('it keeps a grant’s filter when the grant is made again without one', asy
 
   const grants = await ctx.client.grants.details({ name: 'dev' });
 
-  expect(grants).toStrictEqual([{ secret: 'gh', filter: { methods: ['GET'] } }]);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: { methods: ['GET'] }, scope: null }]);
 });
 
 test('it replaces a grant’s filter with the one a new grant call gives', async () => {
@@ -493,7 +677,7 @@ test('it replaces a grant’s filter with the one a new grant call gives', async
 
   const grants = await ctx.client.grants.details({ name: 'dev' });
 
-  expect(grants).toStrictEqual([{ secret: 'gh', filter: { paths: ['/user'] } }]);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: { paths: ['/user'] }, scope: null }]);
 });
 
 test('it clears a grant’s filter when the grant is made again with a null filter', async () => {
@@ -518,7 +702,7 @@ test('it clears a grant’s filter when the grant is made again with a null filt
 
   const grants = await ctx.client.grants.details({ name: 'dev' });
 
-  expect(grants).toStrictEqual([{ secret: 'gh', filter: null }]);
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null, scope: null }]);
 });
 
 test('it refuses a grant whose filter names neither methods nor paths', async () => {
@@ -932,7 +1116,11 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
     githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
   });
 
-  await ctx.client.grants.add({ name: 'dev', secret: 'app' });
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   const refreshed = await ctx.client.secrets.refresh({ name: 'app' });
 
@@ -1087,7 +1275,11 @@ test('it refuses a replace that changes a github-app secret’s permissions with
 
   await add({ contents: 'read', issues: 'write' });
 
-  await ctx.client.grants.add({ name: 'dev', secret: 'app' });
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'app',
+    scope: { kind: 'github-app', repositories: 'all' },
+  });
 
   const reordered = await add({ issues: 'write', contents: 'read' }, { replace: true });
 
@@ -2479,3 +2671,117 @@ test('it drops the refusal count of a lease that is no longer open when it appli
 
   expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
+
+test.each([
+  [
+    'a change of scope',
+    (broker: Awaited<ReturnType<typeof createBroker>>) =>
+      broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+        scope: { kind: 'github-app', repositories: ['gadgets'] },
+      }),
+  ],
+  [
+    'a revoke',
+    (broker: Awaited<ReturnType<typeof createBroker>>) =>
+      broker.removeGrant({ kind: 'name', name: 'dev' }, 'app', null),
+  ],
+])(
+  'it serves no token of a grant’s old scope after %s that overlaps a grant back to it',
+  async (_change, leave) => {
+    const ctx = await setupTest();
+
+    await ctx.createScopedApp();
+
+    const app = createStubGithubAppEndpoint();
+
+    network.use(
+      app.handler,
+      http.get('https://api.github.com/user', (info) =>
+        HttpResponse.text(info.request.headers.get('authorization') ?? 'no credential'),
+      ),
+    );
+
+    app.issue('ghs_first', () => Date.now() + 3_600_000);
+    app.issue('ghs_second', () => Date.now() + 3_600_000);
+
+    const dev = await readImpByName(ctx.db, 'dev');
+
+    invariant(dev);
+
+    const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+    guests.replaceLease(0, dev.id);
+
+    const broker = await createBroker({
+      ...guests.deps,
+      config: ctx.config,
+      db: ctx.db,
+      timer: ctx.tickers.timer,
+      resolveUpstream: resolvePublicUpstream,
+      reach: createReachPolicy({
+        subnet: ctx.config.subnet,
+        deny: [],
+        ipv6: null,
+        now: Date.now,
+        ...buildStubHostRoutes().deps,
+      }),
+    });
+
+    ctx.stack.defer(() => broker.stop());
+
+    const port = await broker.listen(claimFreePorts(1).take());
+    const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
+
+    const readAuthorization = async (): Promise<string> => {
+      const established = Promise.withResolvers<Socket>();
+
+      const tunnel = createConnection(
+        { host: '127.0.0.1', port, localAddress: '127.0.0.2' },
+        () => {
+          tunnel.write('CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n');
+        },
+      );
+
+      ctx.stack.defer(() => {
+        tunnel.destroy();
+      });
+
+      tunnel.once('data', () => {
+        established.resolve(tunnel);
+      });
+
+      const secure = connectTls({
+        socket: await established.promise,
+        servername: 'api.github.com',
+        ca,
+      });
+
+      const chunks: Buffer[] = [];
+      const ended = Promise.withResolvers<void>();
+
+      secure.on('data', (chunk: Buffer) => {
+        chunks.push(chunk);
+      });
+
+      secure.once('end', ended.resolve);
+      secure.write('GET /user HTTP/1.1\r\nHost: api.github.com\r\nConnection: close\r\n\r\n');
+
+      await ended.promise;
+
+      return Buffer.concat(chunks).toString().split('\r\n\r\n')[1] ?? '';
+    };
+
+    const widgets = { kind: 'github-app', repositories: ['widgets'] } as const;
+    const target = { kind: 'name', name: 'dev' } as const;
+
+    await broker.addGrant(target, 'app', null, { scope: widgets });
+
+    await readAuthorization();
+
+    await Promise.all([leave(broker), broker.addGrant(target, 'app', null, { scope: widgets })]);
+
+    const authorization = await readAuthorization();
+
+    expect(authorization).toBe('Bearer ghs_second');
+  },
+);

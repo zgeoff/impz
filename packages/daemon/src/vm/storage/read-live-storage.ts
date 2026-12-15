@@ -2,6 +2,7 @@ import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseStorageKey } from './parse-storage-key';
 import type { LiveStorage } from './storage-backend';
+import { toReplayDiskId } from './to-replay-disk-id';
 
 // An artifact row of any state names its files, so the sweep never takes the files of a `removing`
 // row before retention has.
@@ -40,8 +41,19 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
     .where('state', 'in', ['queued', 'running'])
     .execute();
 
+  // the working disk of a set move's checkpoint replay lives as long as its ticket
+  const replays = await db
+    .selectFrom('move_tickets')
+    .select('id')
+    .where('kind', '=', 'set')
+    .where('checkpoints', '>', 0)
+    .execute();
+
   return {
-    impIds: new Set(imps.map((imp) => imp.id)),
+    impIds: new Set([
+      ...imps.map((imp) => imp.id),
+      ...replays.map((ticket) => toReplayDiskId(ticket.id)),
+    ]),
     checkpointIds,
     imageDigests,
     artifactKeys,

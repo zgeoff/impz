@@ -21,7 +21,6 @@ import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import type { BrokerExecEnv } from '../../imps/exec/broker-exec-env';
 import {
   createCheckedGrant,
-  listAllGrantedRules,
   listGrantNames,
   listGrantedRules,
   listGrants,
@@ -35,6 +34,8 @@ import type {
 } from '../../platform/db/create-checked-grant';
 import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
+import { isSameGrantScope } from '../../platform/db/is-same-grant-scope';
+import { listAllGrantedRules } from '../../platform/db/list-all-granted-rules';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
@@ -288,10 +289,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     try {
       const [granted, imps] = await Promise.all([listAllGrantedRules(db), listImps(db)]);
 
-      const liveGrants = new Set(
-        granted.map((entry) => `${entry.impId}\n${entry.secretName}\n${entry.generation}`),
-      );
-
       const live = new Set(granted.map((entry) => `${entry.impId}\n${entry.rule.host}`));
 
       await proxy.prune(
@@ -300,8 +297,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
           deps.findLease({ leaseId: key.leaseId }) !== null,
       );
 
-      tokens.prune((impId, secretName, generation) =>
-        liveGrants.has(`${impId}\n${secretName}\n${generation}`),
+      tokens.prune((impId, secretName, generation, scope) =>
+        granted.some(
+          (grant) =>
+            grant.impId === impId &&
+            grant.secretName === secretName &&
+            grant.generation === generation &&
+            isSameGrantScope(grant.scope, scope),
+        ),
       );
 
       trust.forgetExcept(new Set(imps.map((imp) => imp.id)));
@@ -359,10 +362,19 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         authority: authority ?? null,
         filter: options?.filter,
         generation: options?.generation,
+        scope: options?.scope,
+        binding: options?.binding,
+        repoPins: options?.repoPins,
+        isUnscopedRestore: options?.isUnscopedRestore,
         guard: options?.guard,
+        onGranted: (written) => {
+          tokens.dropSuperseded(imp.id, secretName, written);
+        },
       });
 
       if (outcome.kind === 'granted') {
+        await applyGrants();
+
         return;
       }
 
@@ -371,6 +383,11 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         .with({ kind: 'no-token' }, () => buildCredentialGoneError())
         .with({ kind: 'generation-changed' }, () => buildGenerationChangedError(secretName))
         .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
+        .with({ kind: 'binding-changed' }, () => buildBindingChangedError(impName, secretName))
+        .with({ kind: 'scope-missing' }, () => buildScopeMissingError(secretName))
+        .with({ kind: 'scope-kind' }, (refused) =>
+          buildScopeKindError(secretName, refused.secretKind, refused.scopeKind),
+        )
         .with({ kind: 'clash' }, (refused) => buildClashError(impName, secretName, refused.clash))
         .exhaustive();
     },
@@ -387,6 +404,9 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       const outcome = await removeCheckedGrant(db, imp.id, secretName, {
         authority: authority ?? null,
         ...(guard !== undefined && { guard }),
+        onRevoked: () => {
+          tokens.dropSuperseded(imp.id, secretName, null);
+        },
       });
 
       if (outcome.kind !== 'revoked') {
@@ -545,6 +565,26 @@ function buildStaleError(secretName: string) {
     `secret ${secretName} is not one this caller may grant`,
     'not_grantable',
   );
+}
+
+function buildBindingChangedError(impName: string, secretName: string) {
+  return buildConflictError(
+    'grant',
+    `${impName}/${secretName}`,
+    `secret ${secretName} has another client ID, installation ID or permission set than the one the grant was made under`,
+  );
+}
+
+function buildScopeMissingError(secretName: string) {
+  return new ImpdError('BAD_REQUEST', {
+    message: `secret ${secretName} is a github-app secret, so its grant needs a scope: send scope, or pass --repos to impz grant (--repos widgets,gadgets, or --repos all)`,
+  });
+}
+
+function buildScopeKindError(secretName: string, secretKind: string, scopeKind: string) {
+  return new ImpdError('BAD_REQUEST', {
+    message: `scope is for a ${scopeKind} secret, but ${secretName} is a ${secretKind} secret, which takes no scope; leave scope out`,
+  });
 }
 
 function buildClashError(impName: string, secretName: string, clash: Readonly<GrantClash>) {

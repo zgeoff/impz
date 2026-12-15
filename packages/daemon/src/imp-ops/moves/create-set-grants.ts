@@ -1,0 +1,38 @@
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpGrants } from '../imp-grants';
+import { createGrants } from './create-grants';
+import type { MoveHeader } from './move-header';
+import { logNotKept, removeUnkeptSetGrants } from './remove-unkept-set-grants';
+
+// A set restores grants only when this host trusts the sender with `--grants`: the move of a set is
+// asked of the sender alone, so nobody here has agreed to it otherwise. A grant write replaces the
+// one the imp has, so a rerun leaves the same grants.
+export async function createSetGrants(
+  deps: Readonly<{ db: ImpDatabase; grants: Pick<ImpGrants, 'addGrant'> }>,
+  header: MoveHeader,
+  peerIssuer: string | null,
+): Promise<void> {
+  // a rerun after a restart may find grants that an earlier run wrote while the host trusted the
+  // sender with --grants, which this removes and logs
+  const unkept = await removeUnkeptSetGrants(deps.db, header.imp, peerIssuer);
+
+  if (unkept.kind === 'kept') {
+    await createGrants(deps, header);
+
+    return;
+  }
+
+  for (const secret of listGrantSecrets(header.imp)) {
+    if (!unkept.secrets.includes(secret)) {
+      logNotKept(header.imp.name, secret, unkept.reason);
+    }
+  }
+}
+
+function listGrantSecrets(imp: Readonly<MoveHeader['imp']>): string[] {
+  return [
+    ...imp.grants,
+    ...imp.filteredGrants.map((grant) => grant.secret),
+    ...imp.scopedGrants.map((grant) => grant.secret),
+  ];
+}

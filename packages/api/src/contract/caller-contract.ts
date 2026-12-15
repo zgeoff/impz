@@ -30,16 +30,9 @@ import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ImpSchema } from '../schemas/imp-schema';
 import { LeaseLabelSchema, LeaseSchema, LeaseTtlSchema } from '../schemas/lease-schema';
 import {
-  MoveIssuerSchema,
-  MovePlanSchema,
-  MoveResumeInputSchema,
   MoveSendInputSchema,
   MoveSetSentSchema,
   MoveStatusSchema,
-  MoveTicketSchema,
-  WarmHostInputSchema,
-  WarmHostSchema,
-  WarmMoveInputSchema,
 } from '../schemas/move-status-schema';
 import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
@@ -53,12 +46,9 @@ import {
   OAuthPasskeySchema,
   RedirectUrisSchema,
 } from '../schemas/oauth-client-schema';
-import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { SecretAddSchema } from '../schemas/secret-add-schema';
 import {
   AuditEntrySchema,
-  GrantFilterInputSchema,
-  GrantSchema,
   RefusedRequestSchema,
   SecretAddedSchema,
   SecretNameSchema,
@@ -84,6 +74,7 @@ import { SystemFeaturesInfoSchema, SystemInfoSchema } from '../schemas/system-in
 import { ACCESS } from './access';
 import { accessMeta } from './access-meta';
 import { contractBase as base } from './contract-base';
+import { grantsContract } from './grants-contract';
 import { hostsContract } from './hosts-contract';
 import { impsContract } from './imps-contract';
 import { tokensContract } from './tokens-contract';
@@ -134,61 +125,16 @@ export const callerContract = {
       .output(z.array(LeaseSchema)),
   },
 
-  // a move hands the whole imp, its disk and checkpoints, to another host;
-  // on the target a ticket takes in an image and grants, which are host-wide
+  // a move hands the whole imp, its disk, memory and checkpoints, to another host over a set
   moves: {
-    prepare: base
-      .meta(ACCESS.manageImpNoGrantable)
-      .input(
-        z.strictObject({
-          name: ImpRefSchema,
-          stop: z.boolean().optional(),
-
-          force: z.boolean().optional(),
-          targetStorage: z.enum(['xfs', 'zfs']).optional(),
-          target: WarmHostInputSchema.optional(),
-        }),
-      )
-      .output(MovePlanSchema),
-
-    facts: base.meta(ACCESS.manageHost).input(NoInputSchema).output(WarmHostSchema),
-
-    receive: base
-      .meta(ACCESS.manageHost)
-      .input(
-        z.strictObject({
-          name: NameSchema,
-
-          // the sending host's issuer, whose requests the ticket takes; needed with `signedMoves`
-          from: MoveIssuerSchema.optional(),
-
-          // the project the imp sits in on the source; a name is free per project
-          project: ProjectNameSchema.nullable().optional(),
-          bytes: z.int().nonnegative(),
-          warm: WarmMoveInputSchema.optional(),
-        }),
-      )
-      .output(MoveTicketSchema),
-
     send: base
       .meta(ACCESS.manageImpNoGrantable)
       .input(MoveSendInputSchema)
-      .output(z.union([MoveStatusSchema, MoveSetSentSchema])),
+      .output(MoveSetSentSchema),
 
     status: base
       .meta(ACCESS.readImp)
       .input(z.strictObject({ name: ImpRefSchema }))
-      .output(MoveStatusSchema),
-
-    // the ID or reference of the imp that waits for its commit
-    reissue: base
-      .meta(ACCESS.manageHost)
-      .input(z.strictObject({ name: ImpRefSchema, from: MoveIssuerSchema.optional() }))
-      .output(MoveTicketSchema),
-
-    resume: base
-      .meta(ACCESS.manageImpNoGrantable)
-      .input(MoveResumeInputSchema)
       .output(MoveStatusSchema),
 
     abort: base
@@ -314,7 +260,7 @@ export const callerContract = {
         accessMeta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: 'refusals' } }),
       )
       .input(ImpRefInputSchema)
-      .output(z.object({ ticket: z.string(), expiresAt: z.date() })),
+      .output(z.object({ ticket: z.string(), expiresAt: z.date(), impId: z.string().optional() })),
   },
 
   sessions: {
@@ -436,32 +382,7 @@ export const callerContract = {
       .output(NetworkSchema),
   },
 
-  grants: {
-    add: base
-      .meta(ACCESS.manageGrant)
-      .input(
-        z.strictObject({
-          name: ImpRefSchema,
-          secret: SecretNameSchema,
-
-          // null clears the grant's filter; left out keeps it
-          filter: GrantFilterInputSchema.nullable().optional(),
-
-          // fails with CONFLICT when the secret's generation differs
-          generation: z.string().optional(),
-        }),
-      )
-      .output(EmptySchema),
-
-    delete: base
-      .meta(ACCESS.manageGrant)
-      .input(z.strictObject({ name: ImpRefSchema, secret: SecretNameSchema }))
-      .output(EmptySchema),
-
-    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SecretNameSchema)),
-
-    details: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(GrantSchema)),
-  },
+  grants: grantsContract,
 
   audit: {
     list: base

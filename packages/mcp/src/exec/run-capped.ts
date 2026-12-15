@@ -3,8 +3,11 @@ import { ExecError } from '@impz/client';
 import type { After } from '../after';
 import { createOutputCollector } from './create-output-collector';
 import type { CappedOutput } from './create-output-collector';
+import { readOutput } from './read-output';
 
 export interface CappedRunOptions {
+  readonly onTarget?: (id: string) => void;
+  readonly onOutput?: (chunk: Uint8Array) => void;
   readonly argv: readonly string[];
   readonly stdin?: Uint8Array;
   readonly cwd?: string;
@@ -52,21 +55,17 @@ async function runToStop(
   options: Readonly<CappedRunOptions>,
   deadline: Readonly<AbortSignal>,
 ): Promise<CappedRunResult> {
-  const handle = await openExec(name, options.argv, {
-    ...(options.cwd !== undefined && { cwd: options.cwd }),
-    ...(options.env !== undefined && { env: options.env }),
-    ...(options.require !== undefined && { require: options.require }),
-    killGraceMs: options.killGraceMs,
-  });
+  const handle = await openStartedExec(openExec, name, options, deadline);
 
   const stdout = createOutputCollector(options.maxOutputBytes, options.headBytes);
   const stderr = createOutputCollector(options.maxOutputBytes, options.headBytes);
 
   const reading = Promise.all([
-    drain(handle.stdout, stdout.push),
-    drain(handle.stderr, stderr.push),
+    readOutput(handle.stdout, stdout.push, options.onOutput),
+    readOutput(handle.stderr, stderr.push, options.onOutput),
   ]);
 
+  void waitSettled(reading);
   void writeStdin(handle, options.stdin);
 
   const stop = await waitForStop(handle, [options.signal, deadline]);
@@ -92,12 +91,86 @@ async function runToStop(
   };
 }
 
-async function drain(
-  stream: ReadableStream<Uint8Array>,
-  push: (chunk: Uint8Array) => void,
-): Promise<void> {
-  for await (const chunk of stream) {
-    push(chunk);
+async function openStartedExec(
+  openExec: ImpClient['openExec'],
+  name: string,
+  options: Readonly<CappedRunOptions>,
+  deadline: Readonly<AbortSignal>,
+) {
+  const startup = new AbortController();
+
+  const interrupted = Promise.withResolvers<never>();
+  let connected = false;
+
+  const stop = () => {
+    const reason = deadline.aborted
+      ? new Error('Timed out during command startup. Check the imp before retrying.')
+      : new Error('Stopped during command startup.');
+
+    startup.abort(reason);
+    interrupted.reject(reason);
+  };
+
+  const open = async () => {
+    const handle = await openExec(name, options.argv, {
+      ...(options.cwd !== undefined && { cwd: options.cwd }),
+      ...(options.env !== undefined && { env: options.env }),
+      ...(options.require !== undefined && { require: options.require }),
+      killGraceMs: options.killGraceMs,
+      signal: startup.signal,
+    });
+
+    connected = true;
+
+    if (handle.impId !== undefined) {
+      options.onTarget?.(handle.impId);
+    }
+
+    void waitSettled(handle.exit);
+
+    try {
+      startup.signal.throwIfAborted();
+
+      await Promise.race([handle.started, interrupted.promise]);
+
+      return handle;
+    } catch (error) {
+      handle.close();
+      throw error;
+    }
+  };
+
+  // The guest can already be running when cancellation beats its started frame.
+  // Give that frame a bounded chance to arrive so we can signal the whole group.
+  let cancelGrace: (() => void) | undefined;
+
+  const cancel = () => {
+    if (!connected) {
+      stop();
+
+      return;
+    }
+
+    cancelGrace ??= options.after(options.killGraceMs, stop);
+  };
+
+  options.signal.addEventListener('abort', cancel, { once: true });
+  deadline.addEventListener('abort', cancel, { once: true });
+
+  try {
+    return await Promise.race([open(), interrupted.promise]);
+  } finally {
+    cancelGrace?.();
+    options.signal.removeEventListener('abort', cancel);
+    deadline.removeEventListener('abort', cancel);
+  }
+}
+
+async function waitSettled(promise: Promise<unknown>): Promise<void> {
+  try {
+    await promise;
+  } catch {
+    // the caller reads the outcome where it needs it
   }
 }
 
@@ -143,8 +216,6 @@ async function waitForStop(
   })();
 
   try {
-    await handle.started;
-
     if (cancel.aborted) {
       return 'cancel';
     }
@@ -154,20 +225,9 @@ async function waitForStop(
     }
 
     return await stopped.promise;
-  } catch (error) {
-    handle.close();
-    throw error;
   } finally {
     cancel.removeEventListener('abort', onCancel);
     deadline.removeEventListener('abort', onDeadline);
-  }
-}
-
-async function waitSettled(promise: Promise<unknown>): Promise<void> {
-  try {
-    await promise;
-  } catch {
-    // the caller reads the outcome where it needs it
   }
 }
 

@@ -450,10 +450,9 @@ test('it lists only the read tools to a read caller', async () => {
 
   expect(body.result.tools.map((tool) => tool.name)).toStrictEqual([
     'imp_list',
-    'imp_url',
-    'imp_image_list',
-    'imp_checkpoint_list',
-    'imp_event_list',
+    'imp_inspect',
+    'imp_list_images',
+    'imp_list_checkpoints',
   ]);
 });
 
@@ -551,8 +550,7 @@ test('it streams a tool call’s progress and response as server-sent events', a
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: '{\n  "imps": []\n}' }],
-        structuredContent: { imps: [] },
+        content: [{ type: 'text', text: 'No matches.' }],
         isError: false,
       },
     },
@@ -2118,10 +2116,9 @@ test('it lists only the read tools to a read caller over the 2026-07-28 protocol
 
   expect(listed.tools.map((tool) => tool.name)).toStrictEqual([
     'imp_list',
-    'imp_url',
-    'imp_image_list',
-    'imp_checkpoint_list',
-    'imp_event_list',
+    'imp_inspect',
+    'imp_list_images',
+    'imp_list_checkpoints',
   ]);
 
   expect(sessions).toSatisfyAll((session: string | null) => session === null);

@@ -30,15 +30,6 @@ export async function createStagedImp(
   await options.writeUndo();
 
   const header = checked.header;
-  const skippedCount = header.imp.grants.length + header.imp.filteredGrants.length;
-
-  if (skippedCount > 0) {
-    logger
-      .with({ imp: header.imp.name })
-      .warning('grants do not travel in a move over a set; skipped {count} grant(s)', {
-        count: skippedCount,
-      });
-  }
 
   // A restart lets go of the hold, and the create then checks the room itself: the ledger holds
   // nothing of this move any more.
@@ -47,7 +38,10 @@ export async function createStagedImp(
       isRoomHeld: deps.holds.isHeld(row.id),
       id: header.imp.id,
       name: header.imp.name,
-      image: await parts.images.resolveImage(checked.imageName),
+      image:
+        'kind' in checked.image
+          ? checked.image
+          : await parts.images.resolveImage(checked.image.name),
       ...(header.imp.clonedDigest !== undefined && {
         imageDigest: header.imp.clonedDigest,
       }),

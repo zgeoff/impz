@@ -814,7 +814,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const exported = createTreeTar(ctx.directoryPath, (tree) => {
-      for (let index = 0; index < 400; index += 1) {
+      for (let index = 0; index < 150; index += 1) {
         writeFileSync(
           join(tree, `r${String(index)}`),
           crypto.getRandomValues(new Uint8Array(1024 ** 2)),

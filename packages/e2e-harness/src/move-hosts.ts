@@ -22,6 +22,7 @@ import { resolveDataWipe } from './resolve-data-wipe';
 import { createInstanceClient, runImpWith } from './run-imp';
 import { connectHeadscale, disconnectHeadscale } from './start-headscale';
 import type { FixtureImage } from './suites';
+import { waitForTailnetIp } from './wait-for-tailnet-ip';
 import { writeHostTrust } from './write-host-trust';
 
 // B's data dir stays between runs, so only its first start seeds the default
@@ -171,10 +172,7 @@ export type HostBFixtureName = 'host-b' | 'host-b-sets' | 'host-b-tailnet' | 'ho
 export function readMoveOptions(fixture: HostBFixtureName): MoveHostsOptions {
   return match(fixture)
     .with('host-b', (): MoveHostsOptions => ({ tailnet: 'off' }))
-    .with('host-b-sets', (): MoveHostsOptions => ({
-      tailnet: 'off',
-      env: { IMP_MOVE_SETS: 'true' },
-    }))
+    .with('host-b-sets', (): MoveHostsOptions => ({ tailnet: 'off' }))
     .with('host-b-tailnet', (): MoveHostsOptions => ({ tailnet: 'headscale' }))
     .with('host-b-tailnet-names', (): MoveHostsOptions => ({
       tailnet: 'tailscale',
@@ -237,9 +235,12 @@ export interface HostBFixtureDeps {
   // A records where it reaches B, which its trust accepts only once A runs on the move setting
   readonly trustTargetURL: (hostB: Readonly<DevInstance>, targetURL: string) => Promise<void>;
 
+  // where another host reaches this one's impd over the tailnet
+  readonly readTailnetURL: (host: Readonly<DevInstance>) => Promise<string>;
+
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
-  // stocks the images that a move over a set needs on the target, which takes no image by stream
+  // stocks the images that a move over a set needs on the target, which takes no image with the imp
   readonly stockImages: (
     host: Readonly<DevInstance>,
     images: readonly FixtureImage[],
@@ -302,6 +303,7 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
 
       await writeHostTrust(clientA, HOST_B, keyB.key, targetURL);
     },
+    readTailnetURL: async (host) => `http://${await waitForTailnetIp({ target: host })}:7070`,
     stockImages: (host, images) => createMissingImages(images, host),
     resetHost: async (host, prefix) => {
       const client = await createInstanceClient(host);
@@ -342,9 +344,9 @@ export function createHostBFixture(
 
     await deps.login(hostB, { XDG_CONFIG_HOME: deps.cliDir });
 
-    const network = buildMoveNetwork(readOffset());
-    const isOverSets = options.env?.['IMP_MOVE_SETS'] === 'true';
-    const sourceURL = isOverSets ? `http://${network.ipA}:7070` : null;
+    // On a tailnet, B learns A's address only at the link, once both have joined.
+    const sourceURL =
+      options.tailnet === 'off' ? `http://${buildMoveNetwork(readOffset()).ipA}:7070` : null;
 
     await deps.trustEachOther(hostB, sourceURL);
   };
@@ -379,15 +381,21 @@ export function createHostBFixture(
         await reset();
       }
 
-      if (options.env?.['IMP_MOVE_SETS'] === 'true') {
-        await deps.stockImages(hostB, images);
-      }
+      await deps.stockImages(hostB, images);
     },
     reset,
     link: async () => {
-      if (options.env?.['IMP_MOVE_SETS'] === 'true') {
+      if (options.tailnet === 'off') {
         await deps.trustTargetURL(hostB, `http://${buildMoveNetwork(readOffset()).ipB}:7070`);
+
+        return;
       }
+
+      const sourceURL = await deps.readTailnetURL(instance);
+      const targetURL = await deps.readTailnetURL(hostB);
+
+      await deps.trustEachOther(hostB, sourceURL);
+      await deps.trustTargetURL(hostB, targetURL);
     },
     stop: async () => {
       await deps.removeLeftovers();

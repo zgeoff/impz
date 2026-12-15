@@ -25,7 +25,7 @@ const CUSTOM_IMPORTS = {
   ImpKind: '@impz/api',
   ImpState: '@impz/api',
   MoveState: '@impz/api',
-  MoveSendStep: './move-send-steps',
+  MoveSendStep: './types',
   SendOutcome: './types',
   SendPhase: './types',
   Scope: '@impz/api',
@@ -35,9 +35,16 @@ const CUSTOM_IMPORTS = {
 // TypeScript 5 API, which TypeScript 7 does not ship.
 const COLUMN_OVERRIDES = {
   'artifacts.kind': new UnionExpressionNode(
-    ['image', 'template', 'checkpoint', 'sleep', 'boot-template', 'move-disk', 'system-drive'].map(
-      (kind) => new LiteralNode(kind),
-    ),
+    [
+      'image',
+      'template',
+      'checkpoint',
+      'sleep',
+      'boot-template',
+      'move-disk',
+      'system-drive',
+      'checkpoint-history',
+    ].map((kind) => new LiteralNode(kind)),
   ),
   'artifacts.state': new UnionExpressionNode([
     new LiteralNode('ready'),
@@ -60,6 +67,9 @@ const COLUMN_OVERRIDES = {
   'move_send_tickets.phase': new IdentifierNode('SendPhase'),
   'move_tickets.kind': new GenericExpressionNode('Generated', [
     new UnionExpressionNode([new LiteralNode('stream'), new LiteralNode('set')]),
+  ]),
+  'move_tickets.format': new GenericExpressionNode('Generated', [
+    new UnionExpressionNode([new LiteralNode('disk'), new LiteralNode('zfs-stream')]),
   ]),
   'tokens.scope': new IdentifierNode('Scope'),
 };

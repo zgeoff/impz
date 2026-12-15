@@ -3,7 +3,7 @@ import * as z from 'zod';
 import type { MintFailure, MintedToken } from './installation-tokens';
 import { isHeaderSafeToken } from './parse-oauth-state';
 
-const RepositorySchema = z.object({ name: z.string() });
+const RepositorySchema = z.object({ name: z.string(), id: z.number().optional() });
 
 const AnswerSchema = z.object({
   token: z.string(),
@@ -59,7 +59,22 @@ export function parseMintAnswer(
     );
   }
 
-  return { kind: 'token', value: parsed.data.token, expiresAt };
+  const repositories = collectRepositories(expected.scope, parsed.data.repositories);
+
+  if (repositories === null) {
+    return buildFailure(
+      null,
+      'GitHub’s answer gave no ID for a repo',
+      'repositories in the answer have no ID',
+    );
+  }
+
+  return {
+    kind: 'token',
+    value: parsed.data.token,
+    expiresAt,
+    ...(repositories !== undefined && { repositories }),
+  };
 }
 
 export function buildFailure(status: number | null, message: string, error: string): MintFailure {
@@ -120,4 +135,27 @@ function isRepositoryListEqual(
   const given = (actual ?? []).map((repo) => repo.name.toLowerCase()).toSorted();
 
   return wanted.length === given.length && wanted.every((name, index) => name === given[index]);
+}
+
+// The repos of a scope with a list, with the ID of each; null when the answer lacks one, and
+// undefined for a scope of every repo
+function collectRepositories(
+  scope: Readonly<GrantScope>,
+  actual: readonly { readonly name: string; readonly id?: number | undefined }[] | undefined,
+): { readonly name: string; readonly id: number }[] | null | undefined {
+  if (scope.repositories === 'all') {
+    return undefined;
+  }
+
+  const repositories: { readonly name: string; readonly id: number }[] = [];
+
+  for (const repo of actual ?? []) {
+    if (repo.id === undefined) {
+      return null;
+    }
+
+    repositories.push({ name: repo.name, id: repo.id });
+  }
+
+  return repositories;
 }

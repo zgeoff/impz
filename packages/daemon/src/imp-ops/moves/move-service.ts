@@ -1,23 +1,27 @@
 import type { WarmHost } from '@impz/api';
 import type { ReconcilerDefinition } from '@impz/durable';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { HostIdentity } from '../../vm/sleep/vm-identity';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildPeerRanges } from './build-peer-ranges';
 import { createMoveTicketExpirer } from './create-move-ticket-expirer';
 import { createSendTicketExpirer } from './create-send-ticket-expirer';
 import { createSendTickets } from './create-send-tickets';
-import type { SendCalls, SendTickets } from './create-send-tickets';
+import type { SendCalls, SendTickets, SendTicketsDeps } from './create-send-tickets';
 import { createMoveReceiver } from './move-receiver';
 import type { MoveReceiver, MoveReceiverDeps } from './move-receiver';
 import { createMoveSender } from './move-sender';
-import type { MoveSender, MoveSenderDeps } from './move-sender';
+import type { MoveSender } from './move-sender';
+import type { PeerSigner } from './peer-signer';
 import { readWarmHost } from './read-warm-host';
 import { requireHostUrl } from './require-host-url';
 
 export type MoveService = MoveSender &
-  Pick<MoveReceiver, 'issueTicket' | 'reissueTicket' | 'peerCalls' | 'failIssuerSessions'> & {
+  Pick<MoveReceiver, 'peerCalls'> & {
     readonly recover: () => Promise<void>;
     readonly readFacts: () => WarmHost;
 
@@ -34,24 +38,23 @@ export type MoveService = MoveSender &
     readonly ticketExpirer: ReconcilerDefinition<ImpTransaction>;
   };
 
-type SharedKeys = 'storage' | 'imps' | 'grants' | 'egress' | 'readWarmHost';
-
-export interface MoveServiceDeps
-  extends
-    Omit<MoveSenderDeps, 'ranges' | 'tickets' | SharedKeys>,
-    Omit<MoveReceiverDeps, 'ranges' | 'readPeerUrl' | SharedKeys> {
+export interface MoveServiceDeps {
   readonly config: Pick<
     ImpOpsConfig,
     'apiPort' | 'moves' | 'dataDir' | 'subnet' | 'brokerPort' | 'dns' | 'guestNetns' | 'jailerBin'
   >;
-  readonly storage: MoveSenderDeps['storage'] & MoveReceiverDeps['storage'];
-  readonly imps: MoveSenderDeps['imps'] & MoveReceiverDeps['imps'];
-
-  readonly grants: MoveSenderDeps['grants'] & MoveReceiverDeps['grants'];
-  readonly egress: MoveSenderDeps['egress'] & MoveReceiverDeps['egress'];
+  readonly db: ImpDatabase;
+  readonly dataDir: string;
+  readonly storage: MoveReceiverDeps['storage'] & Pick<StorageBackend, 'kind'>;
+  readonly diskBudget: MoveReceiverDeps['diskBudget'];
+  readonly imps: MoveReceiverDeps['imps'] & SendTicketsDeps['imps'];
+  readonly signer: PeerSigner;
+  readonly readIdentity: () => HostIdentity;
   readonly readTailnetIp: () => Promise<string | null>;
-
+  readonly releaseName: () => Promise<void>;
   readonly readWarmHost?: () => WarmHost;
+  readonly onSetOpened?: (ticketId: string) => void;
+  readonly now: () => number;
 }
 
 export function createMoveService(deps: MoveServiceDeps): MoveService {
@@ -92,15 +95,26 @@ export function createMoveService(deps: MoveServiceDeps): MoveService {
     now: deps.now,
   });
 
-  const sender = createMoveSender({ ...deps, tickets, ranges, readWarmHost: readWarm });
-  const receiver = createMoveReceiver({ ...deps, ranges, readPeerUrl, readWarmHost: readWarm });
+  const sender = createMoveSender({ db: deps.db, tickets });
+
+  const receiver = createMoveReceiver({
+    config: deps.config,
+    db: deps.db,
+    dataDir: deps.dataDir,
+    storage: deps.storage,
+    diskBudget: deps.diskBudget,
+    imps: deps.imps,
+    ranges,
+    signer: deps.signer,
+    readWarmHost: readWarm,
+    readPeerUrl,
+    ...(deps.onSetOpened !== undefined && { onSetOpened: deps.onSetOpened }),
+    now: deps.now,
+  });
 
   return {
     ...sender,
-    issueTicket: receiver.issueTicket,
-    reissueTicket: receiver.reissueTicket,
     peerCalls: receiver.peerCalls,
-    failIssuerSessions: receiver.failIssuerSessions,
     readFacts: readWarm,
     requirePeerUrl: (url) => requireHostUrl(ranges, url),
     recordSendTicket: tickets.record,

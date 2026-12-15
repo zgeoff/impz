@@ -6,13 +6,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { createImage } from './create-image';
 import { createImp, readImpById, removeImp } from './list-imps';
-import {
-  isBlockingLease,
-  listLeases,
-  removeLeases,
-  writeLease,
-  writeMovedLeases,
-} from './list-leases';
+import { isBlockingLease, listLeases, removeLeases, writeLease } from './list-leases';
 
 test('#writeLease sets the hold to the lease’s end', async () => {
   const ctx = await createTestDatabase();
@@ -500,96 +494,6 @@ test('#removeLeases emits how many leases a forced clear released', async () => 
       at: expect.any(Date),
     },
   ]);
-});
-
-test('#writeMovedLeases writes a moved imp’s leases and its hold', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await writeMovedLeases(ctx.db, imp.id, [
-    {
-      principal: 'token:a',
-      label: 'job',
-      display: 'a',
-      until: new Date(1_800_000_060_000),
-      createdAt: new Date(1_800_000_000_000),
-    },
-  ]);
-
-  const stored = await readImpById(ctx.db, imp.id);
-
-  expect(stored?.holdUntil).toStrictEqual(new Date(1_800_000_060_000));
-});
-
-test('#writeMovedLeases keeps the last of a pair the header names twice', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await writeMovedLeases(ctx.db, imp.id, [
-    {
-      principal: 'token:a',
-      label: 'job',
-      display: 'first',
-      until: new Date(1_800_000_060_000),
-      createdAt: new Date(1_800_000_000_000),
-    },
-    {
-      principal: 'token:a',
-      label: 'job',
-      display: 'last',
-      until: null,
-      createdAt: new Date(1_800_000_010_000),
-    },
-  ]);
-
-  const leases = await listLeases(ctx.db, 1_800_000_000_000);
-
-  expect(leases).toStrictEqual([
-    {
-      impId: imp.id,
-      principal: 'token:a',
-      label: 'job',
-      display: 'last',
-      until: null,
-      createdAt: new Date(1_800_000_000_000),
-    },
-  ]);
-});
-
-test('#writeMovedLeases emits nothing', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const head = await ctx.db.log.readHead();
-
-  await writeMovedLeases(ctx.db, imp.id, [
-    {
-      principal: 'token:a',
-      label: 'job',
-      display: 'a',
-      until: null,
-      createdAt: new Date(1_800_000_000_000),
-    },
-  ]);
-
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([]);
 });
 
 test.each([

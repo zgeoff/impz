@@ -22,11 +22,16 @@ export function buildMockMoveTicketRow(overrides: Partial<MoveTicketRow> = {}): 
     slot: null,
     peer_issuer: null,
     project: null,
-    kind: 'stream',
-    set_secret: null,
+    kind: 'set',
+    set_secret: faker.string.alphanumeric({ length: 22 }),
     disk_bytes: null,
     reissued_from: null,
     warm: null,
+    format: 'disk',
+    stream_bytes: null,
+    checkpoints: 0,
+    checkpoint_bytes: 0,
+    max_checkpoint_disk_bytes: 0,
     ...overrides,
   };
 }

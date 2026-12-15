@@ -1,7 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readSecret, writeGrant } from '../platform/db/create-checked-grant';
+import { readSecret } from '../platform/db/create-checked-grant';
+import { writeGrant } from '../platform/db/write-grant';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 
 function setupTest() {
@@ -33,7 +34,7 @@ test('#secrets.list names to a caller whose grant covers dev-* only the imps tha
 
   invariant(secret);
 
-  await writeGrant(ctx.db, shop.id, secret, null);
+  await writeGrant(ctx.db, shop.id, secret, { filter: null, scope: null });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const listed = await ctx.buildClient(made.secret).secrets.list();

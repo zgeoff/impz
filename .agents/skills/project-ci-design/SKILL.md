@@ -26,8 +26,8 @@ metadata:
   `ci-design` skill, a repo with no jobs of its own calls `checks.yml` alone. imp adds jobs between
   `checks` and `pr`, because the shared workflow has no input for what imp's jobs need: KVM for the
   microVM suites, Docker, Go, root for the host networking lane, and a ZFS pool.
-- Put a job that runs in both workflows, such as `unit`, `lanes`, `go` and `eval`, in both files
-  with the same steps. `ci-settings.test.ts` fails when the two copies differ.
+- Put a job that runs in both workflows, such as `bun`, `lanes`, `go` and `eval`, in both files with
+  the same steps. `ci-settings.test.ts` fails when the two copies differ.
 - Keep the `lint` job in `pr.yml`, which runs zizmor over the workflows and hadolint over the
   Dockerfiles. The shared `checks.yml` runs neither.
 - Give each job of `main.yml` that is not a gate or a release job an entry under `slow-tests` in
@@ -43,5 +43,6 @@ metadata:
   that never reports.
 - Require no job of `main.yml`. Add a slow test as a job of `main.yml` with its `slow-tests` entry,
   and add it to the `needs` of `release`.
-- Put a job that runs only on a push after the tests in `main.yml`, behind the release condition of
-  `release`, as `attach` does.
+- Put a push-only job that builds what a release ships, such as `release-image`, in the `needs` of
+  `release`. Put a push-only job that acts on the release, such as `attach`, after `release`, behind
+  its release condition.

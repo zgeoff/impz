@@ -1,8 +1,0 @@
-{
-  "name": "@impz/program",
-  "private": true,
-  "type": "module",
-  "dependencies": {
-    "@pulumi/pulumi": "3.279.0"
-  }
-}

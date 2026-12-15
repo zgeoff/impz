@@ -9,6 +9,7 @@ import {
   GrantFilterInputSchema,
   GrantFilterSchema,
   GrantSchema,
+  GrantScopeInputSchema,
   GrantScopeSchema,
   OAuthConfigInputSchema,
   OAuthConfigSchema,
@@ -788,7 +789,17 @@ test('#GrantFilterSchema rejects more than 64 path patterns', () => {
 });
 
 test('#GrantSchema accepts a grant without a filter', () => {
-  const payload = { secret: 'gh', filter: null };
+  const payload = { secret: 'gh', filter: null, scope: null };
+
+  expect(GrantSchema.safeParse(payload).data).toStrictEqual(payload);
+});
+
+test('#GrantSchema holds the scope of a github-app grant', () => {
+  const payload = {
+    secret: 'gh',
+    filter: null,
+    scope: { kind: 'github-app', repositories: ['widgets'] },
+  } as const;
 
   expect(GrantSchema.safeParse(payload).data).toStrictEqual(payload);
 });
@@ -881,9 +892,17 @@ test.each([
   ['a name with an owner', { kind: 'github-app', repositories: ['acme/widgets'] }],
   ['a name of 101 characters', { kind: 'github-app', repositories: ['a'.repeat(101)] }],
   ['another kind', { kind: 'oauth', repositories: 'all' }],
-  ['an unknown field', { kind: 'github-app', repositories: 'all', extra: true }],
 ])('#GrantScopeSchema refuses %s', (_name, scope) => {
   expect(GrantScopeSchema.safeParse(scope).success).toBeFalse();
+});
+
+test('#GrantScopeInputSchema refuses an unknown field, which GrantScopeSchema reads', () => {
+  const scope = { kind: 'github-app', repositories: 'all', extra: true };
+
+  expect([
+    GrantScopeInputSchema.safeParse(scope).success,
+    GrantScopeSchema.safeParse(scope).success,
+  ]).toStrictEqual([false, true]);
 });
 
 test('#SecretSchema shows a github-app secret’s mint state and permissions', () => {

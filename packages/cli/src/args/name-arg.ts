@@ -7,6 +7,16 @@ export const nameArg = {
   required: true,
 } as const;
 
+// The operands past a command's own positionals, which the command reads itself, such as a verb
+// form or exec's command line. Without it, impz refuses an operand that no positional takes.
+export const operandsArg = {
+  type: 'positional',
+  description: 'operands the command reads itself',
+  multiple: true,
+  required: false,
+  hidden: true,
+} as const;
+
 export const jsonArg = { type: 'boolean', description: 'print JSON' } as const;
 
 export const detachKeyArg = {

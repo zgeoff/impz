@@ -8,17 +8,29 @@ export interface TarHeaderScanner {
   readonly findEntry: (block: number) => ScannedEntry | null;
 }
 
-// the bytes of user attributes that the scan holds so far
+// the bytes of user attributes that the scan holds so far, and the most it may hold
 interface RetainedBytes {
   bytes: number;
+  readonly limitBytes: number;
 }
+
+interface TarHeaderScannerOptions {
+  readonly attributeLimitBytes?: number;
+}
+
+// The user attributes that an archive holds for its files are kept in memory until the image is
+// written.
+const MAX_ATTRIBUTE_BYTES = 64 * 1024 ** 2;
 
 // Reads the archive's own headers as the bytes pass, because tar's listing shows neither the
 // attributes nor where a sparse file's data lies.
-export function createTarHeaderScanner(): TarHeaderScanner {
+export function createTarHeaderScanner(options: TarHeaderScannerOptions = {}): TarHeaderScanner {
   const entries = new Map<number, ScannedEntry>();
 
-  const retained: RetainedBytes = { bytes: 0 };
+  const retained: RetainedBytes = {
+    bytes: 0,
+    limitBytes: options.attributeLimitBytes ?? MAX_ATTRIBUTE_BYTES,
+  };
 
   return {
     add: createReader(readArchive(entries, retained)),
@@ -199,10 +211,6 @@ function parsePaxRecords(body: Uint8Array): PaxRecord[] {
   return records;
 }
 
-// The user attributes that an archive holds for its files are kept in memory until the image is
-// written.
-const MAX_ATTRIBUTE_BYTES = 64 * 1024 ** 2;
-
 // Reads an entry's extra headers and its sparse map, skips its data, and returns the blocks the
 // entry takes, its header included.
 function* readEntry(
@@ -219,9 +227,9 @@ function* readEntry(
     0,
   );
 
-  if (retained.bytes > MAX_ATTRIBUTE_BYTES) {
+  if (retained.bytes > retained.limitBytes) {
     throw new ImpdError('BAD_REQUEST', {
-      message: `the image's tar holds more than ${String(MAX_ATTRIBUTE_BYTES / 1024 ** 2)} MiB of user attributes`,
+      message: `the image's tar holds more than ${String(retained.limitBytes / 1024 ** 2)} MiB of user attributes`,
     });
   }
 

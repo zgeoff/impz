@@ -1,4 +1,3 @@
-import type { CheckedTicket } from '../../imp-ops/moves/require-move-ticket';
 import type { PeerCaller } from '../../imp-ops/moves/types';
 import type { PeerClaim } from './parse-peer-claim';
 
@@ -15,11 +14,4 @@ export interface Verified {
 
   // the name this host trusts the issuer under
   readonly name: string;
-}
-
-export interface StepContext {
-  readonly verified: Verified;
-  readonly checked: CheckedTicket;
-  readonly body: Uint8Array<ArrayBuffer> | null;
-  readonly isBodyValid: boolean;
 }

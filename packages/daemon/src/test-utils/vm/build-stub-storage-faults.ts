@@ -22,7 +22,7 @@ export function buildStubStorageFaults() {
   return {
     wrap: (backend: StorageBackend): StorageBackend => ({
       ...backend,
-      openMoveSource: async (impId, checkpointIds, mode) => {
+      openMoveSource: async (checkpoints) => {
         const error = pending.openMoveSource;
 
         if (error !== null) {
@@ -30,7 +30,7 @@ export function buildStubStorageFaults() {
           throw error;
         }
 
-        const source = await backend.openMoveSource(impId, checkpointIds, mode);
+        const source = await backend.openMoveSource(checkpoints);
 
         return { ...source, close: () => closeSource(source) };
       },

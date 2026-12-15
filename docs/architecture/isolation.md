@@ -1,88 +1,113 @@
-# Isolation
+# Imp isolation
 
-An imp runs agent code that a prompt injection can take over, so each layer around it says plainly
-what it holds back and what it does not. The VM is the boundary between one imp and the rest. The
-jailer and the cgroups keep a guest that escapes its VM to its own files and its own resources. The
-host container and the inner container stop accidents, not escapes. For the container's privileges,
-see [the host](./host.md); for what an imp may reach on the network, see
-[egress](./network/egress.md).
+When you run a workload as root, you have root privileges within the imp’s Linux kernel. On a Linux
+host, impd runs the kernel in a Firecracker microVM and by default confines Firecracker in a jail
+with its own Linux identity and cgroup. The guest agent runs outside the workload container so it
+can still manage the imp after the workload breaks its own files or processes. impd sets up the jail
+both on cold boot and when it launches a VM from saved memory.
 
-## The VM
+```mermaid
+flowchart TB
+    subgraph Host[Linux host]
+        subgraph HostContainer[Host container]
+            Impd[impd]
+            subgraph Jail[Firecracker jail]
+                Firecracker[Firecracker]
+            end
+        end
+        subgraph Imp[Imp kernel]
+            Agent[Guest agent]
+            subgraph Workload[Workload container]
+                Init[Workload init]
+                Docker[Optional guest Docker]
+            end
+        end
+    end
+    Impd -->|Control socket| Firecracker
+    Firecracker -->|Virtual hardware| Imp
+    Impd -->|Virtual socket| Agent
+    Agent -->|Private socket| Init
+```
 
-Each imp is one Firecracker microVM, so each guest has its own kernel behind KVM, the hardware
-boundary. Firecracker over QEMU means a few megabytes of VMM overhead against tens of megabytes,
-fast snapshot and restore, and a minimal device model, at the cost of no GPU and no virtiofs. Inside
-the guest, root holds every capability, and the user's processes run in an inner container that
-keeps them from taking the agent down by accident; the guest is the user's own, and that container
-is no boundary ([the agent](./guest/agent.md#the-inner-container)).
+In the jail, Firecracker runs with a restricted filesystem root and a numeric user and group ID. The
+kernel uses a cgroup to account for, limit and stop a set of processes together.
 
-KASLR is off in every guest, because Firecracker loads the uncompressed kernel at its link address,
-so every imp has the same kernel layout and a guest kernel exploit needs no address leak. Imps
-restored from one boot template also share its slab freelist seeds
-([boot templates](./lifecycle/boot-templates.md#accepted-risks)).
+See [Guest networking](network/guest-networking.md) for what the guest can reach over its network.
+See [Authorization](access/authorization.md) for who can ask impd to cross a boundary on their
+behalf.
 
-## The jailer
+## Host container
 
-By default each Firecracker runs under its jailer: in a chroot of its own, as the imp's own uid and
-gid, with no capabilities and Firecracker's seccomp filters on every thread. Each imp gets a uid of
-its own at create, from a range kept for imps, and keeps it. A guest that escapes into its VMM then
-holds only that uid's rights in that chroot.
+On Linux, impd runs with the host data mount, read-only configuration and selected host devices for
+virtualization, networking and optional storage and memory support. The container runs with a
+private cgroup namespace, an explicit capability list and a syscall filter that allows the jailer to
+change its root. impd needs mount and network administration to set up the VM, so treat the host
+container as trusted infrastructure. Keep the host Docker socket and mounts that expose it out of
+the container. Bootstrap and upgrade require the deployed image’s `no-docker` host contract.
 
-Before each boot or wake, impd prepares the jail as if the last VM had been hostile:
+Docker runs build instructions and pulls their dependencies inside a builder imp. impd refuses
+public update calls for builder imps and chooses where to store the image it reads back as a stream.
+Keep host paths out of the builder interface.
 
-1. It kills every process of the imp's uid, through the cgroup and then one by one through pidfds,
-   so a pid that exits and is reused between the scan and the kill is never hit. A process that
-   still runs after its kills stops the start, and the uid stays taken. A process that the kernel
-   shows as exiting gets a longer wait, because a killed Firecracker frees its guest's memory before
-   it leaves, and a large guest takes seconds. The removal of an imp waits the same way.
-2. It unmounts what an earlier run left, refuses to go on while anything stays mounted, and makes
-   the jail again from nothing, since the last VM owned it and may have left symlinks in it.
-3. It binds the imp's files in, without setuid or device nodes anywhere below, and the kernel and
-   the system drive read-only, with mount events between the jail and the imp's real directory cut
-   off both ways. A wake binds no kernel, and the drive it binds is the one recorded in its
-   snapshot, which after an agent upgrade is older than the one a boot gets. Every directory stays
-   root's, so the VM can write into its own files but never swap one for a symlink.
+## Firecracker jail
 
-The VM owns its run directory while Firecracker binds its sockets and loads its snapshot. impd then
-seals the directory, giving it back to root, before the guest runs a single instruction, and checks
-what is in it. Anything there beyond the expected sockets and impd's own files proves a compromised
-VM, so the start or the wake fails and impd kills the VM, deleting nothing while it runs. A failed
-wake then drops the snapshot and boots the disk cold, in a jail made again from nothing. A snapshot
-is written into empty files impd makes for it, and handed back to root only once the VM and every
-process of its uid are gone. impd opens every file of its own beside a VM without following
-symlinks, and checks that each socket is a socket before it connects.
+impd reserves one numeric ID for both the jail user and group and records it on the imp. The ID is
+unique in the host database. On jailed launches, impd uses that identity for Firecracker and its
+virtual network interface, so Firecracker can run without effective capabilities. Firecracker’s
+threads run under their own syscall filter. When impd builds a boot template in a jail, it uses a
+reserved identity and a separate work area.
 
-A jailed VM starts only inside its own cgroup, because killing the cgroup stops every process in it
-at once, and a fork chain can outrun a scan. On a host with no cgroup delegation, the owner turns
-the jailer off: VMs then run as root, unjailed and without limits. impd adopts, stops and cleans up
-VMs of either kind, and a snapshot from either wakes under the other, so the setting can change
-across a restart.
+impd refuses allocation when the ID pool runs out. When you destroy an imp, keep its record until
+jail cleanup succeeds, because the next imp can reuse the ID. impd tries to kill the processes in
+the cgroup and uses the jail’s dedicated user ID to check for survivors. impd stops cleanup if a
+process survives and refuses recursive deletion if a mount remains, because deletion could reach the
+imp’s backing files.
 
-## Cgroups
+impd rebuilds the jail root to avoid following paths the previous Firecracker process left there.
+impd bind-mounts the imp’s data and snapshot directories at the paths Firecracker expects. Keep the
+mounts private so changes to either mount tree stay on that side of the jail boundary. The bind
+mounts disable access through device nodes and prevent setuid bits from taking effect. impd gives
+Firecracker write access to the guest disk and any other files it needs to write. impd keeps control
+of the directories that contain those files. Shared boot files and snapshot inputs mounted for
+restore are read-only. Before starting or resuming a newly launched VM, impd takes back control of
+the directory where Firecracker opens its sockets. Check which sockets and files impd can trust
+after impd takes back the directory so Firecracker cannot add an entry during the check.
 
-The container's entrypoint takes a private cgroup v2 namespace and makes a subtree for the imps with
-the CPU and memory controllers. With the jailer on, impd makes one cgroup per VM and starts
-Firecracker inside it, so no VM thread ever runs outside its limits. It sets the CPU limit and
-weight the owner chose, and a hard memory limit of the guest's memory plus room for Firecracker and
-the page cache of its disk and snapshot I/O, with no swap, and an OOM kill that takes the whole VM.
-The lifecycle then records the VM as killed by its memory limit. The soft memory limit stays off,
-because its throttling slowed a guest's disk I/O badly. In a container without its own cgroup
-namespace, impd stores CPU settings without enforcing them, and no jailed VM starts.
+impd refuses to load a memory fork unless the launched VM has a jail and the network lease supplies
+a namespace. Check the launched VM’s identity at load time, because the daemon setting can change
+after launch. Firecracker opens the disk path stored in the snapshot, so impd puts a disk-sized
+placeholder at the source disk’s path in the jail. impd switches the drive to the fork’s own disk
+before resuming the VM. Keep that placeholder outside the bind mounts. impd refuses to create the
+placeholder at a path that reaches the backing directory on the host.
 
-## The host container
+## Host cgroups
 
-impd, Firecracker and tailscaled run in one container, started without `--privileged`, with only the
-capabilities, devices and sysctls they use, and a network namespace of its own. That stops
-accidents, not an escape: root in the container can still become root on the host, through the mount
-capability the jailer's own mounts need. Treat code that gets root in the container as root on the
-host ([the host](./host.md#privileges)). The Docker socket is one path out that impd does close: the
-container gets none ([the host](./host.md#the-docker-socket)).
+For jailed launches, impd starts the jailer in the imp’s cgroup so teardown can kill the group. impd
+refuses a jailed launch if it cannot set up that cgroup. When that blocks a wake, impd leaves the
+imp asleep with its saved memory. `IMP_JAILER=false` permits unjailed starts, including on hosts
+where cgroup setup is unavailable.
 
-## Between imps
+Delegate the CPU controller so impd can set up the cgroup. If you also delegate the memory
+controller, impd sets a host memory limit above the guest’s RAM to leave room for Firecracker and
+I/O. It disables swap for the group and enables group OOM kills. On a jailed launch, the page
+handler for huge-page restores runs outside the chroot, under the jail identity and in the imp’s
+cgroup. The handler reads the memory file through a descriptor impd opens read-only. Keep the cgroup
+in place when lifting the CPU quota for snapshot work so impd can still kill its processes during
+cleanup.
 
-No two imps share a layer-2 network, and a guest cannot send with another imp's address, so an imp
-reaches another only through a private network the owner made
-([egress](./network/egress.md#networks)). KSM, when the owner turns it on, is a side channel across
-every imp on the host ([the RAM governor](./lifecycle/ram-governor.md#ksm)). One owner per host is
-the model: the jailer and the VM hold a hostile guest in, but none of these layers makes a host safe
-for several owners.
+## Workload container
+
+The guest agent keeps its own root and starts the workload init, which runs as PID 1 in the
+workload’s own mount, PID and cgroup namespaces. The workload runs on the user disk with its own
+device entries and runtime mounts. It gets a read-only view of the system drive without the agent’s
+runtime mounts, so deleting a device entry or unmounting the system drive inside the workload leaves
+the agent’s copies in place. The workload init starts processes without passing them its control
+socket so they cannot issue launch commands or forge exits through an inherited descriptor.
+
+Docker inside the workload uses the guest kernel and the cgroups delegated to the workload. Anyone
+with access to the Docker socket can control the Docker daemon in that imp. Keep ordinary exec,
+workload file access and guest Unix socket paths rooted in the workload, including for root callers.
+The agent needs a live workload init to start workload commands and an open workload root to access
+files. Outer exec runs a root command in the guest agent’s environment. impd requires host-wide
+`manage` authority and refuses exec tickets for this path. The agent requires a cgroup for each
+outer exec under a shared memory limit.

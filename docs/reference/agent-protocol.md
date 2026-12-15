@@ -2,10 +2,10 @@
 
 <!-- Generated from imp/agent/v1/agent.proto by bun run gen:proto. Edit the schema, not this file. -->
 
-The message bodies of the agent protocol, which impd and the guest agent speak over vsock
-(docs/architecture/guest/protocol.md). The proto schema is the source of truth: `bun run gen:proto`
-writes the Go types, impd's TypeScript types and this reference from it. Read it when you write or
-review a client or an agent for the guest protocol and need a message's fields.
+The message bodies of the agent protocol, which impd and the guest agent speak over vsock. The proto
+schema is the source of truth: `bun run gen:proto` writes the Go types, impd's TypeScript types and
+this reference from it. Read it when you write or review a client or an agent for the guest protocol
+and need a message's fields.
 
 The wire stays JSON: each side writes the proto3 JSON form with the field names below, and reads it
 back ignoring the fields it does not know. Frames, the type byte and the length prefix, stay
@@ -56,9 +56,9 @@ rest unset.
 | `lines`          | uint32                    | when set | services.logs: how many lines of the log to send first.                                                                                                                                                                                                                                                     |
 | `follow`         | bool                      | when set | services.logs: whether to keep sending what the service writes.                                                                                                                                                                                                                                             |
 | `cursor`         | [LogCursor](#logcursor)   | when set | services.logs: send everything after this place, in place of lines.                                                                                                                                                                                                                                         |
-| `path`           | string                    | when set | files.write, files.remove: the file's path under the read-only files root, 1 to 8 segments joined by "/" (docs/architecture/guest/agent.md#read-only-files).                                                                                                                                                |
+| `path`           | string                    | when set | files.write, files.remove: the file's path under the read-only files root, 1 to 8 segments joined by "/".                                                                                                                                                                                                   |
 | `data`           | bytes (base64)            | when set | files.write: the file's content, at most 512 KiB.                                                                                                                                                                                                                                                           |
-| `drop_sys_admin` | bool                      | when set | exec: the command starts without CAP_SYS_ADMIN and CAP_SYS_PTRACE, so nothing it starts can remount the read-only files writable (docs/architecture/guest/agent.md#read-only-files). An agent before 0.20.0 ignores it.                                                                                     |
+| `drop_sys_admin` | bool                      | when set | exec: the command starts without CAP_SYS_ADMIN and CAP_SYS_PTRACE, so nothing it starts can remount the read-only files writable. An agent before 0.20.0 ignores it.                                                                                                                                        |
 | `reidentify`     | [Reidentify](#reidentify) | when set | reidentify: the identity a serving guest takes when a restore gives it a new one. An agent before 0.22.0 answers UNKNOWN_OP.                                                                                                                                                                                |
 
 ## ResumeFrom
@@ -83,8 +83,8 @@ frame, and a services.logs request.
 ## Claim
 
 What a guest restored from a boot template needs to become one imp
-(docs/architecture/lifecycle/boot-templates.md#restore). The seed is mixed into the kernel's entropy
-pool before the CRNG reseeds.
+(docs/architecture/guests/boot.md#boot-templates). The seed is mixed into the kernel's entropy pool
+before the CRNG reseeds.
 
 | Field            | Type           | Presence | Description                                        |
 | ---------------- | -------------- | -------- | -------------------------------------------------- |

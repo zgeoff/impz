@@ -12,8 +12,8 @@ tag. The tailnet-names suite needs Tailscale itself, so it runs on the test tail
 tailnet that holds no production service, and its OAuth clients reach nothing else. A dev instance
 started with `IMP_TAILSCALE_OP=1` joins the production tailnet as `tag:imp-e2e`, which impz owns
 with its OAuth client and the 1Password vault `imp-e2e`. To run the suites, see
-[Development](./development.md#end-to-end-tests). For the order in which `dev.sh` looks for a key,
-see [configuration](../guides/configuration.md#dev-instance).
+[Development](./development.md#end-to-end-tests). Check the order in which `dev.sh` looks for a key
+in the [dev environment template](../../.env.example).
 
 ## The run's Headscale
 

@@ -9,8 +9,8 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import type { SleepMemory } from '../../vm/sleep/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import { readLocalWarmMismatches } from './check-warm-move';
-import { countDataBytes } from './move-frames';
+import { countDataBytes } from './count-data-bytes';
+import { readLocalWarmMismatches } from './read-warm-header';
 import { buildWarmMove } from './read-warm-host';
 
 export const SetWarmPlanSchema = z.object({

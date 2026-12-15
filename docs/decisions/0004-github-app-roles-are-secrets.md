@@ -1,4 +1,4 @@
-# 0004: A GitHub App role is a secret, and a grant names only repos
+# 0004: Store each GitHub App role as a separate secret
 
 - Date: 2026-12-10
 - Decided by: the owner
@@ -6,31 +6,25 @@
 
 ## Decision
 
-Each `github-app` secret holds the permission set of one role, such as a read role and a build role,
-each with its own copy of the App's private key. A grant of the secret carries only the list of
-repos its tokens cover, and never a permission set. To give a step another set of permissions, the
-owner adds a secret.
+The owner stores each GitHub App role as a separate `github-app` secret with its own copy of the
+App's private key and the role's permissions. When granting access through GitHub App tokens,
+callers choose only which repositories the tokens can access. The owner uses a separate secret for a
+step that needs different permissions.
+
+See
+[how impd mints GitHub App tokens](../architecture/network/guest-credentials.md#token-renewal-and-revocation).
 
 ## Why
 
-- The steps an agent runs need few permission sets and many repo lists. A recipe picks a role once,
-  and each run picks its repos.
-- A token's right to grant is given per secret name, so it already caps the permissions that token
-  can hand out. A permission set on the grant would need a comparison of permission maps wherever a
-  narrower right is checked.
-- No grant in impd's API carries a map of GitHub's permission names, so a caller that grants a
-  secret needs to know nothing about GitHub's permissions.
+- The owner can reuse a role across runs that need the same permissions for different repositories.
+- A caller with delegated grant authority can grant access only to secrets named in the delegation.
+  impd checks secret names without comparing permission sets.
+- Callers can grant a role without knowing GitHub's permission names.
 
 ## Rejected alternatives
 
-| Option                                        | Why not                                                                                                       |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| a permission set on each grant                | each caller carries GitHub's permission map, and every check of a narrower grant right compares maps          |
-| one GitHub App, or one installation, per role | each new role means an App to register and install on every account, and each grant still needs its repo list |
-| a path filter on each grant                   | a filter can't narrow `/graphql`, which takes every repo's queries on one path                                |
-
-## Consequences
-
-- Rotating the App's key means a `--replace` of each role's secret.
-- Changing a role's permission set is a rebind, which drops every grant of that secret
-  ([rotate or rebind](../guides/connectors.md#rotate-or-rebind)).
+| Option                                                   | Why not                                                                                                                            |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Set permissions on each grant.                           | Callers would need to supply GitHub permissions, and impd would have to compare permission sets when checking delegated authority. |
+| Use a separate GitHub App or installation for each role. | The owner would have more Apps or installations to manage, and callers would still need to select repositories for each grant.     |
+| Use a path filter to limit repository access.            | Callers use the same GitHub GraphQL endpoint for every repository, so they cannot identify the target repository from the path.    |

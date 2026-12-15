@@ -6,14 +6,10 @@ import {
   buildImagePaths,
   buildMockNewImage,
   createImage,
-  createMoveHosts,
-  createUbuntuImage,
-  makeStubStalledMovePart,
+  updateImpMove,
 } from '@impz/daemon/test-utils';
-import { seedMoveSendPeer } from '@impz/daemon/test-utils/platform/seed-move-send-peer';
 import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { TEST_TOKEN } from '@impz/testing/test-token';
 import {
   removeImageIfPresent,
   removeImpIfPresent,
@@ -313,13 +309,14 @@ test('#resetBaseline fails when impd refuses to remove what the prefix names', a
 
 test('#resetBaseline ends the move of an imp a failed move left marked, then removes it', async () => {
   const ctx = await setupTest();
-  const image = await ctx.createTestImage('ubuntu');
 
-  // A move's first step counts the image's files too.
-  await Bun.write(join(ctx.dataDir, 'images', image.name, 'config.json'), '{}');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'e2e-x-dev' });
+
   await ctx.client.imps.stop({ name: 'e2e-x-dev' });
-  await ctx.client.moves.prepare({ name: 'e2e-x-dev', targetStorage: 'xfs' });
+
+  await updateImpMove(ctx.db, created.id, 'sending');
 
   const before = await ctx.client.imps.list();
 
@@ -329,29 +326,6 @@ test('#resetBaseline ends the move of an imp a failed move left marked, then rem
 
   expect(before.map((imp) => [imp.name, imp.move])).toStrictEqual([['e2e-x-dev', 'sending']]);
   expect(after).toBeEmpty();
-});
-
-test('#resetBaseline fails when the move of a marked imp cannot be ended', async () => {
-  const ctx = await setupTest();
-  const image = await ctx.createTestImage('ubuntu');
-
-  // A move's first step counts the image's files too.
-  await Bun.write(join(ctx.dataDir, 'images', image.name, 'config.json'), '{}');
-
-  const imp = await ctx.client.imps.create({ name: 'e2e-x-dev' });
-
-  await ctx.client.imps.stop({ name: 'e2e-x-dev' });
-  await ctx.client.moves.prepare({ name: 'e2e-x-dev', targetStorage: 'xfs' });
-
-  await seedMoveSendPeer(ctx, imp.id, {
-    peerUrl: 'http://127.0.0.1:1',
-    ticket: 'ticket',
-    issuer: `host:${'c'.repeat(32)}`,
-  });
-
-  expect(
-    resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir }),
-  ).rejects.toMatchObject({ code: 'BAD_GATEWAY' });
 });
 
 test('#resetBaseline removes an imp that a failed boot left in error', async () => {
@@ -398,85 +372,19 @@ test('#removeImpIfPresent passes over an imp that is already gone', async () => 
 
 test('#removeImpIfPresent ends the move of an imp a stopped move left marked, then removes it', async () => {
   const ctx = await setupTest();
-  const image = await ctx.createTestImage('ubuntu');
 
-  // A move's first step counts the image's files too.
-  await Bun.write(join(ctx.dataDir, 'images', image.name, 'config.json'), '{}');
-  await ctx.client.imps.create({ name: 'e2e-x-dev' });
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'e2e-x-dev' });
+
   await ctx.client.imps.stop({ name: 'e2e-x-dev' });
-  await ctx.client.moves.prepare({ name: 'e2e-x-dev', targetStorage: 'xfs' });
 
+  await updateImpMove(ctx.db, created.id, 'sending');
   await removeImpIfPresent(ctx.client, 'e2e-x-dev');
 
   const imps = await ctx.client.imps.list();
 
   expect(imps).toBeEmpty();
-});
-
-test('#removeImpIfPresent ends a send that runs on after its caller stopped waiting, then removes the imp', async () => {
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  const stalled = Promise.withResolvers<undefined>();
-
-  const hosts = await createMoveHosts(stack, {
-    hook: makeStubStalledMovePart(() => {
-      stalled.resolve(undefined);
-    }),
-  });
-
-  await createUbuntuImage(hosts.source);
-  await createUbuntuImage(hosts.target);
-
-  await hosts.sourceApp.client.imps.create({ name: 'e2e-x-dev', image: 'ubuntu' });
-  await hosts.sourceApp.client.imps.stop({ name: 'e2e-x-dev' });
-
-  const info = await hosts.targetApp.client.system.info();
-  const facts = await hosts.targetApp.client.moves.facts();
-
-  const plan = await hosts.sourceApp.client.moves.prepare({
-    name: 'e2e-x-dev',
-    targetStorage: info.storage.backend,
-    target: facts,
-  });
-
-  const ticket = await hosts.targetApp.client.moves.receive({
-    name: 'e2e-x-dev',
-    bytes: plan.bytes,
-    from: hosts.sourceIssuer,
-  });
-
-  await hosts.sourceApp.client.moves.send({
-    name: 'e2e-x-dev',
-    to: ticket.peerUrl,
-    ticket: ticket.ticket,
-    peer: hosts.targetIssuer,
-  });
-
-  await stalled.promise;
-
-  const sendSourceRequest = (request: Request) => hosts.source.impd.api.app.handle(request);
-
-  const sourceClient = createImpClient({
-    url: 'http://impd.test',
-    token: TEST_TOKEN,
-    fetch: sendSourceRequest,
-  });
-
-  const refusal = await sourceClient.imps.destroy({ name: 'e2e-x-dev' }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  await removeImpIfPresent(sourceClient, 'e2e-x-dev');
-
-  const sourceImps = await hosts.sourceApp.client.imps.list();
-  const targetImps = await hosts.targetApp.client.imps.list();
-
-  expect(refusal).toMatchObject({ code: 'MOVING' });
-  expect(sourceImps).toBeEmpty();
-  expect(targetImps).toBeEmpty();
 });
 
 test('#removeImpIfPresent fails when impd refuses the removal', async () => {

@@ -144,7 +144,6 @@ export { ProtocolSchemaSchema, buildProtocolSchema } from './protocols/build-pro
 export type { MessageDirection, ProtocolSchema } from './protocols/build-protocol-schema';
 export { CONSOLE_SHELL } from './protocols/console-shell';
 export { MCP_PATH } from './protocols/mcp-path';
-export { MOVE_RECEIVE_PATH } from './protocols/move-receive-path';
 
 export {
   MoveIssuerSchema,
@@ -154,37 +153,28 @@ export {
   WarmMoveSchema,
 } from './schemas/move-status-schema';
 
-export { movePeerContract } from './contract/move-peer-contract';
 export { moveOpenContract } from './contract/move-open-contract';
+export { MAX_MOVED_CHECKPOINTS, SystemDriveSchema } from './schemas/move-open-schema';
 
 export {
-  MoveCommitReplySchema,
-  MoveOfferReplySchema,
-  MoveOfferSchema,
-  SystemDriveSchema,
-} from './schemas/move-offer-schema';
-
-export {
+  MoveFormatSchema,
   MoveOpenReplySchema,
   MoveOpenSchema,
   MoveOpenWarmSchema,
-} from './schemas/move-offer-schema';
+} from './schemas/move-open-schema';
 
 export type {
-  MoveCommitReply,
-  MoveOffer,
-  MoveOfferReply,
+  MoveFormat,
   MoveOpen,
   MoveOpenReply,
+  MoveOpenRequest,
   MoveOpenWarm,
-} from './schemas/move-offer-schema';
+} from './schemas/move-open-schema';
 
 export type {
-  MovePlan,
   MoveSetSent,
   MoveState,
   MoveStatus,
-  MoveTicket,
   WarmHost,
   WarmMove,
 } from './schemas/move-status-schema';
@@ -199,6 +189,7 @@ export {
   GithubAppKeySchema,
   GrantFilterInputSchema,
   GrantFilterSchema,
+  GrantScopeInputSchema,
   GrantScopeSchema,
   IDENTITY_HEADER,
   METHOD_OVERRIDE_HEADERS,
@@ -309,7 +300,14 @@ export type {
 } from './schemas/oauth-client-schema';
 
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
-export { HostKeySchema, HostUrlSchema, TrustedHostNameSchema } from './schemas/host-key-schema';
+
+export {
+  HostKeySchema,
+  HostUrlSchema,
+  TrustedHostNameSchema,
+  TrustedHostSchema,
+} from './schemas/host-key-schema';
+
 export type { HostKey, TrustedHost } from './schemas/host-key-schema';
 export { readHostKeyThumbprint } from './rules/read-host-key-thumbprint';
 export { hasScope } from './rules/has-scope';

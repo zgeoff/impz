@@ -17,11 +17,16 @@ test('it builds a default move ticket row', () => {
     slot: null,
     peer_issuer: null,
     project: null,
-    kind: 'stream',
-    set_secret: null,
+    kind: 'set',
+    set_secret: expect.toBeString(),
     disk_bytes: null,
     reissued_from: null,
     warm: null,
+    format: 'disk',
+    stream_bytes: null,
+    checkpoints: 0,
+    checkpoint_bytes: 0,
+    max_checkpoint_disk_bytes: 0,
   });
 });
 
@@ -41,6 +46,11 @@ test('it applies overrides on top of the defaults', () => {
     slot: 2,
     peer_issuer: 'host:abc',
     project: 'forge',
+    format: 'zfs-stream',
+    stream_bytes: 4096,
+    checkpoints: 2,
+    checkpoint_bytes: 2 * 1024 ** 2,
+    max_checkpoint_disk_bytes: 1024 ** 3,
   });
 
   expect(row).toStrictEqual({
@@ -58,11 +68,16 @@ test('it applies overrides on top of the defaults', () => {
     slot: 2,
     peer_issuer: 'host:abc',
     project: 'forge',
-    kind: 'stream',
-    set_secret: null,
+    kind: 'set',
+    set_secret: expect.toBeString(),
     disk_bytes: null,
     reissued_from: null,
     warm: null,
+    format: 'zfs-stream',
+    stream_bytes: 4096,
+    checkpoints: 2,
+    checkpoint_bytes: 2 * 1024 ** 2,
+    max_checkpoint_disk_bytes: 1024 ** 3,
   });
 });
 

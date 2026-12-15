@@ -3,7 +3,7 @@
 
   <p>
     <a href="./docs/README.md">Documentation</a> •
-    <a href="./docs/guides/configuration.md">Configuration</a> •
+    <a href="./docs/guides/install.md#change-host-settings">Host settings</a> •
     <a href="./docs/architecture/overview.md">Architecture</a>
   </p>
 </div>
@@ -41,8 +41,8 @@ Read the [install guide](./docs/guides/install.md) for the host, Tailscale and t
 
 ## Features
 
-- **[A RAM budget](./docs/architecture/lifecycle/ram-governor.md):** when the host runs short, the
-  imps you touched least go to sleep first.
+- **[A RAM budget](./docs/architecture/guests/memory.md):** when the host runs short, the imps you
+  touched least go to sleep first.
 - **[Any OCI image](./docs/guides/images.md):** pull one from a registry, or build your own in a
   throwaway imp.
 - **[Keys stay on the host](./docs/guides/connectors.md):** connectors add your API tokens on the
@@ -52,7 +52,7 @@ Read the [install guide](./docs/guides/install.md) for the host, Tailscale and t
 - **[A URL for every imp](./docs/guides/tailscale.md):** on your tailnet, or over
   [HTTPS](./docs/guides/https.md) on your own domain.
 - **[Built for agents](./docs/guides/mcp.md):** an MCP server, a typed client on npm, and a
-  [dashboard](./docs/guides/dashboard.md).
+  [dashboard](./docs/guides/install.md#open-the-dashboard).
 
 ## Documentation
 

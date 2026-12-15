@@ -20,6 +20,9 @@ interface ZfsArtifactContext {
   readonly setupMount: (name: string, directory: string) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
   readonly removeMountDir: (directory: string) => void;
+
+  // unmounts every dataset under this one, wherever it is mounted
+  readonly removeMountsUnder: (name: string) => Promise<void>;
   readonly removeDataset: (name: string) => Promise<void>;
   readonly startReclaim: () => void;
   readonly buildDiskName: (impId: string) => string;
@@ -58,6 +61,15 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     await ctx.removeMount(directory);
 
     ctx.removeMountDir(directory);
+
+    // A stream's staging holds the received dataset as its child. Nothing clones from staging, so
+    // it goes whole, where a retired child would keep an unmarked `@base` that no reclaim removes.
+    if (entries.some((entry) => entry.name.startsWith(`${name}/`))) {
+      await ctx.removeMountsUnder(name);
+      await ctx.zfs.destroyRecursive(name);
+
+      return;
+    }
 
     if (entries.some((entry) => entry.name === `${name}@base` && !entry.deferDestroy)) {
       await ctx.zfs.destroyDeferred(`${name}@base`);

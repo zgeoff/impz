@@ -3,7 +3,6 @@ import { findField } from './procedure-access';
 
 const HOST_IMP_FIELDS: Readonly<Record<string, readonly string[]>> = {
   'images.add': ['imp'],
-  'moves.reissue': ['name'],
 };
 
 export function readChangedImps(

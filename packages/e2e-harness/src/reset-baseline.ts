@@ -80,8 +80,8 @@ export async function removeImpIfPresent(client: ImpClient, name: string): Promi
       throw error;
     }
 
-    // A send runs on in impd after `impz move` stops, and impd refuses to remove an
-    // imp a move holds, so the abort ends the move and waits for it to settle.
+    // A move runs on in impd after `impz move` stops, and impd refuses to remove an
+    // imp a move holds, so the abort ends the move first.
     await client.moves.abort({ name });
 
     await removeImpUnlessGone(client, name);

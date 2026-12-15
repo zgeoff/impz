@@ -27,7 +27,8 @@ export function diffGrant(olds: Props, news: Props): ResourceDiff {
       nextSecret?.generation !== undefined &&
       nextSecret.generation !== oldSecret.generation) ||
     (isKnown('filter') &&
-      JSON.stringify(next.filter ?? null) !== JSON.stringify(old.filter ?? null));
+      JSON.stringify(next.filter ?? null) !== JSON.stringify(old.filter ?? null)) ||
+    (isKnown('scope') && JSON.stringify(next.scope ?? null) !== JSON.stringify(old.scope ?? null));
 
   return { changes: isChanged, replaces };
 }

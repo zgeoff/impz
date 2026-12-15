@@ -43,7 +43,7 @@ test('it runs each daily slow test on the schedule only', async () => {
 test('it keeps the jobs that pr.yml and main.yml share in step', async () => {
   const ctx = await setupTest();
 
-  const shared = ['unit', 'lanes', 'go', 'eval'];
+  const shared = ['bun', 'lanes', 'go', 'eval'];
 
   expect(shared.map((name) => ctx.main.jobs[name]?.steps)).toStrictEqual(
     shared.map((name) => ctx.pr.jobs[name]?.steps),

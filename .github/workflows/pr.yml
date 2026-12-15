@@ -19,9 +19,9 @@ env:
 jobs:
   # The shared checks, then the scripts that .github/ci.yml lists
   checks:
-    uses: zgeoff/tools/.github/workflows/checks.yml@89ce430e64e7bec2b8bef78e92e3976345ae5067 # main
+    uses: zgeoff/tools/.github/workflows/checks.yml@d5c4cc71e15085648709e420dbf8ccc8ab7a6aa3 # main
 
-  unit:
+  bun:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -174,7 +174,6 @@ jobs:
             host/oci-fetch/go.sum
             host/uffd-handler/go.sum
             scripts/dockerfile-difftest/go.sum
-            docs/design/spikes/uffd-2m-restore/harness/go.sum
 
       # impd's port of the Dockerfile parser against the Go parser it ports, at the commit behind
       # the pinned frontend (scripts/dockerfile-difftest); the agent's Go toolchain is newer than
@@ -289,12 +288,12 @@ jobs:
   # The gate runs after a failed or skipped job, so the required check always
   # reports. It alone can comment on the pull request.
   pr:
-    needs: [checks, unit, lanes, go, eval, lint]
+    needs: [checks, bun, lanes, go, eval, lint]
     if: always()
     permissions:
       contents: read
       pull-requests: write
       actions: read
-    uses: zgeoff/tools/.github/workflows/pr-gate.yml@89ce430e64e7bec2b8bef78e92e3976345ae5067 # main
+    uses: zgeoff/tools/.github/workflows/pr-gate.yml@d5c4cc71e15085648709e420dbf8ccc8ab7a6aa3 # main
     with:
       needs: ${{ toJSON(needs) }}

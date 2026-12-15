@@ -12,6 +12,9 @@ export interface MintedToken {
   readonly kind: 'token';
   readonly value: string;
   readonly expiresAt: number;
+
+  // the repos GitHub says the token covers, with their IDs; none for a token for every repo
+  readonly repositories?: readonly { readonly name: string; readonly id: number }[];
 }
 
 export interface MintFailure {

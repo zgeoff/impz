@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
-import { createMoveHosts, createUbuntuImage, makeStubDroppedCommit } from '@impz/daemon/test-utils';
+import { createMoveHosts, createUbuntuImage } from '@impz/daemon/test-utils';
 import type { MoveHostsOptions } from '@impz/daemon/test-utils';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { registerMoveRemoval } from './register-move-removal';
@@ -31,29 +31,31 @@ async function setupTest(options: Readonly<MoveHostsOptions> = {}) {
   return { hosts, clients };
 }
 
-test('it removes the imp from the target when the abort finds the move committed', async () => {
-  const ctx = await setupTest({ hook: makeStubDroppedCommit({ drops: 'answer' }) });
+test('it removes the imp from the target once a move has committed it there', async () => {
+  const ctx = await setupTest();
 
   await createUbuntuImage(ctx.hosts.source);
   await createUbuntuImage(ctx.hosts.target);
 
-  await ctx.clients.source.imps.create({ name: 'e2e-x-dev', image: 'ubuntu' });
+  await ctx.hosts.source.imps.createImp({
+    name: 'e2e-x-dev',
+    image: await ctx.hosts.source.images.resolveImage('ubuntu'),
+    diskMib: 1,
+  });
+
   await ctx.clients.source.imps.stop({ name: 'e2e-x-dev' });
 
   const cleanup = new AsyncDisposableStack();
 
   registerMoveRemoval(cleanup, false, ctx.clients, 'e2e-x-dev');
 
-  const failed = await ctx.hosts.runMove('e2e-x-dev');
-
+  await ctx.hosts.runMove('e2e-x-dev');
   await cleanup.disposeAsync();
 
   const sourceImps = await ctx.clients.source.imps.list();
   const targetImps = await ctx.clients.target.imps.list();
 
-  expect(failed.error).toContain('dropped the answer');
-  expect(sourceImps).toBeEmpty();
-  expect(targetImps).toBeEmpty();
+  expect({ sourceImps, targetImps }).toStrictEqual({ sourceImps: [], targetImps: [] });
 });
 
 test('it removes the imp from the target when the removal on the source fails', async () => {
@@ -62,7 +64,12 @@ test('it removes the imp from the target when the removal on the source fails', 
   await createUbuntuImage(ctx.hosts.source);
   await createUbuntuImage(ctx.hosts.target);
 
-  await ctx.clients.source.imps.create({ name: 'e2e-x-dev', image: 'ubuntu' });
+  await ctx.hosts.source.imps.createImp({
+    name: 'e2e-x-dev',
+    image: await ctx.hosts.source.images.resolveImage('ubuntu'),
+    diskMib: 1,
+  });
+
   await ctx.clients.source.imps.stop({ name: 'e2e-x-dev' });
   await ctx.hosts.runMove('e2e-x-dev');
 

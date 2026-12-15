@@ -11,8 +11,8 @@ export const LONG_CALL_DEADLINES_MS: ReadonlyMap<string, number> = new Map([
   ['images.add', toHoursMs(6)],
   ['images.build', toHoursMs(6)],
   ['system.gc', toHoursMs(1)],
+  ['moves.send', toHoursMs(6)],
   ['moves.abort', toHoursMs(1)],
-  ['moves.resume', toHoursMs(1)],
 ]);
 
 interface LongCall {

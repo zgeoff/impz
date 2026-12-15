@@ -46,6 +46,17 @@ export interface GrantFilterArgs {
 }
 
 /**
+ * The repos that a grant of a github-app secret reaches, over git, REST and GraphQL.
+ */
+export interface GrantScopeArgs {
+    /**
+     * Always `github-app`.
+     */
+    kind: pulumi.Input<string>;
+    repositories: pulumi.Input<string | pulumi.Input<string>[]>;
+}
+
+/**
  * A local folder that the provider uploads as a tar, and its Dockerfile.
  */
 export interface ImageBuildArgs {

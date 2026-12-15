@@ -84,6 +84,42 @@ test('#commitStaged returns the artifact of the first run when the operation rer
   expect(second).toStrictEqual(first);
 });
 
+test('#commitStaged gives a second artifact of the operation the ID its name sets', async () => {
+  const ctx = await setupTest();
+  const firstKey = await ctx.stage(ctx.operationId, 'first');
+
+  const first = await ctx.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey: firstKey,
+    parts: ['vmstate', 'mem'],
+    meta: {},
+  });
+
+  const secondKey = await ctx.stage(ctx.operationId, 'second');
+
+  const second = await ctx.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    name: `${ctx.operationId}-seal`,
+    stageKey: secondKey,
+    parts: ['vmstate', 'mem'],
+    meta: {},
+  });
+
+  expect({
+    first: first.id,
+    second: second.id,
+    memory: ctx.readStoredFile(second.storageKey, 'mem'),
+  }).toStrictEqual({
+    first: `sl-${ctx.operationId}`,
+    second: `sl-${ctx.operationId}-seal`,
+    memory: 'second',
+  });
+});
+
 test('#commitStaged moves the sleep tag and drops the holds that the request releases', async () => {
   const ctx = await setupTest();
   const stageKey = await ctx.stage(ctx.operationId, 'old');

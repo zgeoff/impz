@@ -83,7 +83,7 @@ test('it fills every setting from its default when the env is empty', () => {
     publicMcp: null,
     tailnetNames: null,
     artifactRegistry: null,
-    moves: { peerUrl: null, testCidr: null, sets: false },
+    moves: { peerUrl: null, testCidr: null, sets: true },
     warnings: [],
   });
 });
@@ -228,7 +228,7 @@ test('it reads a peer URL in the test range on an e2e host', () => {
   expect(config.moves).toStrictEqual({
     peerUrl: 'http://10.70.0.3:7070',
     testCidr: '10.70.0.0/24',
-    sets: false,
+    sets: true,
   });
 });
 
@@ -1067,7 +1067,7 @@ test('it refuses a negative checkpoint budget', () => {
 });
 
 test.each([
-  [undefined, false],
+  [undefined, true],
   ['false', false],
   ['true', true],
 ])('it reads IMP_MOVE_SETS=%s as sets %s', (value, expected) => {

@@ -23,3 +23,10 @@ export type ParsedStorageKey =
   // The folder in the templates folder that a template build's snapshot is written into, where the
   // build's jail can reach it, until the build commits it as an artifact.
   | { readonly kind: 'template-stage'; readonly buildId: string };
+
+// one record of a disk delta, at its offset in the disk
+export interface DeltaRecord {
+  readonly offset: number;
+  readonly length: number;
+  readonly kind: 'data' | 'zero';
+}

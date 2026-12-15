@@ -1,5 +1,5 @@
 import { MoveOpenReplySchema } from '@impz/api';
-import type { MoveOpen, MoveOpenReply } from '@impz/api';
+import type { MoveOpenReply, MoveOpenRequest } from '@impz/api';
 import { formatValidationIssues } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -32,7 +32,7 @@ const REFUSALS: Readonly<Record<string, string>> = {
 export async function openMoveOnPeer(
   deps: PeerDeps & Readonly<{ ranges: Pick<PeerRanges, 'isAllowed'> }>,
   target: Readonly<OpenTarget>,
-  input: Readonly<MoveOpen>,
+  input: Readonly<MoveOpenRequest>,
 ): Promise<MoveOpenReply> {
   if (target.url === null) {
     throw new ImpdError('PRECONDITION_FAILED', {
@@ -106,7 +106,16 @@ export async function openMoveOnPeer(
     });
   }
 
-  return MoveOpenReplySchema.parse(body);
+  const reply = MoveOpenReplySchema.parse(body);
+
+  // a receiver picks one of the forms the sender offered, and the sender publishes only that one
+  if (!input.formats.includes(reply.format)) {
+    throw new ImpdError('PRECONDITION_FAILED', {
+      message: `${target.issuer} picked ${reply.format}, which this host did not offer`,
+    });
+  }
+
+  return reply;
 }
 
 // The reason that a receiver gives for refusing a warm move, which its caller reads to move the imp

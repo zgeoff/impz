@@ -24,7 +24,7 @@ var errNotParked = &proto.Error{
 }
 
 // No inet socket: the template's snapshot holds no TCP state.
-// docs/architecture/lifecycle/boot-templates.md#restore has the order of the steps.
+// docs/architecture/guests/boot.md#boot-templates has the order of the steps.
 func Park(listen func() (net.Listener, error), ping func() *proto.Ping, apply func(*proto.Claim) error) (*proto.Claim, error) {
 	l, err := listen()
 	if err != nil {

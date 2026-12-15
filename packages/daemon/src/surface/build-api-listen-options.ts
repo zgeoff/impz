@@ -1,4 +1,4 @@
-import { MOVE_PART_BYTES } from '../imp-ops/moves/create-part-pipe';
+import { MAX_PEER_BODY_BYTES } from './moves/read-bounded-body';
 import type { SurfaceConfig } from './surface-config';
 
 // Bun refuses a larger body before any route sees it, so the slack leaves the
@@ -16,7 +16,10 @@ export function buildApiListenOptions(
 ) {
   return {
     port: config.apiPort,
-    maxRequestBodySize: Math.max(config.buildContextMaxBytes, MOVE_PART_BYTES) + BODY_SLACK_BYTES,
+    maxRequestBodySize: Math.max(
+      config.buildContextMaxBytes + BODY_SLACK_BYTES,
+      MAX_PEER_BODY_BYTES,
+    ),
     idleTimeout,
     ...(hostname !== undefined && { hostname }),
   };
