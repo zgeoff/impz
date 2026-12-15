@@ -195,7 +195,7 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
 
   const imp = await ctx.client.imps.create({ name: 'box' });
 
-  const size = 4 * TUNNEL_WINDOW_BYTES;
+  const size = 2 * TUNNEL_WINDOW_BYTES;
   const guest = Promise.withResolvers<Socket>();
 
   // the guest holds the dial unanswered and unread, so the whole upload

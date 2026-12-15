@@ -1,18 +1,17 @@
 import { expect, test } from 'bun:test';
 import { readToolData } from './read-tool-data';
 
-test('it reads the structured answer of a call', () => {
+test('it reads the text answer of a call', () => {
   expect(
     readToolData({
-      content: [{ type: 'text', text: '{"destroyed":"e2e-mcp-a"}' }],
-      structuredContent: { destroyed: 'e2e-mcp-a' },
+      content: [{ type: 'text', text: 'Destroyed e2e-mcp-a.' }],
       isError: false,
     }),
-  ).toStrictEqual({ destroyed: 'e2e-mcp-a' });
+  ).toBe('Destroyed e2e-mcp-a.');
 });
 
-test('it reads a call without a structured answer as empty', () => {
-  expect(readToolData({ content: [], isError: false })).toStrictEqual({});
+test('it reads a call without a text answer as empty', () => {
+  expect(readToolData({ content: [], isError: false })).toBe('');
 });
 
 test('it throws with the text of a failed call', () => {

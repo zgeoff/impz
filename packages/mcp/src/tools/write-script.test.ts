@@ -191,3 +191,65 @@ test('it reads all the content of a write it refuses for a symlink it cannot res
     stderr: `cannot resolve the symlink ${link}\n`,
   });
 });
+
+test('it leaves a concurrent change in place when the file no longer matches the edit', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'notes');
+
+  writeFileSync(path, 'newer');
+
+  const digest = new Bun.CryptoHasher('sha256').update('before').digest('hex');
+
+  const process = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', path, digest], {
+    stdin: new TextEncoder().encode('edit'),
+    stderr: 'pipe',
+  });
+
+  const code = await process.exited;
+
+  expect(code).toBe(1);
+  expect(readFileSync(path, 'utf8')).toBe('newer');
+  expect(readdirSync(ctx.directoryPath)).toStrictEqual(['notes']);
+});
+
+test('it refuses a second edit while another edit owns the same target', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'notes');
+
+  writeFileSync(path, 'before');
+
+  const key = new Bun.CryptoHasher('sha256').update('notes\n').digest('hex');
+
+  mkdirSync(join(ctx.directoryPath, `.imp-edit-${key}`));
+
+  const digest = new Bun.CryptoHasher('sha256').update('before').digest('hex');
+
+  const process = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', path, digest], {
+    stdin: new TextEncoder().encode('second'),
+    stderr: 'pipe',
+  });
+
+  const code = await process.exited;
+
+  expect(code).toBe(1);
+  expect(readFileSync(path, 'utf8')).toBe('before');
+});
+
+test('it edits a file whose name fills the filename limit', async () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'a'.repeat(255));
+
+  writeFileSync(path, 'before');
+
+  const digest = new Bun.CryptoHasher('sha256').update('before').digest('hex');
+
+  const process = Bun.spawn(['/bin/sh', '-c', WRITE_SCRIPT, 'sh', path, digest], {
+    stdin: new TextEncoder().encode('after'),
+    stderr: 'pipe',
+  });
+
+  const code = await process.exited;
+
+  expect(code).toBe(0);
+  expect(readFileSync(path, 'utf8')).toBe('after');
+});

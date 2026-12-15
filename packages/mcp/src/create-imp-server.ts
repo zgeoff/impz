@@ -7,6 +7,7 @@ import type { After } from './after';
 import type { CallRegistry } from './create-call-registry';
 import { findCallerAuth } from './create-caller-auth';
 import type { McpCaller } from './create-caller-auth';
+import type { CommandStore } from './exec/create-command-store';
 import { runOnInterval } from './repeat';
 import type { Repeat } from './repeat';
 import type { Tool, ToolCallRunner } from './tools/define-tool';
@@ -34,6 +35,7 @@ export function createImpServer(
   options: Readonly<ImpServerOptions>,
   caller: Readonly<McpCaller>,
   calls: Readonly<CallRegistry>,
+  commands: CommandStore,
 ): McpServer {
   const progressIntervalMs = options.progressIntervalMs ?? PROGRESS_INTERVAL_MS;
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
@@ -101,6 +103,10 @@ export function createImpServer(
 
       try {
         return await call({
+          commands,
+          canExec: hasScope(requestCaller.scope, 'exec'),
+          owner: requestCaller.key ?? 'stdio',
+          ends: requestCaller.ends ?? null,
           client: requestCaller.client,
           guard: requestCaller.guard,
           signal: abort.signal,
@@ -134,23 +140,14 @@ export function createImpServer(
 // A client reads the instructions as what the server can do, so a narrower
 // scope says what it lacks rather than offering tools it hides.
 const SCOPE_GUIDES: Readonly<Record<Scope, string>> = {
-  read: 'This caller has the read scope, so it can only look: list imps, their URLs, the images, the checkpoints and what happened to the imps. Running commands, reading or writing files, and creating, checkpointing, forking or destroying an imp need a wider grant: exec or manage.',
-  exec: 'This caller has the exec scope: list imps, their URLs, the images, the checkpoints and what happened to the imps, run commands and read and write files in an imp, and put one to sleep. Creating, checkpointing, restoring, forking or destroying an imp needs a manage grant.',
+  read: 'You can inspect computers, images and checkpoints.',
+  exec: 'You can also run commands, work with files and put computers to sleep.',
   manage:
-    'Create an imp, run commands and read and write files in it, checkpoint before a risky change, fork to try two fixes (a memory fork also copies the running processes), read what happened to the imps, and destroy what you no longer need.',
+    'Checkpoint before risky changes. Fork to try alternatives. Destroy only computers you no longer need.',
 };
 
 function buildInstructions(caller: Readonly<McpCaller>): string {
-  const names = TOOLS.filter((tool) => hasScope(caller.scope, tool.scope)).map(
-    (tool) => tool.definition.name,
-  );
-
-  return [
-    'imp runs persistent Linux microVMs ("imps") that sleep when idle and wake on use.',
-    `This server may touch ${caller.guard.summary}.`,
-    SCOPE_GUIDES[caller.scope],
-    `Its tools: ${names.join(', ')}.`,
-  ].join(' ');
+  return `You can use ${caller.guard.summary}. Imps are persistent Linux computers that sleep when idle and wake on use. ${SCOPE_GUIDES[caller.scope]}`;
 }
 
 interface ProgressOptions {

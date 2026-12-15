@@ -34,17 +34,16 @@ each `[write]` command but `publish`, so run no action there.
    checks of the launch targets report `skipped`. Expect: `data.passed: true`. When `service-client`
    fails, the deployed impd's service-token file lacks the digest in the item's `digest` field, or
    its service-clients file lacks `wringer-ro`. Report it: you can't fix it from here.
-4. Read through the route:
+4. List the tools, imps and images over MCP.
 
    ```bash
    bun verify mcp tools
    bun verify mcp call imp_list
-   bun verify mcp call imp_image_list
-   bun verify mcp call imp_event_list
+   bun verify mcp call imp_list_images
    ```
 
-   See only the read tools, each with `inReadTools: true`, because a `read` client sees no other
-   tool. See each call answer with no tool error.
+   Check that you see only read tools, each with `inReadTools: true`. Check both calls for tool
+   errors.
 
 5. Run `bun verify detach`, then `bun verify use --target local`. `detach` removes the run's copy of
    the secret, which it kept to scrub the secret from the evidence. When `attach` never started the

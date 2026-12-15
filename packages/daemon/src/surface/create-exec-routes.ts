@@ -9,7 +9,7 @@ export function createExecRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       await context.context.requireLive();
 
-      return deps.execTickets.issue(imp.id, context.context.principal);
+      return { ...deps.execTickets.issue(imp.id, context.context.principal), impId: imp.id };
     }),
   };
 }

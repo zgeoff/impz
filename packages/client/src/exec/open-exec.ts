@@ -35,6 +35,7 @@ export interface ExecExit {
 }
 
 export interface ExecHandle {
+  readonly impId?: string;
   readonly started: Promise<ExecStarted>;
   readonly stdout: ReadableStream<Uint8Array>;
   readonly stderr: ReadableStream<Uint8Array>;
@@ -234,7 +235,7 @@ async function openHandle(
 
   void waitForOutcome();
 
-  return createHandle(session, {
+  const handle = createHandle(session, {
     started: started.promise,
     ended: ended.promise,
     isEnded: () => state.ended,
@@ -242,6 +243,8 @@ async function openHandle(
     stopSession,
     streams: [stdout.stream, stderr.stream],
   });
+
+  return issued.impId === undefined ? handle : { ...handle, impId: issued.impId };
 }
 
 function buildOutputStream(channel: 'stdout' | 'stderr', hooks: Readonly<OutputHooks>) {
@@ -338,7 +341,8 @@ export async function runCommand(
   return { ...exit, stdout, stderr };
 }
 
-// impd, as Bun serves it, closes a socket that sends one frame over 16 MiB.
+// impd, as Bun serves it, closes a socket that sends one frame over 16 MiB. No test sends a
+// stdin that large, because building it takes over 100 MiB: a 17 MiB stdin in one frame breaks it.
 const STDIN_FRAME_BYTES = 1024 ** 2;
 
 function checkWriteFailure(error: unknown): void {

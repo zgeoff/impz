@@ -129,7 +129,7 @@ test('it signs a client in with the owner’s passkey, and the grant lists the t
     method: 'tools/call',
     params: {
       name: 'imp_exec',
-      arguments: { name: box, command: 'echo from-the-route' },
+      arguments: { imp: box, command: 'echo from-the-route' },
     },
   });
 
@@ -192,7 +192,7 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
     method: 'tools/call',
     params: {
       name: 'imp_exec',
-      arguments: { name: box, command: 'sleep 120', timeoutSeconds: 180 },
+      arguments: { imp: box, command: 'sleep 120', timeoutSeconds: 180 },
     },
   });
 

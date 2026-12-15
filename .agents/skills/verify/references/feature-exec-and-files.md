@@ -13,8 +13,8 @@ services. An MCP client reads and writes the imp's files. On a real VM.
   `tiny` image runs the service `www` already.
 - console and sessions: `impz console <imp>` opens a shell in a session that outlives the terminal,
   and `ctrl+]` detaches from it. `impz sessions <imp>` lists the sessions.
-- files over MCP: `imp_write_file`, `imp_read_file` and `imp_exec` act on imps in the client's
-  reach, named `wv-mcp-*`.
+- The MCP client can reach only imps named `wv-mcp-*`. Use one to try `imp_write`, `imp_read` and
+  `imp_exec`.
 - remove: `impz rm` destroys the imp, and prints nothing.
 
 ## How a user reaches it
@@ -37,8 +37,10 @@ bun verify terminal wait --regex '^Linux '
 - See the imp's name as the hostname in the `uname` line.
 - Copy a file you wrote in `shell` into the imp, and `cat` it back with `impz exec`.
 - Add a service that prints a line every few seconds, and read `impz logs`.
-- Over MCP, create `wv-mcp-files` with `imp_create`, write a file with `imp_write_file`, and read it
-  with `imp_read_file`.
+- Over MCP, create `wv-mcp-files` with `imp_create`. Write a file with `imp_write` and read it with
+  `imp_read`. Change a unique match with `imp_edit`, then check the new line with `imp_read`.
+- Start a command with `imp_exec` and `waitSeconds` set to zero. Pass the returned reference to
+  `imp_output` to read the output and to `imp_stop` to stop the command.
 - Type `impz console wv-exec`, run a command in it, press `ctrl+]` with `terminal press`, and see
   the session in `impz sessions wv-exec`.
 - End with `impz rm` on each imp.

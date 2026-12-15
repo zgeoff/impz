@@ -69,6 +69,7 @@ test('it checks each embedded script in its own dialect', async () => {
   expect(formatStubCalls(readStubCalls(ctx.stubDirectory))).toBe(
     [
       'shellcheck --norc --shell=sh console-shell',
+      'shellcheck --norc --shell=sh mcp-read-script',
       'shellcheck --norc --shell=sh mcp-write-script',
       'shellcheck --norc --shell=bash impz-completion.bash',
       '',
@@ -89,6 +90,7 @@ test('it fails and names each embedded script that shellcheck finds a defect in'
     exitCode: 1,
     stdout: [
       '::error::shellcheck finds a defect in console-shell',
+      '::error::shellcheck finds a defect in mcp-read-script',
       '::error::shellcheck finds a defect in mcp-write-script',
       '::error::shellcheck finds a defect in impz-completion.bash',
       '',
