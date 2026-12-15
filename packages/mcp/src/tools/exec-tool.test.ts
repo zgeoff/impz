@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -38,6 +39,7 @@ async function setupTest() {
 
   return {
     clock: harness.clock,
+    advance: harness.advance,
     createTestImage: harness.createTestImage,
     db,
     dataDir,
@@ -593,7 +595,7 @@ test('it sends SIGTERM to a command at its timeout and reports timedOut', async 
 
   ctx.stack.defer(() => mcp.close());
 
-  await mcp.receive(
+  const call = mcp.receive(
     JSON.stringify({
       jsonrpc: '2.0',
       id: 1,
@@ -610,6 +612,10 @@ test('it sends SIGTERM to a command at its timeout and reports timedOut', async 
       scope: 'manage',
     },
   );
+
+  await awaitWhileAdvancing(call, () => {
+    ctx.advance(250);
+  });
 
   expect(ctx.sent).toStrictEqual([
     {
