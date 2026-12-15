@@ -29,5 +29,5 @@ test('it reads an option given with an equals sign', () => {
 });
 
 test('it refuses an option that lacks its value', () => {
-  expect(parseBenchArgs(['--memory'])).toBe("Optional argument '--memory' requires a value");
+  expect(parseBenchArgs(['--memory'])).toBe("Option '--memory' requires a value");
 });

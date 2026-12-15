@@ -678,7 +678,7 @@ test('#createImpClient fails a call that sends a field the procedure does not de
     status: 'rejected',
     reason: {
       code: 'BAD_REQUEST',
-      data: { issues: [{ code: 'unrecognized_keys', keys: ['scopes'], path: [] }] },
+      data: { issues: [{ message: 'Unrecognized key: "scopes"', path: [] }] },
     },
   });
 });
@@ -696,7 +696,7 @@ test('#createImpClient fails a call that sends a field that an object inside its
     status: 'rejected',
     reason: {
       code: 'BAD_REQUEST',
-      data: { issues: [{ code: 'unrecognized_keys', keys: ['permissions'], path: ['policy'] }] },
+      data: { issues: [{ message: 'Unrecognized key: "permissions"', path: ['policy'] }] },
     },
   });
 });
