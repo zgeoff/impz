@@ -89,11 +89,13 @@ export async function createImpdFirewall(
         ? resolvePublicUpstream
         : createUpstreamResolver(config.brokerTestUpstreams),
     secretFiles,
-    now: deps.clock.now,
     timer: deps.tickerTimer,
     attribution,
     findLease,
     ...deps.broker,
+
+    // after the spread, so an override that passes `now: undefined` can't erase the clock
+    now: deps.broker?.now ?? deps.clock.now,
   });
 
   plan.broker = broker;
@@ -117,8 +119,8 @@ export async function createImpdFirewall(
     isGranted: broker.isGranted,
     closeTunnels: broker.closeTunnels,
     attribution,
-    now: deps.clock.now,
     ...deps.egress,
+    now: deps.egress?.now ?? deps.clock.now,
   });
 
   plan.egress = egress;
