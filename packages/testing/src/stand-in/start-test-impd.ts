@@ -42,6 +42,7 @@ import {
 import type { ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
+import { buildStubFiemap } from '@impz/daemon/test-utils/vm/build-stub-fiemap';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -269,7 +270,12 @@ export async function startTestImpd(
 
   const createStorage = (): StorageBackend =>
     options.createStorage?.(dataDir) ??
-    createXfsBackend({ now: readClock, dataDir, cloneFile: cloneDisk });
+    createXfsBackend({
+      now: readClock,
+      dataDir,
+      cloneFile: cloneDisk,
+      readFileExtents: buildStubFiemap().readFileExtents,
+    });
 
   const diskUsage = { usedBytes: 0, availableBytes: 1024 ** 4 };
 
