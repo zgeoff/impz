@@ -66,3 +66,21 @@ test('#readExtents stops with an incomplete read once its clock passes the deadl
 
   expect(read).toStrictEqual({ extents: [], isComplete: false });
 });
+
+test('#readExtents reads on when its clock is exactly at the deadline', async () => {
+  const ctx = setupTest();
+
+  const read = await readExtents(
+    ctx.file,
+    1000,
+    () => 1000,
+    () => ({
+      extents: [{ logical: 0, physical: 4096, length: 4096, flags: 0x1 }],
+    }),
+  );
+
+  expect(read).toStrictEqual({
+    extents: [{ logical: 0, physical: 4096, length: 4096, flags: 0x1 }],
+    isComplete: true,
+  });
+});
