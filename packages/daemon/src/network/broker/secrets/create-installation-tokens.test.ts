@@ -10,7 +10,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import {
-  createSecret,
   readSecret,
   removeCheckedGrant,
   upsertSecret,
@@ -20,6 +19,7 @@ import { writeGrant } from '../../../platform/db/write-grant';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { createStubGithubAppEndpoint } from '../../../test-utils/network/create-stub-github-app-endpoint';
+import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { createInstallationTokens } from './create-installation-tokens';
 import { parseGithubAppFile } from './github-app-file';
 import type { InstallationSecret } from './installation-tokens';
@@ -79,18 +79,14 @@ async function setupTest() {
 
     files.write(valueFile, SECRET_KINDS['github-app'].formatValueFile(key.privateKeyPem));
 
-    await createSecret(
-      harness.db,
-      {
-        name,
-        kind: 'github-app',
-        rules: SECRET_PRESETS.github.rules,
-        env: SECRET_PRESETS.github.env,
-        githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
-        valueFile,
-      },
-      Date.now(),
-    );
+    await seedSecret(harness, {
+      name,
+      kind: 'github-app',
+      rules: SECRET_PRESETS.github.rules,
+      env: SECRET_PRESETS.github.env,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+      valueFile,
+    });
 
     const record = await readSecret(harness.db, name);
 

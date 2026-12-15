@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -18,6 +19,14 @@ import {
   writeNetwork,
   writeNetworkWithMembers,
 } from './list-networks';
+
+async function setupTest() {
+  const clock = createFakeClock();
+
+  const database = await createTestDatabase(clock.now);
+
+  return { ...database, clock };
+}
 
 test('#writeNetwork returns the new network with no members', async () => {
   const ctx = await createTestDatabase();
@@ -358,7 +367,10 @@ test('#listNetworkMembers gives each member its project', async () => {
 });
 
 test('#writeNetwork stamps the time of the database clock', async () => {
-  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
   const network = await writeNetwork(ctx.db, 'backend');
 
   expect(network?.createdAt).toStrictEqual(new Date(1_700_000_000_000));

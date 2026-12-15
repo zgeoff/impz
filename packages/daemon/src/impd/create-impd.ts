@@ -1,6 +1,5 @@
 import { join } from 'node:path';
 import type { ReconcilerRunner } from '@impz/durable';
-import { getErrorMessage } from '@impz/shared';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
@@ -44,7 +43,6 @@ import { createImpdImps } from './create-impd-imps';
 import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
-import type { ImpdStorage } from './create-impd-storage';
 import { createTailnetAccess } from './create-tailnet-access';
 import { createWriteWork } from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
@@ -54,6 +52,7 @@ import { loadImpdAccess } from './load-impd-access';
 import { loadImpdHost } from './load-impd-host';
 import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers, registerSealReconciler } from './register-reconcilers';
+import { setupDefaultImage } from './setup-default-image';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { stopImpd } from './stop-impd';
@@ -376,6 +375,7 @@ async function startImpdParts(
           networks: services.networks,
           storageGate: stored.storageGate,
           diskBudget: stored.diskBudget,
+          now: () => new Date(now()),
         });
 
   const peers = createForwardedPeers(now);
@@ -555,45 +555,4 @@ async function startImpdParts(
     stop: (options: Readonly<ImpdStopOptions>): Promise<readonly ImpdStopStep[]> =>
       stopImpd(plan, options),
   };
-}
-
-async function setupDefaultImage(
-  config: Config,
-  images: Readonly<ImpdStorage['images']>,
-): Promise<void> {
-  try {
-    await images.addDefaultImage();
-
-    if (!(await probeDefaultImageName(config, images))) {
-      getImpdLogger('image').warning(
-        'no image named {defaultImage} (IMP_DEFAULT_IMAGE); impz new uses ubuntu until `impz image add <ref> --name {defaultImage}` adds it',
-        { defaultImage: config.defaultImage },
-      );
-    }
-  } catch (error) {
-    getImpdLogger('image').error('could not add the default image: {error}', {
-      error: getErrorMessage(error),
-    });
-  }
-}
-
-// findDefaultImage reads without bumping an image's last use, and falls back to ubuntu, so the
-// image it finds counts only when it holds the configured name itself or as an alias.
-async function probeDefaultImageName(
-  config: Config,
-  images: Readonly<ImpdStorage['images']>,
-): Promise<boolean> {
-  const found = await images.findDefaultImage();
-
-  if (found === undefined) {
-    return false;
-  }
-
-  if (found.name === config.defaultImage) {
-    return true;
-  }
-
-  const aliases = await images.listImageAliases([found.name]);
-
-  return aliases.get(found.name)?.includes(config.defaultImage) ?? false;
 }

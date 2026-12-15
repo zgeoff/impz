@@ -9,7 +9,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { HttpResponse, delay, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { createSecret, removeSecret } from '../../../platform/db/create-checked-grant';
+import { removeSecret } from '../../../platform/db/create-checked-grant';
 import { buildMockOAuthStateFile } from '../../../test-utils/identity/build-mock-oauth-state-file';
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
@@ -17,6 +17,7 @@ import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-st
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { loadOrCreateBrokerCa } from '../tls/broker-ca';
 import { isDue } from './is-due';
 import { createOAuthRefresher } from './oauth-refresher';
@@ -49,21 +50,17 @@ test('it sends the refresh token and the client id as a form', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({
-        tokenUrl: 'https://auth.example.com/oauth/token',
-        clientId: 'fake-client',
-        tokenFormat: 'form',
-      }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({
+      tokenUrl: 'https://auth.example.com/oauth/token',
+      clientId: 'fake-client',
+      tokenFormat: 'form',
+    }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -95,21 +92,17 @@ test('it sends a JSON body for the json format', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({
-        tokenUrl: 'https://auth.example.com/oauth/token',
-        clientId: 'fake-client',
-        tokenFormat: 'json',
-      }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({
+      tokenUrl: 'https://auth.example.com/oauth/token',
+      clientId: 'fake-client',
+      tokenFormat: 'json',
+    }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -141,17 +134,13 @@ test('it sends the token request to the test upstream that stands in for the tok
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -177,17 +166,13 @@ test('it refreshes over TLS from a test upstream that the test CA signed', async
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -214,17 +199,13 @@ test('it treats a test upstream whose certificate the test CA did not sign as a 
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -256,17 +237,13 @@ test('it stores the rotated tokens with the expiry expires_in gives', async () =
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -311,17 +288,13 @@ test('it logs a refresh with whether the token rotated and its expiry, and no to
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -361,17 +334,13 @@ test('it keeps the old value of a field the answer leaves out', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -413,17 +382,13 @@ test('it logs a refresh whose refresh token did not rotate as such', async () =>
     formatOAuthState(buildMockOAuthStateFile({ refreshToken: 'fake-refresh-0' })),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -456,17 +421,13 @@ test('it takes the expiry from expires_in over the access token exp', async () =
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -496,17 +457,13 @@ test('it takes the expiry from the access token exp without expires_in', async (
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -534,17 +491,13 @@ test('it stores no expiry for an opaque access token without expires_in', async 
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -580,17 +533,13 @@ test('it stores no expiry for an expires_in no date can hold, and keeps the rota
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -629,17 +578,13 @@ test.each([[0], [-60]])(
 
     ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-    await createSecret(
-      ctx.db,
-      {
-        name: 'codex',
-        kind: 'oauth',
-        rules: [buildMockBrokerRule()],
-        oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-        valueFile,
-      },
-      Date.now(),
-    );
+    await seedSecret(ctx, {
+      name: 'codex',
+      kind: 'oauth',
+      rules: [buildMockBrokerRule()],
+      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+      valueFile,
+    });
 
     const refresher = createOAuthRefresher({
       db: ctx.db,
@@ -678,17 +623,13 @@ test('it keeps the access token and its expiry when the answer has only a rotate
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -724,17 +665,13 @@ test('it keeps a rotated refresh token alone on a pending secret and stays pendi
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -771,17 +708,13 @@ test('it records a 200 with no token as a transient error that changes nothing e
 
   ctx.files.write(valueFile, formatOAuthState(state));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -817,17 +750,13 @@ test('it leaves the old expiry when expires_in comes with no new access token', 
 
   ctx.files.write(valueFile, formatOAuthState(state));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -960,29 +889,21 @@ test('it refreshes a secret that is due on a tick and leaves one that is not', a
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'due',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile: dueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'due',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile: dueFile,
+  });
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'fresh',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile: freshFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'fresh',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile: freshFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1050,17 +971,13 @@ test('it refreshes a pending secret when its timer fires', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1114,17 +1031,13 @@ test('it sends nothing on the next tick after a refresh', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1159,17 +1072,13 @@ test('it keeps the tokens and the status on a transient error and records the er
 
   ctx.files.write(valueFile, formatOAuthState(state));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1211,17 +1120,13 @@ test('it logs a transient error without the body it came with', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1261,17 +1166,13 @@ test('it sends nothing for a minute after a transient error', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1313,17 +1214,13 @@ test('it tries again a minute after a transient error', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1365,17 +1262,13 @@ test('it waits two minutes after a second transient error', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1419,17 +1312,13 @@ test('it caps the wait between transient errors at 30 minutes', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1486,17 +1375,13 @@ test('it clears the error once a refresh after a transient error succeeds', asyn
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1529,17 +1414,13 @@ test('it leaves a pending secret pending on a network error', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1574,17 +1455,13 @@ test('it treats a redirect as transient and keeps the live tokens', async () => 
 
   ctx.files.write(valueFile, formatOAuthState(state));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1614,17 +1491,13 @@ test('it treats an answer that is not JSON as an invalid response and keeps the 
 
   ctx.files.write(valueFile, formatOAuthState(state));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1658,17 +1531,13 @@ test.each([['has space'], ['bad\r\nx-evil: 1']])(
 
     ctx.files.write(valueFile, formatOAuthState(state));
 
-    await createSecret(
-      ctx.db,
-      {
-        name: 'codex',
-        kind: 'oauth',
-        rules: [buildMockBrokerRule()],
-        oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-        valueFile,
-      },
-      Date.now(),
-    );
+    await seedSecret(ctx, {
+      name: 'codex',
+      kind: 'oauth',
+      rules: [buildMockBrokerRule()],
+      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+      valueFile,
+    });
 
     const refresher = createOAuthRefresher({
       db: ctx.db,
@@ -1702,17 +1571,13 @@ test('it treats a call that outlasts the timeout as transient', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1750,17 +1615,13 @@ test.each([
 
     ctx.files.write(valueFile, formatOAuthState(state));
 
-    await createSecret(
-      ctx.db,
-      {
-        name: 'codex',
-        kind: 'oauth',
-        rules: [buildMockBrokerRule()],
-        oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-        valueFile,
-      },
-      Date.now(),
-    );
+    await seedSecret(ctx, {
+      name: 'codex',
+      kind: 'oauth',
+      rules: [buildMockBrokerRule()],
+      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+      valueFile,
+    });
 
     const refresher = createOAuthRefresher({
       db: ctx.db,
@@ -1806,17 +1667,13 @@ test('it never sends a secret that needs a new sign-in on a tick', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1844,17 +1701,13 @@ test('it answers an unforced refresh of a secret that needs a new sign-in withou
     formatOAuthState(buildMockOAuthStateFile({ status: 'needs_login', error: 'invalid_grant' })),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1889,17 +1742,13 @@ test('it signs a secret that needs a new sign-in in again on a forced refresh wi
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1933,17 +1782,13 @@ test('it logs nothing when a secret that already needs a new sign-in is refused 
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -1980,17 +1825,13 @@ test('it answers a forced refresh while one runs with that one, sending one requ
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2044,17 +1885,13 @@ test('it drops a result when the secret was deleted during the call', async () =
 
   ctx.files.write(valueFile, before);
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2113,17 +1950,13 @@ test('it keeps a result it could not write and sends its rotated token on the ne
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2174,17 +2007,13 @@ test('it answers a refresh whose earlier result still cannot be written without 
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2236,17 +2065,13 @@ test('it writes on a tick a result an earlier write failed on, though the secret
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2293,17 +2118,13 @@ test('it writes on stop a result an earlier write failed on', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2351,17 +2172,13 @@ test('it never writes an unsaved result for a secret deleted after the tick list
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: gate.wrap(ctx.db),
@@ -2414,17 +2231,13 @@ test('it answers stop only after the refresh under way has ended', async () => {
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2464,17 +2277,13 @@ test('it answers a refresh after stop as transient without a call', async () => 
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2497,17 +2306,13 @@ test('it reports a secret whose value file is missing as unreadable without a ca
 
   network.use(endpoint.handler);
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile: buildValueFile('codex'),
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile: buildValueFile('codex'),
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2548,16 +2353,12 @@ test('it reports a secret of another kind as gone', async () => {
 
   ctx.files.write(valueFile, 'ghp_value');
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'gh',
-      kind: 'static',
-      rules: [buildMockBrokerRule()],
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'gh',
+    kind: 'static',
+    rules: [buildMockBrokerRule()],
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2593,17 +2394,13 @@ test('it refreshes a rejected token older than five minutes and answers that a n
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2647,17 +2444,13 @@ test('it logs a refresh after a rejection without the token', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2696,17 +2489,13 @@ test('it sends nothing for a rejected token younger than five minutes', async ()
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2741,17 +2530,13 @@ test('it answers that a new token is in place without a call when a refresh alre
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2788,17 +2573,13 @@ test('it sends nothing after a rejection for a secret that needs a new sign-in',
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2836,17 +2617,13 @@ test('it sends nothing after a rejection while a transient error holds the secre
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2885,17 +2662,13 @@ test('it sends one request for rejections of one token at once', async () => {
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -2947,17 +2720,13 @@ test('it answers a forced refresh during a refresh after a rejection with that o
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -3004,17 +2773,13 @@ test('it sends its own request for a forced refresh that joined a rejection the 
     ),
   );
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,
@@ -3060,17 +2825,13 @@ test('it refuses a refresh whose credential went during the secret read, and sen
 
   ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
 
-  await createSecret(
-    ctx.db,
-    {
-      name: 'codex',
-      kind: 'oauth',
-      rules: [buildMockBrokerRule()],
-      oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
-      valueFile,
-    },
-    Date.now(),
-  );
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
 
   const refresher = createOAuthRefresher({
     db: ctx.db,

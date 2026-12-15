@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -25,6 +26,14 @@ import { writeTokenRecord } from './list-token-records';
 import { readImageByAlias } from './read-image-by-alias';
 import { requireLiveCredential } from './require-live-credential';
 import { updateImageAlias } from './update-image-alias';
+
+async function setupTest() {
+  const clock = createFakeClock();
+
+  const database = await createTestDatabase(clock.now);
+
+  return { ...database, clock };
+}
 
 test('#createImage returns the stored image, a docker image by default', async () => {
   const ctx = await createTestDatabase();
@@ -497,7 +506,10 @@ test('#updateImagePin returns nothing for a name no image has', async () => {
 });
 
 test('#createImage stamps the time of the database clock when it is given none', async () => {
-  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
   const image = await createImage(ctx.db, buildMockNewImage());
 
   expect(image.createdAt).toStrictEqual(new Date(1_700_000_000_000));

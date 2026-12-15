@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
 import invariant from 'tiny-invariant';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -8,6 +9,14 @@ import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { createImage } from './create-image';
 import { createImp, readImpById } from './list-imps';
 import { updateImpState, writeImpStateChange } from './update-imp-state';
+
+async function setupTest() {
+  const clock = createFakeClock();
+
+  const database = await createTestDatabase(clock.now);
+
+  return { ...database, clock };
+}
 
 test('#updateImpState sets the state and the fields the change names', async () => {
   const ctx = await createTestDatabase();
@@ -488,7 +497,10 @@ test('#writeImpStateChange appends the event of the change in the same transacti
 });
 
 test('#updateImpState stamps a wake with the time of the database clock', async () => {
-  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
   const image = await createImage(ctx.db, buildMockNewImage());
 
   const imp = await createImp(

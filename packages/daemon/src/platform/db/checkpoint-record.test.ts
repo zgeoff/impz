@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildMockCheckpointRecord } from '../../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -13,6 +14,14 @@ import {
 } from './checkpoint-record';
 import { createImage } from './create-image';
 import { createImp, removeImp } from './list-imps';
+
+async function setupTest() {
+  const clock = createFakeClock();
+
+  const database = await createTestDatabase(clock.now);
+
+  return { ...database, clock };
+}
 
 test('#adoptCheckpoint returns the stored checkpoint, made now on a 32 GiB disk', async () => {
   const ctx = await createTestDatabase();
@@ -389,7 +398,10 @@ test('#adoptCheckpoint gives an unlabeled checkpoint no tag', async () => {
 });
 
 test('#adoptCheckpoint stamps the time of the database clock when it is given none', async () => {
-  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
   const image = await createImage(ctx.db, buildMockNewImage());
 
   const imp = await createImp(
