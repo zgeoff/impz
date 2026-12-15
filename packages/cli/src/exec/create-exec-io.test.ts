@@ -1955,6 +1955,9 @@ test('#createExecIO gives up on attaching again once the clock of the command io
     reattachWindowMs: 1500,
   };
 
+  const sigintListenersBefore = process.listenerCount('SIGINT');
+  const finished: { code: number | null } = { code: null };
+
   const exiting = runExec(
     {
       host: null,
@@ -1965,6 +1968,16 @@ test('#createExecIO gives up on attaching again once the clock of the command io
     },
     io,
   );
+
+  // the detach key ends a run that never gives up, so its signal handlers
+  // can't reach a later test
+  onTestFinished(() => {
+    terminal.stdin.write(Uint8Array.of(0x1d));
+  });
+
+  void (async () => {
+    finished.code = await exiting;
+  })();
 
   await waitFor(() => {
     expect(clock.countPending()).toBe(1);
@@ -1981,12 +1994,21 @@ test('#createExecIO gives up on attaching again once the clock of the command io
 
   clock.advance(2000);
 
-  const code = await exiting;
+  await waitFor(() => {
+    expect(finished.code !== null || clock.countPending() === 1).toBeTrue();
+  });
 
-  expect(code).toBe(255);
-  expect(peer.received.map((message) => message.type)).toStrictEqual(['start', 'attach', 'attach']);
-
-  expect(errors).toStrictEqual([
-    'impz: detached, the connection was lost: session main (impz attach box main)',
-  ]);
+  expect({
+    code: finished.code,
+    delays: clock.delays,
+    sent: peer.received.map((message) => message.type),
+    sigintListeners: process.listenerCount('SIGINT'),
+    errors,
+  }).toStrictEqual({
+    code: 255,
+    delays: [1000, 2000],
+    sent: ['start', 'attach', 'attach'],
+    sigintListeners: sigintListenersBefore,
+    errors: ['impz: detached, the connection was lost: session main (impz attach box main)'],
+  });
 });
