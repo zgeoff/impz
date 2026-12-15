@@ -47,7 +47,7 @@
         // the zfs harness that scripts/test-zfs.sh runs
         "test-zfs.ts!",
         // the bench scripts that bench.yml and the dev container run
-        "bench/*.ts!",
+        "bench/*.ts",
         "**/*.test.ts"
       ],
       "project": ["**/*.ts!", "!src/test-utils/**!"]

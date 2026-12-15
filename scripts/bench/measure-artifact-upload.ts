@@ -3,11 +3,10 @@
 // of each push as JSON. It exits 1 without a qualifying upload.
 import { createHash } from 'node:crypto';
 import { createReadStream, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { benchPaths } from './bench-paths';
 import { collectInputProblems } from './collect-input-problems';
 import { collectOutcomeProblems } from './collect-outcome-problems';
-
-const REPOSITORY_ROOT = resolve(import.meta.dir, '..', '..', '..');
 
 interface UploadMeasurement {
   readonly part: string;
@@ -129,7 +128,10 @@ const container = `impz-upload-bench-${String(process.pid)}`;
 try {
   const bin = join(work, 'oci-fetch');
 
-  await runText(['go', 'build', '-o', bin, '.'], join(REPOSITORY_ROOT, 'host', 'oci-fetch'));
+  await runText(
+    ['go', 'build', '-o', bin, '.'],
+    join(benchPaths.repositoryRoot, 'host', 'oci-fetch'),
+  );
 
   await runText([
     'docker',

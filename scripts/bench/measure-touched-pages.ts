@@ -2,7 +2,6 @@
 // written; this sets that beside the 4 KiB pages whose bytes changed, which a
 // dirty-page diff would write. docs/runbooks/development.md#the-bench-job runs it.
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
 import { parseTouchedPagesArgs } from '@impz/daemon/test-utils/bench/parse-touched-pages-args';
 import { runTouchedPages } from '@impz/daemon/test-utils/bench/run-touched-pages';
 import { instance, runCommand, runInContainer } from '@impz/e2e-harness/instance';
@@ -11,8 +10,8 @@ import { systemClock } from '@zgeoff/std';
 import { withDevLock } from '../lib/with-dev-lock';
 import { writeStderr } from '../lib/write-stderr';
 import { writeStdoutLine } from '../lib/write-stdout-line';
+import { benchPaths } from './bench-paths';
 
-const IMPZ = resolve(import.meta.dir, '..', '..', '..', 'scripts', 'impz');
 const options = parseTouchedPagesArgs(process.argv.slice(2));
 
 if (typeof options === 'string') {
@@ -29,7 +28,7 @@ const measured = await runTouchedPages(
   {
     withDevLock: (run) => withDevLock(tmpdir(), instance.container, run),
     client: await createInstanceClient(instance),
-    runImpz: (args) => runCommand([IMPZ, ...args], { env: IMPZ_ENV }),
+    runImpz: (args) => runCommand([benchPaths.impz, ...args], { env: IMPZ_ENV }),
     runInContainer: (argv) => runInContainer(argv, instance),
     now: systemClock.now,
     sleep: systemClock.sleep,
