@@ -68,13 +68,20 @@ test('#createCopyProgress redraws once a fake clock has moved 250 ms and not bef
   const progress = createCopyProgress({ isTTY: true, write }, clock.now);
 
   progress.add(1);
+
+  const writesAfterFirst = write.mock.calls.length;
+
   clock.advance(249);
   progress.add(1);
 
-  const writesBefore = write.mock.calls.length;
+  const writesBeforeBoundary = write.mock.calls.length;
 
   clock.advance(1);
   progress.add(1);
 
-  expect(write.mock.calls.length - writesBefore).toBe(1);
+  expect({
+    first: writesAfterFirst,
+    beforeBoundary: writesBeforeBoundary,
+    atBoundary: write.mock.calls.length,
+  }).toStrictEqual({ first: 1, beforeBoundary: 1, atBoundary: 2 });
 });

@@ -1,4 +1,3 @@
-import { systemClock } from '@zgeoff/std';
 import { formatError } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
 import type { CliConfig } from '../config/cli-config';
@@ -38,8 +37,8 @@ export function listSavedTargets(
 export function runOnHosts<T>(
   targets: readonly SavedTarget[],
   call: (client: ImpClient, signal: AbortSignal) => Promise<T>,
+  startTimer: StartTimer,
   timeoutMs = HOST_TIMEOUT_MS,
-  startTimer: StartTimer = systemClock.schedule,
 ): Promise<HostAnswer<T>[]> {
   return Promise.all(
     targets.map(async (target): Promise<HostAnswer<T>> => {

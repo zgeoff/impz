@@ -61,6 +61,7 @@ export const lsCommand = defineCommand({
       hasBuilders: ctx.values.builders === true,
       print: io.print,
       printError: io.printError,
+      startTimer: io.clock.schedule,
     });
 
     if (code !== 0) {
@@ -75,7 +76,7 @@ interface AllImpsRun {
   readonly hasBuilders: boolean;
   readonly print: (line: string) => void;
   readonly printError: (line: string) => void;
-  readonly startTimer?: StartTimer;
+  readonly startTimer: StartTimer;
 }
 
 /* @internal */
@@ -85,7 +86,6 @@ export async function listAllImps(run: Readonly<AllImpsRun>): Promise<number> {
   const answers = await runOnHosts(
     listSavedTargets(run.env, run.printError),
     (client, signal) => client.imps.list(input, { signal }),
-    undefined,
     run.startTimer,
   );
 

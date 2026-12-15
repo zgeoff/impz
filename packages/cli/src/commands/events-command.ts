@@ -86,7 +86,7 @@ export const eventsCommand = defineCommand({
           events: client.events,
           checkServer: () => client.checkServer(),
           now: ctx.extensions.impz.io.clock.now,
-          wait: (durationMs) => Bun.sleep(durationMs),
+          wait: (durationMs) => ctx.extensions.impz.io.clock.sleep(durationMs),
           warn: (line) => {
             ctx.extensions.impz.io.printError(line);
           },

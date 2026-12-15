@@ -48,7 +48,7 @@ export function readProcessIO(clock: Clock): CommandIO {
     isStderrTerminal: isatty(2),
     readStdin: () => Bun.stdin.text(),
     openStdin: () => process.stdin,
-    sleep: (durationMs) => Bun.sleep(durationMs),
+    sleep: (durationMs) => clock.sleep(durationMs),
     clock,
   };
 }

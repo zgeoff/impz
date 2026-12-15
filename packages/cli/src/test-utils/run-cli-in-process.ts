@@ -27,6 +27,7 @@ export async function runCLIInProcess(options: Readonly<InProcessOptions>): Prom
   const decoders = { stdout: new TextDecoder(), stderr: new TextDecoder() };
   const output = options.liveOutput ?? { stdout: '', stderr: '' };
   const piped = options.stdin === undefined ? [] : [Buffer.from(options.stdin)];
+  const clock = options.clock ?? systemClock;
 
   const io: CommandIO = {
     env: { PATH: process.env['PATH'] ?? '', HOME: home, ...options.env },
@@ -48,8 +49,8 @@ export async function runCLIInProcess(options: Readonly<InProcessOptions>): Prom
     isStderrTerminal: false,
     readStdin: () => Promise.resolve(options.stdin ?? ''),
     openStdin: () => Readable.from(piped),
-    sleep: options.sleep ?? ((durationMs) => Bun.sleep(durationMs)),
-    clock: options.clock ?? systemClock,
+    sleep: options.sleep ?? ((durationMs) => clock.sleep(durationMs)),
+    clock,
   };
 
   const outcome = await main(options.args, io);

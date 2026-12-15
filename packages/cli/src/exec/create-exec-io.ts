@@ -45,7 +45,7 @@ export interface ExecIo {
   readonly isAttachedElsewhere?: (imp: string, session: string) => Promise<boolean>;
   readonly printError?: (line: string) => void;
   readonly now: () => number;
-  readonly wait?: (durationMs: number) => Promise<void>;
+  readonly wait: (durationMs: number) => Promise<void>;
 }
 
 const IMP_FAILED_CODE = 255;
@@ -71,13 +71,14 @@ export function createExecIO(io: CommandIO): ExecIo {
     },
     printError: io.printError,
     now: io.clock.now,
+    wait: io.clock.sleep,
   };
 }
 
 export function runExec(options: Readonly<ExecOptions>, io: ExecIo): Promise<number> {
   const printError = io.printError ?? console.error;
   const now = io.now;
-  const wait = io.wait ?? Bun.sleep;
+  const wait = io.wait;
   let config: CliConfig;
 
   try {

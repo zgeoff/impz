@@ -48,8 +48,8 @@ test('#runOnHosts gives each host its own answer or error, and a silent one the 
 
       return reply();
     },
-    50,
     timeouts.schedule,
+    50,
   );
 
   await waitFor(() => {
@@ -77,7 +77,7 @@ test('#runOnHosts gives each host its own answer or error, and a silent one the 
 test('#runOnHosts gives each host a timer of the timeout, cancelled once it answers', async () => {
   const timeouts = createFakeClock();
 
-  await runOnHosts([buildMockSavedTarget()], () => Promise.resolve('imps'), 50, timeouts.schedule);
+  await runOnHosts([buildMockSavedTarget()], () => Promise.resolve('imps'), timeouts.schedule, 50);
 
   expect({ delays: timeouts.delays, pending: timeouts.countPending() }).toStrictEqual({
     delays: [50],
@@ -106,8 +106,8 @@ test('#runOnHosts aborts each host’s requests once its answer is in, the silen
 
       return reply();
     },
-    50,
     timeouts.schedule,
+    50,
   );
 
   await waitFor(() => {
@@ -121,27 +121,22 @@ test('#runOnHosts aborts each host’s requests once its answer is in, the silen
   expect(signals).toSatisfyAll((signal: AbortSignal) => signal.aborted);
 });
 
-test('#runOnHosts waits on the real clock when no timer is passed', async () => {
-  const answers = await runOnHosts(
-    [buildMockSavedTarget({ host: 'laptop' })],
-    () => new Promise<string>(() => {}),
-    1,
-  );
-
-  expect(answers).toStrictEqual([{ host: 'laptop', error: 'no answer in 0.001 s' }]);
-});
-
 test('#runOnHosts aborts the requests still open beside a call that fails', async () => {
   const signals: AbortSignal[] = [];
+  const timeouts = createFakeClock();
 
-  const answers = await runOnHosts([buildMockSavedTarget({ host: 'box' })], (_client, signal) => {
-    signals.push(signal);
+  const answers = await runOnHosts(
+    [buildMockSavedTarget({ host: 'box' })],
+    (_client, signal) => {
+      signals.push(signal);
 
-    return Promise.all([
-      Promise.reject(new Error('no such procedure')),
-      new Promise<never>(() => {}),
-    ]);
-  });
+      return Promise.all([
+        Promise.reject(new Error('no such procedure')),
+        new Promise<never>(() => {}),
+      ]);
+    },
+    timeouts.schedule,
+  );
 
   expect(answers).toStrictEqual([{ host: 'box', error: 'no such procedure' }]);
   expect(signals).toSatisfyAll((signal: AbortSignal) => signal.aborted);

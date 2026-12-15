@@ -241,15 +241,19 @@ test('#imageCommand measures the elapsed time of a running build on the clock it
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  await waitFor(async () => {
+  const startedAt = await waitFor(async () => {
     const result = await runCLIInProcess({
       args: ['image', 'builds', '--json'],
       env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
     });
 
-    const builds = z.array(z.object({ phase: z.string() })).parse(JSON.parse(result.stdout));
+    const builds = z
+      .array(z.object({ phase: z.string(), startedAt: z.string() }))
+      .parse(JSON.parse(result.stdout));
 
     invariant(builds[0]?.phase === 'unpack');
+
+    return Date.parse(builds[0].startedAt);
   });
 
   const twoHours = 2 * 60 * 60 * 1000;
@@ -257,14 +261,14 @@ test('#imageCommand measures the elapsed time of a running build on the clock it
   const table = await runCLIInProcess({
     args: ['image', 'builds'],
     env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
-    clock: createFakeClock({ startMs: Date.now() + twoHours + 600_000 }),
+    clock: createFakeClock({ startMs: startedAt + twoHours + 600_000 }),
   });
 
   hold.resolve();
 
   await building;
 
-  expect(table.stdout.split('\n')[1]).toMatch(/ 2h \d+m +unpack /v);
+  expect(table.stdout.split('\n')[1]).toMatch(/ 2h 10m +unpack /v);
 });
 
 test('#imageCommand refuses a relative path for --on-host, which names no directory on the impd host', async () => {
