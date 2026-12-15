@@ -69,7 +69,11 @@ async function setupTest() {
     frozenClockMs: Date.UTC(2026, 9, 2),
     createStorage: (dataDir) =>
       pressure.wrap(
-        createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
+        createXfsBackend({
+          now: Date.now,
+          dataDir,
+          cloneFile: (source, target) => copyFile(source, target),
+        }),
       ),
     env: { ...readImpEnv(), IMP_IDENTITY_ISSUER: 'imp-host-a' },
   });

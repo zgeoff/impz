@@ -20,7 +20,7 @@ async function setupTest() {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  const storage = createXfsBackend({ dataDir });
+  const storage = createXfsBackend({ now: Date.now, dataDir });
   const deps = createImageArtifactDeps({ db, storage, now: () => 1000 });
   const tree = join(dataDir, 'tree');
 

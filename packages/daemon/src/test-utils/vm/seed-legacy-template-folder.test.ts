@@ -21,6 +21,7 @@ async function setupTest() {
   });
 
   const store = createBootTemplates({
+    now: Date.now,
     dataDir: stack.dataDir,
     db: stack.db,
     artifacts: stack.artifacts,

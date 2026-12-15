@@ -51,6 +51,7 @@ test('it measures every imp with its checkpoints', async () => {
   const cache = createDiskUsageCache({
     db: ctx.db,
     storage: { measureUsage },
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -97,7 +98,7 @@ test('it measures an imp with the sleep artifacts that hold its memory', async (
     Promise.resolve({ imps: new Map(), isPartial: false }),
   );
 
-  const cache = createDiskUsageCache({ db: ctx.db, storage: { measureUsage } });
+  const cache = createDiskUsageCache({ db: ctx.db, storage: { measureUsage }, now: Date.now });
 
   onTestFinished(() => {
     cache.stop();
@@ -142,7 +143,7 @@ test('it keeps each count with the time its pass started', async () => {
   const cache = createDiskUsageCache({
     db: ctx.db,
     storage: { measureUsage },
-    now: () => new Date(clock.now()),
+    now: clock.now,
   });
 
   onTestFinished(() => {
@@ -166,6 +167,7 @@ test('it reads no count for an imp before the first pass', async () => {
   const cache = createDiskUsageCache({
     db: ctx.db,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -219,6 +221,7 @@ test('it totals what every imp takes on its own', async () => {
           isPartial: false,
         }),
     },
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -244,6 +247,7 @@ test('it shares a pass under way with a second caller', async () => {
   const cache = createDiskUsageCache({
     db: ctx.db,
     storage: { measureUsage },
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -291,6 +295,7 @@ test('it keeps the last count when a pass fails', async () => {
   const cache = createDiskUsageCache({
     db: ctx.db,
     storage: { measureUsage },
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -314,6 +319,7 @@ test('it logs a pass that fails', async () => {
   const cache = createDiskUsageCache({
     db: ctx.db,
     storage: { measureUsage: () => Promise.reject(new Error('pool gone')) },
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -358,7 +364,7 @@ test('it keeps the last count of an imp a cut-short pass did not reach', async (
   const cache = createDiskUsageCache({
     db: ctx.db,
     storage: { measureUsage },
-    now: () => new Date(clock.durationMs),
+    now: () => clock.durationMs,
   });
 
   onTestFinished(() => {
@@ -415,7 +421,7 @@ test('it stamps a count with the time its pass started, not the time it ended', 
         });
       },
     },
-    now: () => new Date(clock.durationMs),
+    now: () => clock.durationMs,
   });
 
   onTestFinished(() => {
@@ -456,6 +462,7 @@ test('it runs a refresh asked for during a pass as a pass of its own after it', 
     db: ctx.db,
     storage: { measureUsage },
     startTimer,
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -493,6 +500,7 @@ test('it starts one refresh timer for a burst of refresh requests', async () => 
     db: ctx.db,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
     startTimer,
+    now: Date.now,
   });
 
   onTestFinished(() => {
@@ -538,7 +546,7 @@ test('it starts a pass a full delay after a refresh asked for while an earlier o
           isPartial: false,
         }),
     },
-    now: () => new Date(clock.now()),
+    now: clock.now,
     startTimer: clock.schedule,
   });
 
@@ -580,6 +588,7 @@ test('it cancels a pending refresh when it stops', async () => {
     db: ctx.db,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
     startTimer: () => cancel,
+    now: Date.now,
   });
 
   cache.requestRefresh();
@@ -597,6 +606,7 @@ test('it starts no refresh after it stops', async () => {
     db: ctx.db,
     storage: { measureUsage: () => Promise.resolve({ imps: new Map(), isPartial: false }) },
     startTimer,
+    now: Date.now,
   });
 
   cache.stop();

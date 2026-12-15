@@ -26,14 +26,14 @@ export interface DiskUsageCache {
 interface DiskUsageCacheDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'measureUsage'>;
-  readonly now?: () => Date;
+  readonly now: () => number;
   readonly refreshDelayMs?: number;
   readonly startTimer?: StartTimer;
 }
 
 // measuring usage on XFS runs FIEMAP over every file, too slow for a listing to wait on
 export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
-  const now = deps.now ?? (() => new Date());
+  const now = deps.now;
   const refreshDelayMs = deps.refreshDelayMs ?? REFRESH_DELAY_MS;
   const startTimer = deps.startTimer ?? startRealTimer;
 
@@ -52,7 +52,7 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
   };
 
   const readUsagePass = async (): Promise<void> => {
-    const measuredAt = now();
+    const measuredAt = new Date(now());
 
     try {
       const imps = await listImps(deps.db);
@@ -119,7 +119,7 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
       void runAfterCurrent();
 
       if (lateDueAtMs !== null) {
-        startRefreshTimer(Math.max(0, lateDueAtMs - now().getTime()));
+        startRefreshTimer(Math.max(0, lateDueAtMs - now()));
       }
     }, durationMs);
   };
@@ -134,7 +134,7 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
       if (state.cancelRefresh === null) {
         startRefreshTimer(refreshDelayMs);
       } else {
-        state.lateDueAtMs = now().getTime() + refreshDelayMs;
+        state.lateDueAtMs = now() + refreshDelayMs;
       }
     },
     read: (impId) => state.usage.get(impId),

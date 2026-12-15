@@ -421,5 +421,6 @@ function createDefaultTemplates(
     cgroups,
     admission: deps.admission,
     diskBudget: deps.diskBudget,
+    now: deps.now,
   });
 }

@@ -164,6 +164,7 @@ export function createImpdImps(
         uffdHandlerBin: config.hugePages?.handlerBin ?? null,
         readFile: readFileSync,
         groups,
+        clock: deps.clock,
       },
     );
 
@@ -295,6 +296,7 @@ export function createImpdImps(
   };
 
   const vms = createVmRuntime({
+    clock: deps.clock,
     openLease: (lease) => requireNetwork().openLease(lease),
     closeLease: (lease) => requireNetwork().closeLease(lease),
     wake: {

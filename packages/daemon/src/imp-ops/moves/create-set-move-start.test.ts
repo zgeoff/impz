@@ -458,6 +458,7 @@ test('it refuses a move whose checkpoints’ history would pass the room above t
       env: { IMP_DISK_RESERVE_GIB: '1' },
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
             copyFileSync(source, target);
@@ -608,6 +609,7 @@ test('it removes the files of a history named at its key when its write fails be
     source: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
             copyFileSync(source, target);
@@ -658,6 +660,7 @@ test('it opens the move on the receiver only once the checkpoints’ history is 
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -710,6 +713,7 @@ test('it writes and seals the checkpoints’ history while the imp runs, and sto
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -753,6 +757,7 @@ test('it writes the checkpoints’ history once when they stay as they were unti
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -799,6 +804,7 @@ test('it refuses a second start while the first writes its history, and the firs
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -887,6 +893,7 @@ test('it writes the history again, with every checkpoint, when a checkpoint is m
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -960,6 +967,7 @@ test('it writes the history again without a checkpoint deleted while the first h
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -1118,6 +1126,7 @@ test('it refuses a move whose history has no room before it stops the imp when a
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -1190,6 +1199,7 @@ test('it refuses a move whose checkpoints pass the limit while it writes their h
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -1299,6 +1309,7 @@ test('it keeps the files of a history written again after the stop when a late r
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -1364,6 +1375,7 @@ test('it frees the room of the first history before it writes the history again 
 
         return paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -1426,6 +1438,7 @@ test('it refuses an abort while a start writes its history, and the start goes o
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -1465,6 +1478,7 @@ test('it refuses an abort that read the imp before a start marked it and recorde
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);
@@ -1839,6 +1853,7 @@ test('it leaves the imp stopped with no set and no disk when the capture of the 
     source: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
             copyFileSync(source, target);
@@ -2438,6 +2453,7 @@ test.each([
           const isFirstGeneration = parking.generation === 1;
 
           const backend = createXfsBackend({
+            now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
               copyFileSync(source, target);

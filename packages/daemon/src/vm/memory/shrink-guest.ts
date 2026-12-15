@@ -10,7 +10,7 @@ const STALL_MS = 500;
 interface ShrinkOptions {
   readonly timeLimitMs: number;
   readonly sleep?: (durationMs: number) => Promise<void>;
-  readonly now?: () => number;
+  readonly now: () => number;
 
   // a guest that is swapping keeps its memory: checked before the unplug and on each poll
   readonly isHeld?: (memory: Readonly<GuestMemory>) => boolean;
@@ -37,7 +37,7 @@ export async function shrinkGuest(
   options: Readonly<ShrinkOptions>,
 ): Promise<ShrinkResult> {
   const sleep = options.sleep ?? Bun.sleep;
-  const now = options.now ?? Date.now;
+  const now = options.now;
   const deadline = now() + options.timeLimitMs;
 
   const before = await hotplug.readGuestMemory(handle);

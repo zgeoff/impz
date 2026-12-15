@@ -31,7 +31,11 @@ interface ExtentRead {
   readonly isComplete: boolean;
 }
 
-export async function readExtents(path: string, deadline: number): Promise<ExtentRead> {
+export async function readExtents(
+  path: string,
+  deadline: number,
+  now: () => number,
+): Promise<ExtentRead> {
   const fd = openSync(path, 'r');
 
   const buffer = new Uint8Array(HEADER_BYTES + BATCH_EXTENTS * EXTENT_BYTES);
@@ -40,7 +44,7 @@ export async function readExtents(path: string, deadline: number): Promise<Exten
 
   try {
     for (let start = 0; ;) {
-      if (Date.now() > deadline) {
+      if (now() > deadline) {
         return { extents, isComplete: false };
       }
 

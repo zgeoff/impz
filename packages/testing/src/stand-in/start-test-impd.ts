@@ -252,7 +252,8 @@ export async function startTestImpd(
     });
 
   const createStorage = (): StorageBackend =>
-    options.createStorage?.(dataDir) ?? createXfsBackend({ dataDir, cloneFile: cloneDisk });
+    options.createStorage?.(dataDir) ??
+    createXfsBackend({ now: readClock, dataDir, cloneFile: cloneDisk });
 
   const diskUsage = { usedBytes: 0, availableBytes: 1024 ** 4 };
 

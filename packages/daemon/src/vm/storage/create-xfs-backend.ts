@@ -65,6 +65,7 @@ interface LeftoverPlan {
 
 interface XfsBackendDeps {
   readonly dataDir: string;
+  readonly now: () => number;
   readonly cloneFile?: (source: string, target: string) => Promise<void>;
   readonly reserveFileBytes?: number;
   readonly readFileExtents?: typeof readExtents;
@@ -528,7 +529,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     stop: () => Promise.resolve(),
 
     measureUsage: async (imps) => {
-      const deadline = Date.now() + USAGE_DEADLINE_MS;
+      const deadline = deps.now() + USAGE_DEADLINE_MS;
       const owned: OwnedFile[] = [];
       const ids = imps.map((imp) => imp.impId);
       const start = Math.max(0, ids.indexOf(usageState.resumeImpId ?? ''));
@@ -536,7 +537,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
       const readAll = async (files: readonly OwnedPath[]) => {
         for (const file of files) {
-          const read = await readOwnedExtents(readFileExtents, file.path, deadline);
+          const read = await readOwnedExtents(readFileExtents, file.path, deadline, deps.now);
 
           owned.push({ owner: file.owner, extents: read.extents });
 
@@ -609,9 +610,10 @@ async function readOwnedExtents(
   readFileExtents: typeof readExtents,
   path: string,
   deadline: number,
+  now: () => number,
 ) {
   try {
-    return await readFileExtents(path, deadline);
+    return await readFileExtents(path, deadline, now);
   } catch (error) {
     if (existsSync(path)) {
       throw error;

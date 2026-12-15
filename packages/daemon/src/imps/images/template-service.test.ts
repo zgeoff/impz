@@ -48,7 +48,7 @@ async function setupTest() {
     cloneDisk,
     env: readImpEnv(),
     createStorage: (directory: string) =>
-      pressure.wrap(createXfsBackend({ dataDir: directory, cloneFile: cloneDisk })),
+      pressure.wrap(createXfsBackend({ now: Date.now, dataDir: directory, cloneFile: cloneDisk })),
     boundaries: {
       freezer: {
         freeze: () => {
