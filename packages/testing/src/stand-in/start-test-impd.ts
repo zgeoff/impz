@@ -161,6 +161,7 @@ export async function startTestImpd(
   stack.defer(() => rm(handlerDir, { recursive: true, force: true }));
 
   const uffdHandler = createStubUffdHandler(handlerDir);
+  const timers = createFakeClock();
 
   const clock: { frozenAt: number | undefined; offsetMs: number } = {
     frozenAt: options.frozenClockMs,
@@ -168,6 +169,22 @@ export async function startTestImpd(
   };
 
   const readClock = () => (clock.frozenAt ?? Date.now()) + clock.offsetMs;
+
+  // every move, by a test or by a sleep, fires each timer due by the new time, in due order; each
+  // one reads the new time, so a periodic check that a long advance passes sees its deadline gone
+  const moveClock = (durationMs: number): void => {
+    clock.offsetMs += durationMs;
+
+    timers.advance(durationMs);
+  };
+
+  // a pause of impd's own, such as the retry of a state probe, moves the clock by its whole wait and
+  // returns at once, so no test has to advance the timers for it
+  const sleepOnClock = (durationMs: number): Promise<void> => {
+    moveClock(durationMs);
+
+    return Promise.resolve();
+  };
 
   const db = await (options.openDatabase ?? openMigratedCopy)(readClock);
 
@@ -216,7 +233,6 @@ export async function startTestImpd(
 
   const fake = buildStubVmm();
   const tickers = buildStubTickerTimer();
-  const reconcilerTimers = createFakeClock();
   const taps: string[] = [];
 
   // the stub VMs load a snapshot only into a host tap that impd made
@@ -403,13 +419,7 @@ export async function startTestImpd(
     },
   });
 
-  // a pause of impd's own, such as the retry of a state probe, moves the clock by its whole wait and
-  // returns at once, so no test has to advance the timers for it
-  const sleepOnClock = (durationMs: number): Promise<void> => {
-    clock.offsetMs += durationMs;
-
-    return Promise.resolve();
-  };
+  const impdClock = { now: readClock, schedule: timers.schedule, sleep: sleepOnClock };
 
   const buildBoundaries = (
     identity: HostIdentity,
@@ -430,7 +440,7 @@ export async function startTestImpd(
         info: TEST_SYSTEM_FILES,
       },
       logRpcFailure: printRpcFailure,
-      clock: { now: readClock, schedule: reconcilerTimers.schedule, sleep: sleepOnClock },
+      clock: impdClock,
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),
@@ -448,7 +458,7 @@ export async function startTestImpd(
       freezer: extra.freezer ?? NO_FREEZER,
       host: { ...buildHost(), ...extra.host },
       tickerTimer: tickers.timer,
-      reconcilerTimer: reconcilerTimers.schedule,
+      reconcilerTimer: timers.schedule,
       proxyPorts: extra.proxyPorts ?? { proxy: 0, slot: () => 0 },
 
       // loopback unless a test names another address, because the fixed test token is root to
@@ -578,11 +588,7 @@ export async function startTestImpd(
         ...(options.frozenClockMs !== undefined && {
           sleepTiming: {
             now: readClock,
-            sleep: (durationMs: number) => {
-              clock.offsetMs += durationMs;
-
-              return Promise.resolve();
-            },
+            sleep: sleepOnClock,
           },
         }),
         ...extra.imps,
@@ -704,12 +710,9 @@ export async function startTestImpd(
     diskUsage,
     now: readClock,
 
-    // the reconcilers' timers run on the same clock, so each one due in the advance fires
-    advance: (durationMs: number) => {
-      clock.offsetMs += durationMs;
-
-      reconcilerTimers.advance(durationMs);
-    },
+    // the clock impd reads, schedules on and sleeps on
+    clock: impdClock,
+    advance: moveClock,
     setClock: (nowMs: number) => {
       invariant(options.frozenClockMs !== undefined, 'setClock needs a frozen clock');
 

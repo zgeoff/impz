@@ -444,6 +444,26 @@ test('it freezes the clock at the time the test sets', async () => {
   expect(harness.now()).toBe(2_000_000);
 });
 
+test('it fires a timer at its due time when a sleep moved the clock before the test advance', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { frozenClockMs: 1_000_000 });
+
+  const firedAt: number[] = [];
+
+  harness.clock.schedule(() => {
+    firedAt.push(harness.now());
+  }, 10_000);
+
+  await harness.clock.sleep(250);
+
+  harness.advance(9750);
+
+  expect(firedAt).toStrictEqual([1_010_000]);
+});
+
 test('it moves a frozen clock by the pauses of a young guest wait', async () => {
   const stack = new AsyncDisposableStack();
 
