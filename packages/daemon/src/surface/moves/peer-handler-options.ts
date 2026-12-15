@@ -10,7 +10,7 @@ interface PeerCall {
 
 // A failure that no step planned for answers as an internal error and never carries its text.
 export const peerHandlerOptions = {
-  errorStatusMap: { ...ERROR_STATUS_MAP },
+  errorStatuses: { ...ERROR_STATUS_MAP },
   errorResponseBodyEncoder: encodePeerError,
   clientInterceptors: [
     (call: PeerCall) =>

@@ -61,7 +61,7 @@ test("it reads the timed run's memory as impz bench does and gives it to the war
 
 test('it refuses bench options that impz bench would refuse', () => {
   expect(parseBenchArmsArgs(['--out', 'results', '--arm', 'only=.', '--', '--memory'])).toBe(
-    "bench arms: the impz bench options do not parse: Optional argument '--memory' requires a value",
+    "bench arms: the impz bench options do not parse: Option '--memory' requires a value",
   );
 });
 
