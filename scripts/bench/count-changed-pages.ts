@@ -2,11 +2,12 @@ import { buildChangedPagesReport } from '@impz/daemon/test-utils/bench/build-cha
 import { readChangedPages } from '@impz/daemon/test-utils/bench/count-changed-pages';
 import { parseCountChangedPagesArgs } from '@impz/daemon/test-utils/bench/parse-count-changed-pages-args';
 import { wireChangedPagesFS } from '@impz/daemon/test-utils/bench/wire-changed-pages-fs';
+import { writeStderr } from '../lib/write-stderr';
+import { writeStdoutLine } from '../lib/write-stdout-line';
+
 // The pages that differ from the base are what a dirty-page diff would write;
 // it runs where both files are, in the dev container:
 //   bun scripts/bench/count-changed-pages.ts <base> <snapshot>
-import { writeStderr } from '../lib/write-stderr';
-import { writeStdoutLine } from '../lib/write-stdout-line';
 
 const paths = parseCountChangedPagesArgs(process.argv.slice(2));
 
