@@ -621,5 +621,7 @@ test('it hands the fetch that a test boundary gives to impd', async () => {
   await harness.imps.createImp({ name: 'dev' });
   await harness.client.imps.destroy({ name: 'dev' }).catch(() => {});
 
-  expect(stubFetch).toHaveBeenCalled();
+  await waitFor(() => {
+    expect(stubFetch).toHaveBeenCalled();
+  });
 });
