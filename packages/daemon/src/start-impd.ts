@@ -10,6 +10,7 @@ export function startImpd(config: Config): Promise<Impd> {
 
   return createImpd(config, {
     clock: systemClock,
+    operationIds: { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
     fetch,
     runCommand,
     runStreamed,

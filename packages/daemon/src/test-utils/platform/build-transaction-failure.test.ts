@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { defineOperation, queueOperation, readOpenOperations } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildTransactionFailure } from './build-transaction-failure';
 import { createTestDatabase } from './create-test-database';
@@ -20,14 +21,19 @@ async function setupTest() {
     failure,
     queueTidy: () =>
       wrapped.transaction().execute((trx) =>
-        queueOperation(trx, tidy, {
-          params: { room: 'hall' },
-          now: 1_800_000_000_000,
-          principal: 'owner',
-          targetId: null,
-          parentId: null,
-          retryKey: null,
-        }),
+        queueOperation(
+          trx,
+          tidy,
+          {
+            params: { room: 'hall' },
+            now: 1_800_000_000_000,
+            principal: 'owner',
+            targetId: null,
+            parentId: null,
+            retryKey: null,
+          },
+          buildTimeSortedIds(),
+        ),
       ),
     readOpen: () => readOpenOperations(wrapped),
   };

@@ -2,6 +2,7 @@ import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { defineOperation } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { createStorageGate } from '../vm/storage/storage-gate';
@@ -36,6 +37,7 @@ async function setupTest() {
   const runner = createImpdOperations({
     db,
     now: () => Date.UTC(2026, 0, 1),
+    ids: buildTimeSortedIds(),
     storageGate,
     definitions: [move],
   });

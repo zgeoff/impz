@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { waitFor } from '@zgeoff/testing';
 import type { Kysely, KyselyPlugin, Transaction } from 'kysely';
 import invariant from 'tiny-invariant';
@@ -31,6 +32,7 @@ async function setupTest() {
       definitions: readonly OperationDefinition<RecordingParams>[],
     ) =>
       createOperationRunner({
+        ids: buildTimeSortedIds(),
         withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>) =>
           db.transaction().execute(run),
         definitions,
@@ -631,14 +633,19 @@ test('it runs a queued operation that never started', async () => {
   );
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   await ctx.createRunner(ctx.db, [shelf]).recover();
@@ -671,6 +678,7 @@ test('it ends every operation succeeded or fully undone wherever the process sto
     const calls = { count: 0 };
 
     const before = createOperationRunner({
+      ids: buildTimeSortedIds(),
       withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> => {
         calls.count += 1;
 
@@ -816,6 +824,7 @@ test('it never commits a start write without the step’s running row wherever t
       };
 
       const runner = createOperationRunner({
+        ids: buildTimeSortedIds(),
         withTransaction: async <T>(
           run: (trx: Transaction<DurableTables>) => Promise<T>,
         ): Promise<T> => {

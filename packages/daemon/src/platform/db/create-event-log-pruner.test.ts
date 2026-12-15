@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createChangeSignal, createOperationRunner, readOperation } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -16,6 +17,7 @@ async function setupTest() {
   const pruner = createEventLogPruner(database.db, () => clock.nowMs);
 
   const operations = createOperationRunner<ImpTransaction>({
+    ids: buildTimeSortedIds(),
     withTransaction: (run) => database.db.transaction().execute(run),
     definitions: [],
     changes: createChangeSignal(),

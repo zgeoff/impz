@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import type { Transaction } from 'kysely';
 import type { DurableTables } from '../durable-tables';
 import { buildRecordingOperation } from '../test-utils/build-recording-operation';
@@ -19,6 +20,7 @@ async function setupTest() {
     db: database.db,
     createRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) =>
       createOperationRunner({
+        ids: buildTimeSortedIds(),
         withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>) =>
           database.db.transaction().execute(run),
         definitions,
@@ -129,14 +131,19 @@ test('it keeps an open operation however old it is', async () => {
   const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_000_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_000_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   await ctx.db.transaction().execute((trx) => pruneOperations(trx, 1_900_000_000_000));
@@ -163,14 +170,19 @@ test('it lets a retry key whose operation ended 24 hours ago start a new operati
   await runner.run(first.operationId);
 
   const second = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'pine' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_800_086_400_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'pine' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_800_086_400_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   expect({ kind: second.kind, isNew: second.operationId !== first.operationId }).toStrictEqual({

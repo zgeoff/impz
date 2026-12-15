@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { defineOperation, queueOperation } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { buildKillerChain } from './build-killer-chain';
@@ -27,14 +28,19 @@ async function setupTest() {
     // a write that the killer of the database counts, which never returns once it kills
     queueTidy: (db: ImpDatabase) =>
       db.transaction().execute((trx) =>
-        queueOperation(trx, tidy, {
-          params: { room: 'hall' },
-          now: 1_800_000_000_000,
-          principal: 'owner',
-          targetId: null,
-          parentId: null,
-          retryKey: null,
-        }),
+        queueOperation(
+          trx,
+          tidy,
+          {
+            params: { room: 'hall' },
+            now: 1_800_000_000_000,
+            principal: 'owner',
+            targetId: null,
+            parentId: null,
+            retryKey: null,
+          },
+          buildTimeSortedIds(),
+        ),
       ),
   };
 }

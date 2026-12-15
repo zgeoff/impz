@@ -6,6 +6,7 @@ import {
   queueOperation,
   readOpenOperations,
 } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { waitFor } from '@zgeoff/testing';
 import { sql } from 'kysely';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -28,6 +29,7 @@ async function setupTest(
   const wrapped = killer.wrap(database.db);
 
   const runner = createOperationRunner<ImpTransaction>({
+    ids: buildTimeSortedIds(),
     withTransaction: (run) => wrapped.transaction().execute(run),
     definitions: [tidy],
     changes: createChangeSignal(),
@@ -52,14 +54,19 @@ async function setupTest(
     },
     queueTidy: (room = 'hall') =>
       wrapped.transaction().execute((trx) =>
-        queueOperation(trx, tidy, {
-          params: { room },
-          now: 1_800_000_000_000,
-          principal: 'owner',
-          targetId: null,
-          parentId: null,
-          retryKey: null,
-        }),
+        queueOperation(
+          trx,
+          tidy,
+          {
+            params: { room },
+            now: 1_800_000_000_000,
+            principal: 'owner',
+            targetId: null,
+            parentId: null,
+            retryKey: null,
+          },
+          buildTimeSortedIds(),
+        ),
       ),
     updateAliased: () =>
       wrapped.transaction().execute(async (trx) => {

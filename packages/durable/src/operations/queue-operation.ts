@@ -5,6 +5,12 @@ import { toCanonicalJson } from '../to-canonical-json';
 import type { OperationDefinition } from './define-operation';
 import { pickRetryOutcome } from './pick-retry-outcome';
 
+// Where a new operation gets its ID. An ID sorts by the time it was made, so the source takes that
+// time.
+export interface OperationIdSource {
+  readonly next: (nowMs: number) => string;
+}
+
 export interface OperationInput<TParams extends JsonValue> {
   readonly params: TParams;
   readonly principal: string;
@@ -22,6 +28,7 @@ export async function queueOperation<TParams extends JsonValue, TTrx>(
   trx: DurableTransaction,
   definition: OperationDefinition<TParams, TTrx>,
   input: OperationInput<TParams> & { readonly now: number },
+  ids: OperationIdSource,
 ): Promise<QueueOutcome> {
   const params = toCanonicalJson(input.params);
 
@@ -63,7 +70,7 @@ export async function queueOperation<TParams extends JsonValue, TTrx>(
       .execute();
   }
 
-  const operationId = await insertOperation(trx, definition, { ...input, params });
+  const operationId = await insertOperation(trx, definition, { ...input, params }, ids);
 
   return { kind: 'queued', operationId };
 }
@@ -75,8 +82,9 @@ async function insertOperation<TParams extends JsonValue, TTrx>(
     readonly params: string;
     readonly now: number;
   },
+  ids: OperationIdSource,
 ): Promise<string> {
-  const id = Bun.randomUUIDv7('hex', input.now);
+  const id = ids.next(input.now);
 
   await trx
     .insertInto('operations')

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import type { Transaction } from 'kysely';
 import type { DurableTables } from '../durable-tables';
 import { buildRecordingOperation } from '../test-utils/build-recording-operation';
@@ -17,6 +18,7 @@ async function setupTest() {
     db: database.db,
     createRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) =>
       createOperationRunner({
+        ids: buildTimeSortedIds(),
         withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>) =>
           database.db.transaction().execute(run),
         definitions,

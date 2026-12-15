@@ -13,6 +13,7 @@ import {
 } from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
 import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
@@ -690,6 +691,7 @@ test('it closes the database it opened itself when it stops', async () => {
     spawnSync: Bun.spawnSync,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
+    operationIds: buildTimeSortedIds(),
     storage: createXfsBackend({
       run: runCommand,
       now: Date.now,
@@ -818,6 +820,7 @@ test('it sets a lease end from the wall clock it was given', async () => {
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
+    operationIds: buildTimeSortedIds(),
     storage: createXfsBackend({
       run: runCommand,
       now: Date.now,
@@ -978,6 +981,7 @@ test('it answers /health without a token, not ready before the default image is 
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
+    operationIds: buildTimeSortedIds(),
     storage: createXfsBackend({
       run: runCommand,
       now: Date.now,
@@ -1195,14 +1199,19 @@ test('it recovers an open operation before the startup reconcile of imps', async
   });
 
   await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: Date.UTC(2026, 0, 1),
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: Date.UTC(2026, 0, 1),
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   const before = await readEventsAfter(ctx.db, { after: 0, limit: 1000 });
@@ -1252,22 +1261,27 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
   invariant(publish !== undefined);
 
   await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, publish, {
-      params: {
-        requestId: 'request-1',
-        name: 'set-1',
-        repositoryKind: 'registry',
-        artifactIds: [image.id],
-        holder: 'pin:test',
-        annotations: {},
-        streamIds: [],
+    queueOperation(
+      trx,
+      publish,
+      {
+        params: {
+          requestId: 'request-1',
+          name: 'set-1',
+          repositoryKind: 'registry',
+          artifactIds: [image.id],
+          holder: 'pin:test',
+          annotations: {},
+          streamIds: [],
+        },
+        principal: 'impd',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: Date.UTC(2026, 0, 1),
       },
-      principal: 'impd',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: Date.UTC(2026, 0, 1),
-    }),
+      buildTimeSortedIds(),
+    ),
   );
 
   await ctx.restartImpd();
@@ -1341,30 +1355,35 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
   );
 
   await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, fetch, {
-      params: {
-        requestId: 'request-1',
-        name: 'move/t1',
-        repository: {
-          kind: 'peer',
-          url: 'http://100.64.0.2:7070',
-          issuer: sender.issuer,
-          ticketId: 't1',
+    queueOperation(
+      trx,
+      fetch,
+      {
+        params: {
+          requestId: 'request-1',
+          name: 'move/t1',
+          repository: {
+            kind: 'peer',
+            url: 'http://100.64.0.2:7070',
+            issuer: sender.issuer,
+            ticketId: 't1',
+          },
+          holder: 'pin:test',
+          tags: 'drop',
+          maxBytes: null,
+          roomBytes: null,
+          stream: null,
+          history: null,
+          indexDigest: null,
         },
-        holder: 'pin:test',
-        tags: 'drop',
-        maxBytes: null,
-        roomBytes: null,
-        stream: null,
-        history: null,
-        indexDigest: null,
+        principal: 'impd',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: Date.UTC(2026, 0, 1),
       },
-      principal: 'impd',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: Date.UTC(2026, 0, 1),
-    }),
+      buildTimeSortedIds(),
+    ),
   );
 
   await ctx.restartImpd();

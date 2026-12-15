@@ -1,6 +1,7 @@
 import { createOperationRunner } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { loadConfig } from '../../config';
 import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -51,6 +52,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
   });
 
   const runner: OperationRunner<ImpTransaction> = createOperationRunner({
+    ids: buildTimeSortedIds(),
     withTransaction: (run) => options.db.transaction().execute(run),
     definitions: [operation.definition],
     changes: options.db.log.changes,

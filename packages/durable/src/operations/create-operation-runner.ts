@@ -8,13 +8,14 @@ import { buildStepWrites } from './build-step-writes';
 import type { StepWrite } from './build-step-writes';
 import type { ChangeSignal } from './create-change-signal';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
+import type { DurableLog } from './durable-log';
 import { moveOperation } from './move-operation';
 import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
 import { prepareStepStart } from './prepare-step-start';
 import { probeCancelRequested } from './probe-cancel-requested';
 import { queueOperation } from './queue-operation';
-import type { OperationInput, QueueOutcome } from './queue-operation';
+import type { OperationIdSource, OperationInput, QueueOutcome } from './queue-operation';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 import { recoverOperations, runDeferredOperations } from './recover-operations';
@@ -30,15 +31,12 @@ import { writeStepUndo } from './write-step-undo';
 import { writeStepUndone } from './write-step-undone';
 import { writeStepWrites } from './write-step-writes';
 
-export interface DurableLog {
-  readonly warning: (message: string, properties: Readonly<Record<string, unknown>>) => void;
-}
-
 export interface OperationRunnerDeps<TTrx extends DurableTransaction> {
   readonly withTransaction: <T>(run: (trx: TTrx) => Promise<T>) => Promise<T>;
   readonly definitions: readonly OperationDefinition<JsonValue, TTrx>[];
   readonly changes: ChangeSignal;
   readonly now: () => number;
+  readonly ids: OperationIdSource;
   readonly log: DurableLog;
 }
 
@@ -550,7 +548,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       );
 
       const outcome = await deps.withTransaction((trx) =>
-        queueOperation(trx, definition, { ...input, now: deps.now() }),
+        queueOperation(trx, definition, { ...input, now: deps.now() }, deps.ids),
       );
 
       deps.changes.notify();

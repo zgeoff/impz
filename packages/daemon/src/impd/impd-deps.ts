@@ -1,3 +1,4 @@
+import type { OperationIdSource } from '@impz/durable';
 import type { Clock } from '@zgeoff/std';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
@@ -73,6 +74,9 @@ export interface ImpdDeps {
   readonly systemFiles: SystemFiles;
   readonly logRpcFailure?: AppDeps['logRpcFailure'];
   readonly clock: Clock;
+
+  // where the operation runner takes the ID of a new operation
+  readonly operationIds: OperationIdSource;
 
   // Bun's fetch, which takes the `tls` and `unix` options that impd's HTTP calls pass
   readonly fetch: typeof fetch;
