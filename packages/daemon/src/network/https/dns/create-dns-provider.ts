@@ -9,9 +9,10 @@ export function createDnsProvider(
   config: DnsConfig,
   token: DnsToken | null,
   clock: Pick<Clock, 'now' | 'sleep'>,
+  fetch: typeof globalThis.fetch,
 ): DnsProvider {
   if (config.provider === 'challtestsrv') {
-    return createChalltestsrvProvider(config.apiUrl ?? '');
+    return createChalltestsrvProvider(config.apiUrl ?? '', fetch);
   }
 
   if (token === null) {
@@ -21,6 +22,7 @@ export function createDnsProvider(
   return createCloudflareProvider({
     readToken: token.read,
     clock,
+    fetch,
     ...(config.apiUrl !== null && { apiUrl: config.apiUrl }),
   });
 }

@@ -2,8 +2,9 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildStubFetch } from '../../test-utils/network/build-stub-fetch';
 import { startStubBrokerTlsUpstream } from '../../test-utils/network/start-stub-broker-tls-upstream';
-import { sendWithCA } from './send-with-ca';
+import { createSendWithCA } from './send-with-ca';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -33,7 +34,7 @@ test('it reaches an upstream that only the given CA vouches for', async () => {
     },
   });
 
-  const response = await sendWithCA(`${upstream.origin}/token`, {
+  const response = await createSendWithCA(fetch)(`${upstream.origin}/token`, {
     method: 'POST',
     body: 'grant_type=refresh_token',
     tls: { ca: [upstream.caPem] },
@@ -53,7 +54,27 @@ test('it refuses an upstream that no trusted CA vouches for when it is given no 
     respond: () => new Response('reached'),
   });
 
-  expect(sendWithCA(`${upstream.origin}/token`, { method: 'POST' })).rejects.toMatchObject({
+  expect(
+    createSendWithCA(fetch)(`${upstream.origin}/token`, { method: 'POST' }),
+  ).rejects.toMatchObject({
     code: expect.toBeOneOf(['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN']),
+  });
+});
+
+test('it sends the request through the fetch it is given, with a copy of the CA list', async () => {
+  const send = buildStubFetch(() => new Response('stubbed'));
+
+  const response = await createSendWithCA(send)('https://upstream.test/token', {
+    method: 'POST',
+    tls: { ca: ['ca-pem'] },
+  });
+
+  const text = await response.text();
+
+  expect(text).toBe('stubbed');
+
+  expect(send).toHaveBeenCalledExactlyOnceWith('https://upstream.test/token', {
+    method: 'POST',
+    tls: { ca: ['ca-pem'] },
   });
 });

@@ -1,7 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
-import { sendWithCA } from '../../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
 import type { StreamEnd } from '../../../platform/process/tap-stream';
@@ -39,7 +38,7 @@ export interface ForwardDeps {
   readonly resolveUpstream: ResolveUpstream;
   readonly recordAudit: (entry: NewAuditEntry) => void;
   readonly now: () => number;
-  readonly fetch?: UpstreamFetch;
+  readonly fetch: UpstreamFetch;
 
   // null: impd has no issuer, so the rule gets no token
   readonly mintIdentityToken?: (audience: string) => string | null;
@@ -52,7 +51,7 @@ export interface ForwardDeps {
 }
 
 export function createForwarder(deps: ForwardDeps): (request: Request) => Promise<Response> {
-  const fetchUpstream = deps.fetch ?? sendWithCA;
+  const fetchUpstream = deps.fetch;
   const logger = deps.logger ?? getImpdLogger('broker');
 
   return async (request) => {

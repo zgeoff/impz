@@ -61,6 +61,7 @@ test('#readGuestUptimeMs asks the agent with a 250 ms deadline', async () => {
 
   const uptime = await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     sendUptimePing: ping,
   }).readGuestUptimeMs(paths);
 
@@ -76,6 +77,7 @@ test('#readGuestUptimeMs reads no uptime from an agent that does not answer by t
 
   const uptime = await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     sendUptimePing: (vsockPath) => sendPing(vsockPath, 20),
   }).readGuestUptimeMs(paths);
 
@@ -94,6 +96,7 @@ test('#readGuestUptimeMs reads no uptime from an agent that cannot read its cloc
 
   const uptime = await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
   }).readGuestUptimeMs(paths);
 
   expect(uptime).toBeNull();
@@ -109,6 +112,7 @@ test('#reidentifyGuest sends the identity and pings, and returns the boot ID of 
 
   const reidentified = await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
   }).reidentifyGuest(paths, {
     claimId: 'claim-1',
     hostname: 'forked',
@@ -131,6 +135,7 @@ test('#readVmState reads the VM state from the API', async () => {
 
   const state = await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
   }).readVmState(paths);
 
   expect(state).toBe('Running');
@@ -145,10 +150,11 @@ test('#readVmState asks Firecracker through the client the runner is given', asy
 
   const runner = createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     createClient: (socketPath, timeouts) => {
       sockets.push(socketPath);
 
-      return createFirecrackerClient(socketPath, timeouts);
+      return createFirecrackerClient(fetch, socketPath, timeouts);
     },
   });
 
@@ -176,6 +182,7 @@ test('#createTemplateVm builds a template through the client the runner is given
 
   const runner = createVmRunner(stub.jails, {
     readFile: readFileSync,
+    fetch,
     createClient: makeRecordingFirecrackerClient(calls),
   });
 
@@ -206,6 +213,7 @@ test('#claimParkedGuest patches the drive through the client the runner is given
 
   const runner = createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     createClient: makeRecordingFirecrackerClient(calls),
   });
 
@@ -253,7 +261,7 @@ test('#listVms lists the firecrackers in the /proc the runner is given', () => {
   writeFileSync(join(procRoot, '42', 'cgroup'), '0::/imps/vm\n');
 
   expect(
-    createVmRunner(buildStubJails().jails, { readFile: readFileSync, procRoot }).listVms(),
+    createVmRunner(buildStubJails().jails, { readFile: readFileSync, fetch, procRoot }).listVms(),
   ).toStrictEqual([
     { pid: 42, apiSocket: paths.apiSocket, owner: { uid: 900_002, cgroup: '/imps/vm' } },
   ]);
@@ -271,6 +279,7 @@ test('#readVmState reads no state once the API is gone', async () => {
 
   const state = await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
   }).readVmState(paths);
 
   expect(state).toBeNull();
@@ -288,7 +297,7 @@ test('#resumeVm seals the run dir, then patches the VM to resumed', async () => 
 
   const stub = buildStubJails();
 
-  await createVmRunner(stub.jails, { readFile: readFileSync }).resumeVm(vm.pid, paths);
+  await createVmRunner(stub.jails, { readFile: readFileSync, fetch }).resumeVm(vm.pid, paths);
 
   expect(stub.notes).toStrictEqual(['remove uffd device vm', 'seal']);
   expect(readFileSync(ctx.logPath, 'utf8')).toBe('PATCH /vm {"state":"Resumed"}\n');
@@ -301,6 +310,7 @@ test('#finishWake waits 15 s for the agent, so a guest that reads its memory fil
 
   const finishing = createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     clock: buildAdvancingClock(clock),
   }).finishWake(paths);
 
@@ -320,7 +330,7 @@ test('#resumeVm kills a VM whose seal finds anything planted in run/, and never 
   );
 
   expect(
-    createVmRunner(stub.jails, { readFile: readFileSync }).resumeVm(vm.pid, paths),
+    createVmRunner(stub.jails, { readFile: readFileSync, fetch }).resumeVm(vm.pid, paths),
   ).rejects.toThrow('a VM that writes there is compromised');
 
   expect(existsSync(ctx.logPath)).toBeFalse();
@@ -336,7 +346,7 @@ test('#stopVm releases the jail on a hard stop, as a checkpoint restore asks', a
 
   const stub = buildStubJails();
 
-  await createVmRunner(stub.jails, { readFile: readFileSync }).stopVm(vm.pid, paths, false);
+  await createVmRunner(stub.jails, { readFile: readFileSync, fetch }).stopVm(vm.pid, paths, false);
 
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeFalse();
   expect(stub.notes).toStrictEqual(['release vm']);
@@ -365,7 +375,7 @@ test('#stopVm leaves the page handler running when it stops a stray', async () =
     stopPid(handlerPid);
   });
 
-  await createVmRunner(buildStubJails().jails, { readFile: readFileSync }).stopVm(
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync, fetch }).stopVm(
     stray.pid,
     paths,
     false,
@@ -410,7 +420,7 @@ test('#stopVm stops the page handler that only the group record names, and retur
 
   rmSync(paths.uffdPidFile);
 
-  await createVmRunner(buildStubJails().jails, { readFile: readFileSync }).stopVm(
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync, fetch }).stopVm(
     vm.pid,
     paths,
     false,
@@ -436,7 +446,7 @@ test('#stopVm leaves the group record of the VM it stops for the caller to remov
     apiSocket: paths.apiSocket,
   });
 
-  await createVmRunner(buildStubJails().jails, { readFile: readFileSync, groups }).stopVm(
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync, fetch, groups }).stopVm(
     vm.pid,
     paths,
     false,
@@ -476,7 +486,11 @@ test('#stopVm keeps the record and the jail of a running VM when the process it 
 
   writeGroupRecord(paths, record);
 
-  await createVmRunner(stub.jails, { readFile: readFileSync }).stopVm(stray.pid, paths, false);
+  await createVmRunner(stub.jails, { readFile: readFileSync, fetch }).stopVm(
+    stray.pid,
+    paths,
+    false,
+  );
 
   expect({ record: readGroupRecord(paths), notes: stub.notes }).toStrictEqual({
     record,
@@ -506,7 +520,11 @@ test('#stopVm keeps the record and the jail of a running VM when the process it 
 
   writeGroupRecord(paths, record);
 
-  await createVmRunner(stub.jails, { readFile: readFileSync, procRoot }).stopVm(99, paths, false);
+  await createVmRunner(stub.jails, { readFile: readFileSync, fetch, procRoot }).stopVm(
+    99,
+    paths,
+    false,
+  );
 
   expect({ record: readGroupRecord(paths), notes: stub.notes }).toStrictEqual({
     record,
@@ -533,6 +551,7 @@ test('#stopVm releases the mounts of a VM that is gone and leaves its record, wh
 
   await createVmRunner(stub.jails, {
     readFile: readFileSync,
+    fetch,
     procRoot: join(ctx.directoryPath, 'proc'),
   }).stopVm(99, paths, false);
 
@@ -556,6 +575,7 @@ test('#isVmAlive reads the liveness of a VM from the given /proc', () => {
 
   const runner = createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     procRoot: join(ctx.directoryPath, 'proc'),
   });
 
@@ -571,6 +591,7 @@ test('#stopVm only releases the jail of a VM the given /proc shows gone', async 
 
   await createVmRunner(stub.jails, {
     readFile: readFileSync,
+    fetch,
     procRoot: join(ctx.directoryPath, 'proc'),
   }).stopVm(42, paths, true);
 
@@ -598,7 +619,7 @@ test('#releaseVm stops the page handler of a VM whose process is already gone', 
     stopPid(handlerPid);
   });
 
-  await createVmRunner(buildStubJails().jails, { readFile: readFileSync }).releaseVm(paths);
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync, fetch }).releaseVm(paths);
 
   await waitFor(() => {
     expect(readHandlerState(paths).state).toBe('gone');
@@ -627,7 +648,7 @@ test('#watchUffdHandler stops a VM whose page handler dies', async () => {
     stopPid(handlerPid);
   });
 
-  createVmRunner(buildStubJails().jails, { readFile: readFileSync }).watchUffdHandler(
+  createVmRunner(buildStubJails().jails, { readFile: readFileSync, fetch }).watchUffdHandler(
     vm.pid,
     paths,
   );
@@ -659,8 +680,9 @@ test('#resume only reads the state of a group with no stage whose VM runs', asyn
 
   await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     groups: createGroupIndex(ctx.directoryPath),
-    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+    createClient: (_, timeouts) => createFirecrackerClient(fetch, paths.apiSocket, timeouts),
   }).resume(record, paths);
 
   expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual(['GET /']);
@@ -689,8 +711,9 @@ test('#resume starts a launched VM', async () => {
 
   await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     groups: createGroupIndex(ctx.directoryPath),
-    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+    createClient: (_, timeouts) => createFirecrackerClient(fetch, paths.apiSocket, timeouts),
   }).resume(record, paths);
 
   expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual([
@@ -722,8 +745,9 @@ test('#resume resumes a launched group whose load landed before its stage did', 
 
   await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     groups: createGroupIndex(ctx.directoryPath),
-    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+    createClient: (_, timeouts) => createFirecrackerClient(fetch, paths.apiSocket, timeouts),
   }).resume(record, paths);
 
   expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual([
@@ -754,8 +778,9 @@ test('#resume starts a group with no stage whose VM was never started', async ()
 
   await createVmRunner(buildStubJails().jails, {
     readFile: readFileSync,
+    fetch,
     groups: createGroupIndex(ctx.directoryPath),
-    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+    createClient: (_, timeouts) => createFirecrackerClient(fetch, paths.apiSocket, timeouts),
   }).resume(record, paths);
 
   expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual([
@@ -788,7 +813,7 @@ test('#releaseVm stops the page handler of a VM whose mounts fail to release, an
     stopPid(handlerPid);
   });
 
-  const released = createVmRunner(stub.jails, { readFile: readFileSync }).releaseVm(paths);
+  const released = createVmRunner(stub.jails, { readFile: readFileSync, fetch }).releaseVm(paths);
 
   expect(released).rejects.toThrowWithMessage(
     VmSurvivedError,

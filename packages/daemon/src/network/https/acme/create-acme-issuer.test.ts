@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { network } from '@impz/shared/test-utils/network';
 import { HttpResponse, http } from 'msw';
+import { buildStubFetch } from '../../../test-utils/network/build-stub-fetch';
 import { startStubAcmeServer } from '../../../test-utils/network/start-stub-acme-server';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createChalltestsrvProvider } from '../dns/create-challtestsrv-provider';
@@ -30,12 +31,13 @@ test('it rejects an order whose authorization offers no dns-01 challenge', async
   });
 
   const issue = createAcmeIssuer({
+    fetch,
     directoryUrl: acmeServer.directoryUrl,
     email: null,
     caPem: null,
     store: createCertStore(ctx.directoryPath),
 
-    dns: createChalltestsrvProvider('http://127.0.0.1:9'),
+    dns: createChalltestsrvProvider('http://127.0.0.1:9', fetch),
   });
 
   const issued = issue('imp.test');
@@ -58,11 +60,12 @@ test('it logs a TXT record it could not remove after an order fails', async () =
   );
 
   const issue = createAcmeIssuer({
+    fetch,
     directoryUrl: acmeServer.directoryUrl,
     email: null,
     caPem: null,
     store: createCertStore(ctx.directoryPath),
-    dns: createChalltestsrvProvider('http://challtestsrv.test'),
+    dns: createChalltestsrvProvider('http://challtestsrv.test', fetch),
   });
 
   const logs = captureImpdLogs();
@@ -72,4 +75,29 @@ test('it logs a TXT record it could not remove after an order fails', async () =
   expect(logs).toStrictEqual([
     'WARNING impd.https could not remove the TXT record _acme-challenge.imp.test: challtestsrv /clear-txt: 503',
   ]);
+});
+
+test('it asks the ACME directory through the fetch it is given', async () => {
+  const ctx = await setupTest();
+
+  const send = buildStubFetch(() => new Response(null, { status: 503 }));
+
+  const issue = createAcmeIssuer({
+    fetch: send,
+    directoryUrl: 'https://acme.test/directory',
+    email: null,
+    caPem: null,
+    store: createCertStore(ctx.directoryPath),
+    dns: createChalltestsrvProvider('http://challtestsrv.test', send),
+  });
+
+  await expect(issue('imp.test')).rejects.toThrowWithMessage(
+    Error,
+    'cannot reach the ACME server at https://acme.test/directory: HTTP 503',
+  );
+
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    'https://acme.test/directory',
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
 });

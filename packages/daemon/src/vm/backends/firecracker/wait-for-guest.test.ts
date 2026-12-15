@@ -56,7 +56,8 @@ async function setupTest(stage: string) {
   const wait = (expectation: Parameters<typeof waitForGuest>[2]) =>
     waitForGuest(
       {
-        createClient: createFirecrackerClient,
+        createClient: (socketPath, timeouts) =>
+          createFirecrackerClient(fetch, socketPath, timeouts),
         clock,
         readFile: () => Buffer.from(''),
         bootVersions: new Map(),

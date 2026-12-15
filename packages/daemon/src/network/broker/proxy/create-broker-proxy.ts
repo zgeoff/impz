@@ -66,7 +66,7 @@ interface BrokerProxyDeps {
   readonly now: () => number;
   readonly ca: BrokerCa;
   readonly resolveUpstream: ResolveUpstream;
-  readonly fetch?: UpstreamFetch | undefined;
+  readonly fetch: UpstreamFetch;
   readonly resolveTunnelTarget?: ((host: string, mode: EgressMode) => Promise<string>) | undefined;
   readonly dialTunnel?: ((address: string, port: number) => Socket) | undefined;
   readonly reach: ReachPolicy;
@@ -287,7 +287,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
           writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject: key.impProject });
         },
         now,
-        ...(deps.fetch !== undefined && { fetch: deps.fetch }),
+        fetch: deps.fetch,
         ...(deps.refreshAfterRejection !== undefined && {
           refreshAfterRejection: deps.refreshAfterRejection,
         }),

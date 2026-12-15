@@ -60,12 +60,12 @@ interface CloudflareOptions {
   // the deadline of a TXT wait and the pause between its checks, on one clock
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly propagation?: Omit<WaitForTxtOptions, 'now' | 'wait'>;
-  readonly fetch?: CloudflareFetch;
+  readonly fetch: CloudflareFetch;
 }
 
 export function createCloudflareProvider(options: CloudflareOptions): DnsProvider {
   const base = options.apiUrl ?? CLOUDFLARE_API;
-  const send = options.fetch ?? fetch;
+  const send = options.fetch;
 
   const zones = new Map<string, Zone>();
 

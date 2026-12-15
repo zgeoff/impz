@@ -7,5 +7,5 @@ import { setupLogging } from './platform/process/setup-logging';
 export function startImpd(config: Config): Promise<Impd> {
   setupLogging();
 
-  return createImpd(config, { clock: systemClock });
+  return createImpd(config, { clock: systemClock, fetch });
 }

@@ -21,7 +21,6 @@ import { setupTemplateFile } from './create-jails';
 import type { JailUser, Jails, RunPaths } from './create-jails';
 import type { UffdWatch } from './create-uffd-watch';
 import { createVsockDial } from './create-vsock-dial';
-import { createFirecrackerClient } from './firecracker-client';
 import type { CreateFirecrackerClient, HugePages } from './firecracker-client';
 import { setupVm } from './setup-vm';
 import {
@@ -60,7 +59,7 @@ export interface TemplateBuildPlan {
 
 export interface TemplateVmOptions {
   readonly mergeWrapper?: string | null;
-  readonly createClient?: CreateFirecrackerClient;
+  readonly createClient: CreateFirecrackerClient;
   readonly uffdHandlerBin?: string | null;
   readonly uffdWatch?: UffdWatch;
   readonly groups?: GroupIndex;
@@ -122,7 +121,7 @@ async function runBuildVm(
     });
 
     try {
-      const api = (options.createClient ?? createFirecrackerClient)(plan.paths.apiSocket);
+      const api = options.createClient(plan.paths.apiSocket);
 
       await setupVm(api, {
         kernelPath: plan.kernelPath,

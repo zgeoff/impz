@@ -185,7 +185,14 @@ export type CreateFirecrackerClient = (
 
 const BYTES_PER_MIB = 1_048_576;
 
+export function createFirecrackerClientFactory(
+  fetch: typeof globalThis.fetch,
+): CreateFirecrackerClient {
+  return (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts);
+}
+
 export function createFirecrackerClient(
+  fetch: typeof globalThis.fetch,
   socketPath: string,
   timeouts: FirecrackerTimeouts = DEFAULT_TIMEOUTS,
 ): FirecrackerClient {

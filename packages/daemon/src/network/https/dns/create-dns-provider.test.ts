@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
+import { buildStubFetch } from '../../../test-utils/network/build-stub-fetch';
 import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
 import { createDnsProvider } from './create-dns-provider';
 
@@ -20,6 +21,7 @@ test('it sends a challtestsrv provider’s records to its API', async () => {
     { provider: 'challtestsrv', token: null, apiUrl: 'http://challtestsrv.test:8055' },
     null,
     createFakeClock(),
+    fetch,
   );
 
   await provider.addTxt('_acme-challenge.imp.test', 'v');
@@ -38,6 +40,7 @@ test('it sends a Cloudflare provider’s calls to Cloudflare with the token', as
     { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
     { read: () => Promise.resolve('cf-token'), check: null },
     createFakeClock(),
+    fetch,
   );
 
   await provider.addTxt('_acme-challenge.imp.test', 'v');
@@ -64,6 +67,7 @@ test('it sends a Cloudflare provider’s calls to the API the config names', asy
     },
     { read: () => Promise.resolve('cf-token'), check: null },
     createFakeClock(),
+    fetch,
   );
 
   await expect(provider.setA('imp.test', '100.64.0.7')).toReject();
@@ -79,6 +83,22 @@ test('it rejects a Cloudflare provider with no token', () => {
       { provider: 'cloudflare', token: null, apiUrl: null },
       null,
       createFakeClock(),
+      fetch,
     ),
   ).toThrowWithMessage(Error, 'IMP_DNS_PROVIDER=cloudflare needs a token');
+});
+
+test('it hands the fetch it is given to the provider it builds', async () => {
+  const send = buildStubFetch(() => new Response(null, { status: 200 }));
+
+  const provider = createDnsProvider(
+    { provider: 'challtestsrv', token: null, apiUrl: 'http://challtestsrv.test:8055' },
+    null,
+    createFakeClock(),
+    send,
+  );
+
+  await provider.addTxt('_acme-challenge.imp.test', 'v');
+
+  expect(send).toHaveBeenCalledTimes(1);
 });

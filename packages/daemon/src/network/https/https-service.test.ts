@@ -63,6 +63,7 @@ test('it serves nothing until the first certificate arrives', async () => {
     store: ctx.store,
     issue: () => issued.promise,
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -115,6 +116,7 @@ test('it serves the certificate on loopback once it arrives', async () => {
     store: ctx.store,
     issue: () => issued.promise,
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -181,6 +183,7 @@ test('it logs the certificate it got', async () => {
     store: ctx.store,
     issue: () => Promise.resolve(certificate),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -226,6 +229,7 @@ test('it says the domain answers only inside the host container when there is no
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -277,6 +281,7 @@ test('it serves an expired certificate on disk at start while renewal fails', as
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -337,6 +342,7 @@ test('it says it serves an expired certificate until a renewal succeeds', async 
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -368,6 +374,7 @@ test('it logs Cloudflare’s refusal of a bad DNS token', async () => {
   await api.zones.create({ id: 'z1', name: 'imp.test' });
 
   const dns = createCloudflareProvider({
+    fetch,
     readToken: () => Promise.resolve('cf-secret-token'),
     clock: createFakeClock(),
   });
@@ -431,6 +438,7 @@ test('it keeps a bad DNS token out of the log', async () => {
   await api.zones.create({ id: 'z1', name: 'imp.test' });
 
   const dns = createCloudflareProvider({
+    fetch,
     readToken: () => Promise.resolve('cf-secret-token'),
     clock: createFakeClock(),
   });
@@ -497,7 +505,12 @@ test('it serves nothing on any port without a DNS token file', async () => {
   network.use(...api.handlers);
 
   const dnsToken = createDnsToken({ kind: 'file', path: tokenPath }, Date.now);
-  const dns = createCloudflareProvider({ readToken: dnsToken.read, clock: createFakeClock() });
+
+  const dns = createCloudflareProvider({
+    readToken: dnsToken.read,
+    clock: createFakeClock(),
+    fetch,
+  });
 
   const service = createHttpsService({
     config: {
@@ -582,7 +595,12 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
   network.use(...api.handlers);
 
   const dnsToken = createDnsToken({ kind: 'file', path: tokenPath }, Date.now);
-  const dns = createCloudflareProvider({ readToken: dnsToken.read, clock: createFakeClock() });
+
+  const dns = createCloudflareProvider({
+    readToken: dnsToken.read,
+    clock: createFakeClock(),
+    fetch,
+  });
 
   const service = createHttpsService({
     config: {
@@ -643,7 +661,12 @@ test('it names the missing DNS token file in the log', async () => {
   network.use(...api.handlers);
 
   const dnsToken = createDnsToken({ kind: 'file', path: tokenPath }, Date.now);
-  const dns = createCloudflareProvider({ readToken: dnsToken.read, clock: createFakeClock() });
+
+  const dns = createCloudflareProvider({
+    readToken: dnsToken.read,
+    clock: createFakeClock(),
+    fetch,
+  });
 
   const service = createHttpsService({
     config: {
@@ -727,6 +750,7 @@ test('it logs a records failure that repeats once, until it changes', async () =
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -796,6 +820,7 @@ test('it points the domain and its wildcard at the tailnet IP', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -863,6 +888,7 @@ test('it points the API host and the wildcard at the tailnet IP, and leaves the 
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -927,6 +953,7 @@ test('it serves the domain on the tailnet IP', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1009,6 +1036,7 @@ test('it keeps the public records in line with the public imps, and leaves the r
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1068,6 +1096,7 @@ test('it removes the record of an imp that is no longer public, and says so', as
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1117,6 +1146,7 @@ test('it serves the public listener on its own port', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1181,6 +1211,7 @@ test('it takes the public records impd left when public mode is off', async () =
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1237,6 +1268,7 @@ test('it logs a DNS failure on the public records', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1296,6 +1328,7 @@ test('it reports a failed pass over the public records', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1360,6 +1393,7 @@ test('it writes the public records on the pass after one that failed', async () 
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1413,6 +1447,7 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1472,6 +1507,7 @@ test('it keeps the tailnet listener and its connections when a tailscale status 
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1536,6 +1572,7 @@ test('it logs an address pass that fails', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1579,6 +1616,7 @@ test('it runs renewal and the public records every 10 minutes, and the addresses
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1630,6 +1668,7 @@ test('it asks for a certificate again on each renewal tick', async () => {
       return Promise.reject(new Error('the CA is down'));
     },
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1682,6 +1721,7 @@ test('it writes the public records again on each public records tick', async () 
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1734,6 +1774,7 @@ test('it cancels every pending tick when it stops', async () => {
     store: ctx.store,
     issue: () => Promise.reject(new Error('the CA is down')),
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),
@@ -1786,6 +1827,7 @@ test('it starts no listener for a certificate that arrives after it stopped', as
     store: ctx.store,
     issue: () => issued.promise,
     dns: createCloudflareProvider({
+      fetch,
       readToken: () => Promise.resolve('cf-token'),
       clock: createFakeClock(),
     }),

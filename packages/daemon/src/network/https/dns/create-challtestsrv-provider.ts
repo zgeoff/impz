@@ -1,12 +1,12 @@
 import type { DnsProvider } from './dns-provider';
 
-export function createChalltestsrvProvider(apiUrl: string): DnsProvider {
+export function createChalltestsrvProvider(apiUrl: string, send: typeof fetch): DnsProvider {
   // challtestsrv has no list call, so a restarted impd forgets its records,
   // and they stay until challtestsrv restarts
   const records = new Map<string, { readonly owner: string; readonly ip: string }>();
 
   const sendCommand = async (path: string, body: unknown): Promise<void> => {
-    const response = await fetch(new URL(path, apiUrl), {
+    const response = await send(new URL(path, apiUrl), {
       method: 'POST',
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(10_000),

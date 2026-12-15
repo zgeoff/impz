@@ -21,6 +21,7 @@ import { createUpstreamResolver } from '../network/create-upstream-resolver';
 import { createEgressService } from '../network/egress/egress-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { runNft } from '../network/egress/run-nft';
+import { createSendWithCA } from '../platform/http/send-with-ca';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';
@@ -95,6 +96,7 @@ export async function createImpdFirewall(
     ...deps.broker,
 
     // after the spread, so an override that passes `now: undefined` can't erase the clock
+    sendWithCA: createSendWithCA(deps.fetch),
     now: deps.broker?.now ?? deps.clock.now,
   });
 

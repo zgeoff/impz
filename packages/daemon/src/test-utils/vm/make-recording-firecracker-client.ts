@@ -6,7 +6,7 @@ import type {
 
 export function makeRecordingFirecrackerClient(calls: string[]): CreateFirecrackerClient {
   return (socketPath, timeouts) => {
-    const client = createFirecrackerClient(socketPath, timeouts);
+    const client = createFirecrackerClient(fetch, socketPath, timeouts);
 
     const record =
       <A extends unknown[], R>(name: keyof FirecrackerClient, method: (...args: A) => R) =>

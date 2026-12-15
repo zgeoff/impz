@@ -24,12 +24,13 @@ interface BuildHttpsOptions {
 
   readonly dnsToken: DnsToken | null;
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
+  readonly fetch: typeof fetch;
 }
 
 export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
   const config = options.config;
   const store = createCertStore(options.dataDir);
-  const dns = createDnsProvider(config.dns, options.dnsToken, options.clock);
+  const dns = createDnsProvider(config.dns, options.dnsToken, options.clock, options.fetch);
 
   const issue = createAcmeIssuer({
     directoryUrl: config.acmeDirectory,
@@ -37,6 +38,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
     caPem: config.acmeCaFile === null ? null : readFileSync(config.acmeCaFile, 'utf8'),
     store,
     dns,
+    fetch: options.fetch,
   });
 
   const service = createHttpsService({

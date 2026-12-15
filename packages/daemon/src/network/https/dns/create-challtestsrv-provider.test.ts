@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
 import { HttpResponse, http } from 'msw';
+import { buildStubFetch } from '../../../test-utils/network/build-stub-fetch';
 import { createChalltestsrvProvider } from './create-challtestsrv-provider';
 
 test('it sets a TXT value through the management API, with the name fully qualified', async () => {
@@ -16,7 +17,7 @@ test('it sets a TXT value through the management API, with the name fully qualif
     }),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   const record = await provider.addTxt('_acme-challenge.imp.test', 'value-one');
 
@@ -45,7 +46,7 @@ test('it clears every TXT value of the name to remove one', async () => {
     }),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   await provider.removeTxt({ fqdn: '_acme-challenge.imp.test', value: 'v', id: 'v' });
 
@@ -62,7 +63,7 @@ test('it rejects a command the management API refuses, naming the command and st
     ),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   expect(provider.addTxt('_acme-challenge.imp.test', 'v')).rejects.toThrowWithMessage(
     Error,
@@ -71,7 +72,7 @@ test('it rejects a command the management API refuses, naming the command and st
 });
 
 test('it waits for nothing before a TXT value counts as set', async () => {
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   await expect(provider.waitForTxt('_acme-challenge.imp.test', ['v'])).toResolve();
 });
@@ -89,7 +90,7 @@ test('it adds an A record through the management API, with the name fully qualif
     }),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   await provider.setA('web.pub.imp.test', '203.0.113.7');
 
@@ -104,7 +105,7 @@ test('it rejects an A record the management API refuses, and lists no record for
     http.post('http://challtestsrv.test:8055/add-a', () => new HttpResponse(null, { status: 500 })),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   const [refused] = await Promise.allSettled([
     provider.setA('web.pub.imp.test', '203.0.113.7', 'owner-a'),
@@ -129,7 +130,7 @@ test('it keeps listing an A record whose clear the management API refuses', asyn
     ),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   await provider.setA('web.pub.imp.test', '203.0.113.7', 'owner-a');
 
@@ -149,7 +150,7 @@ test('it lists the A records it wrote with this owner under the domain', async (
     http.post('http://challtestsrv.test:8055/add-a', () => new HttpResponse(null, { status: 200 })),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   await provider.setA('web.pub.imp.test', '203.0.113.7', 'impd public imps of pub.imp.test');
   await provider.setA('api.pub.imp.test', '203.0.113.8');
@@ -173,7 +174,7 @@ test('it removes an A record it wrote with this owner', async () => {
     }),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   await provider.setA('web.pub.imp.test', '203.0.113.7', 'owner-a');
   await provider.removeA('web.pub.imp.test', 'owner-a');
@@ -195,10 +196,25 @@ test('it never removes an A record of another owner', async () => {
     }),
   );
 
-  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055');
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
   await provider.setA('web.pub.imp.test', '203.0.113.7', 'owner-a');
   await provider.removeA('web.pub.imp.test', 'owner-b');
 
   expect(received.mock.calls).toStrictEqual([['/add-a']]);
+});
+
+test('it sends its commands through the fetch it is given', async () => {
+  const send = buildStubFetch(() => new Response(null, { status: 200 }));
+  const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', send);
+
+  await provider.addTxt('_acme-challenge.imp.test', 'value-one');
+
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    new URL('http://challtestsrv.test:8055/set-txt'),
+    expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ host: '_acme-challenge.imp.test.', value: 'value-one' }),
+    }),
+  );
 });

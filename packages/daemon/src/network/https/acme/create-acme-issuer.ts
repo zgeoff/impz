@@ -20,6 +20,7 @@ export interface AcmeIssuerOptions {
   readonly caPem: string | null;
   readonly store: CertStore;
   readonly dns: DnsProvider;
+  readonly fetch: typeof fetch;
 
   readonly poll?: AcmePollOptions;
 }
@@ -81,7 +82,7 @@ export function createAcmeIssuer(options: AcmeIssuerOptions): IssueCertificate {
   };
 
   const runOrder = async (domain: string): Promise<Certificate> => {
-    await checkDirectory(options.directoryUrl, options.caPem);
+    await checkDirectory(options.fetch, options.directoryUrl, options.caPem);
 
     const acme = await loadAcme();
     const client = await openClient(acme);
@@ -173,9 +174,13 @@ async function readAcmeClient(caPem: string | null): Promise<typeof AcmeClient> 
 // Under Bun a failed TLS handshake inside acme-client reads only `undefined
 // is not an object (evaluating 'response.config')`. Asking the directory
 // first, with fetch, gives the real reason.
-async function checkDirectory(directoryUrl: string, caPem: string | null): Promise<void> {
+async function checkDirectory(
+  send: typeof fetch,
+  directoryUrl: string,
+  caPem: string | null,
+): Promise<void> {
   try {
-    const response = await fetch(directoryUrl, {
+    const response = await send(directoryUrl, {
       ...(caPem !== null && { tls: { ca: caPem } }),
       signal: AbortSignal.timeout(30_000),
     });

@@ -52,7 +52,7 @@ import {
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { sendWithCA } from '../../platform/http/send-with-ca';
+import type { SendWithCA } from '../../platform/http/send-with-ca';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
@@ -166,6 +166,7 @@ export interface BrokerDeps {
   readonly db: ImpDatabase;
 
   readonly installBundle?: InstallBundle;
+  readonly sendWithCA: SendWithCA;
   readonly fetch?: UpstreamFetch;
   readonly oauthFetch?: OAuthFetch;
   readonly now: () => number;
@@ -221,8 +222,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   await removeStaleSecretFiles(db, files, new Date(now()));
   await rewriteGithubAppFiles(db, files);
 
-  const resolveUpstream = deps.resolveUpstream;
-
   const trust = createGuestTrust(
     buildInstallInput(ca.certPem),
     deps.installBundle ?? ((dial, input) => runBundleInstall(dial, input)),
@@ -237,8 +236,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const refresher = createOAuthRefresher({
     db,
     files,
-    resolveUpstream,
-    ...(deps.oauthFetch !== undefined && { fetch: deps.oauthFetch }),
+    resolveUpstream: deps.resolveUpstream,
+    fetch: deps.oauthFetch ?? deps.sendWithCA,
     now,
     timer: deps.timer,
   });
@@ -247,8 +246,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     db,
     files,
     target: {
-      send: deps.oauthFetch ?? sendWithCA,
-      resolveUpstream,
+      send: deps.oauthFetch ?? deps.sendWithCA,
+      resolveUpstream: deps.resolveUpstream,
       timeoutMs: 30_000,
     },
     now,
@@ -261,8 +260,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     files,
     now,
     ca,
-    resolveUpstream,
-    fetch: deps.fetch,
+    resolveUpstream: deps.resolveUpstream,
+    fetch: deps.fetch ?? deps.sendWithCA,
     resolveTunnelTarget: deps.resolveTunnelTarget,
     dialTunnel: deps.dialTunnel,
     reach: deps.reach,

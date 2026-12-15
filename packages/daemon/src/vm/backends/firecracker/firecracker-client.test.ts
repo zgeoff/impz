@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildStubFetch } from '../../../test-utils/network/build-stub-fetch';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
 import { createFirecrackerClient } from './firecracker-client';
 
@@ -20,7 +21,7 @@ test('it gives up on a call to a Firecracker that never answers after the reques
 
   startStubFirecrackerApi(ctx.socket, { isWedged: true });
 
-  const client = createFirecrackerClient(ctx.socket, { requestMs: 50, snapshotMs: 100 });
+  const client = createFirecrackerClient(fetch, ctx.socket, { requestMs: 50, snapshotMs: 100 });
 
   expect(client.pause()).rejects.toThrowWithMessage(
     Error,
@@ -33,7 +34,7 @@ test('it gives up on a snapshot that never finishes after the snapshot timeout',
 
   startStubFirecrackerApi(ctx.socket, { isWedged: true });
 
-  const client = createFirecrackerClient(ctx.socket, { requestMs: 50, snapshotMs: 100 });
+  const client = createFirecrackerClient(fetch, ctx.socket, { requestMs: 50, snapshotMs: 100 });
 
   expect(
     client.createSnapshot({ snapshotPath: '/i1/vmstate', memFilePath: '/i1/mem' }, 'Full'),
@@ -45,7 +46,7 @@ test('it refuses to call a path that is not a socket', () => {
 
   writeFileSync(ctx.socket, '');
 
-  expect(createFirecrackerClient(ctx.socket).pause()).rejects.toThrowWithMessage(
+  expect(createFirecrackerClient(fetch, ctx.socket).pause()).rejects.toThrowWithMessage(
     Error,
     `${ctx.socket} is not a socket`,
   );
@@ -54,7 +55,7 @@ test('it refuses to call a path that is not a socket', () => {
 test('it refuses to call a socket path that does not exist', () => {
   const ctx = setupTest();
 
-  expect(createFirecrackerClient(ctx.socket).pause()).rejects.toThrow(
+  expect(createFirecrackerClient(fetch, ctx.socket).pause()).rejects.toThrow(
     `ENOENT: no such file or directory, lstat '${ctx.socket}'`,
   );
 });
@@ -68,7 +69,7 @@ test('it rejects a non-2xx answer with its status and body', () => {
     },
   });
 
-  expect(createFirecrackerClient(ctx.socket).instanceStart()).rejects.toMatchObject({
+  expect(createFirecrackerClient(fetch, ctx.socket).instanceStart()).rejects.toMatchObject({
     name: 'FirecrackerApiError',
     status: 400,
     message: 'firecracker PUT /actions: 400 {"fault_message":"The VM is already running"}',
@@ -79,7 +80,7 @@ test('it sends the boot source', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putBootSource({
+  await createFirecrackerClient(fetch, ctx.socket).putBootSource({
     kernelImagePath: '/kernel/vmlinux',
     bootArgs: 'console=ttyS0',
   });
@@ -97,7 +98,7 @@ test('it sends the machine config', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putMachineConfig({
+  await createFirecrackerClient(fetch, ctx.socket).putMachineConfig({
     vcpuCount: 2,
     memSizeMib: 512,
     hugePages: 'None',
@@ -112,7 +113,7 @@ test('it asks for 2 MiB pages in the machine config of a guest on huge pages', a
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putMachineConfig({
+  await createFirecrackerClient(fetch, ctx.socket).putMachineConfig({
     vcpuCount: 2,
     memSizeMib: 512,
     hugePages: '2M',
@@ -131,7 +132,7 @@ test('it asks for transparent huge pages in the machine config of an elastic gue
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putMachineConfig({
+  await createFirecrackerClient(fetch, ctx.socket).putMachineConfig({
     vcpuCount: 2,
     memSizeMib: 1024,
     hugePages: 'Transparent',
@@ -152,7 +153,7 @@ test.each(['Transparent', '2M'] as const)(
     const ctx = setupTest();
     const api = startStubFirecrackerApi(ctx.socket);
 
-    const putting = createFirecrackerClient(ctx.socket).putMachineConfig({
+    const putting = createFirecrackerClient(fetch, ctx.socket).putMachineConfig({
       vcpuCount: 2,
       memSizeMib: 513,
       hugePages,
@@ -170,7 +171,7 @@ test('it sends a drive under its id', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putDrive({
+  await createFirecrackerClient(fetch, ctx.socket).putDrive({
     driveId: 'rootfs',
     pathOnHost: '/i1/disk.ext4',
     isRootDevice: true,
@@ -195,7 +196,10 @@ test('it patches a drive with its id and path, so Firecracker rereads the size',
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).patchDrive('rootfs', '/var/lib/imp/imps/a/disk.ext4');
+  await createFirecrackerClient(fetch, ctx.socket).patchDrive(
+    'rootfs',
+    '/var/lib/imp/imps/a/disk.ext4',
+  );
 
   expect(api.calls).toStrictEqual([
     {
@@ -210,7 +214,7 @@ test('it sends a network interface under its id', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putNetworkInterface({
+  await createFirecrackerClient(fetch, ctx.socket).putNetworkInterface({
     ifaceId: 'eth0',
     hostDevName: 'imp-tap3',
     guestMac: '06:00:ac:10:00:02',
@@ -229,7 +233,10 @@ test('it sends the vsock device', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putVsock({ guestCid: 3, udsPath: '/i1/vsock.sock' });
+  await createFirecrackerClient(fetch, ctx.socket).putVsock({
+    guestCid: 3,
+    udsPath: '/i1/vsock.sock',
+  });
 
   expect(api.calls).toStrictEqual([
     { method: 'PUT', path: '/vsock', body: { guest_cid: 3, uds_path: '/i1/vsock.sock' } },
@@ -240,7 +247,7 @@ test('it sends the balloon', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putBalloon({
+  await createFirecrackerClient(fetch, ctx.socket).putBalloon({
     amountMib: 0,
     deflateOnOom: false,
     statsPollingIntervalS: 1,
@@ -265,7 +272,7 @@ test('it starts the instance', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).instanceStart();
+  await createFirecrackerClient(fetch, ctx.socket).instanceStart();
 
   expect(api.calls).toStrictEqual([
     { method: 'PUT', path: '/actions', body: { action_type: 'InstanceStart' } },
@@ -276,7 +283,7 @@ test('it pauses the VM', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).pause();
+  await createFirecrackerClient(fetch, ctx.socket).pause();
 
   expect(api.calls).toStrictEqual([{ method: 'PATCH', path: '/vm', body: { state: 'Paused' } }]);
 });
@@ -285,7 +292,7 @@ test('it resumes the VM', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).resume();
+  await createFirecrackerClient(fetch, ctx.socket).resume();
 
   expect(api.calls).toStrictEqual([{ method: 'PATCH', path: '/vm', body: { state: 'Resumed' } }]);
 });
@@ -294,7 +301,7 @@ test('it takes a full snapshot that syncs its files', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).createSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).createSnapshot(
     { snapshotPath: '/i1/vmstate', memFilePath: '/i1/mem' },
     'Full',
   );
@@ -317,7 +324,7 @@ test('it takes a diff snapshot that syncs its files', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).createSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).createSnapshot(
     { snapshotPath: '/i1/vmstate.new', memFilePath: '/i1/mem.new' },
     'Diff',
   );
@@ -340,7 +347,7 @@ test('it loads a snapshot that tracks the pages the guest dirties', async () => 
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).loadSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).loadSnapshot(
     { snapshotPath: '/i1/vmstate', memFilePath: '/i1/mem' },
     { resumeVm: false, isTrackingDirtyPages: true },
   );
@@ -377,7 +384,7 @@ test('it reads that a loaded VM tracks its dirty pages', async () => {
     },
   });
 
-  const config = await createFirecrackerClient(ctx.socket).loadMachineConfig();
+  const config = await createFirecrackerClient(fetch, ctx.socket).loadMachineConfig();
 
   expect(config).toStrictEqual({ isTrackingDirtyPages: true, hugePages: 'None' });
 });
@@ -394,7 +401,7 @@ test('it reads that a VM runs on 2 MiB pages', async () => {
     },
   });
 
-  const config = await createFirecrackerClient(ctx.socket).loadMachineConfig();
+  const config = await createFirecrackerClient(fetch, ctx.socket).loadMachineConfig();
 
   expect(config).toStrictEqual({ isTrackingDirtyPages: false, hugePages: '2M' });
 });
@@ -411,7 +418,7 @@ test('it reads that a VM runs on transparent huge pages', async () => {
     },
   });
 
-  const config = await createFirecrackerClient(ctx.socket).loadMachineConfig();
+  const config = await createFirecrackerClient(fetch, ctx.socket).loadMachineConfig();
 
   expect(config).toStrictEqual({ isTrackingDirtyPages: false, hugePages: 'Transparent' });
 });
@@ -425,7 +432,7 @@ test('it reads no dirty page tracking from a machine config without the field', 
     },
   });
 
-  const config = await createFirecrackerClient(ctx.socket).loadMachineConfig();
+  const config = await createFirecrackerClient(fetch, ctx.socket).loadMachineConfig();
 
   expect(config).toStrictEqual({ isTrackingDirtyPages: false, hugePages: 'None' });
 });
@@ -434,7 +441,7 @@ test("it loads a snapshot through a page handler's socket on 2 MiB pages", async
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).loadSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).loadSnapshot(
     { snapshotPath: '/i1/vmstate', memFilePath: '/i1/mem' },
     { resumeVm: false, uffdSocket: '/i1/run/uffd.sock', hugePages: '2M' },
   );
@@ -457,7 +464,7 @@ test('it loads a snapshot with the tap and vsock socket of the snapshot', async 
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).loadSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).loadSnapshot(
     { snapshotPath: '/t/vmstate', memFilePath: '/t/mem' },
     { resumeVm: true },
   );
@@ -479,7 +486,7 @@ test('it loads a template with the imp tap and vsock socket in place of the snap
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).loadSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).loadSnapshot(
     { snapshotPath: '/t/vmstate', memFilePath: '/t/mem' },
     {
       resumeVm: false,
@@ -507,7 +514,7 @@ test('it moves only the vsock socket of a saved guest when no tap is named', asy
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).loadSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).loadSnapshot(
     { snapshotPath: '/t/vmstate', memFilePath: '/t/mem' },
     { resumeVm: false, vsockPath: '/run/imp/a/vsock.sock' },
   );
@@ -530,7 +537,7 @@ test('it moves the NIC of a saved guest to another tap and leaves its vsock sock
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).loadSnapshot(
+  await createFirecrackerClient(fetch, ctx.socket).loadSnapshot(
     { snapshotPath: '/t/vmstate', memFilePath: '/t/mem' },
     { resumeVm: false, overrides: { ifaceId: 'eth0', hostDevName: 'tap0' } },
   );
@@ -553,7 +560,7 @@ test('it sends the hot-plug region', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).putHotplugMemory({
+  await createFirecrackerClient(fetch, ctx.socket).putHotplugMemory({
     totalSizeMib: 768,
     slotSizeMib: 128,
     blockSizeMib: 2,
@@ -572,7 +579,7 @@ test('it asks the guest for a plugged size', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);
 
-  await createFirecrackerClient(ctx.socket).patchHotplugMemory(512);
+  await createFirecrackerClient(fetch, ctx.socket).patchHotplugMemory(512);
 
   expect(api.calls).toStrictEqual([
     { method: 'PATCH', path: '/hotplug/memory', body: { requested_size_mib: 512 } },
@@ -598,7 +605,7 @@ test('it reads what the guest holds plugged and was asked for', async () => {
     },
   });
 
-  const hotplug = await createFirecrackerClient(ctx.socket).readHotplugMemory();
+  const hotplug = await createFirecrackerClient(fetch, ctx.socket).readHotplugMemory();
 
   expect(hotplug).toStrictEqual({ pluggedMib: 256, requestedMib: 0 });
 });
@@ -610,7 +617,7 @@ test('it rejects a hot-plug answer that is not an object', () => {
     answers: { 'GET /hotplug/memory': { status: 200, body: null } },
   });
 
-  expect(createFirecrackerClient(ctx.socket).readHotplugMemory()).rejects.toThrowWithMessage(
+  expect(createFirecrackerClient(fetch, ctx.socket).readHotplugMemory()).rejects.toThrowWithMessage(
     Error,
     'firecracker GET /hotplug/memory: unexpected body null',
   );
@@ -623,7 +630,7 @@ test('it rejects a hot-plug answer without the plugged size', () => {
     answers: { 'GET /hotplug/memory': { status: 200, body: { requested_size_mib: 0 } } },
   });
 
-  expect(createFirecrackerClient(ctx.socket).readHotplugMemory()).rejects.toMatchObject({
+  expect(createFirecrackerClient(fetch, ctx.socket).readHotplugMemory()).rejects.toMatchObject({
     message: 'firecracker GET /hotplug/memory: unexpected body {"requested_size_mib":0}',
     cause: { issues: expect.toPartiallyContain({ path: ['plugged_size_mib'] }) },
   });
@@ -648,7 +655,7 @@ test('it reads the balloon statistics in whole MiB', async () => {
     },
   });
 
-  const stats = await createFirecrackerClient(ctx.socket).readBalloonStats();
+  const stats = await createFirecrackerClient(fetch, ctx.socket).readBalloonStats();
 
   expect(stats).toStrictEqual({ totalMib: 985, availableMib: 122 });
 });
@@ -671,7 +678,7 @@ test('it reads the swap-in, swap-out and major faults of the balloon statistics'
     },
   });
 
-  const stats = await createFirecrackerClient(ctx.socket).readBalloonStats();
+  const stats = await createFirecrackerClient(fetch, ctx.socket).readBalloonStats();
 
   expect(stats).toStrictEqual({
     totalMib: 985,
@@ -689,7 +696,7 @@ test('it rejects balloon statistics without the available memory', () => {
     answers: { 'GET /balloon/statistics': { status: 200, body: { total_memory: 1_048_576 } } },
   });
 
-  expect(createFirecrackerClient(ctx.socket).readBalloonStats()).rejects.toMatchObject({
+  expect(createFirecrackerClient(fetch, ctx.socket).readBalloonStats()).rejects.toMatchObject({
     message: 'firecracker GET /balloon/statistics: unexpected body {"total_memory":1048576}',
     cause: { issues: expect.toPartiallyContain({ path: ['available_memory'] }) },
   });
@@ -702,7 +709,7 @@ test('it reads the Firecracker version', async () => {
     answers: { 'GET /version': { status: 200, body: { firecracker_version: '1.17.0' } } },
   });
 
-  const version = await createFirecrackerClient(ctx.socket).readVersion();
+  const version = await createFirecrackerClient(fetch, ctx.socket).readVersion();
 
   expect(version).toBe('1.17.0');
 });
@@ -714,7 +721,7 @@ test('it rejects a version answer without the version', () => {
     answers: { 'GET /version': { status: 200, body: { version: 1 } } },
   });
 
-  expect(createFirecrackerClient(ctx.socket).readVersion()).rejects.toThrowWithMessage(
+  expect(createFirecrackerClient(fetch, ctx.socket).readVersion()).rejects.toThrowWithMessage(
     Error,
     'firecracker GET /version: unexpected body {"version":1}',
   );
@@ -727,7 +734,7 @@ test('it reads the state of the instance', async () => {
     answers: { 'GET /': { status: 200, body: { id: 'i1', state: 'Paused' } } },
   });
 
-  const state = await createFirecrackerClient(ctx.socket).readInstanceState();
+  const state = await createFirecrackerClient(fetch, ctx.socket).readInstanceState();
 
   expect(state).toBe('Paused');
 });
@@ -739,8 +746,27 @@ test('it rejects an instance state Firecracker does not have', () => {
     answers: { 'GET /': { status: 200, body: { id: 'i1', state: 'Sleeping' } } },
   });
 
-  expect(createFirecrackerClient(ctx.socket).readInstanceState()).rejects.toMatchObject({
+  expect(createFirecrackerClient(fetch, ctx.socket).readInstanceState()).rejects.toMatchObject({
     message: 'firecracker GET /: unexpected body {"id":"i1","state":"Sleeping"}',
     cause: { issues: expect.toPartiallyContain({ path: ['state'], code: 'invalid_value' }) },
   });
+});
+
+test('it sends each call through the fetch it is given, over the socket', async () => {
+  const ctx = setupTest();
+
+  startStubFirecrackerApi(ctx.socket);
+
+  const send = buildStubFetch(() => new Response(null, { status: 204 }));
+
+  await createFirecrackerClient(send, ctx.socket).pause();
+
+  expect(send).toHaveBeenCalledExactlyOnceWith(
+    'http://localhost/vm',
+    expect.objectContaining({
+      method: 'PATCH',
+      unix: ctx.socket,
+      body: JSON.stringify({ state: 'Paused' }),
+    }),
+  );
 });

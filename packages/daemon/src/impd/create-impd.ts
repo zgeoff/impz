@@ -393,6 +393,7 @@ async function startImpdParts(
           readTailscale,
           runCommand: deps.runCommand,
           now,
+          fetch: deps.fetch,
         });
 
   namesHolder.names = tailnetNames;

@@ -35,7 +35,8 @@ function setupTest() {
       runner: {
         ...createVmRunner(buildStubJails().jails, {
           readFile: readFileSync,
-          createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+          fetch,
+          createClient: (_, timeouts) => createFirecrackerClient(fetch, paths.apiSocket, timeouts),
         }),
         probeVmAlive: probeAlive,
         readVmStartTicks: () => 0,
@@ -56,7 +57,7 @@ function setupTest() {
     const steps = createVmSteps({
       clock: systemClock,
       runner: {
-        ...createVmRunner(stubJails.jails, { readFile: readFileSync }),
+        ...createVmRunner(stubJails.jails, { readFile: readFileSync, fetch }),
         launch: (plan) => {
           plans.push(plan);
 
