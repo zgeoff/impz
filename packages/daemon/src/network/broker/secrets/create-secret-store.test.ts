@@ -306,7 +306,7 @@ test('it refuses a preset with rules and stores nothing', async () => {
   expect(response.status).toBe(400);
 
   expect(body).toMatchObject({
-    json: { data: { issues: [{ path: [], code: 'unrecognized_keys', keys: ['rules'] }] } },
+    json: { data: { issues: [{ path: [], message: 'Unrecognized key: "rules"' }] } },
   });
 
   expect(listed).toStrictEqual([]);
@@ -462,7 +462,7 @@ test.each([
       kind: 'github',
       oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
     },
-    { path: [], code: 'unrecognized_keys', keys: ['oauth'] },
+    { path: [], message: 'Unrecognized key: "oauth"' },
   ],
   [
     'a token endpoint on the older kind custom',
@@ -471,7 +471,7 @@ test.each([
       rules: [{ host: 'api.example.com', header: 'x-token', scheme: 'raw' }],
       oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
     },
-    { path: [], code: 'unrecognized_keys', keys: ['oauth'] },
+    { path: [], message: 'Unrecognized key: "oauth"' },
   ],
   [
     'a token endpoint on a preset',
@@ -479,7 +479,7 @@ test.each([
       preset: 'github',
       oauth: { tokenUrl: 'https://auth.example.com/oauth/token', clientId: 'fake-client' },
     },
-    { path: [], code: 'unrecognized_keys', keys: ['oauth'] },
+    { path: [], message: 'Unrecognized key: "oauth"' },
   ],
   [
     'the older kind custom without rules',
