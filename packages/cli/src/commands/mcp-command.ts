@@ -31,7 +31,10 @@ export const mcpCommand = defineCommand({
       }
 
       // impd enforces the token's own scope; every tool is listed
-      await mcp.runImpStdio({ version: packageJson.version }, { client, guard, scope: 'manage' });
+      await mcp.runImpStdio(
+        { version: packageJson.version, clock: ctx.extensions.impz.io.clock },
+        { client, guard, scope: 'manage' },
+      );
     }),
 });
 

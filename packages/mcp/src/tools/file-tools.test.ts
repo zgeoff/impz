@@ -4,6 +4,7 @@ import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/dae
 import { seedProjectImp } from '@impz/daemon/test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
@@ -18,7 +19,7 @@ async function setupTest() {
   const db = harness.db;
   const dataDir = harness.dataDir;
   const url = harness.url;
-  const mcp = createMcpServer({ version: '1.2.3', killGraceMs: 50 });
+  const mcp = createMcpServer({ version: '1.2.3', clock: createFakeClock(), killGraceMs: 50 });
 
   stack.defer(() => mcp.close());
 

@@ -3,6 +3,7 @@ import { createImpClient } from '@impz/client';
 import { buildQueryGate, waitForOutcome } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { buildMockMcpPrincipal } from '../test-utils/build-mock-mcp-principal';
@@ -32,7 +33,7 @@ async function setupTest() {
   });
 
   const timer = buildStubRepeat();
-  const clock = { now: 0 };
+  const clock = createFakeClock();
 
   const principals = new Map<string, McpPrincipal>();
 
@@ -42,7 +43,7 @@ async function setupTest() {
   const transport = createHttpTransport({
     version: '0.0.0',
     repeat: timer.repeat,
-    now: () => clock.now,
+    clock,
     authenticate: readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -57,6 +58,7 @@ test('it opens a session at initialize and answers with its id', async () => {
 
   const transport = createHttpTransport({
     version: '1.2.3',
+    clock: createFakeClock(),
     repeat: ctx.timer.repeat,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
@@ -461,6 +463,7 @@ test('it streams a tool call’s progress and response as server-sent events', a
 
   const transport = createHttpTransport({
     version: '1.2.3',
+    clock: createFakeClock(),
     progressIntervalMs: 20,
     repeat: ctx.timer.repeat,
     authenticate: ctx.readPrincipal,
@@ -651,6 +654,7 @@ test('it ends a call only once impd answers, after its stream drops', async () =
 test('it knows no call end for a response that carries no tool call', () => {
   const transport = createHttpTransport({
     version: '1.2.3',
+    clock: createFakeClock(),
     authenticate: () => Promise.resolve(null),
     isCrossOrigin: () => false,
   });
@@ -667,6 +671,7 @@ test('it sends keepalive comments on the stream of a call still running', async 
   // interval.
   const transport = createHttpTransport({
     version: '1.2.3',
+    clock: createFakeClock(),
     keepaliveMs: 20,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
@@ -1223,7 +1228,7 @@ test('it evicts the least recently used idle session of a caller at its limit', 
     version: '1.2.3',
     limits: { perCaller: 2, total: 3, idleMs: 60_000 },
     repeat: ctx.timer.repeat,
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1252,7 +1257,7 @@ test('it evicts the least recently used idle session of a caller at its limit', 
     }),
   );
 
-  ctx.clock.now = 1;
+  ctx.clock.advance(1);
 
   const second = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1275,7 +1280,7 @@ test('it evicts the least recently used idle session of a caller at its limit', 
     }),
   );
 
-  ctx.clock.now = 2;
+  ctx.clock.advance(1);
 
   const firstSession = first.headers.get('mcp-session-id');
   const secondSession = second.headers.get('mcp-session-id');
@@ -1341,7 +1346,7 @@ test('it evicts an idle session, never a busy one, when the store is full', asyn
     version: '1.2.3',
     limits: { perCaller: 2, total: 2, idleMs: 60_000 },
     repeat: ctx.timer.repeat,
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1401,7 +1406,7 @@ test('it evicts an idle session, never a busy one, when the store is full', asyn
 
   await ctx.gate.reached;
 
-  ctx.clock.now = 1;
+  ctx.clock.advance(1);
 
   const aliceOpened = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1428,7 +1433,7 @@ test('it evicts an idle session, never a busy one, when the store is full', asyn
 
   invariant(aliceSession !== null);
 
-  ctx.clock.now = 2;
+  ctx.clock.advance(1);
 
   const reader = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1479,7 +1484,7 @@ test('it frees a session whose tool call the SDK refuses before the tool runs', 
   const transport = createHttpTransport({
     version: '1.2.3',
     limits: { perCaller: 1, total: 4, idleMs: 60_000 },
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1527,7 +1532,7 @@ test('it frees a session whose tool call the SDK refuses before the tool runs', 
 
   await readMcpAnswer(refused);
 
-  ctx.clock.now = 1;
+  ctx.clock.advance(1);
 
   const next = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1559,7 +1564,7 @@ test('it frees a session whose refused tool call’s stream the client drops unr
   const transport = createHttpTransport({
     version: '1.2.3',
     limits: { perCaller: 1, total: 4, idleMs: 60_000 },
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1607,7 +1612,7 @@ test('it frees a session whose refused tool call’s stream the client drops unr
 
   await refused.body?.cancel();
 
-  ctx.clock.now = 1;
+  ctx.clock.advance(1);
 
   const next = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1724,7 +1729,7 @@ test('it refuses a new session with 429 to a caller whose sessions are all busy'
     version: '1.2.3',
     limits: { perCaller: 1, total: 4, idleMs: 60_000 },
     repeat: ctx.timer.repeat,
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1817,7 +1822,7 @@ test('it keeps a session used within the idle limit', async () => {
     version: '1.2.3',
     limits: { perCaller: 4, total: 4, idleMs: 1000 },
     repeat: ctx.timer.repeat,
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1850,7 +1855,7 @@ test('it keeps a session used within the idle limit', async () => {
 
   invariant(session !== null);
 
-  ctx.clock.now = 1000;
+  ctx.clock.advance(1000);
 
   const response = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1875,7 +1880,7 @@ test('it ends a session idle past the idle limit', async () => {
     version: '1.2.3',
     limits: { perCaller: 4, total: 4, idleMs: 1000 },
     repeat: ctx.timer.repeat,
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1908,7 +1913,7 @@ test('it ends a session idle past the idle limit', async () => {
 
   invariant(session !== null);
 
-  ctx.clock.now = 1001;
+  ctx.clock.advance(1001);
 
   const response = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1933,7 +1938,7 @@ test('it restarts the idle clock of a session each time it is used', async () =>
     version: '1.2.3',
     limits: { perCaller: 4, total: 4, idleMs: 1000 },
     repeat: ctx.timer.repeat,
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });
@@ -1966,7 +1971,7 @@ test('it restarts the idle clock of a session each time it is used', async () =>
 
   invariant(session !== null);
 
-  ctx.clock.now = 1000;
+  ctx.clock.advance(1000);
 
   await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -1981,7 +1986,7 @@ test('it restarts the idle clock of a session each time it is used', async () =>
     }),
   );
 
-  ctx.clock.now = 2000;
+  ctx.clock.advance(1000);
 
   const response = await transport.respond(
     new Request('http://impd.test/mcp', {
@@ -2195,7 +2200,7 @@ test('it waits at close for a 2026-07-28 create whose request the client aborted
 
   const transport = createHttpTransport({
     version: '1.2.3',
-    now: () => ctx.clock.now,
+    clock: ctx.clock,
     authenticate: ctx.readPrincipal,
     isCrossOrigin: (request) => request.headers.has('x-cross-origin'),
   });

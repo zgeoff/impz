@@ -1,10 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from './create-mcp-server';
 
 test('it resolves a receive once the request is answered, with the answer sent to its reply', async () => {
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   onTestFinished(() => server.close());
 
@@ -23,7 +24,7 @@ test('it resolves a receive once the request is answered, with the answer sent t
 });
 
 test('it sends each answer to the reply of the message it answers', async () => {
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   onTestFinished(() => server.close());
 
@@ -55,7 +56,7 @@ test('it sends each answer to the reply of the message it answers', async () => 
 });
 
 test('it resolves a receive of a notification with nothing sent', async () => {
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   onTestFinished(() => server.close());
 

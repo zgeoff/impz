@@ -2,6 +2,7 @@ import { hasScope } from '@impz/api';
 import type { Scope } from '@impz/api';
 import { McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import type { ServerContext } from '@modelcontextprotocol/server';
+import type { Clock } from '@zgeoff/std';
 import { runAfter } from './after';
 import type { After } from './after';
 import type { CallRegistry } from './create-call-registry';
@@ -22,6 +23,9 @@ const KILL_GRACE_MS = 2000;
 
 export interface ImpServerOptions {
   readonly version: string;
+
+  // Times the progress notifications of a long call.
+  readonly clock: Clock;
   readonly progressIntervalMs?: number;
   readonly killGraceMs?: number;
   readonly repeat?: Repeat;
@@ -96,6 +100,7 @@ export function createImpServer(
       calls.add(id, { abort, cancellable: tool.cancellable, done: done.promise });
 
       const stopProgress = startProgress(ctx, {
+        clock: options.clock,
         intervalMs: progressIntervalMs,
         repeat,
         signal: abort.signal,
@@ -151,6 +156,7 @@ function buildInstructions(caller: Readonly<McpCaller>): string {
 }
 
 interface ProgressOptions {
+  readonly clock: Clock;
   readonly intervalMs: number;
   readonly repeat: Repeat;
   readonly signal: Readonly<AbortSignal>;
@@ -166,13 +172,13 @@ function startProgress(ctx: ServerContext, options: Readonly<ProgressOptions>): 
     return () => {};
   }
 
-  const started = Date.now();
+  const started = options.clock.now();
   let progress = 0;
 
   const stopTimer = options.repeat(options.intervalMs, () => {
     progress += 1;
 
-    const seconds = Math.round((Date.now() - started) / 1000);
+    const seconds = Math.round((options.clock.now() - started) / 1000);
 
     void ctx.mcpReq.notify({
       method: 'notifications/progress',

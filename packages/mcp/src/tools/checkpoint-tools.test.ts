@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
 
@@ -15,7 +16,7 @@ async function setupTest() {
   });
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   stack.defer(() => mcp.close());
 

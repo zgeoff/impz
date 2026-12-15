@@ -28,7 +28,6 @@ export interface HttpTransportOptions extends ImpServerOptions {
   // call's stream.
   readonly keepaliveMs?: number;
   readonly limits?: { readonly perCaller: number; readonly total: number; readonly idleMs: number };
-  readonly now?: () => number;
 }
 
 export interface HttpTransport {
@@ -52,7 +51,6 @@ const DEFAULT_LIMITS = { perCaller: 16, total: 256, idleMs: 3_600_000 };
 
 export function createHttpTransport(options: Readonly<HttpTransportOptions>): HttpTransport {
   const commands = createCommandStore(options.after ?? runAfter);
-  const now = options.now ?? Date.now;
   const keepaliveMs = options.keepaliveMs ?? KEEPALIVE_MS;
   const challenge = options.challenge ?? 'Bearer';
 
@@ -65,7 +63,7 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
 
   const sessions = createLegacySessions({
     limits: options.limits ?? DEFAULT_LIMITS,
-    now,
+    now: options.clock.now,
     keepaliveMs,
     createServer: (owner, calls) => createImpServer(options, owner, calls, commands),
   });

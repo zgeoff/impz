@@ -10,6 +10,7 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { INVALID_PARAMS, METHOD_NOT_FOUND } from '@modelcontextprotocol/server';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { PROTOCOL_VERSIONS } from './create-imp-server';
@@ -36,9 +37,11 @@ async function setupTest() {
   const url = harness.url;
   const repeat = buildStubRepeat();
   const after = buildStubAfter();
+  const clock = createFakeClock();
 
   const mcp = createMcpServer({
     version: '1.2.3',
+    clock,
     killGraceMs: 50,
     progressIntervalMs: 1000,
     repeat: repeat.repeat,
@@ -57,6 +60,7 @@ async function setupTest() {
     url,
     client: createImpClient({ url, token: 'root-token' }),
     mcp,
+    clock,
     repeat,
     after,
     gate,
@@ -76,7 +80,7 @@ test.each([['2025-11-25'], ['2025-06-18'], ['2025-03-26']])(
   async (version) => {
     const ctx = await setupTest();
 
-    const server = createMcpServer({ version: '1.2.3' });
+    const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
     ctx.stack.defer(() => server.close());
 
@@ -117,7 +121,7 @@ test.each([['2025-11-25'], ['2025-06-18'], ['2025-03-26']])(
 test('it offers the newest protocol version for one it does not support', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -152,7 +156,7 @@ test('it offers the newest protocol version for one it does not support', async 
 test('it names the guard in the instructions it gives at initialize', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -207,7 +211,7 @@ test.each([
   async (scope, instructions) => {
     const ctx = await setupTest();
 
-    const server = createMcpServer({ version: '1.2.3' });
+    const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
     ctx.stack.defer(() => server.close());
 
@@ -248,7 +252,7 @@ test.each([
 test('it lists every tool to a manage caller', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -288,7 +292,7 @@ test('it lists every tool to a manage caller', async () => {
 test('it lists only the read tools to a read caller on a server a manage caller opened', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -322,7 +326,7 @@ test('it lists only the read tools to a read caller on a server a manage caller 
 test('it marks the destructive tools with a destructive hint', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -356,7 +360,7 @@ test('it marks the destructive tools with a destructive hint', async () => {
 test('it gives every tool an object input schema', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -378,7 +382,7 @@ test('it gives every tool an object input schema', async () => {
 test('it describes every input field of every tool', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -408,7 +412,7 @@ test('it describes every input field of every tool', async () => {
 test('it answers ping with an empty result', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -425,7 +429,7 @@ test('it answers ping with an empty result', async () => {
 test('it answers an unknown method with a method-not-found error', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -448,7 +452,7 @@ test('it answers an unknown method with a method-not-found error', async () => {
 test('it answers a call of an unknown tool with an invalid-params error', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -474,7 +478,7 @@ test('it answers a call of an unknown tool with an invalid-params error', async 
 test('it refuses a call whose id a running call holds with an invalid-params error', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -529,7 +533,7 @@ test('it still answers a create whose cancel arrives before the create starts', 
 
   await ctx.createTestImage('ubuntu');
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -578,7 +582,7 @@ test('it still answers a create whose cancel arrives before the create starts', 
 test('it cancels the first call after refusing a second with its id', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -639,7 +643,7 @@ test('it cancels the first call after refusing a second with its id', async () =
 test('it runs a call that reuses the id of a call cancelled while its arguments were refused', async () => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -700,7 +704,7 @@ test.each([
 ])('it sends nothing for the message %s', async (line) => {
   const ctx = await setupTest();
 
-  const server = createMcpServer({ version: '1.2.3' });
+  const server = createMcpServer({ version: '1.2.3', clock: createFakeClock() });
 
   ctx.stack.defer(() => server.close());
 
@@ -957,6 +961,85 @@ test('it stops reporting progress for a cancelled call', async () => {
         progress: 1,
         message: expect.stringMatching(/^still running after \d+ s$/u),
       },
+    },
+  ]);
+});
+
+test('it reports the seconds a call has run from the clock it was given', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const guest = buildStubExecGuest();
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  invariant(record);
+
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
+
+  ctx.stack.defer(() => {
+    agent.close();
+  });
+
+  const context = {
+    reply: ctx.reply,
+    client: createImpClient({ url: ctx.url, token: 'root-token' }),
+    guard: buildImpGuard({ all: true }),
+    scope: 'manage' as const,
+  };
+
+  const call = ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: {
+        name: 'imp_exec',
+        arguments: { imp: 'dev', command: 'stubborn' },
+        _meta: { progressToken: 'p' },
+      },
+    }),
+    context,
+  );
+
+  await waitFor(() => {
+    invariant(guest.requests[0]);
+  });
+
+  ctx.clock.advance(42_000);
+  ctx.repeat.tick(1000);
+  ctx.clock.advance(18_000);
+  ctx.repeat.tick(1000);
+
+  await ctx.mcp.receive(
+    JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 9 } }),
+    context,
+  );
+
+  await waitFor(() => {
+    expect(ctx.after.countPending(50)).toBe(1);
+  });
+
+  ctx.after.fire(50);
+
+  await call;
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      method: 'notifications/progress',
+      params: { progressToken: 'p', progress: 1, message: 'still running after 42 s' },
+    },
+    {
+      jsonrpc: '2.0',
+      method: 'notifications/progress',
+      params: { progressToken: 'p', progress: 2, message: 'still running after 60 s' },
     },
   ]);
 });

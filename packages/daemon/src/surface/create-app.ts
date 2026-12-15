@@ -1,6 +1,7 @@
 import { BUILD_CONTEXT_PATH, MCP_PATH } from '@impz/api';
 import { ORPCError, onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
+import type { Clock } from '@zgeoff/std';
 import { Elysia } from 'elysia';
 import { autoHead } from 'elysia/auto-head';
 import { websocket } from 'elysia/websocket';
@@ -40,6 +41,7 @@ const EVENT_KEEPALIVE_MS = 5000;
 
 export interface AppDeps extends Omit<RouterDeps, 'execTickets'> {
   readonly rootToken: string;
+  readonly clock: Clock;
   readonly tailnet: CallerSources['tailnet'];
   readonly revocations: Revocations;
   readonly peers: ForwardedPeers;
@@ -179,6 +181,7 @@ export function createApp(deps: AppDeps) {
   const mcpServers = new WeakMap<Request, PeerServer | null>();
 
   const mcp = createMcpEndpoint({
+    clock: deps.clock,
     readCaller: (request) => readCaller(request, mcpServers.get(request) ?? null, false),
     handleRpc,
     connectExec: execSockets.openExecSocket,
@@ -192,6 +195,7 @@ export function createApp(deps: AppDeps) {
   const publicOrigin = deps.oauth.server?.issuer ?? null;
 
   const publicTransport = createMcpEndpoint({
+    clock: deps.clock,
     readCaller: (request) => Promise.resolve(publicCallers.get(request) ?? null),
     handleRpc,
     connectExec: execSockets.openExecSocket,
