@@ -57,6 +57,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { NetworkConfig } from '../network-config';
+import { FORK_COPY_FAILED, FORK_SKIP_CAUSES, FORK_TOKEN_GONE } from './constants';
 import {
   buildBrokerEnv,
   buildInstallInput,
@@ -176,6 +177,7 @@ export interface BrokerDeps {
   readonly dialTunnel?: (address: string, port: number) => Socket;
 
   readonly reach: ReachPolicy;
+  readonly readRouteDevice: (address: string) => Promise<string>;
   readonly resolveUpstream: ResolveUpstream;
   readonly secretFiles?: SecretFiles;
 
@@ -187,18 +189,6 @@ export interface BrokerDeps {
   // it is the inside link's, which the namespace maps to the broker.
   readonly findLease: GuestNetwork['findLease'];
 }
-
-const FORK_SKIP_CAUSES: Readonly<Record<GrantNotCopied['reason'], string>> = {
-  'not-grantable': 'the caller may not grant it',
-  clash: 'it has another credential for that host',
-  'no-secret': 'the secret is gone',
-};
-
-const FORK_TOKEN_GONE =
-  "the token behind this fork was removed, so it got none of the source's grants";
-
-const FORK_COPY_FAILED =
-  "the source's grants could not be copied, so the fork has none; impd's log has the cause";
 
 export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const config = deps.config;
@@ -265,6 +255,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     resolveTunnelTarget: deps.resolveTunnelTarget,
     dialTunnel: deps.dialTunnel,
     reach: deps.reach,
+    readRouteDevice: deps.readRouteDevice,
     identity,
     refreshAfterRejection: refresher.refreshAfterRejection,
     tokens,

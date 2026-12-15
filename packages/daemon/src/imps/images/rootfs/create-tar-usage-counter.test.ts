@@ -10,6 +10,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
 import { runChecked } from '../../../platform/process/run-checked';
@@ -25,14 +26,11 @@ async function setupTest() {
 
   // what tar lists of the archive and what its headers say, as impd reads them as they stream
   const readUsage = async () => {
-    const listing = await runChecked([
-      'tar',
-      '-tvvR',
-      '--numeric-owner',
-      '--quoting-style=c',
-      '-f',
-      tarPath,
-    ]);
+    const listing = await runChecked(
+      ['tar', '-tvvR', '--numeric-owner', '--quoting-style=c', '-f', tarPath],
+      {},
+      runCommand,
+    );
 
     const scanner = createTarHeaderScanner();
     const counter = createTarUsageCounter(scanner.findEntry);
@@ -214,10 +212,14 @@ test.each([
 
   const file = ctx.writeSparseFile();
 
-  await runChecked(['tar', ...row.args, '-cf', ctx.tarPath, '-C', ctx.directory, 'sparse']);
+  await runChecked(
+    ['tar', ...row.args, '-cf', ctx.tarPath, '-C', ctx.directory, 'sparse'],
+    {},
+    runCommand,
+  );
 
   const usage = await ctx.readUsage();
-  const du = await runChecked(['du', '-s', '-B1', file]);
+  const du = await runChecked(['du', '-s', '-B1', file], {}, runCommand);
 
   expect({ allocatedBytes: usage.allocatedBytes, bytes: usage.bytes }).toStrictEqual({
     allocatedBytes: Number(du.split('\t')[0]),

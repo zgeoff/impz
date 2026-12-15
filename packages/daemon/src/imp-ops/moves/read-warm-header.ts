@@ -1,7 +1,6 @@
 import type { WarmHost } from '@impz/api';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
-import { readNetnsTapMac } from '../../host-net/net/read-netns-tap-mac';
 import { readTapMac } from '../../host-net/net/tap-devices';
 import type { EgressService } from '../../network/egress/egress-service';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -25,7 +24,7 @@ interface WarmSendDeps {
   readonly egress: Pick<EgressService, 'readPolicy'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
-  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
+  readonly readNetnsTapMac: (netns: string, tap: string) => Promise<string | null>;
 }
 
 export interface WarmParts {
@@ -107,10 +106,7 @@ async function readGatewayTap(
   address: Readonly<SlotAddress>,
 ): Promise<Parameters<typeof pickGatewayTapMismatch>[0]> {
   if (lease?.attachment.kind === 'netns') {
-    const mac = await (deps.readNetnsTapMac ?? readNetnsTapMac)(
-      lease.attachment.netns,
-      lease.attachment.tap,
-    );
+    const mac = await deps.readNetnsTapMac(lease.attachment.netns, lease.attachment.tap);
 
     return { place: 'netns', name: lease.attachment.tap, mac, gatewayMac: lease.link.gatewayMac };
   }

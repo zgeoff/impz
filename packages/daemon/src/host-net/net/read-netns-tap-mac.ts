@@ -1,4 +1,3 @@
-import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
 import type { CommandRunner } from '../../platform/process/command-runner';
 
@@ -8,7 +7,7 @@ const LinksSchema = z.array(z.object({ address: z.string() }));
 export async function readNetnsTapMac(
   netns: string,
   tap: string,
-  run: CommandRunner = runCommand,
+  run: CommandRunner,
 ): Promise<string | null> {
   const result = await run(['ip', '-n', netns, '-j', 'link', 'show', tap]);
 

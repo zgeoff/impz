@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { buildStubStorageFaults } from './build-stub-storage-faults';
 
@@ -11,6 +12,7 @@ async function setupTest() {
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
   const backend = createXfsBackend({
+    run: runCommand,
     now: Date.now,
     dataDir,
     cloneFile: (source, target) => copyFile(source, target),

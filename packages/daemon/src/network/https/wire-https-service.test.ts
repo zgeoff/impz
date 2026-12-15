@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -30,6 +31,7 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
   const tokenPath = join(ctx.directoryPath, 'dns-api-token');
 
   const service = wireHttpsService({
+    runCommand,
     fetch,
     config: {
       domain: 'imp.test',
@@ -85,6 +87,7 @@ test('it points the public record of an imp in a project at its host label, and 
   });
 
   const service = wireHttpsService({
+    runCommand,
     fetch,
     config: {
       domain: 'imp.test',

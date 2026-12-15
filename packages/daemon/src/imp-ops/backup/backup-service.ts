@@ -25,6 +25,7 @@ import { removePartialCopy } from '../../platform/db/write-database-copy';
 import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
@@ -98,6 +99,7 @@ export interface BackupServiceDeps {
   readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic?: Restic;
+  readonly runCommand: CommandRunner;
   readonly freezer?: DiskFreezer;
   readonly now: () => number;
   readonly storageGate: StorageGate;
@@ -130,7 +132,14 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   // a run that a crash cut short can leave the copy it was scrubbing
   removePartialCopy(join(paths.directoryPath, DATABASE_COPY_FILE));
 
-  const restic = deps.restic ?? createRestic({ config: deps.backup, cacheDir: paths.cache });
+  const restic =
+    deps.restic ??
+    createRestic({
+      config: deps.backup,
+      cacheDir: paths.cache,
+      runCommand: deps.runCommand,
+    });
+
   const storageGate = deps.storageGate;
   const diskBudget = deps.diskBudget;
   const restoreDeps = { ...deps, restic, paths, now: readDate };

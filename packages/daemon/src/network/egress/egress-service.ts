@@ -41,7 +41,6 @@ import { makeChangeNetworks } from './make-change-networks';
 import type { NetworkChange } from './make-change-networks';
 import { makeSetPolicy } from './make-set-policy';
 import { resolveNetworkName } from './resolve-network-name';
-import { runConntrackFlush, runForwardRulesList, runPairFlush } from './run-forward-rules-list';
 import { createNftWriter, formatNftError, runNft } from './run-nft';
 import type { NftRunner } from './run-nft';
 
@@ -68,9 +67,9 @@ export interface EgressDeps {
   readonly testRegistry?: RegistryAddress | null;
 
   readonly runNft?: NftRunner;
-  readonly flushConnections?: (guestIp: string) => Promise<void>;
-  readonly flushPair?: (first: string, second: string) => Promise<void>;
-  readonly readForwardRules?: () => Promise<string>;
+  readonly flushConnections: (guestIp: string) => Promise<void>;
+  readonly flushPair: (first: string, second: string) => Promise<void>;
+  readonly readForwardRules: () => Promise<string>;
   readonly forward?: DnsForward;
   readonly resolveExact?: (name: string) => Promise<readonly AddressAnswer[]>;
   readonly now: () => number;
@@ -137,9 +136,9 @@ export function createEgressService(deps: EgressDeps): EgressService {
   const now = deps.now;
   const repeat = deps.repeat ?? startInterval;
   const write = createNftWriter(deps.runNft ?? runNft);
-  const flushConnections = deps.flushConnections ?? ((guestIp) => runConntrackFlush(guestIp));
-  const flushPair = deps.flushPair ?? ((first, second) => runPairFlush(first, second));
-  const readForwardRules = deps.readForwardRules ?? (() => runForwardRulesList());
+  const flushConnections = deps.flushConnections;
+  const flushPair = deps.flushPair;
+  const readForwardRules = deps.readForwardRules;
   const forward = deps.forward ?? createDnsForward(deps.config.dns);
   const ipv6 = deps.ipv6 ?? null;
   const reach = deps.reach;

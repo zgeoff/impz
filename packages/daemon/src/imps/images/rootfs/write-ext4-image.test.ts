@@ -3,8 +3,10 @@ import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'nod
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import { updateEnv } from '@zgeoff/testing';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
 import { writeExt4Image } from './write-ext4-image';
 
@@ -29,7 +31,8 @@ async function setupTest() {
     return () => readFileSync(record, 'utf8').trim().split('\n');
   };
 
-  const debugfs = (request: string) => runChecked(['debugfs', '-R', request, image]);
+  const debugfs = (request: string) =>
+    runChecked(['debugfs', '-R', request, image], {}, runCommand);
 
   return { tarPath, image, recordMkfs, debugfs };
 }
@@ -41,7 +44,12 @@ test('it sizes the image file and writes it from the tar with the root label', a
 
   writeFileSync(ctx.tarPath, buildTarArchive([]));
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 4 * 1024 ** 2, inodes: 50_000 });
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 4 * 1024 ** 2, inodes: 50_000 },
+    { run: runCommand },
+  );
 
   expect({ argv: readArgv(), bytes: statSync(ctx.image).size }).toStrictEqual({
     argv: ['C.UTF-8', '-q', '-F', '-L', 'imp-root', '-N', '50000', '-d', ctx.tarPath, ctx.image],
@@ -56,7 +64,12 @@ test('it leaves the inode count to mkfs when the plan sets none', async () => {
 
   writeFileSync(ctx.tarPath, buildTarArchive([]));
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 4 * 1024 ** 2, inodes: null });
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 4 * 1024 ** 2, inodes: null },
+    { run: runCommand },
+  );
 
   expect(readArgv()).toStrictEqual([
     'C.UTF-8',
@@ -102,7 +115,12 @@ test('it keeps what the tar says of a file: its setuid bit, owner, group and fil
     ]),
   );
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 64 * 1024 ** 2, inodes: null },
+    { run: runCommand },
+  );
 
   const stat = await ctx.debugfs('stat /bin/tool');
   const value = await ctx.debugfs('ea_get -x /bin/tool security.capability');
@@ -136,16 +154,19 @@ test('it sets the user attributes that the fixes name, whatever their name and b
     ctx.image,
     { bytes: 64 * 1024 ** 2, inodes: null },
     {
-      linkFixes: [],
-      attributeFixes: [
-        {
-          path: 'my "note"',
-          attributes: [
-            { name: 'user.kept note', value: new Uint8Array([0x6b, 0x0a, 0x00, 0xff]) },
-            { name: 'user.second', value: new TextEncoder().encode('two') },
-          ],
-        },
-      ],
+      run: runCommand,
+      fixes: {
+        linkFixes: [],
+        attributeFixes: [
+          {
+            path: 'my "note"',
+            attributes: [
+              { name: 'user.kept note', value: new Uint8Array([0x6b, 0x0a, 0x00, 0xff]) },
+              { name: 'user.second', value: new TextEncoder().encode('two') },
+            ],
+          },
+        ],
+      },
     },
   );
 
@@ -174,10 +195,13 @@ test('it refuses to set a user attribute whose name has a newline', async () => 
       ctx.image,
       { bytes: 64 * 1024 ** 2, inodes: null },
       {
-        linkFixes: [],
-        attributeFixes: [
-          { path: 'note', attributes: [{ name: 'user.a\nb', value: new Uint8Array([1]) }] },
-        ],
+        run: runCommand,
+        fixes: {
+          linkFixes: [],
+          attributeFixes: [
+            { path: 'note', attributes: [{ name: 'user.a\nb', value: new Uint8Array([1]) }] },
+          ],
+        },
       },
     ),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
@@ -199,8 +223,11 @@ test("it gives a hard link's file the owner and mode that the fix names", async 
     ctx.image,
     { bytes: 64 * 1024 ** 2, inodes: null },
     {
-      linkFixes: [{ path: 'my "hard" link', mode: 0o10_4750, uid: 1000, gid: 1001 }],
-      attributeFixes: [],
+      run: runCommand,
+      fixes: {
+        linkFixes: [{ path: 'my "hard" link', mode: 0o10_4750, uid: 1000, gid: 1001 }],
+        attributeFixes: [],
+      },
     },
   );
 
@@ -224,8 +251,11 @@ test('it refuses to restore a hard link whose name has a newline', async () => {
       ctx.image,
       { bytes: 64 * 1024 ** 2, inodes: null },
       {
-        linkFixes: [{ path: 'a\nb', mode: 0o10_0644, uid: 0, gid: 0 }],
-        attributeFixes: [],
+        run: runCommand,
+        fixes: {
+          linkFixes: [{ path: 'a\nb', mode: 0o10_0644, uid: 0, gid: 0 }],
+          attributeFixes: [],
+        },
       },
     ),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
@@ -246,7 +276,12 @@ test('it keeps a symlink, a hard link and a device node', async () => {
     ]),
   );
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 64 * 1024 ** 2, inodes: null },
+    { run: runCommand },
+  );
 
   const [soft, real, hard, device] = await Promise.all([
     ctx.debugfs('stat /etc/soft'),
@@ -277,9 +312,14 @@ test('it writes a journaled ext4 with the root label that keeps resize_inode', a
 
   writeFileSync(ctx.tarPath, buildTarArchive([]));
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 64 * 1024 ** 2, inodes: null },
+    { run: runCommand },
+  );
 
-  const header = await runChecked(['dumpe2fs', '-h', ctx.image]);
+  const header = await runChecked(['dumpe2fs', '-h', ctx.image], {}, runCommand);
 
   expect({
     label: /Filesystem volume name:\s+(?<value>\S+)/v.exec(header)?.groups?.['value'],
@@ -304,9 +344,36 @@ test('it writes a tar whose link target is not ASCII when impd runs in the C loc
     ]),
   );
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 64 * 1024 ** 2, inodes: null },
+    { run: runCommand },
+  );
 
   const target = await ctx.debugfs('stat /usr/link');
 
   expect(target).toContain('café');
+});
+
+test('it runs truncate and mkfs.ext4 through the runner it is passed', async () => {
+  const commands: (readonly string[])[] = [];
+
+  const run: CommandRunner = (argv) => {
+    commands.push(argv);
+
+    return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+  };
+
+  await writeExt4Image(
+    '/stage/root.tar',
+    '/stage/rootfs.ext4',
+    { bytes: 8192, inodes: null },
+    { run },
+  );
+
+  expect(commands).toStrictEqual([
+    ['truncate', '-s', '8192', '/stage/rootfs.ext4'],
+    ['mkfs.ext4', '-q', '-F', '-L', 'imp-root', '-d', '/stage/root.tar', '/stage/rootfs.ext4'],
+  ]);
 });

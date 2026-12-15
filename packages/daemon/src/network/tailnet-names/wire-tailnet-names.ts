@@ -1,4 +1,3 @@
-import { runCommand } from '@impz/process-bun';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -29,7 +28,7 @@ interface BuildTailnetNamesOptions {
   readonly now: () => number;
   readonly fetch: typeof fetch;
 
-  readonly runCommand?: CommandRunner | undefined;
+  readonly runCommand: CommandRunner;
 }
 
 export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetNames {
@@ -45,7 +44,7 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
       fetch: options.fetch,
     }),
     serve: createServiceServe((argv, runOptions) =>
-      runChecked(argv, runOptions, options.runCommand ?? runCommand),
+      runChecked(argv, runOptions ?? {}, options.runCommand),
     ),
     dataDir: options.config.dataDir,
     sockets: {

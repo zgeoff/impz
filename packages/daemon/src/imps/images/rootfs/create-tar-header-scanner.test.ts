@@ -10,6 +10,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
 import { runChecked } from '../../../platform/process/run-checked';
@@ -44,7 +45,7 @@ async function setupTest() {
 
   // the block that tar's `-R` gives the entry of a name
   const readEntryBlock = async (name: string) => {
-    const listing = await runChecked(['tar', '-tvvR', '-f', tarPath]);
+    const listing = await runChecked(['tar', '-tvvR', '-f', tarPath], {}, runCommand);
 
     const block = new RegExp(`block (?<block>\\d+): .* ${name}$`, 'mv').exec(listing)?.groups?.[
       'block'
@@ -189,12 +190,16 @@ test.each([
 
     const file = ctx.writeSparseFile();
 
-    await runChecked(['tar', ...row.args, '-cf', ctx.tarPath, '-C', ctx.directory, 'sparse']);
+    await runChecked(
+      ['tar', ...row.args, '-cf', ctx.tarPath, '-C', ctx.directory, 'sparse'],
+      {},
+      runCommand,
+    );
 
     const scanner = ctx.scanTar();
 
     const block = await ctx.readEntryBlock('sparse');
-    const du = await runChecked(['du', '-s', '-B1', file]);
+    const du = await runChecked(['du', '-s', '-B1', file], {}, runCommand);
 
     expect(scanner.findEntry(block)).toStrictEqual({
       attributes: [],

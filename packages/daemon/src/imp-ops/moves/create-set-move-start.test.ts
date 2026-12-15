@@ -14,6 +14,7 @@ import {
 import { join } from 'node:path';
 import { MoveOpenReplySchema } from '@impz/api';
 import { readOperationsOfKind } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
@@ -458,6 +459,7 @@ test('it refuses a move whose checkpoints’ history would pass the room above t
       env: { IMP_DISK_RESERVE_GIB: '1' },
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          run: runCommand,
           now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
@@ -609,6 +611,7 @@ test('it removes the files of a history named at its key when its write fails be
     source: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          run: runCommand,
           now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
@@ -660,6 +663,7 @@ test('it opens the move on the receiver only once the checkpoints’ history is 
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -713,6 +717,7 @@ test('it writes and seals the checkpoints’ history while the imp runs, and sto
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -757,6 +762,7 @@ test('it writes the checkpoints’ history once when they stay as they were unti
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -804,6 +810,7 @@ test('it refuses a second start while the first writes its history, and the firs
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -893,6 +900,7 @@ test('it writes the history again, with every checkpoint, when a checkpoint is m
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -967,6 +975,7 @@ test('it writes the history again without a checkpoint deleted while the first h
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -1126,6 +1135,7 @@ test('it refuses a move whose history has no room before it stops the imp when a
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -1199,6 +1209,7 @@ test('it refuses a move whose checkpoints pass the limit while it writes their h
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -1309,6 +1320,7 @@ test('it keeps the files of a history written again after the stop when a late r
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -1375,6 +1387,7 @@ test('it frees the room of the first history before it writes the history again 
 
         return paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -1438,6 +1451,7 @@ test('it refuses an abort while a start writes its history, and the start goes o
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -1478,6 +1492,7 @@ test('it refuses an abort that read the imp before a start marked it and recorde
       createStorage: (dataDir) =>
         paused.wrap(
           createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {
@@ -1853,6 +1868,7 @@ test('it leaves the imp stopped with no set and no disk when the capture of the 
     source: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          run: runCommand,
           now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
@@ -2286,6 +2302,7 @@ test.each([
     },
     maxCheckpoints: 4096,
     readParts: () => ({
+      readNetnsTapMac: () => Promise.resolve(null),
       imps: {
         lockImp: () => Promise.reject(new Error('the step locks no imp')),
         haltImp: () => Promise.reject(new Error('the step halts no imp')),
@@ -2453,6 +2470,7 @@ test.each([
           const isFirstGeneration = parking.generation === 1;
 
           const backend = createXfsBackend({
+            run: runCommand,
             now: Date.now,
             dataDir,
             cloneFile: (source, target) => {

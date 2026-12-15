@@ -9,6 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-checked';
 import { writeToDisk } from '../../platform/process/write-file-durably';
@@ -66,6 +67,7 @@ interface LeftoverPlan {
 interface XfsBackendDeps {
   readonly dataDir: string;
   readonly now: () => number;
+  readonly run: CommandRunner;
   readonly cloneFile?: (source: string, target: string) => Promise<void>;
   readonly reserveFileBytes?: number;
   readonly readFileExtents?: typeof readExtents;
@@ -80,7 +82,9 @@ interface OwnedPath {
 }
 
 export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
-  const cloneFile = deps.cloneFile ?? createReflinkClone;
+  const cloneFile =
+    deps.cloneFile ?? ((source, target) => createReflinkClone(source, target, deps.run));
+
   const readFileExtents = deps.readFileExtents ?? readExtents;
   const flushToDisk = deps.writeToDisk ?? writeToDisk;
   const resolveImpPaths = (impId: string) => buildImpPaths(deps.dataDir, impId);
@@ -333,7 +337,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       return;
     }
 
-    await runChecked(['fallocate', '-l', String(bytes), `${file}.new`]);
+    await runChecked(['fallocate', '-l', String(bytes), `${file}.new`], {}, deps.run);
 
     renameSync(`${file}.new`, file);
   };
@@ -436,6 +440,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       cloneMemoryFile(
         resolveArtifactPartPath(resolveKeyDirectory(from), 'mem'),
         resolveArtifactPartPath(resolveKeyDirectory(to), 'mem'),
+        deps.run,
       ),
 
     openPart: (key, part) =>

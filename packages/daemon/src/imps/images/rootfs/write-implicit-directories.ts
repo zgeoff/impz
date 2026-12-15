@@ -1,5 +1,6 @@
 import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
 
 // mke2fs fails on an entry whose parent directory comes later in the archive, or never. This puts
@@ -8,6 +9,7 @@ import { runChecked } from '../../../platform/process/run-checked';
 export async function writeImplicitDirectories(
   tarPath: string,
   names: readonly string[],
+  run: CommandRunner,
 ): Promise<void> {
   if (names.length === 0) {
     return;
@@ -30,24 +32,28 @@ export async function writeImplicitDirectories(
 
     writeFileSync(list, Buffer.from(names.map((name) => `${name}\0`).join(''), 'latin1'));
 
-    await runChecked([
-      'tar',
-      '--create',
-      '--file',
-      prefix,
-      '--directory',
-      staging,
-      '--no-recursion',
-      '--null',
-      '--files-from',
-      list,
-      '--owner=0',
-      '--group=0',
-      '--numeric-owner',
-      '--mode=u=rwx,go=rx',
-    ]);
+    await runChecked(
+      [
+        'tar',
+        '--create',
+        '--file',
+        prefix,
+        '--directory',
+        staging,
+        '--no-recursion',
+        '--null',
+        '--files-from',
+        list,
+        '--owner=0',
+        '--group=0',
+        '--numeric-owner',
+        '--mode=u=rwx,go=rx',
+      ],
+      {},
+      run,
+    );
 
-    await runChecked(['tar', '--concatenate', '--file', prefix, tarPath]);
+    await runChecked(['tar', '--concatenate', '--file', prefix, tarPath], {}, run);
 
     renameSync(prefix, tarPath);
   } finally {

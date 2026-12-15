@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createStreamRunner, runCommand } from '@impz/process-bun';
 import type { CommandRunner, StreamRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
@@ -44,8 +43,8 @@ const FETCHED_DISK_FILE = 'disk.ext4';
 export interface ZfsBackendDeps {
   readonly dataDir: string;
   readonly root: string;
-  readonly run?: CommandRunner;
-  readonly streams?: StreamRunner;
+  readonly run: CommandRunner;
+  readonly streams: StreamRunner;
   readonly readMounts?: () => string;
   readonly readModuleVersion?: () => string | null;
   readonly isUiomoveBugAllowed?: boolean;
@@ -60,8 +59,8 @@ export interface ZfsBackend extends StorageBackend {
 }
 
 export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
-  const zfs = createZfsCommands(deps.run ?? runCommand);
-  const streams = deps.streams ?? createStreamRunner();
+  const zfs = createZfsCommands(deps.run);
+  const streams = deps.streams;
 
   const heldSnapshots = new Set<string>();
 
@@ -235,6 +234,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
   const artifacts = createZfsArtifacts({
     zfs,
+    run: deps.run,
     keys,
     runSerial,
     runSnapshot,

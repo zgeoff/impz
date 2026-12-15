@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -1901,7 +1902,7 @@ test('it publishes a sealed artifact from the part digests that the seal stored,
   const hashParts: RunPartHashes = (paths, signal) => {
     hashed.push(...paths);
 
-    return runPartHashes(paths, signal);
+    return runPartHashes(paths, signal, runCommand);
   };
 
   const memory = createMemoryArtifactRepository();

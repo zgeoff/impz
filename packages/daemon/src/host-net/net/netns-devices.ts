@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { runCommand } from '@impz/process-bun';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import {
   buildNamespaceSteps,
@@ -28,7 +27,7 @@ export interface NetnsDevices {
 const NETNS_DIR = '/var/run/netns';
 
 export function createNetnsDevices(
-  run: CommandRunner = runCommand,
+  run: CommandRunner,
   isFilePresent: (path: string) => boolean = existsSync,
 ): NetnsDevices {
   const runStep = async (step: Readonly<NamespaceStep>): Promise<void> => {

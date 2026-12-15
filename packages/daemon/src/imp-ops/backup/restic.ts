@@ -1,7 +1,6 @@
-import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import type { CommandResult } from '../../platform/process/command-runner';
+import type { CommandResult, CommandRunner } from '../../platform/process/command-runner';
 import type { BackupConfig, BackupKeep } from './backup-config';
 
 type ResticRunner = (
@@ -93,11 +92,12 @@ export interface Restic {
 interface ResticDeps {
   readonly config: BackupConfig;
   readonly cacheDir: string;
+  readonly runCommand: CommandRunner;
   readonly run?: ResticRunner;
 }
 
 export function createRestic(deps: ResticDeps): Restic {
-  const run = deps.run ?? ((argv, env) => runCommand(argv, { env }));
+  const run = deps.run ?? ((argv, env) => deps.runCommand(argv, { env }));
 
   // impd's env holds TAILSCALE_AUTHKEY, so restic gets only what it needs. The
   // password stays in its file and never reaches an argv or a log line.

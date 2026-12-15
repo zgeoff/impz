@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
+import { runCommand } from '@impz/process-bun';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { STUB_AGENT_VERSION, buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
@@ -226,7 +227,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
           cloneMemory: (from, to) => {
             const snapshotDir = findPaths(dirname(to)).snapshotDir;
 
-            return cloneMemoryFile(from, join(snapshotDir, 'mem'));
+            return cloneMemoryFile(from, join(snapshotDir, 'mem'), runCommand);
           },
           removeArtifact: () => Promise.resolve(),
           createImpDisk: () => Promise.reject(new Error('this runtime clones no disk')),
@@ -267,7 +268,13 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   // the runtime over the runner that the real code builds, with the jails and options a test gives
   const createRuntime = (jails: Jails, runnerOptions: Partial<VmRunnerOptions>) =>
     createRuntimeFor(
-      createVmRunner(jails, { readFile: readFileSync, groups, ...runnerOptions, fetch }),
+      createVmRunner(jails, {
+        readFile: readFileSync,
+        groups,
+        ...runnerOptions,
+        fetch,
+        run: runnerOptions.run ?? runCommand,
+      }),
     );
 
   const createImpDir = (impId: string) => {

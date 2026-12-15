@@ -2,7 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runStreamed } from '@impz/process-bun';
+import { runCommand, runStreamed } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -41,6 +41,7 @@ test('it writes the tar oci-fetch exports to the staged file and reads its usage
   updateEnv('PATH', ociFetch.path);
 
   const usage = await writeOciTar({
+    run: runCommand,
     ref: 'registry.test/builder@sha256:1',
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
@@ -52,7 +53,7 @@ test('it writes the tar oci-fetch exports to the staged file and reads its usage
     countTreeBytes,
   });
 
-  const names = await runChecked(['tar', '-tf', ctx.tarPath]);
+  const names = await runChecked(['tar', '-tf', ctx.tarPath], {}, runCommand);
 
   expect({ names, usage }).toStrictEqual({
     names: 'dockerd\n',
@@ -89,6 +90,7 @@ test("it lists through the given tar starter with tar's listing flags", async ()
   updateEnv('PATH', ociFetch.path);
 
   await writeOciTar({
+    run: runCommand,
     ref: 'registry.test/builder@sha256:1',
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
@@ -129,6 +131,7 @@ test('it holds disk ahead of the tree in 256 MiB steps', async () => {
   updateEnv('PATH', ociFetch.path);
 
   await writeOciTar({
+    run: runCommand,
     ref: 'registry.test/builder@sha256:1',
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
@@ -166,6 +169,7 @@ test('it grows the hold with the written bytes that the given tree counter reads
   updateEnv('PATH', ociFetch.path);
 
   await writeOciTar({
+    run: runCommand,
     ref: 'registry.test/builder@sha256:1',
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
@@ -193,6 +197,7 @@ test('it fails with the stderr of an export that fails', async () => {
 
   expect(
     writeOciTar({
+      run: runCommand,
       ref: 'registry.test/builder@sha256:1',
       tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
@@ -229,6 +234,7 @@ test('it stops a stalled export and fails the write when the signal aborts', asy
   const stop = new AbortController();
 
   const writing = writeOciTar({
+    run: runCommand,
     ref: 'registry.test/builder@sha256:1',
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
@@ -279,6 +285,7 @@ test('it ends an export that sends nothing for its idle limit on the given timer
   const timers = createFakeClock();
 
   const writing = writeOciTar({
+    run: runCommand,
     ref: 'registry.test/builder@sha256:1',
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
@@ -320,6 +327,7 @@ test('it refuses a tree of more entries than the file cap', async () => {
 
   expect(
     writeOciTar({
+      run: runCommand,
       ref: 'registry.test/builder@sha256:1',
       tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 3, maxFiles: 2 },

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { truncateSync } from 'node:fs';
+import { runCommand } from '@impz/process-bun';
 import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { readMoveDisk } from './read-move-disk';
@@ -32,7 +33,7 @@ async function setupTest() {
     },
     seal: () =>
       base
-        .createStack({ hashParts: runPartHashes })
+        .createStack({ hashParts: (paths, signal) => runPartHashes(paths, signal, runCommand) })
         .sealer.reconciler.reconcile(base.reconcilerContext),
   };
 }

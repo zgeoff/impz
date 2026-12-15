@@ -1,5 +1,4 @@
 import { ImpPatternSchema, ScopeSchema } from '@impz/api';
-import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
@@ -165,10 +164,7 @@ export function parseWhois(json: string): TailnetPeer | null {
   }
 }
 
-export async function runWhois(
-  address: string,
-  run: CommandRunner = runCommand,
-): Promise<TailnetPeer | null> {
+export async function runWhois(address: string, run: CommandRunner): Promise<TailnetPeer | null> {
   const result = await run(['tailscale', 'whois', '--json', address]);
 
   return result.exitCode === 0 ? parseWhois(result.stdout) : null;

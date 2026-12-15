@@ -66,6 +66,8 @@ packages/
                    scripts/zfs-host-test.sh starts, and the helpers the suites import
   local-tar/       local files as a tar, for impz cp and image build contexts
   mcp/             the MCP server: imps, exec, files and checkpoints as tools
+  process-bun/     the subprocess adapter for impd: runs a command, a streamed command and piped
+                   streams with Bun.spawn
   shared/          pure helpers that know nothing about imp, and in src/test-utils/ the test
                    preload and the utils every package's tests share
   testing/         @impz/testing: impd on its own stand-ins (test versions of its host
@@ -117,8 +119,10 @@ invented name.
   `start-impd.ts` at the top of `src/`, and `create-impd.ts` with its siblings in `src/impd/`. They
   build impd from the layers. Read the system clock and `fetch` only in `main.ts` and the
   `start-*.ts` files, which is where `start-impd.ts` creates impd's real outside dependencies, and
-  pass them down. The architecture lint skips `packages/` until the final move, so check by hand
-  that no other file reads the clock or calls `fetch`.
+  pass them down. `start-impd.ts` also takes the command runners from `@impz/process-bun`, and
+  passes them down: no other daemon file imports that package but a test. The architecture lint
+  skips `packages/` until the final move, so check by hand that no other file reads the clock or
+  calls `fetch`.
 - The vm layer's folders, in `packages/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.

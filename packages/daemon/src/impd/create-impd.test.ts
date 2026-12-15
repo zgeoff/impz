@@ -334,7 +334,7 @@ test('it drops the holder of an operation that is not running when it boots, and
 
   await mkdir(treeDir, { recursive: true });
   await writeFile(join(treeDir, 'hello'), 'hi');
-  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.']);
+  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.'], {}, runCommand);
 
   const created = await ctx.artifacts.createArtifact({
     kind: 'template',
@@ -363,7 +363,7 @@ test('it removes the row and the files of an unheld artifact once the retention 
 
   await mkdir(treeDir, { recursive: true });
   await writeFile(join(treeDir, 'hello'), 'hi');
-  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.']);
+  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.'], {}, runCommand);
 
   const created = await ctx.artifacts.createArtifact({
     kind: 'template',
@@ -689,6 +689,7 @@ test('it closes the database it opened itself when it stops', async () => {
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({
+      run: runCommand,
       now: Date.now,
       dataDir,
       cloneFile: (source, target) => copyFile(source, target),
@@ -814,6 +815,7 @@ test('it sets a lease end from the wall clock it was given', async () => {
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({
+      run: runCommand,
       now: Date.now,
       dataDir,
       cloneFile: (source, target) => copyFile(source, target),
@@ -971,6 +973,7 @@ test('it answers /health without a token, not ready before the default image is 
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({
+      run: runCommand,
       now: Date.now,
       dataDir,
       cloneFile: (source, target) => copyFile(source, target),
@@ -1227,7 +1230,7 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
     db: ctx.db,
     storage: ctx.storage,
     now: ctx.now,
-    hashParts: runPartHashes,
+    hashParts: (paths, signal) => runPartHashes(paths, signal, runCommand),
     diskBudget: ctx.diskBudget,
     findRunner: () => {
       throw new Error('this definition only queues the operation');
@@ -1311,7 +1314,7 @@ test('it finishes the startup recovery of a fetch that a restart cut by reading 
     db: ctx.db,
     storage: ctx.storage,
     now: ctx.now,
-    hashParts: runPartHashes,
+    hashParts: (paths, signal) => runPartHashes(paths, signal, runCommand),
     diskBudget: ctx.diskBudget,
     findRunner: () => {
       throw new Error('this definition only queues the operation');

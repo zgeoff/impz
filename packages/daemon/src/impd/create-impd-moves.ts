@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Config } from '../config';
+import { readNetnsTapMac } from '../host-net/net/read-netns-tap-mac';
 import { createTrustBundle } from '../identity/trust/create-trust-bundle';
 import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createPeerRepository } from '../imp-ops/artifact-sets/create-peer-repository';
@@ -147,9 +148,8 @@ export function createImpdMoves(
     sleepMemory,
     readWarmHost: service.readFacts,
     ...(boundaries.readTapMac !== undefined && { readTapMac: boundaries.readTapMac }),
-    ...(boundaries.readNetnsTapMac !== undefined && {
-      readNetnsTapMac: boundaries.readNetnsTapMac,
-    }),
+    readNetnsTapMac:
+      boundaries.readNetnsTapMac ?? ((netns, tap) => readNetnsTapMac(netns, tap, deps.runCommand)),
     now,
   });
 

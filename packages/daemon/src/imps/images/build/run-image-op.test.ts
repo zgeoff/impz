@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Image } from '@impz/api';
 import { buildMockImage } from '@impz/api/test-utils/build-mock-image';
 import { readErrorStatus } from '@impz/client';
+import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -35,7 +36,7 @@ async function setupTest() {
     dataDir: join(directory, 'data'),
 
     cloneDisk: async (source: string, target: string) => {
-      await runChecked(['cp', '--sparse=always', source, target]);
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
     },
   };
 }

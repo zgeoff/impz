@@ -1,6 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import { closeSync, ftruncateSync, openSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { createArtifactSets } from '../../imp-ops/artifact-sets/create-artifact-sets';
 import type { PeerCall, PeerTarget } from '../../imp-ops/artifact-sets/create-peer-repository';
 import type { ArtifactRepository } from '../../imp-ops/artifact-sets/types';
@@ -84,7 +85,8 @@ export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}
       db: base.db,
       storage,
       now: base.clock.now,
-      hashParts: hostOptions.hashParts ?? runPartHashes,
+      hashParts:
+        hostOptions.hashParts ?? ((paths, signal) => runPartHashes(paths, signal, runCommand)),
       diskBudget: hostOptions.diskBudget ?? { withRoom: (_bytes, task) => task() },
       findRunner: () => stack.runner,
       findArtifacts: () => {

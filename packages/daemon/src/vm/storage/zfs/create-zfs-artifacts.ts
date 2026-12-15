@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { cloneMemoryFile } from '../clone-memory-file';
 import { LEGACY_SLEEP_FILES } from '../constants';
 import { countTreeBytes } from '../count-tree-bytes';
@@ -13,6 +14,7 @@ import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsArtifactContext {
   readonly zfs: ZfsCommands;
+  readonly run: CommandRunner;
   readonly keys: ZfsKeys;
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
   readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
@@ -107,7 +109,7 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
     await writeArtifactTree(to, async (directory) => {
       for (const part of ['vmstate', 'mem'] as const) {
-        await cloneMemoryFile(join(stage, part), join(directory, part));
+        await cloneMemoryFile(join(stage, part), join(directory, part), ctx.run);
       }
 
       // The row that names the artifact follows, so the copies must reach the disk first.
@@ -185,6 +187,7 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       cloneMemoryFile(
         resolveArtifactPartPath(keys.resolveKeyDirectory(from), 'mem'),
         resolveArtifactPartPath(keys.resolveKeyDirectory(to), 'mem'),
+        ctx.run,
       ),
 
     // the dataset is mounted at the key's folder, so a read needs neither lock

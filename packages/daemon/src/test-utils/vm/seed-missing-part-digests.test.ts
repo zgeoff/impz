@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { runCommand } from '@impz/process-bun';
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import { createTestArtifacts } from './create-test-artifacts';
 import { seedMissingPartDigests } from './seed-missing-part-digests';
@@ -18,7 +19,7 @@ test('it clears the part digests that a seal stored and keeps the digest', async
   ctx.requireCreated(created);
 
   await ctx
-    .createStack({ hashParts: runPartHashes })
+    .createStack({ hashParts: (paths, signal) => runPartHashes(paths, signal, runCommand) })
     .sealer.reconciler.reconcile(ctx.reconcilerContext);
 
   await seedMissingPartDigests(ctx.db);

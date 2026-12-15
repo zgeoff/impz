@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, open, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import { runPartHashes } from './run-part-hashes';
 
@@ -22,6 +23,7 @@ test('#runPartHashes returns the size and sha256 of each file in order', async (
   const hashes = await runPartHashes(
     [join(ctx.directory, 'one'), join(ctx.directory, 'two')],
     ctx.signal,
+    runCommand,
   );
 
   expect(hashes).toStrictEqual([
@@ -44,7 +46,7 @@ test('#runPartHashes hashes a file whose path holds a backslash', async () => {
   await mkdir(folder);
   await writeFile(join(folder, 'one'), 'abc');
 
-  const hashes = await runPartHashes([join(folder, 'one')], ctx.signal);
+  const hashes = await runPartHashes([join(folder, 'one')], ctx.signal, runCommand);
 
   expect(hashes).toStrictEqual([
     {
@@ -57,7 +59,7 @@ test('#runPartHashes hashes a file whose path holds a backslash', async () => {
 test('#runPartHashes rejects a file that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(runPartHashes([join(ctx.directory, 'missing')], ctx.signal)).rejects.toThrow();
+  expect(runPartHashes([join(ctx.directory, 'missing')], ctx.signal, runCommand)).rejects.toThrow();
 });
 
 test('#runPartHashes kills the running hash and settles when the signal aborts', async () => {
@@ -92,7 +94,7 @@ test('#runPartHashes kills the running hash and settles when the signal aborts',
     return readers.filter((entry) => entry !== null);
   };
 
-  const hashing = runPartHashes([fifo], controller.signal);
+  const hashing = runPartHashes([fifo], controller.signal, runCommand);
   const settling = Promise.allSettled([hashing]);
 
   await waitFor(async () => {

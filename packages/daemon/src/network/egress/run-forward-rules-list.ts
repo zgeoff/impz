@@ -1,8 +1,7 @@
-import { runCommand } from '@impz/process-bun';
 import { buildExitError } from '../../platform/process/build-exit-error';
 import type { CommandRunner } from '../../platform/process/command-runner';
 
-export async function runForwardRulesList(run: CommandRunner = runCommand): Promise<string> {
+export async function runForwardRulesList(run: CommandRunner): Promise<string> {
   const argv = ['iptables', '-S', 'FORWARD'];
 
   const result = await run(argv);
@@ -17,7 +16,7 @@ export async function runForwardRulesList(run: CommandRunner = runCommand): Prom
 export async function runPairFlush(
   first: string,
   second: string,
-  run: CommandRunner = runCommand,
+  run: CommandRunner,
 ): Promise<void> {
   // both directions: conntrack matches -s and -d on a flow's original tuple
   for (const [source, destination] of [
@@ -34,10 +33,7 @@ export async function runPairFlush(
   }
 }
 
-export async function runConntrackFlush(
-  guestIp: string,
-  run: CommandRunner = runCommand,
-): Promise<void> {
+export async function runConntrackFlush(guestIp: string, run: CommandRunner): Promise<void> {
   const family = guestIp.includes(':') ? ['-f', 'ipv6'] : [];
   const argv = ['conntrack', '-D', ...family, '-s', guestIp];
 

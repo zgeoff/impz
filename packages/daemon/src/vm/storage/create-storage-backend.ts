@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { CommandRunner, StreamRunner } from '../../platform/process/command-runner';
 import type { StorageBackendKind, VmConfig } from '../vm-config';
 import { buildImpsDir } from './build-imp-paths';
 import { createXfsBackend } from './create-xfs-backend';
@@ -11,8 +12,13 @@ const MARKER_FILE = 'storage-backend';
 
 interface StorageBoundaries {
   readonly now: () => number;
+  readonly run: CommandRunner;
+  readonly streams: StreamRunner;
   readonly xfsReserveFileBytes?: number;
-  readonly zfs?: Omit<ZfsBackendDeps, 'dataDir' | 'root' | 'isUiomoveBugAllowed'>;
+  readonly zfs?: Omit<
+    ZfsBackendDeps,
+    'dataDir' | 'root' | 'isUiomoveBugAllowed' | 'run' | 'streams'
+  >;
 }
 
 type StorageConfig = Pick<
@@ -50,6 +56,7 @@ function createBackend(
     return createXfsBackend({
       dataDir: config.dataDir,
       now: boundaries.now,
+      run: boundaries.run,
       reserveFileBytes: boundaries.xfsReserveFileBytes ?? XFS_RESERVE_FILE_BYTES,
     });
   }
@@ -60,6 +67,8 @@ function createBackend(
 
   return createZfsBackend({
     ...boundaries.zfs,
+    run: boundaries.run,
+    streams: boundaries.streams,
     dataDir: config.dataDir,
     root: config.zfsRoot,
     isUiomoveBugAllowed: config.isUiomoveBugAllowed,

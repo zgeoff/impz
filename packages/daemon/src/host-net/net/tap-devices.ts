@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs';
-import { runCommand } from '@impz/process-bun';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { GATEWAY_IP6 } from './derive-guest-ip6';
 import type { SlotAddress } from './derive-slot-address';
@@ -29,7 +28,7 @@ export function readTapMac(tap: string): string | null {
 type ReadOwner = (tap: string) => TapOwner | null;
 
 export function createTapDevices(
-  run: CommandRunner = runCommand,
+  run: CommandRunner,
   readOwner: ReadOwner = readTapOwner,
 ): TapDevices {
   const runIp = async (args: readonly string[], tolerated: readonly string[]): Promise<boolean> => {

@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
 import type { CommandResult } from '../../platform/process/command-runner';
 import { buildStubZfsFiles } from './build-stub-zfs-files';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
+import { readPropertyArgs } from './read-property-args';
 
 export const STUB_EPOCH_S = 1_790_985_600;
 
@@ -529,6 +531,11 @@ export function buildStubZfs(options: FakeZfsOptions) {
     streams,
 
     run: async (argv: readonly string[]): Promise<CommandResult> => {
+      // the backend copies memory files with cp, which no dataset holds
+      if (argv[0] === 'cp') {
+        return runCommand(argv);
+      }
+
       const command = argv.join(' ');
 
       if (state.crashed || state.crashAt?.(command) === true) {
@@ -638,21 +645,6 @@ function copyFiles(from: string, to: string): void {
 
 function formatCreation(txg: number): string {
   return String(STUB_EPOCH_S + txg * 3600);
-}
-
-// the `-o key=value` arguments of a create or a clone
-function readPropertyArgs(args: readonly string[]): Record<string, string> {
-  const properties: Record<string, string> = {};
-
-  for (const [index, arg] of args.entries()) {
-    const [key = '', value = ''] = arg.split('=');
-
-    if (args[index - 1] === '-o') {
-      properties[key] = value;
-    }
-  }
-
-  return properties;
 }
 
 export type StubZfs = ReturnType<typeof buildStubZfs>;

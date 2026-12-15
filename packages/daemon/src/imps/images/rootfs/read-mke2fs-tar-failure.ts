@@ -1,7 +1,6 @@
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { readMkfsEnv } from './read-mkfs-env';
 
@@ -12,9 +11,7 @@ const FIX =
 
 // Writes a one-file tar into a small image, the way an image add does, and returns why mke2fs
 // could not, or null when it could.
-export async function readMke2fsTarFailure(
-  run: CommandRunner = runCommand,
-): Promise<string | null> {
+export async function readMke2fsTarFailure(run: CommandRunner): Promise<string | null> {
   const directory = await mkdtemp(join(tmpdir(), 'impd-mke2fs-probe-'));
 
   try {

@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createOperationRunner } from '@impz/durable';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -90,6 +91,7 @@ export async function createTestArtifacts(
   const storage =
     options.buildStorage?.(dataDir) ??
     createXfsBackend({
+      run: runCommand,
       dataDir,
       now: clock.now,
       cloneFile: (source, target) => {
@@ -115,7 +117,7 @@ export async function createTestArtifacts(
             tarPath,
             directory,
             { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
-            config,
+            { run: runCommand, config },
           )),
       writeFiles: writeDiskPart,
       now: clock.now,
@@ -132,6 +134,7 @@ export async function createTestArtifacts(
     const retention = createArtifactRetention({ db, storage: stackStorage });
 
     const sealer = createArtifactSealer({
+      run: runCommand,
       db,
       storage: stackStorage,
       now: clock.now,
@@ -223,7 +226,7 @@ export async function createTestArtifacts(
 
         const path = join(dataDir, name);
 
-        await runChecked(['tar', '-cf', path, '-C', tree, '.']);
+        await runChecked(['tar', '-cf', path, '-C', tree, '.'], {}, runCommand);
 
         return path;
       },
@@ -265,6 +268,6 @@ export async function createTestArtifacts(
       readFileSync(join(artifactsDir, key, name), 'utf8'),
 
     readExt4File: (image: string, path: string): Promise<string> =>
-      runChecked(['debugfs', '-R', `cat ${path}`, image]),
+      runChecked(['debugfs', '-R', `cat ${path}`, image], {}, runCommand),
   };
 }

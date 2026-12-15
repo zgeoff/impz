@@ -18,6 +18,7 @@
     { "match": "packages/durable/**", "skills": ["verify"] },
     { "match": "packages/local-tar/**", "skills": ["verify"] },
     { "match": "packages/mcp/**", "skills": ["verify"] },
+    { "match": "packages/process-bun/**", "skills": ["verify"] },
     { "match": "packages/shared/**", "skills": ["verify"] },
     { "match": "packages/testing/**", "skills": ["verify"] },
     { "match": "agent/**", "skills": ["verify"] },

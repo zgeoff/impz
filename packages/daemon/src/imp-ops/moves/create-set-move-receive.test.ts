@@ -13,6 +13,7 @@ import { dirname } from 'node:path';
 import { MoveOpenReplySchema, MoveOpenSchema } from '@impz/api';
 import type { Grant } from '@impz/api';
 import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
@@ -3279,6 +3280,7 @@ test('it removes the staged imp after a restart when the first removal of a fail
     target: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          run: runCommand,
           now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
@@ -3345,6 +3347,7 @@ test('it removes the working disk of a replay whose own removal of it failed, wh
     target: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          run: runCommand,
           now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
@@ -3575,6 +3578,7 @@ test('it replays the checkpoints after a restart that cut a replay, with room fo
       env: { IMP_DISK_RESERVE_GIB: '1' },
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          run: runCommand,
           now: Date.now,
           dataDir,
           cloneFile: (source, target) => {

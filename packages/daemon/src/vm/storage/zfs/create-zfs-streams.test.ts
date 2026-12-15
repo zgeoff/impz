@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { createStreamRunner, runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
 import { createFetchOperation } from '../../../imp-ops/artifact-sets/create-fetch-operation';
 import { runChecked } from '../../../platform/process/run-checked';
@@ -27,6 +28,8 @@ async function setupTest(diskBytes: number) {
     dataDir: target.dataDir,
     root: target.root,
     isUiomoveBugAllowed: true,
+    run: runCommand,
+    streams: createStreamRunner(),
   });
 
   stack.defer(() => backend.waitForReclaim());
@@ -43,13 +46,13 @@ async function setupTest(diskBytes: number) {
   const sent = `${source.root}/sent`;
   const mounted = mkdtempSync(join(source.dataDir, 'sent-'));
 
-  await runChecked(['zfs', 'create', sent]);
-  await runChecked(['mount', '-t', 'zfs', sent, mounted]);
+  await runChecked(['zfs', 'create', sent], {}, runCommand);
+  await runChecked(['mount', '-t', 'zfs', sent, mounted], {}, runCommand);
 
   writeFileSync(join(mounted, 'rootfs.ext4'), crypto.getRandomValues(new Uint8Array(diskBytes)));
 
-  await runChecked(['umount', mounted]);
-  await runChecked(['zfs', 'snapshot', `${sent}@base`]);
+  await runChecked(['umount', mounted], {}, runCommand);
+  await runChecked(['zfs', 'snapshot', `${sent}@base`], {}, runCommand);
 
   const streams = backend.streams;
 
@@ -102,23 +105,17 @@ async function setupTest(diskBytes: number) {
       }),
     readSend: () => new Response(Bun.spawn(['zfs', 'send', `${sent}@base`]).stdout).bytes(),
     keepCopies: (copies: number) =>
-      runChecked(['zfs', 'set', `copies=${String(copies)}`, target.root]),
+      runChecked(['zfs', 'set', `copies=${String(copies)}`, target.root], {}, runCommand),
 
     // every dataset and snapshot under the target's root, once each removal has been reclaimed
     listTarget: async () => {
       await backend.waitForReclaim();
 
-      const listed = await runChecked([
-        'zfs',
-        'list',
-        '-H',
-        '-r',
-        '-t',
-        'all',
-        '-o',
-        'name',
-        target.root,
-      ]);
+      const listed = await runChecked(
+        ['zfs', 'list', '-H', '-r', '-t', 'all', '-o', 'name', target.root],
+        {},
+        runCommand,
+      );
 
       return listed.split('\n').filter((name) => name !== '');
     },

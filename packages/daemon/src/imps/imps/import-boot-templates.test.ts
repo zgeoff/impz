@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubTemplateVm } from '../../test-utils/vm/build-stub-template-vm';
@@ -26,6 +27,7 @@ async function setupTest() {
   const identity = buildMockHostIdentity();
 
   const store = createBootTemplates({
+    run: runCommand,
     now: Date.now,
     dataDir: stack.dataDir,
     db: stack.db,

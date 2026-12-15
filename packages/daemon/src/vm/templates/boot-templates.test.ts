@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -59,6 +60,7 @@ async function setupTest() {
     admission: { admit: mock(() => Promise.resolve()), release: mock(() => {}) },
     diskBudget,
     now: () => clock.durationMs,
+    run: runCommand,
   } satisfies Omit<BootTemplateDeps, 'identity' | 'bootReservePercent'>;
 
   return {
@@ -209,7 +211,12 @@ test('#buildTemplate names the template by its key', async () => {
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
-  const store = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -433,7 +440,12 @@ test('#buildTemplate returns the drive and the placeholder a restore reopens', a
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
-  const store = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -1098,7 +1110,12 @@ test('#removeStale removes the templates of another host identity', async () => 
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
-  const store = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   const old = createBootTemplates({
     ...ctx.deps,
@@ -1134,7 +1151,12 @@ test('#removeStale keeps a current template and drops the tag of another host id
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
-  const store = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   const current = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -1171,7 +1193,12 @@ test('#listDrivePaths lists the system drive of every template', async () => {
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity({ systemDrivePath: '/data/system/drives/d1' });
-  const store = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -1192,7 +1219,12 @@ test('#listDrivePaths drops the drive of a stale template once it is removed', a
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity({ systemDrivePath: '/data/system/drives/d1' });
-  const store = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -1262,7 +1294,12 @@ test('#stop starts no lock of a kept template after it is called', async () => {
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
-  const earlier = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const earlier = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   await earlier.buildTemplate({ vcpus: 1, memoryMib: 512 });
   await earlier.buildTemplate({ vcpus: 2, memoryMib: 512 });
@@ -1270,7 +1307,14 @@ test('#stop starts no lock of a kept template after it is called', async () => {
 
   const first = Promise.withResolvers<MemoryLockResult>();
   const lockMemory = mock(() => first.promise);
-  const store = createBootTemplates({ ...ctx.deps, lockMemory, identity, bootReservePercent: 50 });
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    lockMemory,
+    identity,
+    bootReservePercent: 50,
+  });
+
   const keeping = store.lockKept();
 
   await waitFor(() => {
@@ -1355,7 +1399,12 @@ test('#lockKept locks each template that an earlier impd built', async () => {
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
-  const earlier = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const earlier = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   const files = await earlier.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -1365,7 +1414,12 @@ test('#lockKept locks each template that an earlier impd built', async () => {
     Promise.resolve({ lock: { lockedBytes: 4096, release: () => {} } }),
   );
 
-  const store = createBootTemplates({ ...ctx.deps, lockMemory, identity, bootReservePercent: 50 });
+  const store = createBootTemplates({
+    ...ctx.deps,
+    lockMemory,
+    identity,
+    bootReservePercent: 50,
+  });
 
   await store.lockKept();
 
@@ -1376,7 +1430,12 @@ test('#lockKept leaves a template unlocked and restorable when its lock fails', 
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
-  const earlier = createBootTemplates({ ...ctx.deps, identity, bootReservePercent: 50 });
+
+  const earlier = createBootTemplates({
+    ...ctx.deps,
+    identity,
+    bootReservePercent: 50,
+  });
 
   const files = await earlier.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -1500,4 +1559,25 @@ test('#hold refuses a template that retention already removed', async () => {
   const isHeld = await store.hold(files, 'imp-a');
 
   expect(isHeld).toBeFalse();
+});
+
+test('#buildTemplate digs holes in the memory file through the runner it is passed', async () => {
+  const ctx = await setupTest();
+
+  const commands: (readonly string[])[] = [];
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+    run: (argv) => {
+      commands.push(argv);
+
+      return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+    },
+  });
+
+  await store.buildTemplate({ vcpus: 1, memoryMib: 512, hugePages: 'None' });
+
+  expect(commands).toStrictEqual([['fallocate', '--dig-holes', expect.stringMatching(/\/mem$/v)]]);
 });

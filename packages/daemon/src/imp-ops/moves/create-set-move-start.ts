@@ -90,7 +90,7 @@ export interface SetMoveStartParts {
   readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
-  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
+  readonly readNetnsTapMac: (netns: string, tap: string) => Promise<string | null>;
   readonly now: () => number;
 }
 

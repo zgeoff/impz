@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { runCommand } from '@impz/process-bun';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildStubResticLockRunner } from '../../test-utils/imp-ops/build-stub-restic-lock-runner';
@@ -15,6 +16,7 @@ test('#createRestic runs restic at the lowest priority with a capped Go runtime'
   const runner = buildStubResticRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig({
       repository: 's3:http://127.0.0.1:9000/imp',
       passwordFile: '/run/secrets/restic',
@@ -48,6 +50,7 @@ test('#createRestic passes restic none of impd’s secrets', async () => {
   const runner = buildStubResticRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -65,6 +68,7 @@ test('#setupRepository creates the repository when restic reports there is none'
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -82,6 +86,7 @@ test('#setupRepository leaves a repository that exists', async () => {
   const runner = buildStubResticRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -100,6 +105,7 @@ test('#setupRepository rejects a repository restic cannot read', () => {
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -124,6 +130,7 @@ test('#backup tags the snapshot and reads its summary', async () => {
   const runner = buildStubResticRunner([{ exitCode: 0, stdout: `{}\n${summary}\n`, stderr: '' }]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -148,6 +155,7 @@ test('#forget forgets only impd’s snapshots, grouped by host', async () => {
   const runner = buildStubResticRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -164,6 +172,7 @@ test('#restore restores a snapshot’s dir sparsely, limited to the includes', a
   const runner = buildStubResticRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -186,6 +195,7 @@ test('#check reports the last line of restic’s output when it fails', () => {
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -208,6 +218,7 @@ test('#prune names the lock holder from plain output, without the unlock hint', 
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -234,6 +245,7 @@ test('#listSnapshots names the lock holder from --json output, without the unloc
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -262,6 +274,7 @@ test('#prune names the lock holder past the line --retry-lock prints while it wa
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -295,6 +308,7 @@ test('#restore rejects a snapshot that is gone as NOT_FOUND', () => {
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -315,6 +329,7 @@ test('#dump rejects a snapshot that is gone as NOT_FOUND', () => {
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -332,6 +347,7 @@ test('#dump rejects another restic failure as a ResticError', () => {
   ]);
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -347,6 +363,7 @@ test('#listSnapshots lists snapshots while a prune holds the lock', async () => 
   const runner = buildStubResticLockRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -380,6 +397,7 @@ test('#prune prunes while a snapshot list runs', async () => {
   const runner = buildStubResticLockRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -412,6 +430,7 @@ test('#prune waits for a backup that holds the lock', async () => {
   const runner = buildStubResticLockRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -456,6 +475,7 @@ test('#prune waits for a check that holds the lock', async () => {
   const runner = buildStubResticLockRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -500,6 +520,7 @@ test('#prune rejects as locked when its wait for the lock runs out', async () =>
   const runner = buildStubResticLockRunner();
 
   const restic = createRestic({
+    runCommand,
     config: buildMockBackupConfig(),
     cacheDir: '/data/backup/cache',
     run: runner.run,
@@ -563,4 +584,27 @@ test('#parseBackupSummary rejects backup output without a summary', () => {
     name: 'ZodError',
     issues: expect.toPartiallyContain({ path: ['message_type'], code: 'invalid_value' }),
   });
+});
+
+test('#createRestic runs restic through the command runner it is passed', async () => {
+  const calls: { argv: readonly string[]; env: Readonly<Record<string, string>> | undefined }[] =
+    [];
+
+  const restic = createRestic({
+    runCommand: (argv, options) => {
+      calls.push({ argv, env: options?.env });
+
+      return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+    },
+    config: buildMockBackupConfig({ repository: 's3:http://127.0.0.1:9000/imp' }),
+    cacheDir: '/data/backup/cache',
+  });
+
+  await restic.unlock();
+
+  expect(calls.map((call) => call.argv)).toStrictEqual([
+    ['nice', '-n', '19', 'ionice', '-c', '3', 'restic', '--retry-lock', '2m', 'unlock', '--quiet'],
+  ]);
+
+  expect(calls[0]?.env).toMatchObject({ RESTIC_REPOSITORY: 's3:http://127.0.0.1:9000/imp' });
 });

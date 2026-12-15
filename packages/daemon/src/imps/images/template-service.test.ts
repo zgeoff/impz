@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
@@ -48,7 +49,14 @@ async function setupTest() {
     cloneDisk,
     env: readImpEnv(),
     createStorage: (directory: string) =>
-      pressure.wrap(createXfsBackend({ now: Date.now, dataDir: directory, cloneFile: cloneDisk })),
+      pressure.wrap(
+        createXfsBackend({
+          run: runCommand,
+          now: Date.now,
+          dataDir: directory,
+          cloneFile: cloneDisk,
+        }),
+      ),
     boundaries: {
       freezer: {
         freeze: () => {

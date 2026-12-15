@@ -1,3 +1,4 @@
+import { runCommand } from '@impz/process-bun';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import * as z from 'zod';
 import { createNetnsGuestNetwork } from '../../host-net/leases/create-netns-guest-network';
@@ -29,7 +30,7 @@ const network = createNetnsGuestNetwork({
   isJailed: false,
   startTimer: () => () => {},
   mintLeaseId: () => 'lease-1',
-  devices: createNetnsDevices(),
+  devices: createNetnsDevices(runCommand),
   instance: 'lane',
   ports: { broker: 7000, resolver: 7053, hostTcp: [] },
 });

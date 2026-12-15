@@ -1,5 +1,5 @@
 import { lstatSync, rmSync } from 'node:fs';
-import { runCommand } from '@impz/process-bun';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
@@ -11,8 +11,9 @@ import type { StepTimings } from './types';
 export async function commitVmMemory(
   paths: ImpVmPaths,
   target: SnapshotPaths,
+  run: CommandRunner,
 ): Promise<StepTimings> {
-  const marks = await finishVmMemory(paths, target);
+  const marks = await finishVmMemory(paths, target, run);
 
   rmSync(paths.apiSocket, { force: true });
   rmSync(paths.vsockSocket, { force: true });
@@ -26,6 +27,7 @@ export async function commitVmMemory(
 export async function finishVmMemory(
   paths: ImpVmPaths,
   target: SnapshotPaths,
+  run: CommandRunner,
   gid?: number,
 ): Promise<StepTimings> {
   const timer = createMarks();
@@ -38,7 +40,7 @@ export async function finishVmMemory(
 
   // zero pages become holes: a 2 GiB file with 300 MiB in use takes 381
   // MiB; the snapshot is good without it, so a failure only costs disk
-  const dug = await runCommand(['fallocate', '--dig-holes', target.memFile]);
+  const dug = await run(['fallocate', '--dig-holes', target.memFile]);
 
   const digStep = dug.exitCode === 0 ? 'digHoles' : 'digHolesFailed';
 

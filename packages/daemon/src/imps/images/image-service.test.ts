@@ -58,7 +58,7 @@ async function setupTest() {
     reserveBytes: null,
   });
 
-  const storage = createXfsBackend({ now: Date.now, dataDir });
+  const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
   const artifactDeps = createImageArtifactDeps({ db, storage, now: () => 5000 });
 
   const images = createImageService({

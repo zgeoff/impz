@@ -4,6 +4,7 @@ import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Imp } from '@impz/api';
+import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-record';
@@ -53,6 +54,7 @@ async function setupTest(options: SetupOptions) {
   const storages = {
     xfs: () =>
       createXfsBackend({
+        run: runCommand,
         now: Date.now,
         dataDir,
         cloneFile: (source, target) => {

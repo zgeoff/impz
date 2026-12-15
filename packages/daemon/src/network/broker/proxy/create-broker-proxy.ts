@@ -6,7 +6,6 @@ import { getErrorMessage } from '@impz/shared';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
-import { readRouteDevice } from '../../../host-net/net/read-uplinks';
 import {
   requireUplinkRoute,
   resolveTunnelTarget,
@@ -70,6 +69,7 @@ interface BrokerProxyDeps {
   readonly resolveTunnelTarget?: ((host: string, mode: EgressMode) => Promise<string>) | undefined;
   readonly dialTunnel?: ((address: string, port: number) => Socket) | undefined;
   readonly reach: ReachPolicy;
+  readonly readRouteDevice: (address: string) => Promise<string>;
   readonly identity: Identity | null;
 
   readonly refreshAfterRejection?: ForwardDeps['refreshAfterRejection'] | undefined;
@@ -103,7 +103,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     });
 
     if (isPublic) {
-      await requireUplinkRoute(host, address, hostReach.uplinks, readRouteDevice);
+      await requireUplinkRoute(host, address, hostReach.uplinks, deps.readRouteDevice);
     }
 
     return address;

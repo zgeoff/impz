@@ -1,6 +1,6 @@
 import { dirname } from 'node:path';
 import { buildExitError } from '../../../platform/process/build-exit-error';
-import type { CommandResult } from '../../../platform/process/command-runner';
+import type { CommandResult, CommandRunner } from '../../../platform/process/command-runner';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { ImageLimitError } from '../build/image-limit-error';
 import { createTarHeaderScanner } from './create-tar-header-scanner';
@@ -30,6 +30,8 @@ export interface WriteStreamedTarOptions {
   readonly source: string;
 
   readonly startTar: StartTar;
+
+  readonly run: CommandRunner;
 
   readonly countTreeBytes: (root: string) => Promise<number>;
 
@@ -187,7 +189,7 @@ export async function writeStreamedTar(
 
     const usage = counter.read();
 
-    await writeImplicitDirectories(options.tarPath, usage.implicitDirectories);
+    await writeImplicitDirectories(options.tarPath, usage.implicitDirectories, options.run);
 
     return usage;
   } catch (error) {

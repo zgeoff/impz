@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
 import { getErrorMessage } from '@impz/shared';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -120,8 +119,8 @@ const HOST_SYSCTLS6: readonly (readonly [string, string])[] = [
 ];
 
 export async function checkHostRules6(
+  run: CommandRunner,
   procSys = '/proc/sys/net/ipv6/conf',
-  run: CommandRunner = runCommand,
 ): Promise<string | null> {
   for (const table of ['filter', 'raw']) {
     const result = await run(['ip6tables', '-w', '-t', table, '-S']);

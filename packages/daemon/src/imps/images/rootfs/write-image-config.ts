@@ -1,12 +1,14 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
 import type { TarPathKind, TarUsage } from './types';
 
 export interface WriteImageConfigOptions {
   readonly tarPath: string;
   readonly contents: string;
+  readonly run: CommandRunner;
 
   // what the tar's listing found of /etc and /etc/imp, and the fixes its entries ask for
   readonly usage: Readonly<
@@ -42,20 +44,24 @@ export async function writeImageConfig(
   ];
 
   try {
-    await runChecked([
-      'tar',
-      '--append',
-      '--file',
-      tarPath,
-      '--directory',
-      staging,
-      '--no-recursion',
-      '--owner=0',
-      '--group=0',
-      '--numeric-owner',
-      '--mode=u=rwX,go=rX',
-      ...names,
-    ]);
+    await runChecked(
+      [
+        'tar',
+        '--append',
+        '--file',
+        tarPath,
+        '--directory',
+        staging,
+        '--no-recursion',
+        '--owner=0',
+        '--group=0',
+        '--numeric-owner',
+        '--mode=u=rwX,go=rX',
+        ...names,
+      ],
+      {},
+      options.run,
+    );
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

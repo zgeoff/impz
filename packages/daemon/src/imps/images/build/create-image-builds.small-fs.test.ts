@@ -56,7 +56,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -147,7 +147,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -244,7 +244,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -339,7 +339,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -434,7 +434,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -533,7 +533,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -629,7 +629,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -728,7 +728,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,
@@ -805,7 +805,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
-    const storage = createXfsBackend({ now: Date.now, dataDir });
+    const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
 
     const diskBudget = createDiskBudget({
       storage,

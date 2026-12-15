@@ -97,6 +97,8 @@
           "agent-protocol": ["packages/agent-protocol/**"],
           "client": ["packages/client/**"],
           "durable": ["packages/durable/**"],
+          "process-bun": ["packages/process-bun/**"],
+          "start-impd": ["packages/daemon/src/start-impd.ts"],
           "above-client": ["packages/{mcp,cli,daemon,dashboard,pulumi}/**"],
           "test-utils": ["packages/shared/src/test-utils/**"],
           "runtime-neutral": ["packages/{shared,agent-protocol,api,client}/**"],
@@ -745,6 +747,13 @@
           {
             "name": "package-order",
             "modules": ["@impz/*"],
+            "from": ["process-bun"],
+            "allow": ["tests"],
+            "reason": "@impz/process-bun imports no @impz/* package"
+          },
+          {
+            "name": "package-order",
+            "modules": ["@impz/*"],
             "from": ["agent-protocol"],
             "allow": ["tests"],
             "reason": "@impz/agent-protocol imports no @impz/* package"
@@ -761,11 +770,19 @@
               "@impz/e2e-harness",
               "@impz/local-tar",
               "@impz/mcp",
+              "@impz/process-bun",
               "@impz/testing"
             ],
             "from": ["durable"],
             "allow": ["tests"],
             "reason": "@impz/durable imports no @impz package but @impz/shared, so a program other than impd can use it"
+          },
+          {
+            "name": "process-adapter",
+            "modules": ["@impz/process-bun"],
+            "from": ["packages"],
+            "allow": ["start-impd", "tests"],
+            "reason": "the composition root wires the process adapter"
           },
           {
             "name": "package-order",
@@ -800,6 +817,7 @@
             "modules": [
               "@impz/agent-protocol",
               "@impz/local-tar",
+              "@impz/process-bun",
               "@impz/api",
               "@impz/client",
               "@impz/mcp",

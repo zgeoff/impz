@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createStreamRunner, runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -35,12 +36,13 @@ function setupTest(
   return startTestImpd(stack, {
     createStorage: (dataDir) =>
       createXfsBackend({
+        run: runCommand,
         now: Date.now,
         dataDir,
         cloneFile:
           options.cloneFile ??
           (async (source, target) => {
-            await runChecked(['cp', '--sparse=always', source, target]);
+            await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
           }),
       }),
   });
@@ -239,6 +241,7 @@ test('it keeps what a lost database leaves on ZFS through the hourly pass and im
   const logs = captureImpdLogs();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: zfs.run,
@@ -300,7 +303,7 @@ test('it waits for a checkpoint whose clone exists before its row', async () => 
 
   const ctx = await setupTest({
     cloneFile: async (source, target) => {
-      await runChecked(['cp', '--sparse=always', source, target]);
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
 
       hold.reached();
 
@@ -353,7 +356,7 @@ test('it waits with orphans for an imp whose disk exists before its row', async 
 
   const ctx = await setupTest({
     cloneFile: async (source, target) => {
-      await runChecked(['cp', '--sparse=always', source, target]);
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
 
       reached.resolve();
 
@@ -673,6 +676,7 @@ test('it checks a ZFS collection after the sweep lists the pool and before its f
   const commands: string[] = [];
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: (argv) => {
@@ -739,6 +743,7 @@ test('it reads the ZFS mount table before the check when an orphan imp folder is
   const events: string[] = [];
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir,
     root: 'tank/imp',
     run: zfs.run,

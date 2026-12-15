@@ -1,6 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { createBootTemplates } from '../../vm/templates/boot-templates';
@@ -21,6 +22,7 @@ async function setupTest() {
   });
 
   const store = createBootTemplates({
+    run: runCommand,
     now: Date.now,
     dataDir: stack.dataDir,
     db: stack.db,

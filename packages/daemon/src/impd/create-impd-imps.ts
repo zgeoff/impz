@@ -7,7 +7,6 @@ import type { Config } from '../config';
 import type { GuestNetwork } from '../host-net/leases/types';
 import { deriveSlotAddress, formatSubnet } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
-import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { createTapDevices } from '../host-net/net/tap-devices';
 import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
@@ -24,10 +23,8 @@ import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
-import { growFilesystem } from '../imps/imps/grow-disk-file';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
-import { HOST_TAINT_PATH, createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
@@ -40,8 +37,6 @@ import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
 import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createGroupIndex } from '../vm/backends/firecracker/create-group-index';
 import { createJails } from '../vm/backends/firecracker/create-jails';
-import { probeTransparentHugePages } from '../vm/backends/firecracker/probe-transparent-huge-pages';
-import { probeUffdDevice } from '../vm/backends/firecracker/probe-uffd-device';
 import { createVmRunner } from '../vm/backends/firecracker/vm-runner';
 import { createMemoryController } from '../vm/memory/memory-controller';
 import type { MemoryController } from '../vm/memory/memory-controller';
@@ -67,8 +62,9 @@ import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import { createPeerRepositoryLink } from './create-peer-repository-link';
 import type { PeerRepositoryLink } from './create-peer-repository-link';
-import type { ImpBoundaries, ImpdDeps } from './impd-deps';
+import type { ImpdDeps } from './impd-deps';
 import { createImpdOperations } from './register-reconcilers';
+import { resolveImpBoundaries } from './resolve-imp-boundaries';
 
 export interface GovernedParts {
   readonly storage: ImpdStorage;
@@ -165,6 +161,7 @@ export function createImpdImps(
         groups,
         clock: deps.clock,
         fetch: deps.fetch,
+        run: deps.runCommand,
       },
     );
 
@@ -186,13 +183,18 @@ export function createImpdImps(
         tarPath,
         directory,
         { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
-        ociConfig,
+        { run: deps.runCommand, config: ociConfig },
       ),
     writeFiles: writeDiskPart,
     now,
   });
 
-  const artifactSealer = createArtifactSealer({ db: deps.db, storage: deps.storage, now });
+  const artifactSealer = createArtifactSealer({
+    db: deps.db,
+    storage: deps.storage,
+    now,
+    run: deps.runCommand,
+  });
 
   const artifacts = createArtifactService({
     db: deps.db,
@@ -225,7 +227,7 @@ export function createImpdImps(
     db: deps.db,
     storage: joinedStorage,
     now,
-    hashParts: runPartHashes,
+    hashParts: (paths, signal) => runPartHashes(paths, signal, deps.runCommand),
     diskBudget: parts.storage.diskBudget,
     findRunner: () => {
       invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
@@ -365,7 +367,7 @@ export function createImpdImps(
     hasForks: config.memoryForks && config.guestNetns !== null && config.jailerBin !== null,
   });
 
-  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now);
+  const boundaries = resolveImpBoundaries(deps.imps ?? {}, deps.clock.now, deps.runCommand);
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
   const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
@@ -373,7 +375,7 @@ export function createImpdImps(
   const serviceDeps: ImpServiceDeps = {
     config,
     db: deps.db,
-    taps: deps.taps ?? createTapDevices(),
+    taps: deps.taps ?? createTapDevices(deps.runCommand),
     ...(deps.netns !== undefined && { netns: deps.netns }),
     gatewayPorts: {
       broker: config.brokerPort,
@@ -543,22 +545,5 @@ export function createImpdImps(
         moveReceiveHolder.parts = attached;
       },
     },
-  };
-}
-
-function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>, now: () => number) {
-  return {
-    probeUffdDevice: boundaries.probeUffdDevice ?? (() => probeUffdDevice()),
-    probeTransparentHugePages:
-      boundaries.probeTransparentHugePages ?? (() => probeTransparentHugePages()),
-    growFilesystem: boundaries.growFilesystem ?? growFilesystem,
-    sleep: boundaries.sleep ?? Bun.sleep,
-    sleepTiming: boundaries.sleepTiming ?? { now: () => performance.now(), sleep: Bun.sleep },
-    kernelOops: boundaries.kernelOops ?? createKernelOopsWatch(HOST_TAINT_PATH, now),
-    readNetBytes: boundaries.readNetBytes ?? ((tap: string) => readGuestNetBytes(tap)),
-    ...(boundaries.openTap !== undefined && { openTap: boundaries.openTap }),
-    ...(boundaries.execStartTimer !== undefined && {
-      execStartTimer: boundaries.execStartTimer,
-    }),
   };
 }

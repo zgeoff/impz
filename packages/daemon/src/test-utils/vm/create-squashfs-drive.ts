@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { runChecked } from '../../platform/process/run-checked';
 import { buildMockELFHeader } from './build-mock-elf-header';
 
@@ -26,7 +27,11 @@ export async function createSquashfsDrive(
     writeFileSync(join(tree, 'imp-agent'), buildMockELFHeader(machine, 4096));
   }
 
-  await runChecked(['mksquashfs', tree, drive, '-noappend', '-quiet', '-no-progress']);
+  await runChecked(
+    ['mksquashfs', tree, drive, '-noappend', '-quiet', '-no-progress'],
+    {},
+    runCommand,
+  );
 
   return drive;
 }

@@ -121,6 +121,7 @@ interface WriteGuestTarOptions {
   readonly signal: AbortSignal;
   readonly grow?: (totalBytes: number, writtenBytes: number) => Promise<void>;
   readonly startTimer: StartTimer;
+  readonly run: WriteStreamedTarOptions['run'];
   readonly startTar: WriteStreamedTarOptions['startTar'];
   readonly countTreeBytes: WriteStreamedTarOptions['countTreeBytes'];
 }
@@ -157,6 +158,7 @@ export async function writeGuestTar(options: WriteGuestTarOptions): Promise<Expo
     source: 'docker export in the builder',
     grow: options.grow,
     startTimer: options.startTimer,
+    run: options.run,
     startTar: options.startTar,
     countTreeBytes: options.countTreeBytes,
     runExport: (onStdout, exportSignal) =>
