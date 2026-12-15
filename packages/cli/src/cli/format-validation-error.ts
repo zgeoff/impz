@@ -43,6 +43,23 @@ function formatArgError(error: Readonly<ArgsValidationError>): string {
 
       return formatParseFailure(flag, why);
     })
+    .with(
+      'err:arg:too-small',
+      () => `${flag} must be at least ${String(values['min'])}, not ${String(values['actual'])}`,
+    )
+    .with(
+      'err:arg:too-large',
+      () => `${flag} must be at most ${String(values['max'])}, not ${String(values['actual'])}`,
+    )
+    .with(
+      'err:arg:too-short',
+      () => `${flag} must be at least ${String(values['minLength'])} characters`,
+    )
+    .with(
+      'err:arg:too-long',
+      () => `${flag} must be at most ${String(values['maxLength'])} characters`,
+    )
+    .with('err:arg:pattern-mismatch', () => `${flag} must match ${String(values['pattern'])}`)
     .with('err:arg:conflict', () => {
       const other = getDisplayName(values['conflictDisplayName'], values['conflictName']);
 
@@ -61,6 +78,7 @@ function formatArgError(error: Readonly<ArgsValidationError>): string {
         'err:arg:unknown-option',
         'err:arg:unexpected-value',
         'err:arg:invalid-default',
+        'err:arg:unexpected-positional',
       ),
       () => `${error.message} (see --help)`,
     )
@@ -73,15 +91,6 @@ function getDisplayName(displayName: unknown, name: unknown): string {
   return text.startsWith("'--") ? `--${String(name)}` : text.replaceAll("'", '');
 }
 
-// gunshi words an integer bound as `Integer must be >= <n>, got <value>`
 function formatParseFailure(flag: string, reason: string): string {
-  const bound = /^Integer must be (?<op>[<>])= (?<limit>-?\d+), got (?<actual>.+)$/u.exec(reason);
-
-  if (bound?.groups !== undefined) {
-    const side = bound.groups['op'] === '<' ? 'at most' : 'at least';
-
-    return `${flag} must be ${side} ${bound.groups['limit'] ?? ''}, not ${bound.groups['actual'] ?? ''}`;
-  }
-
   return reason.startsWith(flag) ? reason : `${flag}: ${reason}`;
 }

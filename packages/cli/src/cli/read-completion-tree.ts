@@ -82,8 +82,10 @@ async function loadCommand(entry: CommandEntry): Promise<SubCommandable> {
 }
 
 function listSubCommands(command: SubCommandable): [string, CommandEntry][] {
-  const subCommands: Readonly<Record<string, CommandEntry>> | ReadonlyMap<string, CommandEntry> =
-    command.subCommands ?? {};
+  const subCommands:
+    | Readonly<Record<string, CommandEntry>>
+    | ReadonlyMap<string, CommandEntry>
+    | readonly CommandEntry[] = command.subCommands ?? {};
 
   return listEntries(subCommands);
 }

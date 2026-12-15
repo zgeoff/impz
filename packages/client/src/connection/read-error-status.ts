@@ -1,8 +1,8 @@
 import { IMP_ERROR_STATUS_MAP } from '@impz/api';
-import { COMMON_ERROR_STATUS_MAP, ORPCError, ResponseError } from '@orpc/client';
+import { COMMON_ERROR_STATUSES, ORPCError, ResponseError } from '@orpc/client';
 
 const CODE_STATUS_MAP: Readonly<Record<string, number>> = {
-  ...COMMON_ERROR_STATUS_MAP,
+  ...COMMON_ERROR_STATUSES,
   ...IMP_ERROR_STATUS_MAP,
 };
 
