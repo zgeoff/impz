@@ -780,7 +780,7 @@
           {
             "name": "process-adapter",
             "modules": ["@impz/process-bun"],
-            "from": ["packages"],
+            "from": ["packages", "repo-scripts"],
             "allow": ["start-impd", "tests"],
             "reason": "the composition root wires the process adapter"
           },

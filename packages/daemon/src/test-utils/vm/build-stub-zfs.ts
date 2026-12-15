@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
-import type { CommandResult } from '../../platform/process/command-runner';
+import type { CommandOptions, CommandResult } from '../../platform/process/command-runner';
 import { buildStubZfsFiles } from './build-stub-zfs-files';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
 import { readPropertyArgs } from './read-property-args';
@@ -530,10 +530,13 @@ export function buildStubZfs(options: FakeZfsOptions) {
     commands,
     streams,
 
-    run: async (argv: readonly string[]): Promise<CommandResult> => {
+    run: async (
+      argv: readonly string[],
+      commandOptions?: CommandOptions,
+    ): Promise<CommandResult> => {
       // the backend copies memory files with cp, which no dataset holds
       if (argv[0] === 'cp') {
-        return runCommand(argv);
+        return runCommand(argv, commandOptions);
       }
 
       const command = argv.join(' ');
