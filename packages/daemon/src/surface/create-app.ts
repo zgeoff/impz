@@ -94,7 +94,7 @@ export function createApp(deps: AppDeps) {
   const router = createRouter({ ...deps, execTickets });
 
   const handler = new RPCHandler(router, {
-    errorStatusMap: { ...ERROR_STATUS_MAP },
+    errorStatuses: { ...ERROR_STATUS_MAP },
 
     // A silent event stream sends a comment this often, far inside the 360 s
     // that Bun's fetch waits for a byte.

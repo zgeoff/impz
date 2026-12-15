@@ -45,12 +45,12 @@ jobs:
     permissions:
       contents: read
       actions: read # reads past runs to find the base
-    uses: zgeoff/tools/.github/workflows/pick-tests.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
+    uses: zgeoff/tools/.github/workflows/pick-tests.yml@4aadfaacf2e8f2b07fbf3799f18f6b3e220e5514 # main
     with:
       only: ${{ inputs.tests }}
 
   checks:
-    uses: zgeoff/tools/.github/workflows/checks.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
+    uses: zgeoff/tools/.github/workflows/checks.yml@4aadfaacf2e8f2b07fbf3799f18f6b3e220e5514 # main
 
   bun:
     needs: [pick-tests, checks]
@@ -168,7 +168,7 @@ jobs:
       - name: Install Pulumi
         uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
-          pulumi-version: 3.276.0
+          pulumi-version: 3.279.0
 
       - name: Test Pulumi Provider
         run: bun run test:pulumi
@@ -272,7 +272,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Nix
-        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
 
       # nixfmt checks every .nix file under the folder it is given
       - name: Format
@@ -700,7 +700,7 @@ jobs:
         run: bun run --silent ci:set-up-runner open-kvm-to-builders
 
       - name: Install Nix
-        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: |
             system-features = kvm nixos-test
@@ -772,7 +772,7 @@ jobs:
       # type=gha cache needs the runtime token and URL in the environment,
       # which only actions get by default
       - name: Expose GitHub runtime
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -864,7 +864,7 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
 
@@ -1061,7 +1061,7 @@ jobs:
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Expose GitHub runtime
-        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+        uses: crazy-max/ghaction-github-runtime@878d8b7a6623bf7103d29f99dc61bf060c1253a5 # v4.1.0
 
       - name: Plan the version
         id: version
@@ -1342,7 +1342,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: zgeoff/tools/.github/workflows/release-please.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
+    uses: zgeoff/tools/.github/workflows/release-please.yml@4aadfaacf2e8f2b07fbf3799f18f6b3e220e5514 # main
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
       # a person merges the release PR, so one release can hold several breaking changes
@@ -1373,7 +1373,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: zgeoff/tools/.github/workflows/release-assets.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
+    uses: zgeoff/tools/.github/workflows/release-assets.yml@4aadfaacf2e8f2b07fbf3799f18f6b3e220e5514 # main
     with:
       artifact: release-assets-${{ github.sha }}
       sums-sha256: ${{ needs.release-assets.outputs.sums-sha256 }}
@@ -1401,7 +1401,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: zgeoff/tools/.github/workflows/npm-publish.yml@d8d3053a1dc841546968e5a9393bfac0c41710dc # main
+    uses: zgeoff/tools/.github/workflows/npm-publish.yml@4aadfaacf2e8f2b07fbf3799f18f6b3e220e5514 # main
     with:
       artifact: npm-tarballs-${{ github.sha }}
       packed: ${{ needs.release-build.outputs.packed }}

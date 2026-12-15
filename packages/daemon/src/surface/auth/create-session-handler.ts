@@ -78,7 +78,7 @@ export function createSessionHandler(deps: Readonly<SessionHandlerDeps>) {
   });
 
   const handler = new RPCHandler(router, {
-    errorStatusMap: { ...ERROR_STATUS_MAP },
+    errorStatuses: { ...ERROR_STATUS_MAP },
     plugins: [new ResponseHeadersHandlerPlugin()],
     interceptors: [
       onError((failure) => {
