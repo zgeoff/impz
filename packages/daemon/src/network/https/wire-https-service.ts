@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import type { Clock } from '@zgeoff/std';
 import { readServePorts } from '../../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -22,12 +23,13 @@ interface BuildHttpsOptions {
   readonly readTailscale: (() => Promise<TailscaleStatus>) | null;
 
   readonly dnsToken: DnsToken | null;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 
 export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
   const config = options.config;
   const store = createCertStore(options.dataDir);
-  const dns = createDnsProvider(config.dns, options.dnsToken);
+  const dns = createDnsProvider(config.dns, options.dnsToken, options.clock);
 
   const issue = createAcmeIssuer({
     directoryUrl: config.acmeDirectory,
@@ -45,7 +47,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
     proxy: options.proxy,
     readTailscale: options.readTailscale,
     readServePorts,
-    now: Date.now,
+    now: options.clock.now,
     listPublicImps: () => listPublicImpNames(options.db),
     readPublicImpByLabel: (label) => readPublicImp(options.db, label),
   });

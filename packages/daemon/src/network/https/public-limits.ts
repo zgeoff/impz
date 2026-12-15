@@ -19,7 +19,7 @@ export interface PublicLimits {
   readonly readRetryS: (kind: 'wake' | 'failure') => number;
 }
 
-export function createPublicLimits(now: () => number = Date.now): PublicLimits {
+export function createPublicLimits(now: () => number): PublicLimits {
   const open = createCountedLimit(MAX_OPEN);
   const tryWake = createTokenBuckets(() => WAKE_BUCKET, now);
   const tryFail = createTokenBuckets(() => FAILURE_BUCKET, now);

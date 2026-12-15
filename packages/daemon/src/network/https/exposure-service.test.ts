@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadConfig } from '../../config';
 import { createImage } from '../../platform/db/create-image';
 import {
@@ -33,6 +34,7 @@ test('#expose refuses when the host has no domain', async () => {
     db: ctx.db,
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -61,6 +63,7 @@ test('#expose refuses when the host has a domain but no public IP', async () => 
       IMP_DNS_API_TOKEN: 'unused',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -89,6 +92,7 @@ test('#expose refuses an imp that does not exist', async () => {
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   expect(
@@ -111,6 +115,7 @@ test('#expose refuses an imp that is moving', async () => {
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -143,6 +148,7 @@ test('#expose refuses an imp a move marks between its read and its write', async
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -176,6 +182,7 @@ test('#expose makes a token imp public with a fresh credential shown once', asyn
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: true, error: null, at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -207,6 +214,7 @@ test('#expose stores only the hash of the credential it shows', async () => {
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: true, error: null, at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -238,6 +246,7 @@ test('#expose gives basic auth the user imp when the request names none', async 
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: true, error: null, at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -264,6 +273,7 @@ test('#expose gives basic auth the user the request names', async () => {
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: true, error: null, at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -294,6 +304,7 @@ test('#expose makes an imp public with no credential for no auth', async () => {
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: true, error: null, at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -327,6 +338,7 @@ test('#expose updates the records once', async () => {
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords,
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -353,6 +365,7 @@ test('#expose warns when the record write fails', async () => {
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: false, error: 'Cloudflare 403', at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -381,6 +394,7 @@ test('#expose still makes the imp public when the record write fails', async () 
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: false, error: 'Cloudflare 403', at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -409,6 +423,7 @@ test('#expose names an unknown error when the failed record write gives none', a
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: false, error: null, at: 0 }),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -437,6 +452,7 @@ test('#expose gives no warning when there is no HTTPS service to write records',
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -458,6 +474,7 @@ test('#unexpose takes the imp off the internet', async () => {
     db: ctx.db,
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -483,6 +500,7 @@ test('#unexpose updates the records once', async () => {
     db: ctx.db,
     https: loadConfig({}).https,
     updateRecords,
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -506,6 +524,7 @@ test('#unexpose refuses an imp that does not exist', async () => {
     db: ctx.db,
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   expect(exposure.unexpose({ kind: 'name', name: 'web' })).rejects.toMatchObject({
@@ -520,6 +539,7 @@ test('#unexpose refuses an imp that is moving', async () => {
     db: ctx.db,
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -545,6 +565,7 @@ test('#unexpose refuses an imp a move marks between its read and its write', asy
     db: gate.wrap(ctx.db),
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -578,6 +599,7 @@ test('#expose serves an imp in a project at its host label and warns by that hos
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve({ isOk: false, error: 'DNS down', at: 0 }),
+    now: createFakeClock().now,
   });
 
   const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
@@ -609,6 +631,7 @@ test('#expose refuses a caller whose token was removed and leaves the imp as it 
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -641,6 +664,7 @@ test('#unexpose refuses a caller whose token was removed and leaves the imp as i
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -673,6 +697,7 @@ test('#expose reads the caller first in the transaction that writes the exposure
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -705,6 +730,7 @@ test('#unexpose reads the caller first in the transaction that writes the exposu
     db: ctx.db,
     https: loadConfig({}).https,
     updateRecords: () => Promise.resolve(null),
+    now: createFakeClock().now,
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
@@ -758,6 +784,7 @@ test.each([
       IMP_PUBLIC_IP: '203.0.113.7',
     }).https,
     updateRecords,
+    now: createFakeClock().now,
   });
 
   const warning = await exposure.writeRecords('pr-142');
@@ -778,6 +805,7 @@ test('#writeRecords writes nothing on a host with no public IP', async () => {
       IMP_DNS_API_TOKEN: 'unused',
     }).https,
     updateRecords,
+    now: createFakeClock().now,
   });
 
   const warning = await exposure.writeRecords('pr-142');

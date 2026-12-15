@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { updateImpExposure } from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
 import { buildMockPublicImp } from '../../test-utils/network/build-mock-public-imp';
@@ -16,7 +17,10 @@ test('#buildCredentialHash keeps the sha256 of the credential, not the credentia
 });
 
 test('#createPublicRoute gives no route for an imp that is not public, whatever the request carries', async () => {
-  const route = createPublicRoute(() => Promise.resolve(undefined), createPublicLimits());
+  const route = createPublicRoute(
+    () => Promise.resolve(undefined),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -33,7 +37,11 @@ test('#createPublicRoute routes basic auth whose password holds colons, split at
   });
 
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -55,7 +63,11 @@ test('#createPublicRoute routes basic auth whose password holds colons, split at
 test('#createPublicRoute takes the basic scheme in lowercase', async () => {
   const stored = buildMockStoredPublicAuth({ user: 'ann', hash: buildCredentialHash('secret') });
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -77,7 +89,11 @@ test.each([
 ])('#createPublicRoute challenges basic auth given %s, %s', async (authorization) => {
   const stored = buildMockStoredPublicAuth({ user: 'ann', hash: buildCredentialHash('secret') });
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -93,7 +109,11 @@ test.each([
 test('#createPublicRoute challenges a basic auth imp when the request has no credential', async () => {
   const stored = buildMockStoredPublicAuth();
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route('web', new Request('https://web.imp.test/'));
 
@@ -111,7 +131,11 @@ test('#createPublicRoute routes a token imp given its bearer token', async () =>
   });
 
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -134,7 +158,11 @@ test('#createPublicRoute challenges a token imp given another token', async () =
   });
 
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -150,7 +178,11 @@ test('#createPublicRoute challenges a token imp given another token', async () =
 test('#createPublicRoute lets nobody in through a stored hash impd did not write', async () => {
   const stored = buildMockStoredPublicAuth({ auth: 'token', user: null, hash: 'short' });
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -163,7 +195,11 @@ test('#createPublicRoute lets nobody in through a stored hash impd did not write
 test('#createPublicRoute passes the authorization header on for an imp without auth', async () => {
   const stored = buildMockStoredPublicAuth({ auth: 'none', user: null, hash: null });
   const imp = buildMockPublicImp({ stored });
-  const route = createPublicRoute(() => Promise.resolve(imp), createPublicLimits());
+
+  const route = createPublicRoute(
+    () => Promise.resolve(imp),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'web',
@@ -443,7 +479,10 @@ test('#createPublicRoute routes the host label of a public imp in a project to i
     hash: buildCredentialHash('secret'),
   });
 
-  const route = createPublicRoute((label) => readPublicImp(ctx.db, label), createPublicLimits());
+  const route = createPublicRoute(
+    (label) => readPublicImp(ctx.db, label),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const labelled = await route('pr-142--shop', new Request('https://pr-142--shop.imp.test/'));
   const bare = await route('pr-142', new Request('https://pr-142.imp.test/'));
@@ -464,7 +503,10 @@ test('#createPublicRoute routes an authorized request for the host label of a pu
     hash: buildCredentialHash('secret'),
   });
 
-  const route = createPublicRoute((label) => readPublicImp(ctx.db, label), createPublicLimits());
+  const route = createPublicRoute(
+    (label) => readPublicImp(ctx.db, label),
+    createPublicLimits(createFakeClock().now),
+  );
 
   const answer = await route(
     'pr-142--shop',

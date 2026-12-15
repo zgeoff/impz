@@ -1,4 +1,6 @@
 import { expect, mock, test } from 'bun:test';
+import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { waitForTxt } from './wait-for-txt';
 
 test('it resolves once every nameserver has every value, waiting the interval between rounds', async () => {
@@ -8,8 +10,10 @@ test('it resolves once every nameserver has every value, waiting the interval be
   };
 
   const wait = mock<(durationMs: number) => Promise<void>>(() => Promise.resolve());
+  const clock = createFakeClock();
 
   await waitForTxt(['ns1', 'ns2'], '_acme-challenge.x', ['a', 'b'], {
+    now: clock.now,
     intervalMs: 5000,
     wait,
     resolveServer: (name) => Promise.resolve([name]),
@@ -27,7 +31,11 @@ test('it asks every address of every nameserver', async () => {
     'ns2.test': ['192.0.2.3'],
   };
 
+  const clock = createFakeClock();
+
   await waitForTxt(['ns1.test', 'ns2.test'], '_acme-challenge.x', ['a'], {
+    now: clock.now,
+    wait: clock.sleep,
     resolveServer: (name) => Promise.resolve(addresses[name] ?? []),
     readTxt: (server, fqdn) => {
       asked.push(`${server} ${fqdn}`);
@@ -46,8 +54,10 @@ test('it asks every address of every nameserver', async () => {
 test('it counts a failed lookup as missing and resolves once the value answers', async () => {
   const answers = [() => Promise.reject(new Error('ENOTFOUND')), () => Promise.resolve(['a'])];
   const wait = mock<(durationMs: number) => Promise<void>>(() => Promise.resolve());
+  const clock = createFakeClock();
 
   await waitForTxt(['ns1'], '_acme-challenge.x', ['a'], {
+    now: clock.now,
     wait,
     resolveServer: (name) => Promise.resolve([name]),
     readTxt: () => (answers.shift() ?? (() => Promise.resolve([])))(),
@@ -57,17 +67,14 @@ test('it counts a failed lookup as missing and resolves once the value answers',
 });
 
 test('it names the nameserver that still lacks a value when time runs out', () => {
-  const clock = { now: 0 };
+  const clock = createFakeClock();
+  const advancing = buildAdvancingClock(clock);
 
   const waiting = waitForTxt(['ns1', 'ns2'], '_acme-challenge.x', ['a'], {
     timeoutMs: 20_000,
     intervalMs: 5000,
-    now: () => clock.now,
-    wait: (durationMs) => {
-      clock.now += durationMs;
-
-      return Promise.resolve();
-    },
+    now: advancing.now,
+    wait: advancing.sleep,
     resolveServer: (name) => Promise.resolve([name]),
     readTxt: (server) =>
       server === 'ns2' ? Promise.reject(new Error('ENOTFOUND')) : Promise.resolve(['a']),
@@ -80,21 +87,18 @@ test('it names the nameserver that still lacks a value when time runs out', () =
 });
 
 test('it gives up at the deadline and not before', async () => {
-  const clock = { now: 0 };
+  const clock = createFakeClock();
+  const advancing = buildAdvancingClock(clock);
   const rounds: number[] = [];
 
   const waiting = waitForTxt(['ns1'], '_acme-challenge.x', ['a'], {
     timeoutMs: 20_000,
     intervalMs: 5000,
-    now: () => clock.now,
-    wait: (durationMs) => {
-      clock.now += durationMs;
-
-      return Promise.resolve();
-    },
+    now: advancing.now,
+    wait: advancing.sleep,
     resolveServer: (name) => Promise.resolve([name]),
     readTxt: () => {
-      rounds.push(clock.now);
+      rounds.push(clock.now());
 
       return Promise.resolve([]);
     },
@@ -106,7 +110,11 @@ test('it gives up at the deadline and not before', async () => {
 });
 
 test('it rejects at once when the nameservers have no address', () => {
+  const clock = createFakeClock();
+
   const waiting = waitForTxt(['ns1', 'ns2'], '_acme-challenge.x', ['a'], {
+    now: clock.now,
+    wait: clock.sleep,
     resolveServer: () => Promise.resolve([]),
     readTxt: () => Promise.resolve(['a']),
   });

@@ -25,6 +25,8 @@ interface BuildTailnetNamesOptions {
   readonly imps: Pick<Imps, 'tryLockImpId'>;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
+  readonly now: () => number;
+
   readonly runCommand?: CommandRunner | undefined;
 }
 
@@ -35,7 +37,10 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
     config: names,
     hostId: options.hostId,
     db: options.db,
-    api: createServicesApi({ readCredential: () => readOAuthCredential(names.oauthFile) }),
+    api: createServicesApi({
+      readCredential: () => readOAuthCredential(names.oauthFile),
+      now: options.now,
+    }),
     serve: createServiceServe((argv, runOptions) =>
       runChecked(argv, runOptions, options.runCommand ?? runCommand),
     ),

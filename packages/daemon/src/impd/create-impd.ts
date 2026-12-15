@@ -392,6 +392,7 @@ async function startImpdParts(
           imps,
           readTailscale,
           runCommand: deps.runCommand,
+          now,
         });
 
   namesHolder.names = tailnetNames;

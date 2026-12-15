@@ -5,6 +5,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -65,6 +66,7 @@ async function setupTest() {
     db: harness.db,
     api: createServicesApi({
       readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+      now: createFakeClock().now,
     }),
     serve: createServiceServe(tailscale.runChecked),
     dataDir: harness.dataDir,
