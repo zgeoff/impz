@@ -68,8 +68,8 @@ test('it writes a file with the path as one argument of the write script', async
       id: 1,
       method: 'tools/call',
       params: {
-        name: 'imp_write_file',
-        arguments: { name: 'dev', path: '/root/-odd dir/$(x) file.txt', content: 'héllo\n' },
+        name: 'imp_write',
+        arguments: { imp: 'dev', path: '/root/-odd dir/$(x) file.txt', content: 'héllo\n' },
       },
     }),
     {
@@ -85,8 +85,7 @@ test('it writes a file with the path as one argument of the write script', async
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { path: '/root/-odd dir/$(x) file.txt', bytes: 7 },
+        content: [{ type: 'text', text: 'Wrote 7 bytes to /root/-odd dir/$(x) file.txt.' }],
         isError: false,
       },
     },
@@ -137,8 +136,8 @@ test('it reads a file with head, asking for one byte past maxBytes', async () =>
       id: 1,
       method: 'tools/call',
       params: {
-        name: 'imp_read_file',
-        arguments: { name: 'dev', path: '/root/-odd dir/$(x) file.txt' },
+        name: 'imp_read',
+        arguments: { imp: 'dev', path: '/root/-odd dir/$(x) file.txt' },
       },
     }),
     {
@@ -154,20 +153,14 @@ test('it reads a file with head, asking for one byte past maxBytes', async () =>
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          path: '/root/-odd dir/$(x) file.txt',
-          encoding: 'utf8',
-          bytes: 7,
-          content: 'héllo\n',
-        },
+        content: [{ type: 'text', text: '1  héllo\nEnd of file.' }],
         isError: false,
       },
     },
   ]);
 
   expect(guest.requests).toMatchObject([
-    { argv: ['head', '-c', String(256 * 1024 + 1), '/root/-odd dir/$(x) file.txt'] },
+    { argv: ['head', '-c', String(8 * 1024 + 1), '/root/-odd dir/$(x) file.txt'] },
   ]);
 });
 
@@ -197,7 +190,7 @@ test('it reads a file of an imp in a project by its project and name', async () 
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'shop/pr-142', path: '/etc/hosts' } },
+      params: { name: 'imp_read', arguments: { imp: 'shop/pr-142', path: '/etc/hosts' } },
     }),
     {
       reply: ctx.reply,
@@ -212,13 +205,7 @@ test('it reads a file of an imp in a project by its project and name', async () 
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: {
-          path: '/etc/hosts',
-          encoding: 'utf8',
-          bytes: 20,
-          content: '127.0.0.1 localhost\n',
-        },
+        content: [{ type: 'text', text: '1  127.0.0.1 localhost\nEnd of file.' }],
         isError: false,
       },
     },
@@ -253,8 +240,8 @@ test('it writes bytes given as base64', async () => {
       id: 1,
       method: 'tools/call',
       params: {
-        name: 'imp_write_file',
-        arguments: { name: 'dev', path: '/bin.dat', content: 'AP/+Cg==', encoding: 'base64' },
+        name: 'imp_write',
+        arguments: { imp: 'dev', path: '/bin.dat', content: 'AP/+Cg==', encoding: 'base64' },
       },
     }),
     {
@@ -270,8 +257,7 @@ test('it writes bytes given as base64', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { path: '/bin.dat', bytes: 4 },
+        content: [{ type: 'text', text: 'Wrote 4 bytes to /bin.dat.' }],
         isError: false,
       },
     },
@@ -309,7 +295,7 @@ test('it refuses to read bytes that are not UTF-8 as utf8', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'dev', path: '/bin.dat' } },
+      params: { name: 'imp_read', arguments: { imp: 'dev', path: '/bin.dat' } },
     }),
     {
       reply: ctx.reply,
@@ -327,10 +313,9 @@ test('it refuses to read bytes that are not UTF-8 as utf8', async () => {
         content: [
           {
             type: 'text',
-            text: '/bin.dat is not valid UTF-8; read it with encoding base64\n{\n  "path": "/bin.dat",\n  "bytes": 4\n}',
+            text: '/bin.dat is not valid UTF-8; read it with encoding base64',
           },
         ],
-        structuredContent: { path: '/bin.dat', bytes: 4 },
         isError: true,
       },
     },
@@ -367,8 +352,8 @@ test('it reads bytes that are not UTF-8 as base64', async () => {
       id: 1,
       method: 'tools/call',
       params: {
-        name: 'imp_read_file',
-        arguments: { name: 'dev', path: '/bin.dat', encoding: 'base64' },
+        name: 'imp_read',
+        arguments: { imp: 'dev', path: '/bin.dat', encoding: 'base64' },
       },
     }),
     {
@@ -384,8 +369,7 @@ test('it reads bytes that are not UTF-8 as base64', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { path: '/bin.dat', encoding: 'base64', bytes: 4, content: 'AP/+Cg==' },
+        content: [{ type: 'text', text: 'AP/+Cg==' }],
         isError: false,
       },
     },
@@ -420,8 +404,8 @@ test('it refuses base64 content that does not decode, before anything runs', asy
       id: 1,
       method: 'tools/call',
       params: {
-        name: 'imp_write_file',
-        arguments: { name: 'dev', path: '/x', content: 'not base64!', encoding: 'base64' },
+        name: 'imp_write',
+        arguments: { imp: 'dev', path: '/x', content: 'not base64!', encoding: 'base64' },
       },
     }),
     {
@@ -475,7 +459,7 @@ test('it reads a file exactly maxBytes long', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'dev', path: '/big', maxBytes: 100 } },
+      params: { name: 'imp_read', arguments: { imp: 'dev', path: '/big', maxBytes: 100 } },
     }),
     {
       reply: ctx.reply,
@@ -490,15 +474,14 @@ test('it reads a file exactly maxBytes long', async () => {
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { path: '/big', encoding: 'utf8', bytes: 100, content: 'a'.repeat(100) },
+        content: [{ type: 'text', text: `1  ${'a'.repeat(100)}\nEnd of file.` }],
         isError: false,
       },
     },
   ]);
 });
 
-test('it fails a file larger than maxBytes instead of cutting it', async () => {
+test('it gives the next offset when a line exceeds maxBytes', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -527,7 +510,7 @@ test('it fails a file larger than maxBytes instead of cutting it', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'dev', path: '/big', maxBytes: 99 } },
+      params: { name: 'imp_read', arguments: { imp: 'dev', path: '/big', maxBytes: 99 } },
     }),
     {
       reply: ctx.reply,
@@ -545,11 +528,10 @@ test('it fails a file larger than maxBytes instead of cutting it', async () => {
         content: [
           {
             type: 'text',
-            text: '/big is larger than maxBytes (99); read a part of it with imp_exec\n{\n  "path": "/big"\n}',
+            text: `1  ${'a'.repeat(99)}\nContinue with startLine 1 and offset 99.`,
           },
         ],
-        structuredContent: { path: '/big' },
-        isError: true,
+        isError: false,
       },
     },
   ]);
@@ -582,7 +564,7 @@ test("it answers a read that fails in the guest with an isError result holding t
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'dev', path: '/nope' } },
+      params: { name: 'imp_read', arguments: { imp: 'dev', path: '/nope' } },
     }),
     {
       reply: ctx.reply,
@@ -600,10 +582,9 @@ test("it answers a read that fails in the guest with an isError result holding t
         content: [
           {
             type: 'text',
-            text: 'could not read /nope (exit 1): head: cannot open \'/nope\' for reading: No such file or directory\n{\n  "path": "/nope"\n}',
+            text: "could not read /nope (exit 1): head: cannot open '/nope' for reading: No such file or directory",
           },
         ],
-        structuredContent: { path: '/nope' },
         isError: true,
       },
     },
@@ -638,8 +619,8 @@ test("it answers a write that fails in the guest with an isError result holding 
       id: 1,
       method: 'tools/call',
       params: {
-        name: 'imp_write_file',
-        arguments: { name: 'dev', path: '/readonly/f', content: 'x' },
+        name: 'imp_write',
+        arguments: { imp: 'dev', path: '/readonly/f', content: 'x' },
       },
     }),
     {
@@ -658,10 +639,9 @@ test("it answers a write that fails in the guest with an isError result holding 
         content: [
           {
             type: 'text',
-            text: 'could not write /readonly/f (exit 1): mkdir: can\'t create directory \'/readonly\': Read-only file system\n{\n  "path": "/readonly/f"\n}',
+            text: "could not write /readonly/f (exit 1): mkdir: can't create directory '/readonly': Read-only file system",
           },
         ],
-        structuredContent: { path: '/readonly/f' },
         isError: true,
       },
     },
@@ -695,7 +675,7 @@ test('it refuses a relative path before anything runs', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'dev', path: '-rf' } },
+      params: { name: 'imp_read', arguments: { imp: 'dev', path: '-rf' } },
     }),
     {
       reply: ctx.reply,
@@ -758,7 +738,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'dev', path: '/etc/hostname' } },
+      params: { name: 'imp_read', arguments: { imp: 'dev', path: '/etc/hostname' } },
     }),
     {
       reply: ctx.reply,
@@ -773,8 +753,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       result: {
-        content: [{ type: 'text', text: expect.any(String) }],
-        structuredContent: { path: '/etc/hostname', encoding: 'utf8', bytes: 4, content: 'box\n' },
+        content: [{ type: 'text', text: '1  box\nEnd of file.' }],
         isError: false,
       },
     },
@@ -815,7 +794,7 @@ test.each([
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_read_file', arguments: { name: 'dev', path: '/etc/hostname' } },
+      params: { name: 'imp_read', arguments: { imp: 'dev', path: '/etc/hostname' } },
     }),
     {
       reply: ctx.reply,

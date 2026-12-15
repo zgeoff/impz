@@ -6,15 +6,15 @@ releases it. On a real VM: the file tools that show a restore need a guest.
 
 ## Sub-features
 
-- checkpoint: `impz checkpoint <imp> <label>`, or `imp_checkpoint` over MCP. `impz checkpoints`
-  lists them.
-- restore: `impz restore <imp> <label>`, or `imp_restore`, puts the disk back as it was at the
-  checkpoint. Processes started since then are gone.
-- fork from a checkpoint: `impz fork <source> <name> --from <label>`, or `imp_fork` with
-  `checkpoint`, makes an independent imp from the checkpoint's disk.
-- memory fork: `impz fork --memory <source> <name>`, or `imp_fork` with `memory`, copies the running
-  imp with its memory. The fork takes its own name as its hostname, and `impz explain` says it was
-  restored from a memory fork, with a new identity.
+- Save a checkpoint with `impz checkpoint <imp> <label>` or `imp_checkpoint` over MCP. List
+  checkpoints with `impz checkpoints`.
+- Restore the disk to the checkpoint with `impz restore <imp> <label>` or `imp_restore`. Processes
+  started since then are gone.
+- To make an independent imp from the checkpoint's disk, run
+  `impz fork <source> <name> --from <label>` or call `imp_fork` with `checkpoint`.
+- To copy a running imp with its memory, run `impz fork --memory <source> <name>` or call `imp_fork`
+  with `mode` set to `memory`. The fork takes its own name as its hostname, and `impz explain` says
+  it was restored from a memory fork, with a new identity.
 - pin: `impz checkpoint pin <imp> <label>` keeps the checkpoint through the imp's destroy, which
   `impz explain` says. `checkpoints kept` lists it after, and `unpin-kept-checkpoint` releases it.
 
@@ -27,16 +27,16 @@ releases it. On a real VM: the file tools that show a restore need a guest.
 
 ```wringer
 bun verify mcp call imp_create --args '{"name":"wv-mcp-cp","image":"tiny"}'
-bun verify mcp call imp_write_file --args '{"name":"wv-mcp-cp","path":"/root/note","content":"before"}'
-bun verify mcp call imp_checkpoint --args '{"name":"wv-mcp-cp","label":"first"}'
-bun verify mcp call imp_write_file --args '{"name":"wv-mcp-cp","path":"/root/note","content":"after"}'
-bun verify mcp call imp_restore --args '{"name":"wv-mcp-cp","checkpoint":"first"}'
-bun verify mcp call imp_read_file --args '{"name":"wv-mcp-cp","path":"/root/note"}'
+bun verify mcp call imp_write --args '{"imp":"wv-mcp-cp","path":"/root/note","content":"before"}'
+bun verify mcp call imp_checkpoint --args '{"imp":"wv-mcp-cp","label":"first"}'
+bun verify mcp call imp_write --args '{"imp":"wv-mcp-cp","path":"/root/note","content":"after"}'
+bun verify mcp call imp_restore --args '{"imp":"wv-mcp-cp","checkpoint":"first"}'
+bun verify mcp call imp_read --args '{"imp":"wv-mcp-cp","path":"/root/note"}'
 ```
 
 - Fork from the checkpoint with `imp_fork` and
-  `--args '{"source":"wv-mcp-cp","name":"wv-mcp-fork","checkpoint":"first"}'`, and make a memory
-  fork with `{"source":"wv-mcp-cp","name":"wv-mcp-mem","memory":true}`. Read the file in each fork.
+  `--args '{"source":"wv-mcp-cp","name":"wv-mcp-fork","checkpoint":"first"}'`. Make a memory fork
+  with `{"source":"wv-mcp-cp","name":"wv-mcp-mem","mode":"memory"}`. Read the file in each fork.
 - In `shell`, the CLI does the same: `impz checkpoint <imp> <label>`, `impz checkpoints <imp>`,
   `impz restore <imp> <label>` and `impz fork <source> <name> --from <label>`.
 - In `shell`, type `impz fork --memory wv-mcp-cp wv-mcp-live`, then `impz exec wv-mcp-live -- true`

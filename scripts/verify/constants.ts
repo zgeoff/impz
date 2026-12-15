@@ -24,14 +24,13 @@ export const PROD_CLIENT_SCOPE = 'read';
 export const PROD_SECRET_ENV = 'IMPZ_VERIFY_PROD_SECRET';
 export const PROD_ORIGIN_ENV = 'IMPZ_VERIFY_PROD_ORIGIN';
 
-// The MCP tools of the `read` scope, which a read-only target may call. `imp_read_file` reads, but
+// The MCP tools of the `read` scope, which a read-only target may call. `imp_read` reads, but
 // needs the `exec` scope and wakes the imp.
 export const READ_TOOLS: readonly string[] = [
   'imp_list',
-  'imp_image_list',
-  'imp_event_list',
-  'imp_checkpoint_list',
-  'imp_url',
+  'imp_list_images',
+  'imp_list_checkpoints',
+  'imp_inspect',
 ];
 
 // The image every journey boots, built from the e2e fixture of the same name on a KVM host.
