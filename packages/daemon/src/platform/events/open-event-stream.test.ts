@@ -652,7 +652,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
 
   const path = join(ctx.directory, 'imp.sqlite');
 
-  const upgraded = await openDatabase(path);
+  const upgraded = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => upgraded.destroy());
 
@@ -675,7 +675,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
 
   await older.destroy();
 
-  const reupgraded = await openDatabase(path);
+  const reupgraded = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => reupgraded.destroy());
 

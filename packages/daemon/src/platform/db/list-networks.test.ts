@@ -356,3 +356,10 @@ test('#listNetworkMembers gives each member its project', async () => {
     },
   ]);
 });
+
+test('#writeNetwork stamps the time of the database clock', async () => {
+  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const network = await writeNetwork(ctx.db, 'backend');
+
+  expect(network?.createdAt).toStrictEqual(new Date(1_700_000_000_000));
+});

@@ -58,7 +58,7 @@ async function setupTest() {
 
   await mkdir(dataDir);
 
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   stack.defer(() => db.destroy());
 

@@ -387,3 +387,17 @@ test('#adoptCheckpoint gives an unlabeled checkpoint no tag', async () => {
 
   expect(tags).toStrictEqual([]);
 });
+
+test('#adoptCheckpoint stamps the time of the database clock when it is given none', async () => {
+  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id }));
+
+  expect(checkpoint.createdAt).toStrictEqual(new Date(1_700_000_000_000));
+});

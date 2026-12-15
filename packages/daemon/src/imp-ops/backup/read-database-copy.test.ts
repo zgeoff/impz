@@ -256,8 +256,18 @@ test('it copies the grants by secret name', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' },
+    Date.now(),
+  );
+
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
+
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'npm', authority: null });
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'gh', authority: null });
 

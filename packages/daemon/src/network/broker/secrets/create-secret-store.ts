@@ -127,7 +127,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         const made = await db.transaction().execute(async (trx) => {
           await check(trx);
 
-          return createSecret(trx, secret);
+          return createSecret(trx, secret, db.log.now());
         });
 
         if (made === null) {

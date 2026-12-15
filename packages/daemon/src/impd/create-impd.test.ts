@@ -742,7 +742,7 @@ test('it sets a lease end from the wall clock it was given', async () => {
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   stack.defer(() => db.destroy());
 
@@ -891,7 +891,7 @@ test('it answers /health without a token, not ready before the default image is 
 
   updateEnv('PATH', ociFetch.path);
 
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   stack.defer(() => db.destroy());
 

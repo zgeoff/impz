@@ -26,7 +26,7 @@ export async function writeBrokerSession(
   await db.transaction().execute(async (trx) => {
     await trx
       .insertInto('broker_sessions')
-      .values({ imp_id: impId, generation, at: Date.now() })
+      .values({ imp_id: impId, generation, at: db.log.now() })
       .onConflict((conflict) => conflict.columns(['imp_id', 'generation']).doNothing())
       .execute();
 

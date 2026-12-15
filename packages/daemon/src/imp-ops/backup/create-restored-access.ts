@@ -15,7 +15,7 @@ export async function createRestoredAccess(
   tokens: Pick<TokenStore, 'createRestored'>,
   copyPath: string,
 ): Promise<RestoredAccess> {
-  const copied = await readCopiedAccess(copyPath);
+  const copied = await readCopiedAccess(copyPath, db.log.now);
 
   const kept = copied.secrets.filter((row) => isOwnValueFile(row));
 
@@ -32,8 +32,8 @@ export async function createRestoredAccess(
   return { tokens: made.restored, secrets, skipped: [...refused, ...made.skipped] };
 }
 
-async function readCopiedAccess(copyPath: string) {
-  const copy = await openDatabase(copyPath);
+async function readCopiedAccess(copyPath: string, now: () => number) {
+  const copy = await openDatabase(copyPath, now);
 
   try {
     return {

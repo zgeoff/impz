@@ -27,7 +27,7 @@ const LOGGED_TABLES = [
 
 export async function openDatabase(
   source: string | Database,
-  now: () => number = Date.now,
+  now: () => number,
 ): Promise<ImpDatabase> {
   const sqlite = typeof source === 'string' ? new Database(source, { create: true }) : source;
 

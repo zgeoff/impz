@@ -78,3 +78,23 @@ test('it removes the sessions with their imp', async () => {
 
   expect(isKept).toBeFalse();
 });
+
+test('it stamps a session with the time of the database clock', async () => {
+  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await writeBrokerSession(ctx.db, imp.id, 'gen-a', []);
+
+  const row = await ctx.db
+    .selectFrom('broker_sessions')
+    .select('at')
+    .where('imp_id', '=', imp.id)
+    .executeTakeFirstOrThrow();
+
+  expect(row.at).toBe(1_700_000_000_000);
+});

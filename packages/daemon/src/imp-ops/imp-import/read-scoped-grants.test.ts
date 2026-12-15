@@ -18,13 +18,17 @@ async function setupTest() {
 
   const githubApp = { clientId: 'Iv1.fakeclient', installationId: '4242' };
 
-  await createSecret(harness.db, {
-    name: 'app',
-    kind: 'github-app',
-    rules: [],
-    githubApp,
-    valueFile: 'app-1',
-  });
+  await createSecret(
+    harness.db,
+    {
+      name: 'app',
+      kind: 'github-app',
+      rules: [],
+      githubApp,
+      valueFile: 'app-1',
+    },
+    Date.now(),
+  );
 
   const secret = await readSecret(harness.db, 'app');
 

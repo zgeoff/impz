@@ -79,14 +79,18 @@ async function setupTest() {
 
     files.write(valueFile, SECRET_KINDS['github-app'].formatValueFile(key.privateKeyPem));
 
-    await createSecret(harness.db, {
-      name,
-      kind: 'github-app',
-      rules: SECRET_PRESETS.github.rules,
-      env: SECRET_PRESETS.github.env,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
-      valueFile,
-    });
+    await createSecret(
+      harness.db,
+      {
+        name,
+        kind: 'github-app',
+        rules: SECRET_PRESETS.github.rules,
+        env: SECRET_PRESETS.github.env,
+        githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+        valueFile,
+      },
+      Date.now(),
+    );
 
     const record = await readSecret(harness.db, name);
 

@@ -495,3 +495,10 @@ test('#updateImagePin returns nothing for a name no image has', async () => {
 
   expect(pinned).toBeUndefined();
 });
+
+test('#createImage stamps the time of the database clock when it is given none', async () => {
+  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  expect(image.createdAt).toStrictEqual(new Date(1_700_000_000_000));
+});

@@ -16,7 +16,12 @@ test('it gives every grant the generation', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await createSecret(
+    ctx.db,
+    { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' },
+    Date.now(),
+  );
+
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'npm', authority: null });
   await seedGrantGeneration(ctx, 'other');
 

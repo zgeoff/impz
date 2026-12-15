@@ -39,7 +39,7 @@ export function adoptCheckpoint(
   checkpoint: NewCheckpoint,
 ): Promise<CheckpointRecord> {
   return withImpTransaction(db, async (trx, at) => {
-    const createdAt = checkpoint.createdAt?.getTime() ?? Date.now();
+    const createdAt = checkpoint.createdAt?.getTime() ?? at;
 
     await trx
       .insertInto('artifacts')

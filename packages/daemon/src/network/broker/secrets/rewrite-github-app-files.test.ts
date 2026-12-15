@@ -29,14 +29,18 @@ async function setupTest() {
 
       files.write(valueFile, content);
 
-      await createSecret(testDatabase.db, {
-        name,
-        kind: 'github-app',
-        rules: SECRET_PRESETS.github.rules,
-        env: SECRET_PRESETS.github.env,
-        githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
-        valueFile,
-      });
+      await createSecret(
+        testDatabase.db,
+        {
+          name,
+          kind: 'github-app',
+          rules: SECRET_PRESETS.github.rules,
+          env: SECRET_PRESETS.github.env,
+          githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+          valueFile,
+        },
+        Date.now(),
+      );
 
       return valueFile;
     },
@@ -142,13 +146,17 @@ test('it leaves the value file of an oauth secret alone', async () => {
 
   ctx.files.write(valueFile, content);
 
-  await createSecret(ctx.db, {
-    name: 'codex',
-    kind: 'oauth',
-    rules: [buildMockBrokerRule()],
-    oauth: { tokenUrl: 'https://auth.example.com/token', clientId: 'c', tokenFormat: 'form' },
-    valueFile,
-  });
+  await createSecret(
+    ctx.db,
+    {
+      name: 'codex',
+      kind: 'oauth',
+      rules: [buildMockBrokerRule()],
+      oauth: { tokenUrl: 'https://auth.example.com/token', clientId: 'c', tokenFormat: 'form' },
+      valueFile,
+    },
+    Date.now(),
+  );
 
   await rewriteGithubAppFiles(ctx.db, ctx.files);
 

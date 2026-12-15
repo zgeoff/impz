@@ -142,7 +142,7 @@ export async function writeImpStateChange(
     .updateTable('imps')
     .set((eb) => ({
       ...values,
-      ...buildAwakeValues(eb, change),
+      ...buildAwakeValues(eb, change, at),
       ...buildBootCauseValues(change),
     }))
     .where('id', '=', id)
@@ -152,9 +152,11 @@ export async function writeImpStateChange(
   return appendImpChange(trx, at, toImpRecord(row), change);
 }
 
-function buildAwakeValues(eb: ExpressionBuilder<DB, 'imps'>, change: Readonly<ImpStateChange>) {
-  const now = Date.now();
-
+function buildAwakeValues(
+  eb: ExpressionBuilder<DB, 'imps'>,
+  change: Readonly<ImpStateChange>,
+  now: number,
+) {
   if (change.state === 'running') {
     const isWake = change.reason === 'woke' || change.countsWake === true;
 

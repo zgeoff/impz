@@ -486,3 +486,17 @@ test('#writeImpStateChange appends the event of the change in the same transacti
 
   expect(events.at(-1)).toMatchObject({ ev: 'ImpChanged', reason: 'woke' });
 });
+
+test('#updateImpState stamps a wake with the time of the database clock', async () => {
+  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const woken = await updateImpState(ctx.db, imp.id, { reason: 'woke', state: 'running' });
+
+  expect(woken.awakeSince).toStrictEqual(new Date(1_700_000_000_000));
+});

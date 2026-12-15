@@ -345,7 +345,7 @@ async function readCopiedImps(
         [],
       );
 
-      const copy = await openDatabase(join(workDir, file));
+      const copy = await openDatabase(join(workDir, file), () => deps.now().getTime());
 
       try {
         return await listImps(copy);

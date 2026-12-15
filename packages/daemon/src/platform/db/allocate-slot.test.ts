@@ -21,7 +21,7 @@ test('#allocateSlot takes the lowest free slot, reusing a gap', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 2, ip: '10.66.0.4' }),
   );
 
-  const slot = await allocateSlot(ctx.db, 16);
+  const slot = await allocateSlot(ctx.db, 16, Date.now());
 
   expect(slot).toBe(1);
 });
@@ -64,7 +64,7 @@ test('#allocateSlot throws when every slot is taken', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
   );
 
-  expect(allocateSlot(ctx.db, 2)).rejects.toThrowWithMessage(
+  expect(allocateSlot(ctx.db, 2, Date.now())).rejects.toThrowWithMessage(
     Error,
     'every one of the 2 slots is taken',
   );

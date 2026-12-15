@@ -880,14 +880,18 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
     }),
   );
 
-  await createSecret(ctx.db, {
-    name: 'app',
-    kind: 'github-app',
-    rules: SECRET_PRESETS.github.rules,
-    env: SECRET_PRESETS.github.env,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
-    valueFile,
-  });
+  await createSecret(
+    ctx.db,
+    {
+      name: 'app',
+      kind: 'github-app',
+      rules: SECRET_PRESETS.github.rules,
+      env: SECRET_PRESETS.github.env,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      valueFile,
+    },
+    Date.now(),
+  );
 
   const broker = await createBroker({
     now: Date.now,

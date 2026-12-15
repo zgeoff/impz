@@ -1140,3 +1140,23 @@ test('#createImp writes no row for an imp whose host label is taken', async () =
 
   expect(imps.map((imp) => imp.name)).toStrictEqual(['pr--shop']);
 });
+
+test('#createImpInFreeSlot stamps the time of the database clock when slots give none', async () => {
+  const ctx = await createTestDatabase(() => 1_700_000_000_000);
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImpInFreeSlot(
+    ctx.db,
+    {
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
+    { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
+  );
+
+  expect(imp.createdAt).toStrictEqual(new Date(1_700_000_000_000));
+});

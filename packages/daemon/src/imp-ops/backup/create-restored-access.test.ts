@@ -40,12 +40,16 @@ test('it writes the copy’s secrets and tokens, each secret with its generation
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  const secret = await createSecret(source.db, {
-    name: 'gh',
-    kind: 'static',
-    rules: [],
-    valueFile: 'gh.0123456789abcdef',
-  });
+  const secret = await createSecret(
+    source.db,
+    {
+      name: 'gh',
+      kind: 'static',
+      rules: [],
+      valueFile: 'gh.0123456789abcdef',
+    },
+    Date.now(),
+  );
 
   invariant(secret);
 
@@ -73,14 +77,23 @@ test('it keeps this host’s own secret under a name the copy has', async () => 
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  await createSecret(source.db, {
-    name: 'gh',
-    kind: 'static',
-    rules: [],
-    valueFile: 'gh.0123456789abcdef',
-  });
+  await createSecret(
+    source.db,
+    {
+      name: 'gh',
+      kind: 'static',
+      rules: [],
+      valueFile: 'gh.0123456789abcdef',
+    },
+    Date.now(),
+  );
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.here' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.here' },
+    Date.now(),
+  );
+
   await writeConsistentCopy(source.db, ctx.copyPath);
 
   const result = await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
@@ -127,7 +140,11 @@ test('it refuses a copy from a newer impd and writes nothing', async () => {
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  await createSecret(source.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    source.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   await runSql(
     source.db,
@@ -153,14 +170,22 @@ test('it leaves out a secret whose value file names a path outside the secrets d
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  await createSecret(source.db, { name: 'gh', kind: 'static', rules: [], valueFile: '../token' });
+  await createSecret(
+    source.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: '../token' },
+    Date.now(),
+  );
 
-  await createSecret(source.db, {
-    name: 'npm',
-    kind: 'static',
-    rules: [],
-    valueFile: 'npm.0123456789abcdef',
-  });
+  await createSecret(
+    source.db,
+    {
+      name: 'npm',
+      kind: 'static',
+      rules: [],
+      valueFile: 'npm.0123456789abcdef',
+    },
+    Date.now(),
+  );
 
   await writeConsistentCopy(source.db, ctx.copyPath);
 

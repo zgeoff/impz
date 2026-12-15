@@ -964,8 +964,17 @@ test('#create binds a grantable list to each secret’s generation now', async (
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
+
+  await createSecret(
+    ctx.db,
+    { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' },
+    Date.now(),
+  );
 
   const gh = await readSecret(ctx.db, 'gh');
   const npm = await readSecret(ctx.db, 'npm');
@@ -993,7 +1002,11 @@ test('#authenticate gives a made token’s grantable list, after a restart', asy
   const ctx = await setupTest();
   const before = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   const gh = await readSecret(ctx.db, 'gh');
 
@@ -1039,7 +1052,11 @@ test('#update takes a token’s image ref prefix away and keeps its grantable li
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   const gh = await readSecret(ctx.db, 'gh');
 
@@ -1084,7 +1101,11 @@ test('#list shows a grantable list by name, after a restart', async () => {
   const ctx = await setupTest();
   const before = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   await before.create(
     { name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] },
@@ -1102,7 +1123,11 @@ test('#findSshKey gives a key’s login its token’s grantable list, after a re
 
   const line = `${generateEd25519Key().public} me@laptop`;
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   const gh = await readSecret(ctx.db, 'gh');
 
@@ -1132,7 +1157,11 @@ test('#create refuses a grantable list for a host-wide token', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   expect(
     tokens.create(
@@ -1149,7 +1178,11 @@ test('#create refuses a grantable list for a token below manage', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   expect(
     tokens.create(
@@ -1178,8 +1211,17 @@ test('#update binds a new list to each secret’s generation now', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret', () => 1_800_000_000_000);
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
+
+  await createSecret(
+    ctx.db,
+    { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' },
+    Date.now(),
+  );
 
   await tokens.create(
     { name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] },
@@ -1207,8 +1249,17 @@ test('#update reports the stale names of the list it wrote, whatever a concurren
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'alpha', kind: 'static', rules: [], valueFile: 'alpha' });
-  await createSecret(ctx.db, { name: 'beta', kind: 'static', rules: [], valueFile: 'beta' });
+  await createSecret(
+    ctx.db,
+    { name: 'alpha', kind: 'static', rules: [], valueFile: 'alpha' },
+    Date.now(),
+  );
+
+  await createSecret(
+    ctx.db,
+    { name: 'beta', kind: 'static', rules: [], valueFile: 'beta' },
+    Date.now(),
+  );
 
   await tokens.create(
     {
@@ -1243,7 +1294,11 @@ test('#update gives the token’s next caller the new list', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await createSecret(
+    ctx.db,
+    { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' },
+    Date.now(),
+  );
 
   const npm = await readSecret(ctx.db, 'npm');
 
@@ -1306,7 +1361,11 @@ test('#update refuses a list for a host-wide token', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   await tokens.create({ name: 'host', scope: 'manage', imps: null }, buildMockPrincipal());
 
@@ -1595,7 +1654,11 @@ test('#create refuses grantable for grants that include all imps or no manage', 
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await createSecret(
+    ctx.db,
+    { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' },
+    Date.now(),
+  );
 
   const creating = tokens.create(
     {
