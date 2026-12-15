@@ -1,9 +1,23 @@
+import type { Clock } from '@zgeoff/std';
+
 export type Repeat = (durationMs: number, tick: () => void) => () => void;
 
-export function runOnInterval(durationMs: number, tick: () => void): () => void {
-  const timer = setInterval(tick, durationMs);
+// Ticks every duration, on the clock.
+export function buildClockRepeat(clock: Pick<Clock, 'schedule'>): Repeat {
+  return (durationMs, tick) => {
+    const next: { cancel: (() => void) | null } = { cancel: null };
 
-  return () => {
-    clearInterval(timer);
+    const arm = (): void => {
+      next.cancel = clock.schedule(() => {
+        arm();
+        tick();
+      }, durationMs);
+    };
+
+    arm();
+
+    return () => {
+      next.cancel?.();
+    };
   };
 }

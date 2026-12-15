@@ -1,5 +1,5 @@
 import { StdioServerTransport, serveStdio } from '@modelcontextprotocol/server/stdio';
-import { runAfter } from './after';
+import { buildClockAfter } from './after';
 import { createCallRegistry } from './create-call-registry';
 import type { McpCaller } from './create-caller-auth';
 import { createImpServer } from './create-imp-server';
@@ -10,7 +10,7 @@ export async function runImpStdio(
   options: Readonly<ImpServerOptions>,
   caller: Readonly<McpCaller>,
 ): Promise<void> {
-  const commands = createCommandStore(options.after ?? runAfter);
+  const commands = createCommandStore(options.after ?? buildClockAfter(options.clock));
   const calls = createCallRegistry();
   const closed = Promise.withResolvers<void>();
 

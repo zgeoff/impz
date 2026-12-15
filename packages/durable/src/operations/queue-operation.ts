@@ -4,12 +4,7 @@ import type { JsonValue } from '../json-value';
 import { toCanonicalJson } from '../to-canonical-json';
 import type { OperationDefinition } from './define-operation';
 import { pickRetryOutcome } from './pick-retry-outcome';
-
-// Where a new operation gets its ID. An ID sorts by the time it was made, so the source takes that
-// time.
-export interface OperationIdSource {
-  readonly next: (nowMs: number) => string;
-}
+import type { OperationIdSource } from './types';
 
 export interface OperationInput<TParams extends JsonValue> {
   readonly params: TParams;

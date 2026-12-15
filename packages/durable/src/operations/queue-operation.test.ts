@@ -245,10 +245,8 @@ test('it stores an operation under the ID the ID source gives for the queue time
 
   const operation = await ctx.readOperation('shelf-op-1');
 
-  expect({ queued, asked, id: operation?.id, stepOf: operation?.steps[0]?.name }).toStrictEqual({
-    queued: { kind: 'queued', operationId: 'shelf-op-1' },
-    asked: [1_800_000_000_000],
-    id: 'shelf-op-1',
-    stepOf: 'cut',
-  });
+  expect(queued).toStrictEqual({ kind: 'queued', operationId: 'shelf-op-1' });
+  expect(asked).toStrictEqual([1_800_000_000_000]);
+  expect(operation?.id).toBe('shelf-op-1');
+  expect(operation?.steps[0]?.name).toBe('cut');
 });

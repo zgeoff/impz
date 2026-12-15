@@ -4,7 +4,6 @@ import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/dae
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
-import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { buildImpGuard } from '../imp-guard';
 import { buildStubAfter } from '../test-utils/build-stub-after';
@@ -26,7 +25,7 @@ async function setupTest() {
 
   const mcp = createMcpServer({
     version: '1.2.3',
-    clock: createFakeClock(),
+    clock: harness.clock,
     killGraceMs: 50,
     progressIntervalMs: 1000,
     repeat: repeat.repeat,
@@ -38,6 +37,7 @@ async function setupTest() {
   const sent: unknown[] = [];
 
   return {
+    clock: harness.clock,
     createTestImage: harness.createTestImage,
     db,
     dataDir,
@@ -589,7 +589,7 @@ test('it sends SIGTERM to a command at its timeout and reports timedOut', async 
     agent.close();
   });
 
-  const mcp = createMcpServer({ version: '1.2.3', clock: createFakeClock(), killGraceMs: 50 });
+  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock, killGraceMs: 50 });
 
   ctx.stack.defer(() => mcp.close());
 

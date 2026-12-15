@@ -29,7 +29,6 @@ export type { OperationEventKind } from './operations/append-operation-event';
 export { createChangeSignal } from './operations/create-change-signal';
 export type { ChangeSignal } from './operations/create-change-signal';
 export { createOperationRunner } from './operations/create-operation-runner';
-export type { DurableLog } from './operations/durable-log';
 export type { OperationRunner, OperationRunnerDeps } from './operations/create-operation-runner';
 export { defineOperation } from './operations/define-operation';
 
@@ -51,12 +50,13 @@ export { canMoveStep } from './operations/move-step';
 export type { StepState } from './operations/move-step';
 export { pruneOperations } from './operations/prune-operations';
 export { queueOperation } from './operations/queue-operation';
-export type { OperationIdSource, OperationInput, QueueOutcome } from './operations/queue-operation';
+export type { OperationInput, QueueOutcome } from './operations/queue-operation';
 export { readOpenOperations } from './operations/read-open-operations';
 export type { OpenOperationFilter } from './operations/read-open-operations';
 export { readOperationsOfKind } from './operations/read-operations-of-kind';
 export { readOperation } from './operations/read-operation';
 export type { Operation, OperationError, OperationStep } from './operations/read-operation';
+export type { OperationIdSource } from './operations/types';
 export { waitForChange } from './operations/wait-for-change';
 export { createReconcilerRunner } from './reconciler/create-reconciler-runner';
 
@@ -78,3 +78,4 @@ export type {
 } from './reconciler/define-reconciler';
 
 export type { ReconcilerResult } from './reconciler/read-reconciler-results';
+export type { DurableLog } from './types';

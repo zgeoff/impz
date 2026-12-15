@@ -3,13 +3,13 @@ import type { Scope } from '@impz/api';
 import { McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import type { ServerContext } from '@modelcontextprotocol/server';
 import type { Clock } from '@zgeoff/std';
-import { runAfter } from './after';
+import { buildClockAfter } from './after';
 import type { After } from './after';
 import type { CallRegistry } from './create-call-registry';
 import { findCallerAuth } from './create-caller-auth';
 import type { McpCaller } from './create-caller-auth';
 import type { CommandStore } from './exec/create-command-store';
-import { runOnInterval } from './repeat';
+import { buildClockRepeat } from './repeat';
 import type { Repeat } from './repeat';
 import type { Tool, ToolCallRunner } from './tools/define-tool';
 import { TOOLS } from './tools/tools';
@@ -24,7 +24,8 @@ const KILL_GRACE_MS = 2000;
 export interface ImpServerOptions {
   readonly version: string;
 
-  // Times the progress notifications of a long call.
+  // Times the progress notifications and the kill grace of a long call, unless `repeat` and `after`
+  // are set.
   readonly clock: Clock;
   readonly progressIntervalMs?: number;
   readonly killGraceMs?: number;
@@ -43,8 +44,8 @@ export function createImpServer(
 ): McpServer {
   const progressIntervalMs = options.progressIntervalMs ?? PROGRESS_INTERVAL_MS;
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
-  const repeat = options.repeat ?? runOnInterval;
-  const after = options.after ?? runAfter;
+  const repeat = options.repeat ?? buildClockRepeat(options.clock);
+  const after = options.after ?? buildClockAfter(options.clock);
   const printError = options.printError ?? console.error;
 
   const server = new McpServer(
