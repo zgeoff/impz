@@ -99,7 +99,7 @@ export interface BackupServiceDeps {
   readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic?: Restic;
   readonly freezer?: DiskFreezer;
-  readonly now?: () => Date;
+  readonly now: () => number;
   readonly storageGate: StorageGate;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
 }
@@ -121,7 +121,8 @@ interface ReadManifestOptions {
 }
 
 export function createBackupService(deps: BackupServiceDeps): BackupService {
-  const now = deps.now ?? (() => new Date());
+  const now = deps.now;
+  const readDate = () => new Date(now());
   const freezer = deps.freezer ?? { freeze: sendFreeze, thaw: sendThaw };
   const storage = deps.storage;
   const paths = buildBackupPaths(deps.dataDir);
@@ -132,13 +133,13 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   const restic = deps.restic ?? createRestic({ config: deps.backup, cacheDir: paths.cache });
   const storageGate = deps.storageGate;
   const diskBudget = deps.diskBudget;
-  const restoreDeps = { ...deps, restic, paths, now };
+  const restoreDeps = { ...deps, restic, paths, now: readDate };
   const mutex = buildKeyedMutex();
   const runExclusive = <T>(task: () => Promise<T>) => mutex.runExclusive('backup', task);
   const retry = { failures: 0, lastFailureAt: 0, pruneLocks: 0 };
 
   const probeRunDue = (): boolean => {
-    const at = now().getTime();
+    const at = now();
     const intervalMs = deps.backup.intervalS * 1000;
 
     if (retry.failures > 0) {
@@ -213,7 +214,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     return {
       version: 1,
       runId: options.runId,
-      createdAt: now(),
+      createdAt: readDate(),
       imps: copy.imps
         .filter((imp) => tree.impIds.has(imp.id))
         .map((imp) => ({
@@ -410,7 +411,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         ...excluded.map((imp) => `excluded=${imp.name}`),
       ]);
 
-      writeState({ lastRunAt: now() });
+      writeState({ lastRunAt: readDate() });
 
       retry.failures = 0;
 
@@ -458,11 +459,11 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     try {
       await restic.check(subset);
 
-      writeState({ lastCheckAt: now(), lastCheckError: null });
+      writeState({ lastCheckAt: readDate(), lastCheckError: null });
     } catch (error) {
       const message = getErrorMessage(error);
 
-      writeState({ lastCheckAt: now(), lastCheckError: message });
+      writeState({ lastCheckAt: readDate(), lastCheckError: message });
 
       getImpdLogger('backup').error('CHECK FAILED, the repository may be damaged: {message}', {
         message,
@@ -479,7 +480,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
       retry.pruneLocks = 0;
 
-      writeState({ lastPruneAt: now() });
+      writeState({ lastPruneAt: readDate() });
     } catch (error) {
       retry.pruneLocks = isResticLocked(error) ? retry.pruneLocks + 1 : 0;
 
@@ -489,7 +490,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const runMaintenance = async (): Promise<void> => {
     const state = readState();
-    const at = now().getTime();
+    const at = now();
 
     if (deps.backup.forget && at - (state.lastPruneAt?.getTime() ?? 0) >= PRUNE_EVERY_MS) {
       retry.pruneLocks = 0;
@@ -555,7 +556,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         try {
           const run = await runBackup().catch((error: unknown) => {
             retry.failures += 1;
-            retry.lastFailureAt = now().getTime();
+            retry.lastFailureAt = now();
             throw error;
           });
 

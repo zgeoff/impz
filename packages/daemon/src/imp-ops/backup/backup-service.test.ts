@@ -100,7 +100,7 @@ async function setupTest() {
     storageGate: host.storageGate,
     diskBudget: host.diskBudget,
     restic: restic.restic,
-    now: () => new Date(host.now()),
+    now: host.now,
     freezer: {
       freeze: () => {
         freezes.push('freeze');
@@ -195,6 +195,32 @@ test('#runBackup freezes a running imp and copies stopped and sleeping imps as t
     ['idle', 'stopped', true],
     ['napping', 'sleeping', false],
   ]);
+});
+
+test('#runBackup records the time of impd’s clock in its manifest and its last run', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const at = ctx.now();
+
+  const run = await backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
+
+  const status = await backups.readStatus();
+
+  expect({ createdAt: manifest.createdAt, lastRunAt: status.lastRunAt }).toStrictEqual({
+    createdAt: new Date(at),
+    lastRunAt: new Date(at),
+  });
 });
 
 test('#runBackup copies a running imp unsynced when its freeze fails, and logs the freeze', async () => {
@@ -1156,7 +1182,7 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -1218,7 +1244,7 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -1273,7 +1299,7 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -1326,7 +1352,7 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -1448,7 +1474,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -2701,7 +2727,7 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -3480,7 +3506,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -3542,7 +3568,7 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: freshRestic.restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -3640,7 +3666,7 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -3701,7 +3727,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
@@ -3742,7 +3768,7 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
     storageGate: hostB.storageGate,
     diskBudget: hostB.diskBudget,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
-    now: () => new Date(ctx.now()),
+    now: ctx.now,
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 

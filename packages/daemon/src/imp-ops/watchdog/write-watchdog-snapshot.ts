@@ -2,7 +2,7 @@ import { chmodSync, lchownSync, mkdirSync, rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { buildPlacement } from '../../imps/imps/build-placement';
 import { findImpHandle } from '../../imps/imps/find-imp-handle';
-import type { ImpDisk, ImpHost, ImpVms } from '../../imps/imps/imp-context';
+import type { ImpClock, ImpDisk, ImpHost, ImpVms } from '../../imps/imps/imp-context';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { ImpVmOps } from '../../imps/imps/imp-vm-ops';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -13,7 +13,7 @@ import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 
 export async function writeWatchdogSnapshot(
-  context: ImpHost & ImpVms & ImpDisk,
+  context: ImpHost & Pick<ImpClock, 'now'> & ImpVms & ImpDisk,
   ops: Pick<ImpVmOps, 'withSleepSlot'>,
   imp: LockedImp,
 ): Promise<void> {
@@ -37,7 +37,7 @@ export async function writeWatchdogSnapshot(
 
     writeSnapshotMeta(slot, {
       ...buildSnapshotIdentity(readVmIdentity(paths), context.identity),
-      createdAt: Date.now(),
+      createdAt: context.now(),
       memoryMib: imp.memoryMib,
       ramMib: 0,
     });
