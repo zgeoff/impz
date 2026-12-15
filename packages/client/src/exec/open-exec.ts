@@ -341,7 +341,8 @@ export async function runCommand(
   return { ...exit, stdout, stderr };
 }
 
-// impd, as Bun serves it, closes a socket that sends one frame over 16 MiB.
+// impd, as Bun serves it, closes a socket that sends one frame over 16 MiB. No test sends a
+// stdin that large, because building it takes over 100 MiB: a 17 MiB stdin in one frame breaks it.
 const STDIN_FRAME_BYTES = 1024 ** 2;
 
 function checkWriteFailure(error: unknown): void {

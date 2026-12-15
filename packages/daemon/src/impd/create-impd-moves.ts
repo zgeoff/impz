@@ -37,6 +37,9 @@ export type ImpdMoveBoundaries = Partial<
       // the most checkpoints that a move from this host carries, which is 4096 unless a test
       // sets a small limit
       readonly maxCheckpoints: number;
+
+      // the most artifacts that a bounded fetch takes, which is 64 unless a test sets a small limit
+      readonly maxBoundedManifests: number;
     }
 > &
   Omit<PeerDeps, 'signer'>;

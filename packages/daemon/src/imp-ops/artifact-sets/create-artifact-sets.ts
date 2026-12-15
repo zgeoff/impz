@@ -35,6 +35,9 @@ const FetchResultSchema = z.object({
 
 export interface ArtifactSetsDeps {
   readonly db: ImpDatabase;
+
+  // the most artifacts that a bounded fetch takes, in place of the 64 of production
+  readonly maxBoundedManifests?: number;
   readonly storage: Pick<
     StorageBackend,
     'openPart' | 'writeArtifactTree' | 'renameArtifact' | 'removeArtifact' | 'readArtifactKeys'
@@ -138,6 +141,9 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     isRoomHeld: (requestId) => heldRooms.has(requestId),
     resolveRepository: resolveFetchRepository,
     rememberFailure,
+    ...(deps.maxBoundedManifests !== undefined && {
+      maxBoundedManifests: deps.maxBoundedManifests,
+    }),
   });
 
   // Runs one operation to its end and returns its result, or throws what its step threw.

@@ -1,5 +1,5 @@
 import { IMP_ERRORS, IMP_ERROR_STATUS_MAP } from '@impz/api';
-import { COMMON_ERROR_STATUS_MAP, ResponseError, createORPCErrorFromJson } from '@orpc/client';
+import { COMMON_ERROR_STATUSES, ResponseError, createORPCErrorFromJson } from '@orpc/client';
 import type { ORPCError } from '@orpc/client';
 
 interface StubImpdErrorOptions {
@@ -9,7 +9,7 @@ interface StubImpdErrorOptions {
 }
 
 const STATUS_MAP: Readonly<Record<string, number>> = {
-  ...COMMON_ERROR_STATUS_MAP,
+  ...COMMON_ERROR_STATUSES,
   ...IMP_ERROR_STATUS_MAP,
 };
 

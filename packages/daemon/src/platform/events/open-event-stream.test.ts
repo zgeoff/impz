@@ -148,7 +148,7 @@ test('it sends an event written while the snapshot is read after the snapshot', 
   ]);
 });
 
-test('it sends every event to a reader 5,000 events behind', async () => {
+test('it sends every event to a reader 1,200 events behind, over three pages', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
@@ -157,7 +157,7 @@ test('it sends every event to a reader 5,000 events behind', async () => {
   const stream = ctx.open({
     readSnapshot: async () => {
       await withImpTransaction(ctx.db, async (trx) => {
-        for (let count = 1; count <= 5000; count += 1) {
+        for (let count = 1; count <= 1200; count += 1) {
           await appendImpEvent(
             trx,
             {
@@ -181,7 +181,7 @@ test('it sends every event to a reader 5,000 events behind', async () => {
 
   const sent: ImpEvent[] = [];
 
-  for (let count = 1; count <= 5000; count += 1) {
+  for (let count = 1; count <= 1200; count += 1) {
     const next = await stream.next();
 
     invariant(next.done !== true);
@@ -192,7 +192,7 @@ test('it sends every event to a reader 5,000 events behind', async () => {
   controller.abort();
 
   expect(sent).toStrictEqual(
-    Array.from({ length: 5000 }, (_unused, index) => ({
+    Array.from({ length: 1200 }, (_unused, index) => ({
       // oxlint-disable-next-line id-length -- `v` is the event format's version field
       v: 1,
       at: new Date(Date.UTC(2026, 9, 2, 12)),

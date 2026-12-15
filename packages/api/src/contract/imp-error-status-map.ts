@@ -1,7 +1,7 @@
-import type { COMMON_ERROR_STATUS_MAP } from '@orpc/client';
+import type { COMMON_ERROR_STATUSES } from '@orpc/client';
 import type { IMP_ERRORS } from './imp-errors';
 
-type ImpOwnCode = Exclude<keyof typeof IMP_ERRORS, keyof typeof COMMON_ERROR_STATUS_MAP>;
+type ImpOwnCode = Exclude<keyof typeof IMP_ERRORS, keyof typeof COMMON_ERROR_STATUSES>;
 
 // oRPC answers 400 for a code that the status map of its handler leaves out.
 export const IMP_ERROR_STATUS_MAP: Readonly<Record<string, number>> = {

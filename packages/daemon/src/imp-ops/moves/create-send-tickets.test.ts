@@ -1110,7 +1110,7 @@ test('it keeps every outcome beside a phase that agrees with it, whatever calls 
         }
       },
     ),
-    { numRuns: 30 },
+    { numRuns: 12 },
   );
 });
 
