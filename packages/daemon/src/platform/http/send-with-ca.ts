@@ -1,4 +1,4 @@
-export type CARequestInit = Omit<RequestInit, 'tls'> & {
+type CARequestInit = Omit<RequestInit, 'tls'> & {
   readonly tls?: { readonly ca: readonly string[] };
 };
 
