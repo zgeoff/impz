@@ -9,7 +9,7 @@ import type { ImpdDeps } from './impd-deps';
 // both checks ask tailscaled about the node on every request, so they share one cached status
 export function createTailnetAccess(
   config: Config,
-  deps: Readonly<Pick<ImpdDeps, 'now' | 'whois'>>,
+  deps: Readonly<Pick<ImpdDeps, 'clock' | 'whois'>>,
   readStatus: () => Promise<TailscaleStatus>,
   hostId: string,
 ): AppDeps['tailnet'] {
@@ -17,7 +17,7 @@ export function createTailnetAccess(
     return null;
   }
 
-  const now = deps.now ?? Date.now;
+  const now = deps.clock.now;
   const readTailscale = createStatusCache(readStatus, now);
 
   return {

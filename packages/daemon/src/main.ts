@@ -1,13 +1,13 @@
 import packageJson from '../package.json' with { type: 'json' };
 import { loadConfig } from './config';
-import { createImpd } from './impd/create-impd';
 import { renderNetworkEnv } from './impd/render-network-env';
 import { setupLogging } from './platform/process/setup-logging';
+import { startImpd } from './start-impd';
 
 async function main(): Promise<void> {
   setupLogging();
 
-  const impd = await createImpd(loadConfig(process.env));
+  const impd = await startImpd(loadConfig(process.env));
 
   const stopState = { stopping: false };
 

@@ -18,6 +18,7 @@ import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { systemClock } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
@@ -32,12 +33,15 @@ import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-set
 import { signPeerAnswer } from '../imp-ops/moves/sign-peer-answer';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
+import { listApiCalls } from '../platform/db/list-api-calls';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-command';
+import { readServiceToken } from '../test-utils/identity/read-service-token';
+import { seedServiceFiles } from '../test-utils/identity/seed-service-files';
 import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
 import {
   buildTrustedRecord,
@@ -650,6 +654,7 @@ test('it closes the database it opened itself when it stops', async () => {
 
   const impd = await createImpd(config, {
     rootToken: TEST_TOKEN,
+    clock: systemClock,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
       arch: 'x86_64',
@@ -766,6 +771,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
   const impd = await createImpd(config, {
     db,
     rootToken: TEST_TOKEN,
+    clock: systemClock,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
       arch: 'x86_64',
@@ -914,6 +920,7 @@ test('it answers /health without a token, not ready before the default image is 
   const impd = await createImpd(config, {
     db,
     rootToken: TEST_TOKEN,
+    clock: systemClock,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
       arch: 'x86_64',
@@ -2050,4 +2057,64 @@ test('it answers no resolver query from the address of an imp whose lease is gon
   await closed.promise;
 
   expect(Buffer.concat(chunks)).toHaveLength(0);
+});
+
+test('it stamps the API audit entry of a call with the clock it was given', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const calls = await waitFor(async () => {
+    const listed = await listApiCalls(ctx.db, null, 10, null);
+
+    return listed.length > 0 ? listed : null;
+  });
+
+  invariant(calls);
+
+  expect(calls.map((call) => call.at.getTime())).toStrictEqual(
+    calls.map(() => Date.UTC(2026, 0, 1)),
+  );
+});
+
+test('it treats a service token as expired once the clock passes its expiry', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+  onTestFinished(ports.release);
+
+  const origin = 'http://127.0.0.1:7071';
+
+  const seeded = await seedServiceFiles(stack, `${origin}/mcp`, [
+    { name: 'wringer-ro', scopes: ['read'], imps: ['wringer-*'] },
+  ]);
+
+  const ctx = await setupTest({
+    env: {
+      IMP_MCP_PUBLIC_URL: origin,
+      IMP_MCP_PUBLIC_PORT: String(ports.take()),
+      IMP_MCP_SERVICE_TOKEN_FILE: seeded.files.tokenFile,
+      IMP_MCP_SERVICE_CLIENTS_FILE: seeded.files.clientsFile,
+    },
+  });
+
+  const server = ctx.oauth.server;
+
+  invariant(server);
+
+  const token = await readServiceToken(server, 'wringer-ro', seeded.findSecret('wringer-ro'));
+
+  invariant(token.accessToken !== null);
+
+  const before = await server.verify(token.accessToken);
+
+  ctx.advance(7 * 86_400_000);
+
+  const after = await server.verify(token.accessToken);
+
+  expect(before).not.toBeNull();
+  expect(after).toBeNull();
 });

@@ -113,8 +113,10 @@ invented name.
   `packages/shared/src/test-utils/`.
 - impd's code in `packages/daemon/src/` sits in one folder per layer, and the `daemon-layer-*`
   entries of `zgeoff/import-zones` give the order. In a layer, import only from that layer and the
-  layers below it. The composition root sits above every layer: `main.ts` at the top of `src/`, and
-  `create-impd.ts` with its siblings in `src/impd/`. They build impd from the layers.
+  layers below it. The composition root sits above every layer: `main.ts` and `start-impd.ts` at the
+  top of `src/`, and `create-impd.ts` with its siblings in `src/impd/`. They build impd from the
+  layers. `start-impd.ts` is the one place that builds impd's real powers, such as the clock, and
+  passes them down.
 - The vm layer's folders, in `packages/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.

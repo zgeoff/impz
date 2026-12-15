@@ -173,7 +173,7 @@ export function createImpdImps(
     prefix6: parts.ipv6?.prefix ?? null,
   };
 
-  const now = deps.now ?? Date.now;
+  const now = deps.clock.now;
   const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
   const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
@@ -397,7 +397,7 @@ export function createImpdImps(
 
       return status.hostname;
     },
-    ...(deps.now !== undefined && { now: deps.now }),
+    now: deps.clock.now,
     ...boundaries,
     admission: deferred.admission,
     pluggedSizes,
@@ -457,7 +457,7 @@ export function createImpdImps(
     shrinkAfterMs: config.memoryShrinkAfterMs,
     swapInMibPerS: config.memorySwapInMibPerS,
     swapActivity,
-    ...(deps.now !== undefined && { now: deps.now }),
+    now: deps.clock.now,
   });
 
   const governor = createRamGovernor({
@@ -496,7 +496,7 @@ export function createImpdImps(
     readDiskFullError: imps.readDiskFullError,
     reclaim: memory.reclaimIdle,
     events: imps.events,
-    ...(deps.now !== undefined && { now: deps.now }),
+    now: deps.clock.now,
   });
 
   deferred.attach(governor);

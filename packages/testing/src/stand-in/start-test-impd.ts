@@ -421,7 +421,7 @@ export async function startTestImpd(
         info: TEST_SYSTEM_FILES,
       },
       logRpcFailure: printRpcFailure,
-      now: readClock,
+      clock: { now: readClock, schedule: reconcilerTimers.schedule, sleep: reconcilerTimers.sleep },
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),

@@ -48,7 +48,7 @@ export function createImpdApp(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<ImpdAppParts>,
 ) {
-  const now = deps.now ?? Date.now;
+  const now = deps.clock.now;
   const keepaliveMs = parts.keepaliveMs ?? BUILD_KEEPALIVE_MS;
 
   return createApp({

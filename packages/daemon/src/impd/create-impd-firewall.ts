@@ -73,7 +73,7 @@ export async function createImpdFirewall(
     subnet: config.subnet,
     deny: config.egressDeny,
     ipv6,
-    now: deps.now ?? Date.now,
+    now: deps.clock.now,
     readConnected4: () => readConnectedPrefixes('ipv4'),
     readConnected6: () => readConnectedPrefixes('ipv6'),
     readUplinks: () => readUplinks(),
@@ -89,7 +89,7 @@ export async function createImpdFirewall(
         ? resolvePublicUpstream
         : createUpstreamResolver(config.brokerTestUpstreams),
     secretFiles,
-    ...(deps.now !== undefined && { now: deps.now }),
+    now: deps.clock.now,
     timer: deps.tickerTimer,
     attribution,
     findLease,
@@ -117,7 +117,7 @@ export async function createImpdFirewall(
     isGranted: broker.isGranted,
     closeTunnels: broker.closeTunnels,
     attribution,
-    ...(deps.now !== undefined && { now: deps.now }),
+    now: deps.clock.now,
     ...deps.egress,
   });
 
