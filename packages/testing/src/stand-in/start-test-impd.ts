@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import type { GuestArch, ImpContract } from '@impz/api';
@@ -41,8 +41,9 @@ import {
 } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import type { ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
+import { EXTENT_FLAGS } from '@impz/daemon/host/vm/storage/read-extents';
+import type { readExtents } from '@impz/daemon/host/vm/storage/read-extents';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
-import { buildStubFiemap } from '@impz/daemon/test-utils/vm/build-stub-fiemap';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -268,13 +269,30 @@ export async function startTestImpd(
       await $`cp --sparse=always ${source} ${target}`.quiet();
     });
 
+  // The real FIEMAP call fails on tmpfs, so the test daemon reads each file's allocated blocks as one
+  // extent. Each file gets its own physical range, so no two files share bytes.
+  const physicalStarts = new Map<string, number>();
+
+  const readAllocatedExtents: typeof readExtents = async (path) => {
+    const stats = await stat(path);
+
+    const physical = physicalStarts.get(path) ?? (physicalStarts.size + 1) * 2 ** 40;
+
+    physicalStarts.set(path, physical);
+
+    return {
+      extents: [{ logical: 0, physical, length: stats.blocks * 512, flags: EXTENT_FLAGS.last }],
+      isComplete: true,
+    };
+  };
+
   const createStorage = (): StorageBackend =>
     options.createStorage?.(dataDir) ??
     createXfsBackend({
       now: readClock,
       dataDir,
       cloneFile: cloneDisk,
-      readFileExtents: buildStubFiemap().readFileExtents,
+      readFileExtents: readAllocatedExtents,
     });
 
   const diskUsage = { usedBytes: 0, availableBytes: 1024 ** 4 };
