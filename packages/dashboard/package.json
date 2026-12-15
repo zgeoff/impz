@@ -20,6 +20,7 @@
     "@tanstack/react-router": "catalog:",
     "@xterm/addon-fit": "catalog:",
     "@xterm/xterm": "catalog:",
+    "@zgeoff/std": "catalog:",
     "react": "catalog:",
     "react-dom": "catalog:",
     "ts-pattern": "catalog:"
@@ -37,6 +38,7 @@
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
     "@zgeoff/bun-test-react": "catalog:",
+    "@zgeoff/testing": "catalog:",
     "msw": "catalog:",
     "tiny-invariant": "catalog:",
     "vite": "catalog:",

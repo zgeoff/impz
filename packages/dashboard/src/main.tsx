@@ -1,9 +1,11 @@
 import './styles/global.css';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
+import { systemClock } from '@zgeoff/std';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { buildRouter } from './build-router';
+import { ClockProvider } from './clock/clock-provider';
 import { buildQueryClient } from './impd/build-query-client';
 import { ImpdProvider, buildBrowserImpd } from './impd/impd';
 
@@ -22,10 +24,12 @@ if (root === null) {
 
 createRoot(root).render(
   <StrictMode>
-    <ImpdProvider impd={impd}>
-      <QueryClientProvider client={queryClient}>
-        <RouterProvider router={router} />
-      </QueryClientProvider>
-    </ImpdProvider>
+    <ClockProvider clock={systemClock}>
+      <ImpdProvider impd={impd}>
+        <QueryClientProvider client={queryClient}>
+          <RouterProvider router={router} />
+        </QueryClientProvider>
+      </ImpdProvider>
+    </ClockProvider>
   </StrictMode>,
 );

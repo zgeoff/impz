@@ -1,17 +1,25 @@
 import { useEffect, useState } from 'react';
+import { useClock } from '../clock/clock-provider';
 
 export function useNow(intervalMs = 5000): number {
-  const [now, setNow] = useState(Date.now);
+  const clock = useClock();
+  const [now, setNow] = useState(() => clock.now());
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, intervalMs);
+    let cancel = (): void => {};
+
+    const refresh = (): void => {
+      setNow(clock.now());
+
+      cancel = clock.schedule(refresh, intervalMs);
+    };
+
+    cancel = clock.schedule(refresh, intervalMs);
 
     return () => {
-      clearInterval(timer);
+      cancel();
     };
-  }, [intervalMs]);
+  }, [clock, intervalMs]);
 
   return now;
 }
