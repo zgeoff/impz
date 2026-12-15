@@ -1,6 +1,7 @@
 import type { LogCursor, ServiceStatus, ServicesList } from '@impz/agent-protocol';
 import { ServiceRestartSchema, ServiceStateSchema } from '@impz/api';
 import type { Service, ServiceDef, ServiceList, ServiceLog } from '@impz/api';
+import type { Clock } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { ImpEventLog } from '../../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../../platform/db/list-imps';
@@ -14,7 +15,6 @@ import {
 } from '../../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../../platform/errors/impd-error';
 import type { Principal } from '../../../platform/principal/types';
-import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { AgentError } from '../../../vm/agent-client/agent-connection';
 import {
@@ -78,8 +78,8 @@ interface ServiceApiParts {
   // fails when the caller's credential is gone; a call from impd itself names no caller
   readonly requireLive?: (caller: Readonly<Principal> | undefined) => Promise<void>;
 
-  readonly now: () => number;
-  readonly startTimer?: StartTimer;
+  // the listing's deadline and its retry both read this one clock
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
 }
 
 interface WaitContext {
@@ -114,8 +114,8 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
     events: parts.events,
     requireLive: parts.requireLive ?? (() => Promise.resolve()),
     restart,
-    now: parts.now,
-    startTimer: parts.startTimer ?? startRealTimer,
+    now: parts.clock.now,
+    startTimer: parts.clock.schedule,
   };
 
   const openLogs: ServiceApi['openServiceLogs'] = async (target, request) => {

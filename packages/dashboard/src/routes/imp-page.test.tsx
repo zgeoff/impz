@@ -211,11 +211,9 @@ test('it shows the network use and awake time of the running imp', async () => {
 
   const counters = { rxBytes: 0, txBytes: 0 };
 
-  // the database stamps the wake with the wall clock
-  const clock = { nowMs: Date.now() };
-
   const dashboardImpd = await startDashboardImpd(stack, {
-    boundaries: { imps: { now: () => clock.nowMs, readNetBytes: () => counters } },
+    frozenClockMs: Date.UTC(2026, 0, 1),
+    boundaries: { imps: { readNetBytes: () => counters } },
   });
 
   const harness = dashboardImpd.harness;
@@ -227,8 +225,7 @@ test('it shows the network use and awake time of the running imp', async () => {
   counters.rxBytes = 2048;
   counters.txBytes = 512;
 
-  // half a minute of slack for the time the create took
-  clock.nowMs = Date.now() + 200 * 60_000 + 30_000;
+  harness.advance(200 * 60_000);
 
   await harness.tickers.fire('resources');
   await dashboardImpd.logIn();

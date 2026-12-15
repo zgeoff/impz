@@ -399,7 +399,7 @@ export function createImpdImps(
 
       return status.hostname;
     },
-    now: deps.clock.now,
+    clock: deps.clock,
     ...boundaries,
     admission: deferred.admission,
     pluggedSizes,
@@ -557,7 +557,6 @@ function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>, now: () => nu
     kernelOops: boundaries.kernelOops ?? createKernelOopsWatch(HOST_TAINT_PATH, now),
     readNetBytes: boundaries.readNetBytes ?? ((tap: string) => readGuestNetBytes(tap)),
     ...(boundaries.openTap !== undefined && { openTap: boundaries.openTap }),
-    ...(boundaries.now !== undefined && { now: boundaries.now }),
     ...(boundaries.execStartTimer !== undefined && {
       execStartTimer: boundaries.execStartTimer,
     }),

@@ -52,7 +52,6 @@ export type ImpBoundaries = Partial<
     | 'probeUffdDevice'
     | 'probeTransparentHugePages'
     | 'growFilesystem'
-    | 'now'
     | 'sleep'
     | 'sleepTiming'
     | 'execStartTimer'

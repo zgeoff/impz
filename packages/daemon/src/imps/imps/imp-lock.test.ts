@@ -33,7 +33,7 @@ async function setupTest() {
   const probes = { count: 0, hooks: new Map<number, () => Promise<unknown>>() };
 
   const context = createImpContext({
-    now: Date.now,
+    clock: harness.clock,
     config: harness.config,
     db: harness.db,
     taps: {
