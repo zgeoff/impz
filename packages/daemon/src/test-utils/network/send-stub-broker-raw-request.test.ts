@@ -14,7 +14,7 @@ async function setupTest() {
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
-  const ca = await loadOrCreateBrokerCa(join(directory, 'ca'));
+  const ca = await loadOrCreateBrokerCa(join(directory, 'ca'), Date.now);
   const leaf = await ca.issueLeaf('svc.imp.internal');
 
   const caFile = join(directory, 'ca.pem');

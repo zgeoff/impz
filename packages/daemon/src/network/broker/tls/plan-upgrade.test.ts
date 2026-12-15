@@ -7,6 +7,7 @@ import { planUpgrade } from './plan-upgrade';
 test('it adds the real credential to the upgrade and leaves the handshake to the upstream client', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -47,6 +48,7 @@ test('it adds the real credential to the upgrade and leaves the handshake to the
 test('it skips a name in the Connection header that can name no header', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -77,6 +79,7 @@ test('it skips a name in the Connection header that can name no header', async (
 test('it offers the upstream the guest’s subprotocols in order', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -102,6 +105,7 @@ test('it offers the upstream the guest’s subprotocols in order', async () => {
 test('it sends the upgrade to the rule’s upstream', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.internal',
@@ -124,6 +128,7 @@ test('it sends the upgrade to the rule’s upstream', async () => {
 test('it sends the upgrade to a test upstream with its CA', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -145,6 +150,7 @@ test('it sends the upgrade to a test upstream with its CA', async () => {
 test('it drops the method-override headers from an upgrade under a filtered grant', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -179,6 +185,7 @@ test('it refuses an upgrade with no grant with 403 and a refused audit row', asy
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -217,6 +224,7 @@ test('it refuses an upgrade with no grant with 403 and a refused audit row', asy
 test('it refuses an upgrade outside the grant’s filter with 403', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -247,6 +255,7 @@ test('it refuses an upgrade that is not a GET with 400 before it reads the grant
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -289,6 +298,7 @@ test('it refuses an upgrade with a Host header for another name with 421', async
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -312,6 +322,7 @@ test('it records a 101 row with no bytes when the connection opens', async () =>
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -350,6 +361,7 @@ test('it records a second 101 row with the bytes each way when the connection cl
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -393,6 +405,7 @@ test('it records the close of a connection once', async () => {
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -425,6 +438,7 @@ test('it times the close row from the open row, so the open row’s time is the 
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -457,6 +471,7 @@ test('it records one row with the upstream’s status when the upstream does not
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -493,6 +508,7 @@ test('it records one row with the upstream’s status when the upstream does not
 test('it adds the token to the handshake and drops the guest’s copy', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -522,6 +538,7 @@ test('it adds the token to the handshake and drops the guest’s copy', async ()
 test('it drops the guest’s copy and adds no token for a rule without identity', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',

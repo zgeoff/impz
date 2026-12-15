@@ -9,6 +9,7 @@ test('it admits a request for its host with the granted credential', async () =>
 
   const admission = await admitRequest(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'api.example.com',
@@ -46,6 +47,7 @@ test.each([
 
     const admission = await admitRequest(
       {
+        now: Date.now,
         impId: 'imp-1',
         impName: 'dev',
         host: 'api.example.com',
@@ -81,6 +83,7 @@ test.each([
 test('it admits a request inside the grant’s filter', async () => {
   const admission = await admitRequest(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'api.example.com',
@@ -123,6 +126,7 @@ test.each([
 
     const admission = await admitRequest(
       {
+        now: Date.now,
         impId: 'imp-1',
         impName: 'dev',
         host: 'api.example.com',
@@ -168,6 +172,7 @@ test.each([
 
     const admission = await admitRequest(
       {
+        now: Date.now,
         impId: 'imp-1',
         impName: 'dev',
         host: 'api.github.com',

@@ -1889,6 +1889,7 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      now: Date.now,
       db: ctx.db,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1933,6 +1934,7 @@ test('it answers a test mint that GitHub failed with a 5xx without a status', as
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      now: Date.now,
       db: ctx.db,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1968,6 +1970,7 @@ test('it drops the cached tokens of a github-app secret when it is replaced and 
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      now: Date.now,
       db: ctx.db,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2006,6 +2009,7 @@ test('it records the outcome of a refresh of a github-app secret', async () => {
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      now: Date.now,
       db: ctx.db,
       files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),

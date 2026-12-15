@@ -58,6 +58,7 @@ export interface AdmitDeps {
     request: CredentialRequest,
   ) => Promise<Credential | MintRefusal | null>;
   readonly recordAudit: (entry: NewAuditEntry) => void;
+  readonly now: () => number;
 }
 
 export type Admission =
@@ -158,7 +159,7 @@ function refuseRequest(
     impId: deps.impId,
     impName: deps.impName,
     secretName: null,
-    at: new Date(),
+    at: new Date(deps.now()),
     method: request.method,
     host: deps.host,
     path: timing.auditPath,

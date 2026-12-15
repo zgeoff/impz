@@ -25,7 +25,11 @@ export async function startStubBrokerSocketUpstream(
   stack: Readonly<AsyncDisposableStack>,
   options: Readonly<StubSocketUpstreamOptions>,
 ) {
-  const ca = await loadOrCreateBrokerCa(join(options.directory, 'stub-socket-upstream-ca'));
+  const ca = await loadOrCreateBrokerCa(
+    join(options.directory, 'stub-socket-upstream-ca'),
+    Date.now,
+  );
+
   const leaf = await ca.issueLeaf('localhost');
 
   const upgrades: SeenUpgrade[] = [];

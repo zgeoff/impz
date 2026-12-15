@@ -736,7 +736,7 @@ test('#startResolverServer answers over UDP, through an upstream whose truncated
     ports.take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     handle,
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -785,7 +785,7 @@ test('#startResolverServer answers a TCP query that comes in two writes', async 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -838,7 +838,7 @@ test('#startResolverServer answers each of several TCP queries that share one wr
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -890,7 +890,7 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 60, maxPerSlot: 2 } },
+    { now: Date.now, limits: { idleS: 60, maxPerSlot: 2 } },
   );
 
   onTestFinished(() => {
@@ -943,7 +943,7 @@ test('#startResolverServer serves a TCP client of the next lease of a slot while
     claimFreePorts(1).take(),
     egress.attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 60, maxPerSlot: 1 } },
+    { now: Date.now, limits: { idleS: 60, maxPerSlot: 1 } },
   );
 
   onTestFinished(() => {
@@ -1007,7 +1007,7 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -1066,7 +1066,7 @@ test('#startResolverServer closes a TCP client idle past idleS', async () => {
     ports.take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 1, maxPerSlot: 2 } },
+    { now: Date.now, limits: { idleS: 1, maxPerSlot: 2 } },
   );
 
   onTestFinished(() => {
@@ -1077,7 +1077,7 @@ test('#startResolverServer closes a TCP client idle past idleS', async () => {
     ports.take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 60, maxPerSlot: 2 } },
+    { now: Date.now, limits: { idleS: 60, maxPerSlot: 2 } },
   );
 
   onTestFinished(() => {
@@ -1148,6 +1148,7 @@ test('#startResolverServer stays up when a guest goes before its reply, and logs
       return message;
     },
     {
+      now: Date.now,
       reportError: (...args) => {
         errors.push(args.at(-1));
 
@@ -1302,6 +1303,7 @@ test('#startResolverServer reports a TCP query whose handler fails, and answers 
       return Promise.resolve(message);
     },
     {
+      now: Date.now,
       reportError: (...args) => {
         errors.push(args.at(-1));
       },
@@ -1445,7 +1447,7 @@ test('#startResolverServer drainSource drops the reply of a query that was in fl
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     answerQuery,
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -1514,7 +1516,7 @@ test('#startResolverServer reads no query of a guest whose lease is not open', a
     claimFreePorts(1).take(),
     guests.attribution,
     answerQuery,
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -1564,6 +1566,7 @@ test('#startResolverServer drainSource fails when a query of the address is stil
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     answerQuery,
     {
+      now: Date.now,
       startTimer: (fire) => {
         void entered.promise.then(fire);
 
@@ -1600,7 +1603,7 @@ test('#startResolverServer drainSource cuts the open TCP connection of the addre
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {

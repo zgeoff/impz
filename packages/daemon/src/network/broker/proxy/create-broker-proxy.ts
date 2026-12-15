@@ -286,6 +286,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         recordAudit: (entry) => {
           writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject: key.impProject });
         },
+        now,
         ...(deps.fetch !== undefined && { fetch: deps.fetch }),
         ...(deps.refreshAfterRejection !== undefined && {
           refreshAfterRejection: deps.refreshAfterRejection,
@@ -305,6 +306,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
                 recordAudit: (entry) => {
                   writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject: key.impProject });
                 },
+                now,
                 connections,
                 openUpstreamSocket,
               },
@@ -358,6 +360,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         resolveTunnelTarget: deps.resolveTunnelTarget ?? resolveTarget,
         ...(deps.dialTunnel !== undefined && { dialTunnel: deps.dialTunnel }),
         recordAudit: writeBudgetedAudit,
+        now,
       });
 
       const address = front.server.address();

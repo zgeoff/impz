@@ -39,7 +39,7 @@ test('it refuses a client that trusts only another CA', async () => {
     respond: () => new Response('reached'),
   });
 
-  const other = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'other-ca'));
+  const other = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'other-ca'), Date.now);
 
   expect(fetch(`${upstream.origin}/x`, { tls: { ca: [other.certPem] } })).rejects.toMatchObject({
     code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',

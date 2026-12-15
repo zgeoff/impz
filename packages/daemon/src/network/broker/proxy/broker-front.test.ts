@@ -30,6 +30,7 @@ test('it turns away an imp past its connection cap with 503', async () => {
   const ctx = setupTest();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -67,6 +68,7 @@ test('it cuts off a client whose time to finish its head runs out mid-head', asy
   const reading = Promise.withResolvers<void>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -106,6 +108,7 @@ test('it cuts off a client whose time is up before its head is read', async () =
   const ctx = setupTest();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -141,6 +144,7 @@ test('it gives a client 10 seconds to send its head', async () => {
   );
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -174,6 +178,7 @@ test('it cuts off a head past the size limit', async () => {
   const ctx = setupTest();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -204,6 +209,7 @@ test('it closes a connection from a slot with no imp', async () => {
   const ctx = setupTest();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () => Promise.resolve(undefined),
@@ -243,6 +249,7 @@ test('it closes a connection whose imp row changed while its head came', async (
     });
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer,
@@ -267,6 +274,7 @@ test('it refuses a tunnel to a target the check refuses with a 403 that says why
   const ctx = setupTest();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -308,6 +316,7 @@ test("it resolves a public imp's tunnel under the public policy", async () => {
   resolve.mockRejectedValue(new TunnelRefusedError('host.test resolves to 8.8.4.4'));
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -340,6 +349,7 @@ test('it answers 502 when resolving the target fails for another reason', async 
   const ctx = setupTest();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -379,6 +389,7 @@ test('it answers 502 when the tunnel target refuses the connection', async () =>
   const deadPort = claimFreePorts(1).take();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -416,6 +427,7 @@ test('it tunnels a granted host on a port other than 443 without a grant lookup'
   const isGranted = mock(() => Promise.resolve(true));
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -457,6 +469,7 @@ test('it logs a failure of the connection and closes it', async () => {
   const logs = captureImpdLogs();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -491,6 +504,7 @@ test('it records a refused audit row for an imp past its connection cap', async 
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -541,6 +555,7 @@ test('it records a refused audit row with the method of a head that is not a CON
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -592,6 +607,7 @@ test('it cuts the host of a refused audit row at 253 characters', async () => {
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -628,6 +644,7 @@ test('it records a refused audit row for a tunnel the egress policy does not all
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -677,6 +694,7 @@ test('it records a refused audit row for a tunnel to an address the check refuse
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -732,6 +750,7 @@ test('it records no audit row when resolving the target fails', async () => {
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
@@ -771,6 +790,7 @@ test('it records no audit row for a connection from a slot with no imp', async (
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () => Promise.resolve(undefined),
@@ -800,6 +820,7 @@ test('it closes a connection from a slot whose lease is not open, though the slo
   guests.retireLease(0);
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -831,6 +852,7 @@ test('it closes a connection from an address that holds no lease', async () => {
   const readPeer = mock<(impId: string) => Promise<BrokerPeer | undefined>>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer,
@@ -862,6 +884,7 @@ test('it closes a granted connection whose lease retires while its head arrives,
   );
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -900,6 +923,7 @@ test('it closes a granted connection whose lease retires while its terminator op
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -939,6 +963,7 @@ test('it opens the terminator of a granted host under the lease of its connectio
   );
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1012,6 +1037,7 @@ test.each([
     const dialTunnel = mock<NonNullable<BrokerFrontDeps['dialTunnel']>>();
 
     const front = await startBrokerFront(claimFreePorts(1).take(), {
+      now: Date.now,
       ...guests.deps,
       recordAudit,
       readPeer: () =>
@@ -1055,6 +1081,7 @@ test('it closes a connection whose lease retires before its malformed head arriv
   const reading = Promise.withResolvers<void>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...guests.deps,
     recordAudit,
     readPeer: () =>
@@ -1102,6 +1129,7 @@ test('it gives the next lease of a slot none of the connection cap of the last',
   const established = Promise.withResolvers<void>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1155,6 +1183,7 @@ test('it records the refused audit row of the next lease of a slot under its own
   const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...guests.deps,
     recordAudit,
     readPeer: () =>
@@ -1205,6 +1234,7 @@ test('#drainSource closes the established tunnel of the address and returns once
   const established = Promise.withResolvers<void>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
@@ -1246,6 +1276,7 @@ test('#drainSource fails when its deadline passes before the listener accepts th
   const ctx = setupTest();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
+    now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () => Promise.resolve(undefined),

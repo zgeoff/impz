@@ -13,7 +13,7 @@ export async function startStubBrokerTlsUpstream(
   stack: Readonly<AsyncDisposableStack>,
   options: Readonly<StubTlsUpstreamOptions>,
 ) {
-  const ca = await loadOrCreateBrokerCa(join(options.directory, 'stub-upstream-ca'));
+  const ca = await loadOrCreateBrokerCa(join(options.directory, 'stub-upstream-ca'), Date.now);
   const leaf = await ca.issueLeaf(options.host ?? 'localhost');
 
   const server = Bun.serve({

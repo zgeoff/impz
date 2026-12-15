@@ -10,6 +10,7 @@ const stack = new AsyncDisposableStack();
 const upstream = startStubCutStream(stack, 'data: first\n\n');
 
 const forward = createForwarder({
+  now: Date.now,
   impId: 'imp-1',
   impName: 'web',
   host: 'api.example.com',

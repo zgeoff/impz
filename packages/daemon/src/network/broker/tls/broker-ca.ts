@@ -30,7 +30,7 @@ export interface BrokerCa {
 
 export async function loadOrCreateBrokerCa(
   directory: string,
-  now: () => number = Date.now,
+  now: () => number,
 ): Promise<BrokerCa> {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   chmodSync(directory, 0o700);
