@@ -3,14 +3,14 @@
 // dirty-page diff would write. docs/runbooks/development.md#the-bench-job runs it.
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { parseTouchedPagesArgs } from '@impz/daemon/test-utils/bench/parse-touched-pages-args';
+import { runTouchedPages } from '@impz/daemon/test-utils/bench/run-touched-pages';
 import { instance, runCommand, runInContainer } from '@impz/e2e-harness/instance';
 import { createInstanceClient, readImpEnv } from '@impz/e2e-harness/run-imp';
-import { withDevLock } from '@impz/scripts/lib/with-dev-lock';
-import { writeStderr } from '@impz/scripts/lib/write-stderr';
-import { writeStdoutLine } from '@impz/scripts/lib/write-stdout-line';
 import { systemClock } from '@zgeoff/std';
-import { parseTouchedPagesArgs } from '../src/test-utils/bench/parse-touched-pages-args';
-import { runTouchedPages } from '../src/test-utils/bench/run-touched-pages';
+import { withDevLock } from '../lib/with-dev-lock';
+import { writeStderr } from '../lib/write-stderr';
+import { writeStdoutLine } from '../lib/write-stdout-line';
 
 const IMPZ = resolve(import.meta.dir, '..', '..', '..', 'scripts', 'impz');
 const options = parseTouchedPagesArgs(process.argv.slice(2));

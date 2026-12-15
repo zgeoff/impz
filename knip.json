@@ -46,6 +46,8 @@
         "verify/remove-kvm-instance.ts!",
         // the zfs harness that scripts/test-zfs.sh runs
         "test-zfs.ts!",
+        // the bench scripts that bench.yml and the dev container run
+        "bench/*.ts!",
         "**/*.test.ts"
       ],
       "project": ["**/*.ts!", "!src/test-utils/**!"]
@@ -55,17 +57,15 @@
     },
     "packages/daemon": {
       // impd, which host/Dockerfile compiles, the scripts a test runs in a
-      // child Bun, render:db-schema's dump, and the bench scripts that
-      // bench.yml and the dev container run
+      // child Bun, and render:db-schema's dump
       "entry": [
         // a pattern ending in ! is production code for knip --production
         "src/main.ts!",
         "e2e/*.test.ts",
         "src/test-utils/*/run-*.ts",
-        "src/platform/db/dump-schema.ts",
-        "bench/*.ts"
+        "src/platform/db/dump-schema.ts"
       ],
-      "project": ["src/**/*.ts!", "!src/test-utils/**!", "e2e/**/*.ts", "bench/**/*.ts"],
+      "project": ["src/**/*.ts!", "!src/test-utils/**!", "e2e/**/*.ts"],
       // kysely-codegen writes every table, used or not
       "ignoreIssues": {
         "src/platform/db/db.ts": ["types"]

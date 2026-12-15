@@ -12,7 +12,6 @@
     "packages/testing/smoke/*.ts",
     "packages/testing/declarations/*.d.ts",
     "packages/daemon/e2e/**/*.ts",
-    "packages/daemon/bench/**/*.ts",
     "packages/pulumi/e2e/**/*.ts",
     "scripts/**/*.ts",
     "deploy/**/*.ts",

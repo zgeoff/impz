@@ -2,16 +2,16 @@
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import { parseBenchArmsArgs } from '@impz/daemon/test-utils/bench/parse-bench-arms-args';
+import { runBenchArm } from '@impz/daemon/test-utils/bench/run-bench-arm';
+import type { BenchArmDeps } from '@impz/daemon/test-utils/bench/run-bench-arm';
+import { runBenchComparison } from '@impz/daemon/test-utils/bench/run-bench-comparison';
 import { runCommand } from '@impz/e2e-harness/instance';
-import { withDevLock } from '@impz/scripts/lib/with-dev-lock';
-import { writeStderr } from '@impz/scripts/lib/write-stderr';
-import { writeStdoutLine } from '@impz/scripts/lib/write-stdout-line';
-import { writeText } from '@impz/scripts/lib/write-text';
 import { systemClock } from '@zgeoff/std';
-import { parseBenchArmsArgs } from '../src/test-utils/bench/parse-bench-arms-args';
-import { runBenchArm } from '../src/test-utils/bench/run-bench-arm';
-import type { BenchArmDeps } from '../src/test-utils/bench/run-bench-arm';
-import { runBenchComparison } from '../src/test-utils/bench/run-bench-comparison';
+import { withDevLock } from '../lib/with-dev-lock';
+import { writeStderr } from '../lib/write-stderr';
+import { writeStdoutLine } from '../lib/write-stdout-line';
+import { writeText } from '../lib/write-text';
 
 const IMPZ = resolve(import.meta.dir, '..', '..', '..', 'scripts', 'impz');
 

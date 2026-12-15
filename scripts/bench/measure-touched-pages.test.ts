@@ -25,6 +25,6 @@ test('it exits 2 and prints its usage for an unknown flag', () => {
     exitCode: 2,
     stdout: '',
     stderr:
-      'usage: bun packages/daemon/bench/measure-touched-pages.ts [--memory <size>] [--write-mib <n>]\n',
+      'usage: bun scripts/bench/measure-touched-pages.ts [--memory <size>] [--write-mib <n>]\n',
   });
 });
