@@ -20,7 +20,7 @@ import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../../vm/storage/disk-budget';
 import { createStorageGate } from '../../../vm/storage/storage-gate';
 import { createImageService } from '../image-service';
-import { startTarProcess } from '../rootfs/start-tar-process';
+import { createTarStarter } from '../rootfs/create-tar-starter';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -92,7 +92,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -189,7 +189,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -284,7 +284,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -379,7 +379,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -478,7 +478,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -574,7 +574,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -670,7 +670,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -764,7 +764,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -846,7 +846,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
         now: Date.now,
       }),
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,

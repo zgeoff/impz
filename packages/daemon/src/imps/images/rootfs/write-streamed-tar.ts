@@ -7,7 +7,7 @@ import { createTarHeaderScanner } from './create-tar-header-scanner';
 import { createTarUsageCounter } from './create-tar-usage-counter';
 import type { TarUsageCounter } from './create-tar-usage-counter';
 import { planRootfsOverhead } from './plan-rootfs';
-import type { TarUsage } from './types';
+import type { TarProcess, TarUsage } from './types';
 import { writeImplicitDirectories } from './write-implicit-directories';
 
 export interface TreeLimits {
@@ -16,8 +16,6 @@ export interface TreeLimits {
   // Counted from tar's own listing, so an archive cannot hide entries from a second parser.
   readonly maxFiles: number;
 }
-
-export type TarProcess = Bun.Subprocess<'pipe', 'pipe', 'pipe'>;
 
 type StartTar = (argv: readonly string[]) => TarProcess;
 

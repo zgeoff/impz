@@ -184,7 +184,7 @@ export function createImpdImps(
         tarPath,
         directory,
         { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
-        { run: deps.runCommand, config: ociConfig },
+        { run: deps.runCommand, spawn: deps.spawn, config: ociConfig },
       ),
     writeFiles: writeDiskPart,
     now,

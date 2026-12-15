@@ -28,7 +28,7 @@ import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { writeGuestTar } from '../build/run-guest-build';
-import { startTarProcess } from '../rootfs/start-tar-process';
+import { createTarStarter } from '../rootfs/create-tar-starter';
 import { createBuilders } from './create-builders';
 
 function setupTest() {
@@ -876,7 +876,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
         tarPath: join(tree, 'root.tar'),
         limits: { maxBytes: 1024 ** 3, maxFiles: 1 },
         signal: new AbortController().signal,
-        startTar: startTarProcess,
+        startTar: createTarStarter(Bun.spawn),
         startTimer: startRealTimer,
         countTreeBytes,
       }),
@@ -942,7 +942,7 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
         signal: new AbortController().signal,
         grow: () => Promise.resolve(),
         startTimer: timers.schedule,
-        startTar: startTarProcess,
+        startTar: createTarStarter(Bun.spawn),
         countTreeBytes,
       }),
   );

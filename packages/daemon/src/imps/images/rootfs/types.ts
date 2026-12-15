@@ -1,3 +1,5 @@
+import type { SpawnProcess } from '../../../platform/process/types';
+
 // What the image config's path needs from the tar: whether /etc, /etc/imp and the config file are
 // there, and as what. The last entry of a name wins, as it does when mke2fs writes the image.
 export type TarPathKind = 'missing' | 'directory' | 'symlink' | 'other';
@@ -78,3 +80,26 @@ export interface TarUsage {
   readonly linkFixes: readonly LinkFix[];
   readonly attributeFixes: readonly AttributeFix[];
 }
+
+// what the tar export needs of a subprocess: bytes in through stdin, its listing and warnings out,
+// and its end
+export interface TarProcess {
+  readonly stdin: Pick<Bun.FileSink, 'write' | 'flush' | 'end'>;
+  readonly stdout: ReadableStream<Uint8Array>;
+  readonly stderr: ReadableStream<Uint8Array>;
+  readonly exited: Promise<number>;
+  readonly kill: () => void;
+}
+
+interface TarSpawnOptions {
+  readonly stdin: 'pipe';
+  readonly stdout: 'pipe';
+  readonly stderr: 'pipe';
+  readonly env: Record<string, string | undefined>;
+}
+
+// Bun's spawn, or a stand-in that returns only what the export needs
+/* @internal */
+export type SpawnTarStandIn = (argv: string[], options: TarSpawnOptions) => TarProcess;
+
+export type SpawnTar = SpawnProcess | SpawnTarStandIn;

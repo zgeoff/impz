@@ -4,8 +4,9 @@ import type { JsonValue } from '@impz/durable';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildImageRuntimeConfig } from '../derive-image-name';
+import { createTarStarter } from './create-tar-starter';
 import { planRootfs } from './plan-rootfs';
-import { startTarProcess } from './start-tar-process';
+import type { SpawnTar } from './types';
 import { writeExt4Image } from './write-ext4-image';
 import { writeImageConfig } from './write-image-config';
 import { writeStreamedTar } from './write-streamed-tar';
@@ -13,6 +14,7 @@ import type { TreeLimits } from './write-streamed-tar';
 
 interface WriteTarRootfsOptions {
   readonly run: CommandRunner;
+  readonly spawn: SpawnTar;
   readonly config?: JsonValue | null;
 }
 
@@ -36,7 +38,7 @@ export async function writeTarRootfs(
       signal: new AbortController().signal,
       source: 'the tar',
       run,
-      startTar: startTarProcess,
+      startTar: createTarStarter(options.spawn),
       countTreeBytes: () => Promise.resolve(0),
       startTimer: startRealTimer,
       runExport: async (onStdout, signal) => {
