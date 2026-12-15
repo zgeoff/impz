@@ -19,7 +19,7 @@ import type { ReverseIo } from './reverse-forwarding';
 
 export interface ProxyIo {
   readonly writeNotice: (text: string) => void;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly reverse?: ReverseIo;
   readonly onWindowFull?: (unackedBytes: number) => void;
   readonly connect?: ForwardTunnelOptions['connect'];
@@ -41,12 +41,6 @@ const NO_IPV6_CODES = new Set(['EADDRNOTAVAIL', 'EAFNOSUPPORT']);
 async function checkImpExists(config: CliConfig, name: string): Promise<void> {
   await createImpClient(config).imps.get({ name });
 }
-
-const PROCESS_IO: ProxyIo = {
-  writeNotice: (text) => {
-    console.error(`impz: ${text}`);
-  },
-};
 
 function findErrorCode(error: unknown): string | null {
   return error instanceof Error && 'code' in error && typeof error.code === 'string'
@@ -250,14 +244,14 @@ export async function startProxy(
   config: CliConfig,
   name: string,
   forwards: readonly Forward[],
-  io: ProxyIo = PROCESS_IO,
+  io: ProxyIo,
 ): Promise<Proxy> {
   const servers: Server[] = [];
 
   const tunnels = new Set<() => void>();
 
   const ports: number[] = [];
-  const now = io.now ?? Date.now;
+  const now = io.now;
   const state = { ready: false, unreachableAt: Number.NEGATIVE_INFINITY };
 
   const notices: TunnelNotices = {
@@ -396,7 +390,7 @@ async function startForwards(
   return { stop, failed };
 }
 
-export async function runProxy(options: ProxyOptions, io: ProxyIo = PROCESS_IO): Promise<void> {
+export async function runProxy(options: ProxyOptions, io: ProxyIo): Promise<void> {
   const config = loadCliConfig(options.env, options.host, options.warn);
 
   try {

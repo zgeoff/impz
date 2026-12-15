@@ -3,12 +3,15 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
+import type { Clock } from '@zgeoff/std';
+import { systemClock } from '@zgeoff/std';
 import type { CommandIO } from '../cli/command-io';
 import { main } from '../main';
 import type { CliResult, StartCliOptions } from './start-cli';
 
 interface InProcessOptions extends StartCliOptions {
   readonly sleep?: (durationMs: number) => Promise<void>;
+  readonly clock?: Clock;
 
   // what the command has printed so far, readable while it runs, such as from a stub impd
   readonly liveOutput?: { stdout: string; stderr: string };
@@ -46,6 +49,7 @@ export async function runCLIInProcess(options: Readonly<InProcessOptions>): Prom
     readStdin: () => Promise.resolve(options.stdin ?? ''),
     openStdin: () => Readable.from(piped),
     sleep: options.sleep ?? ((durationMs) => Bun.sleep(durationMs)),
+    clock: options.clock ?? systemClock,
   };
 
   const outcome = await main(options.args, io);

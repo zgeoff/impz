@@ -49,7 +49,7 @@ export const benchCommand = defineCommand({
       const runID = crypto.randomUUID().replaceAll('-', '').slice(0, 12);
       const namePrefix = parseBenchPrefix(ctx.values.prefix, { runID, levels });
 
-      const startedAt = new Date();
+      const startedAt = new Date(io.clock.now());
 
       const before = await client.system.info();
 

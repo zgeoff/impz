@@ -21,12 +21,20 @@ export const proxyCommand = defineCommand({
     },
   },
   run: (ctx) =>
-    runProxy({
-      host: ctx.extensions.impz.host,
-      env: ctx.extensions.impz.io.env,
-      warn: ctx.extensions.impz.io.printError,
-      name: ctx.values.name,
-      specs: ctx.values.ports ?? [],
-      reverse: ctx.values.reverse ?? [],
-    }),
+    runProxy(
+      {
+        host: ctx.extensions.impz.host,
+        env: ctx.extensions.impz.io.env,
+        warn: ctx.extensions.impz.io.printError,
+        name: ctx.values.name,
+        specs: ctx.values.ports ?? [],
+        reverse: ctx.values.reverse ?? [],
+      },
+      {
+        writeNotice: (text) => {
+          ctx.extensions.impz.io.printError(`impz: ${text}`);
+        },
+        now: ctx.extensions.impz.io.clock.now,
+      },
+    ),
 });

@@ -89,7 +89,7 @@ test('#startProxy relays a half-closed request and its reply on both loopbacks',
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 5432 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {
@@ -151,7 +151,7 @@ test('#startProxy stops reading an upload at the window while the guest takes no
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 80 }],
-    { writeNotice: () => {}, onWindowFull },
+    { now: () => 0, writeNotice: () => {}, onWindowFull },
   );
 
   ctx.stack.defer(() => {
@@ -230,7 +230,7 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 80 }],
-    { writeNotice, onWindowFull },
+    { now: () => 0, writeNotice, onWindowFull },
   );
 
   ctx.stack.defer(() => {
@@ -277,7 +277,7 @@ test('#startProxy fails at once naming a local port in use, before any call to i
     { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
     'box',
     [{ local: port, remote: 5432 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toThrowWithMessage(
@@ -307,7 +307,7 @@ test('#startProxy fails naming the local port when only its IPv6 loopback is in 
     { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
     'box',
     [{ local: port, remote: 5432 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toThrowWithMessage(
@@ -324,7 +324,7 @@ test.skipIf(
     { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
     'box',
     [{ local: 1, remote: 80 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toThrowWithMessage(
@@ -342,7 +342,7 @@ test('#startProxy rejects an imp that impd does not have, and frees its local po
     { url: ctx.url, token: ctx.rootToken, host: null },
     'nope',
     [{ local: port, remote: 80 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -395,7 +395,7 @@ test('#startProxy reports impd’s refusal of a dial and resets the local connec
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 9 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {
@@ -444,7 +444,7 @@ test('#startProxy ends only the tunnel that gets a message that is not JSON, and
     { url: faulty.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 5432 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {
@@ -537,7 +537,7 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 80 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {

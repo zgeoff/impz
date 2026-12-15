@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { systemClock } from '@zgeoff/std';
 import { isCommandNotFoundError } from 'gunshi';
 import { cli } from 'gunshi/bone';
 import packageJson from '../package.json' with { type: 'json' };
@@ -91,7 +92,7 @@ function formatRefusal(error: AggregateError, command: string): string | null {
 }
 
 if (import.meta.main) {
-  const outcome = await main(process.argv.slice(2), readProcessIO());
+  const outcome = await main(process.argv.slice(2), readProcessIO(systemClock));
 
   if (outcome.mustExit) {
     process.exit(outcome.code);

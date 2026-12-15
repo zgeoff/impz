@@ -27,7 +27,7 @@ export function formatProgress(copied: number, total: number | null, label = 'im
 
 export function createCopyProgress(
   output: ProgressOutput,
-  now = Date.now,
+  now: () => number,
   label = 'impz cp',
 ): CopyProgress {
   const state: { copied: number; total: number | null; drawnAt: number; drawn: boolean } = {

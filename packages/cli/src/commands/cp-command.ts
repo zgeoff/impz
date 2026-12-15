@@ -24,6 +24,7 @@ export const cpCommand = defineCommand({
       env: ctx.extensions.impz.io.env,
       warn: ctx.extensions.impz.io.printError,
       output: toProgressOutput(ctx.extensions.impz.io),
+      now: ctx.extensions.impz.io.clock.now,
       source: ctx.values.source,
       target: ctx.values.target,
       ...(ctx.values.owner !== undefined && { owner: ctx.values.owner }),

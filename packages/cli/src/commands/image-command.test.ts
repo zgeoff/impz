@@ -15,6 +15,7 @@ import {
 } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -209,6 +210,61 @@ test('#imageCommand lists a running build with its start, step and builder from 
   ]);
 
   expect(built.code).toBe(0);
+});
+
+test('#imageCommand measures the elapsed time of a running build on the clock it is given', async () => {
+  const ctx = await setupTest();
+
+  await mkdir(join(ctx.directoryPath, 'context'));
+  await writeFile(join(ctx.directoryPath, 'context', 'Dockerfile'), 'FROM scratch\n');
+
+  const hold = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    hold.resolve();
+  });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { hello: 'hi' })],
+    onExport: () => hold.promise,
+    repoDigest: `sha256:${'e'.repeat(64)}`,
+    buildLog: '#5 [2/3] RUN echo compiling widget\n#5 DONE 0.2s\n',
+  });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    rootToken: ctx.rootToken,
+  });
+
+  const building = runCLIInProcess({
+    args: ['image', 'build', join(ctx.directoryPath, 'context'), '--name', 'web', '-q'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+  });
+
+  await waitFor(async () => {
+    const result = await runCLIInProcess({
+      args: ['image', 'builds', '--json'],
+      env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+    });
+
+    const builds = z.array(z.object({ phase: z.string() })).parse(JSON.parse(result.stdout));
+
+    invariant(builds[0]?.phase === 'unpack');
+  });
+
+  const twoHours = 2 * 60 * 60 * 1000;
+
+  const table = await runCLIInProcess({
+    args: ['image', 'builds'],
+    env: { IMP_URL: harness.url, IMP_TOKEN: ctx.rootToken },
+    clock: createFakeClock({ startMs: Date.now() + twoHours + 600_000 }),
+  });
+
+  hold.resolve();
+
+  await building;
+
+  expect(table.stdout.split('\n')[1]).toMatch(/ 2h \d+m +unpack /v);
 });
 
 test('#imageCommand refuses a relative path for --on-host, which names no directory on the impd host', async () => {

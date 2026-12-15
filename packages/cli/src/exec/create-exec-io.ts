@@ -1,7 +1,6 @@
 import { openExecSession } from '@impz/client';
 import type { ExecRequirement, ExecSession, ExecSessionOptions } from '@impz/client';
 import pRetry from 'p-retry';
-import { readProcessIO } from '../cli/command-io';
 import type { CommandIO, CommandStdin } from '../cli/command-io';
 import { toSignalExitCode } from '../cli/to-signal-exit-code';
 import { loadCliConfig } from '../config/cli-config';
@@ -45,7 +44,7 @@ export interface ExecIo {
   // must not wake the imp
   readonly isAttachedElsewhere?: (imp: string, session: string) => Promise<boolean>;
   readonly printError?: (line: string) => void;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly wait?: (durationMs: number) => Promise<void>;
 }
 
@@ -71,15 +70,13 @@ export function createExecIO(io: CommandIO): ExecIo {
       }
     },
     printError: io.printError,
+    now: io.clock.now,
   };
 }
 
-export function runExec(
-  options: Readonly<ExecOptions>,
-  io: ExecIo = createExecIO(readProcessIO()),
-): Promise<number> {
+export function runExec(options: Readonly<ExecOptions>, io: ExecIo): Promise<number> {
   const printError = io.printError ?? console.error;
-  const now = io.now ?? Date.now;
+  const now = io.now;
   const wait = io.wait ?? Bun.sleep;
   let config: CliConfig;
 

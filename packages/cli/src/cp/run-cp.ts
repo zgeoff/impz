@@ -23,6 +23,7 @@ export interface CpOptions {
   readonly env: CliEnv;
   readonly warn: (line: string) => void;
   readonly output: ProgressOutput;
+  readonly now: () => number;
   readonly source: string;
   readonly target: string;
   readonly owner?: string;
@@ -36,7 +37,7 @@ export async function runCp(options: CpOptions): Promise<void> {
     throw new UsageError('--owner sets the owner in the imp: it goes with a copy into the imp');
   }
 
-  const progress = createCopyProgress(options.output);
+  const progress = createCopyProgress(options.output, options.now);
 
   try {
     await (plan.direction === 'upload'
