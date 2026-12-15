@@ -1,5 +1,6 @@
 import type { Operation, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
@@ -27,6 +28,7 @@ import type { WakeParams } from './wake-params';
 import { WrongGuestError } from './wrong-guest-error';
 
 interface WakeDeps {
+  readonly clock: Pick<Clock, 'now'>;
   readonly backend: VmBackend;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly wake: WakeDependencies;
@@ -119,7 +121,7 @@ async function runFallback(
   }
 
   const isMemoryKept = isTemplate ? false : await probeMemoryKept(deps, request.impId, progress);
-  const fallback: Fallback = { reason, atMs: Date.now(), isMemoryKept };
+  const fallback: Fallback = { reason, atMs: deps.clock.now(), isMemoryKept };
 
   if (request.onUnusableMemory === 'fail') {
     throw new UnusableMemoryError(fallback, progress.failedStep ?? null);

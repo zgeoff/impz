@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import type { Clock } from '@zgeoff/std';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -92,6 +93,9 @@ export interface VmRuntimeDeps {
   // how long a VM that does not answer counts as loading, before its phase is unresponsive
   readonly stateWaitMs?: number;
 
+  // the time that the VM runtime reads, and the sleep that its waits take
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
+
   // the durable work that a boot and a wake run as
   readonly operations: VmOperations;
 
@@ -124,6 +128,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     findVmPaths,
     prepareLaunchPaths,
     stateWaitMs,
+    clock: deps.clock,
   });
 
   const findJail = (placement: VmPlacement): JailUser | null =>
@@ -296,7 +301,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     runner.watchUffdHandler(primary, paths);
 
-    const state = await readStateWithin(runner, paths, stateWaitMs);
+    const state = await readStateWithin(runner, paths, stateWaitMs, deps.clock);
 
     const adopted: AdoptedVm = {
       handle,
@@ -395,6 +400,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       backend: deps.backend,
       findGroup,
       wake: deps.wake,
+      clock: deps.clock,
       operation: wake,
       operations,
       readOperation: deps.operations.readOperation,

@@ -1,3 +1,4 @@
+import { systemClock } from '@zgeoff/std';
 import type { Config } from '../../config';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { CpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
@@ -28,12 +29,14 @@ interface TestVmRuntimeOptions {
   readonly artifacts?: VmRuntimeDeps['artifacts'];
   readonly copyIdentity?: VmRuntimeDeps['copyIdentity'];
   readonly hasForks?: boolean;
+  readonly clock?: VmRuntimeDeps['clock'];
 }
 
 export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): VmRuntime {
   const config = options.config;
 
   return createVmRuntime({
+    clock: options.clock ?? systemClock,
     runner: options.runner,
     backend: createFirecrackerBackend(buildMockHostIdentity()),
     groups: createGroupIndex(config.dataDir),

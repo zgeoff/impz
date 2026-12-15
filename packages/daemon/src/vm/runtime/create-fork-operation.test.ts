@@ -15,6 +15,7 @@ import { baseLostFile } from './base-lost-file';
 import { FORK_KIND, ForkParamsSchema } from './fork-params';
 
 interface TestOptions {
+  readonly frozenClockMs?: number;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
 
@@ -26,6 +27,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     cgroups: cgroups.cgroups,
     env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
+    ...(options.frozenClockMs !== undefined && { frozenClockMs: options.frozenClockMs }),
   });
 
   ctx.fake.agent.version = '0.22.0';
@@ -105,6 +107,33 @@ test('it runs every step of a fork and leaves no holder and an unpaused source',
     holders: [],
     vm: 'Running',
   });
+});
+
+test('it stamps a fork and the memory it commits with the clock impd was given', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const forkedAtMs = Date.UTC(2026, 2, 4, 5, 6, 7);
+
+  const ctx = await setupTest(stack, { frozenClockMs: forkedAtMs });
+
+  await ctx.createWokenDev();
+  await ctx.setClock(forkedAtMs + 90_000);
+  await ctx.forkDev();
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  const stamped = await ctx.db
+    .selectFrom('artifacts')
+    .select('meta')
+    .where('kind', '=', 'sleep')
+    .execute();
+
+  expect({
+    sleptAt: copy?.sleptAt?.getTime(),
+    createdAt: stamped
+      .map((row) => JSON.parse(String(row.meta)).createdAt)
+      .toSorted((earlier, later) => earlier - later),
+  }).toStrictEqual({ sleptAt: forkedAtMs + 90_000, createdAt: [forkedAtMs, forkedAtMs + 90_000] });
 });
 
 test.each(

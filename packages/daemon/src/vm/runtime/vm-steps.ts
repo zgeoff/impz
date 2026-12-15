@@ -1,3 +1,4 @@
+import type { Clock } from '@zgeoff/std';
 import type { Reidentity } from '../agent-client/send-agent-request';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
@@ -126,6 +127,7 @@ export interface VmStepsDeps {
   // a launch makes the VM's run directory first
   readonly prepareLaunchPaths: (impId: string) => ImpVmPaths;
   readonly stateWaitMs?: number;
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
 }
 
 export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
@@ -165,7 +167,7 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
         return 'gone';
       }
 
-      const state = await readStateWithin(runner, group.paths, stateWaitMs);
+      const state = await readStateWithin(runner, group.paths, stateWaitMs, deps.clock);
 
       // the process can exit while the read waits on it
       if (state === null && !finder.probeGroupVm(group)) {

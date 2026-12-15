@@ -455,7 +455,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
             }
 
             // the meta parses as the snapshot meta that every reader reads it as
-            const meta = { ...commit.meta, createdAt: Date.now() };
+            const meta = { ...commit.meta, createdAt: deps.now() };
 
             SnapshotMetaSchema.parse(meta);
 
@@ -497,7 +497,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
                     },
                     state: 'sleeping',
                     vmId: null,
-                    sleptAt: new Date(),
+                    sleptAt: new Date(deps.now()),
                   },
                   expected: { state: 'running', vmId: params.vmId },
                 });

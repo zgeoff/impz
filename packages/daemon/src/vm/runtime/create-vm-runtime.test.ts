@@ -16,6 +16,7 @@ import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clo
 import { STUB_AGENT_VERSION, buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -208,6 +209,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   const createRuntimeFor = (runner: VmRunner) =>
     withSleepingImp(
       createVmRuntime({
+        clock: systemClock,
         runner,
         backend: createFirecrackerBackend(hostIdentity),
         groups,
@@ -1828,6 +1830,7 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
   writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}${'c'.repeat(4096)}`);
 
   const handlerPid = await startUffdHandler({
+    clock: systemClock,
     handlerBin: handler.path,
     paths,
     memFile: baseMem,
