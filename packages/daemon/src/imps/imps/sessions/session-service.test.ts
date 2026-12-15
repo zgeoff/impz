@@ -470,7 +470,7 @@ test('it lists a session’s generation, and its end as last seen, from an agent
 });
 
 test('it keeps a session’s generation and when impd saw its end across a sleep', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 0, 1) });
 
   await ctx.createTestImage('base');
 
@@ -496,19 +496,30 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
 
   invariant(run);
 
-  const [seen] = await ctx.client.sessions.list({ name: 'dev' });
+  await ctx.client.sessions.list({ name: 'dev' });
 
-  invariant(seen?.endObservedAt);
+  ctx.advance(60_000);
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
+  ctx.advance(60_000);
+
   const [slept] = await ctx.client.sessions.list({ name: 'dev' });
 
-  expect(slept).toMatchObject({
+  expect(slept).toStrictEqual({
+    name: 'main',
+    pid: 9,
+    argv: ['sh'],
+    state: 'running',
+    attached: false,
+    cols: 80,
+    rows: 24,
+    startedAt: expect.toBeValidDate(),
     continuity: 'offsets',
     executionGeneration: run.generation,
+    bootId: '6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
     end: 4096,
-    endObservedAt: seen.endObservedAt,
+    endObservedAt: new Date(Date.UTC(2026, 0, 1) + 60_000),
   });
 });
 
