@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { removeFinishedSendTickets } from './remove-finished-send-tickets';
@@ -73,9 +73,16 @@ test('it removes every finished ticket of a backlog larger than one batch', asyn
 
   await ctx.insertAbortedTickets(251);
 
-  const removed = await removeFinishedSendTickets(ctx.db, () => 100, 50);
+  // each batch reads the cutoff once: five full batches of 50 and one of 1
+  const readCutoffMs = mock(() => 100);
 
-  expect({ removed, left: await ctx.countTickets() }).toStrictEqual({ removed: 251, left: 0 });
+  const removed = await removeFinishedSendTickets(ctx.db, readCutoffMs, 50);
+
+  expect({
+    removed,
+    left: await ctx.countTickets(),
+    batches: readCutoffMs.mock.calls.length,
+  }).toStrictEqual({ removed: 251, left: 0, batches: 6 });
 });
 
 test.each([
