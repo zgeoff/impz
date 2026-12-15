@@ -14,3 +14,12 @@ export function buildStubFetch(
 
   return Object.assign(send, { preconnect: () => {} });
 }
+
+// the URL a recorded call asked for
+export function requestUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === 'string') {
+    return input;
+  }
+
+  return input instanceof URL ? input.href : input.url;
+}

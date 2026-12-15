@@ -3,7 +3,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { buildStubFetch } from '../../test-utils/network/build-stub-fetch';
+import { buildStubFetch, requestUrl } from '../../test-utils/network/build-stub-fetch';
 import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
 import { createServicesApi } from './services-api';
 
@@ -463,7 +463,7 @@ test('it puts the start of a body that is not Tailscale’s JSON into the error'
 
 test('it sends its token request and its calls through the fetch it is given', async () => {
   const send = buildStubFetch((input) =>
-    String(input).endsWith('/oauth/token')
+    requestUrl(input).endsWith('/oauth/token')
       ? Response.json({ access_token: 'tskey-stub', expires_in: 3600 })
       : Response.json({ vipServices: [] }),
   );
@@ -477,7 +477,7 @@ test('it sends its token request and its calls through the fetch it is given', a
 
   await api.listServices();
 
-  expect(send.mock.calls.map(([input, init]) => [String(input), init?.method])).toStrictEqual([
+  expect(send.mock.calls.map(([input, init]) => [requestUrl(input), init?.method])).toStrictEqual([
     ['https://tailscale.test/oauth/token', 'POST'],
     ['https://tailscale.test/tailnet/-/services', 'GET'],
   ]);

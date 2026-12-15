@@ -91,10 +91,14 @@ test('it asks the ACME directory through the fetch it is given', async () => {
     dns: createChalltestsrvProvider('http://challtestsrv.test', send),
   });
 
-  await expect(issue('imp.test')).rejects.toThrowWithMessage(
+  const issued = issue('imp.test');
+
+  expect(issued).rejects.toThrowWithMessage(
     Error,
     'cannot reach the ACME server at https://acme.test/directory: HTTP 503',
   );
+
+  await issued.catch(() => {});
 
   expect(send).toHaveBeenCalledExactlyOnceWith(
     'https://acme.test/directory',
