@@ -71,6 +71,7 @@ async function setupTest() {
   };
 
   const context = createImpContext({
+    now: Date.now,
     config: harness.config,
     db: harness.db,
     taps: {

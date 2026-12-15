@@ -84,7 +84,12 @@ async function setupTest() {
     imps: host.imps,
     grants: host.broker,
     tokens: host.tokens,
-    networks: createNetworkService({ db: host.db, egress: host.egress, imps: host.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: host.db,
+      egress: host.egress,
+      imps: host.imps,
+    }),
     storage: host.storage,
     artifacts: host.artifacts,
     images: host.images,
@@ -1136,7 +1141,12 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -1193,7 +1203,12 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -1243,7 +1258,12 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
     },
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -1291,7 +1311,12 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -1408,7 +1433,12 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -2389,7 +2419,12 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
 
   await ctx.imps.createImp({ name: 'dev' });
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await networks.createNetwork('lab');
   await networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
@@ -2413,7 +2448,12 @@ test('#restoreBackup puts a restored imp back on its networks, made again when g
 
   await ctx.imps.createImp({ name: 'dev' });
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await networks.createNetwork('lab');
   await networks.joinNetwork('lab', { kind: 'name', name: 'dev' }, () => true);
@@ -2646,7 +2686,12 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -3420,7 +3465,12 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -3477,7 +3527,12 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -3570,7 +3625,12 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -3626,7 +3686,12 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
-    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: fresh.db,
+      egress: fresh.egress,
+      imps: fresh.imps,
+    }),
     storage: fresh.storage,
     images: fresh.images,
     storageGate: fresh.storageGate,
@@ -3662,7 +3727,12 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
     imps: hostB.imps,
     grants: hostB.broker,
     tokens: hostB.tokens,
-    networks: createNetworkService({ db: hostB.db, egress: hostB.egress, imps: hostB.imps }),
+    networks: createNetworkService({
+      now: Date.now,
+      db: hostB.db,
+      egress: hostB.egress,
+      imps: hostB.imps,
+    }),
     storage: hostB.storage,
     images: hostB.images,
     storageGate: hostB.storageGate,

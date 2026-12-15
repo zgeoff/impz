@@ -27,7 +27,7 @@ import type { EgressService } from '../egress/egress-service';
 
 export interface NetworkDeps {
   readonly db: ImpDatabase;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
 
   readonly imps: Pick<ImpCheckpointHooks, 'lockImp'>;
@@ -217,7 +217,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
         await deps.egress.changeNetworks({
           write: () =>
             writeMember(db, network.id, imp.id, (trx) =>
-              requireLiveCaller(trx, target.caller, (deps.now ?? Date.now)()),
+              requireLiveCaller(trx, target.caller, deps.now()),
             ),
           undo: async (added) => {
             if (added) {
@@ -244,7 +244,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       await deps.egress.changeNetworks({
         write: () =>
           removeMember(db, network.id, impId, (trx) =>
-            requireLiveCaller(trx, target.caller, (deps.now ?? Date.now)()),
+            requireLiveCaller(trx, target.caller, deps.now()),
           ),
         undo: async (removed) => {
           if (removed) {

@@ -168,7 +168,7 @@ export interface BrokerDeps {
   readonly installBundle?: InstallBundle;
   readonly fetch?: UpstreamFetch;
   readonly oauthFetch?: OAuthFetch;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly timer?: TickerTimer | undefined;
 
   readonly resolveTunnelTarget?: (host: string, mode: EgressMode) => Promise<string>;
@@ -202,7 +202,7 @@ const FORK_COPY_FAILED =
 export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const config = deps.config;
   const db = deps.db;
-  const now = deps.now ?? Date.now;
+  const now = deps.now;
 
   const ca = await loadOrCreateBrokerCa(join(config.dataDir, 'broker', 'ca'), now);
 

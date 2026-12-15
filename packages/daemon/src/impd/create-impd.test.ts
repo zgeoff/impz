@@ -18,8 +18,8 @@ import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { systemClock } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
@@ -40,6 +40,7 @@ import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-command';
+import { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
 import { seedServiceFiles } from '../test-utils/identity/seed-service-files';
 import { buildMockMoveTicketRow } from '../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -62,6 +63,8 @@ import { buildOperationKiller } from '../test-utils/platform/build-operation-kil
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
+import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
+import { openSshClient } from '../test-utils/surface/open-ssh-client';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
@@ -94,6 +97,7 @@ interface SetupOptions {
     'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images' | 'moves'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly frozenClockMs?: number;
 }
 
 function setupTest(options: SetupOptions = {}) {
@@ -654,7 +658,7 @@ test('it closes the database it opened itself when it stops', async () => {
 
   const impd = await createImpd(config, {
     rootToken: TEST_TOKEN,
-    clock: systemClock,
+    clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
       arch: 'x86_64',
@@ -729,7 +733,7 @@ test('it closes the database it opened itself when it stops', async () => {
   expect(impd.db.selectFrom('imps').select('id').execute()).rejects.toThrow();
 });
 
-test('it sets a lease end from the wall clock when no clock is given', async () => {
+test('it sets a lease end from the wall clock it was given', async () => {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -771,7 +775,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
   const impd = await createImpd(config, {
     db,
     rootToken: TEST_TOKEN,
-    clock: systemClock,
+    clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
       arch: 'x86_64',
@@ -920,7 +924,7 @@ test('it answers /health without a token, not ready before the default image is 
   const impd = await createImpd(config, {
     db,
     rootToken: TEST_TOKEN,
-    clock: systemClock,
+    clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
       arch: 'x86_64',
@@ -2065,17 +2069,63 @@ test('it stamps the API audit entry of a call with the clock it was given', asyn
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev' });
 
-  const calls = await waitFor(async () => {
-    const listed = await listApiCalls(ctx.db, null, 10, null);
+  const created = await waitFor(async () => {
+    const calls = await listApiCalls(ctx.db, null, 10, null);
 
-    return listed.length > 0 ? listed : null;
+    return calls.find((call) => call.procedure === 'imps.create') ?? null;
   });
 
-  invariant(calls);
+  invariant(created);
 
-  expect(calls.map((call) => call.at.getTime())).toStrictEqual(
-    calls.map(() => Date.UTC(2026, 0, 1)),
-  );
+  expect(created.at).toStrictEqual(new Date(Date.UTC(2026, 0, 1)));
+});
+
+test('it stamps a new token with the clock it was given', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
+
+  expect(made.token.createdAt).toStrictEqual(new Date(Date.UTC(2026, 0, 1)));
+});
+
+test('it times the audit entry of an SSH login on the clock it was given', async () => {
+  const ports = claimFreePorts(1, { cleanup: 'manual' });
+
+  onTestFinished(ports.release);
+
+  const ctx = await setupTest({
+    env: { IMP_SSH_PORT: String(ports.take()) },
+
+    // a frozen time past the wall time, since an entry never lasts less than 0 ms
+    frozenClockMs: Date.UTC(2100, 0, 1),
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const key = generateEd25519Key();
+
+  await writeFile(join(ctx.dataDir, 'ssh', 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.config.sshPort ?? 0,
+    username: 'dev',
+    privateKey: key.private,
+  });
+
+  await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const login = await waitFor(async () => {
+    const calls = await listApiCalls(ctx.db, null, 10, null);
+
+    return calls.find((call) => call.procedure === 'ssh') ?? null;
+  });
+
+  invariant(login);
+
+  expect(login.durationMs).toBe(0);
 });
 
 test('it treats a service token as expired once the clock passes its expiry', async () => {

@@ -1036,6 +1036,7 @@ test('it refreshes a pending secret when the broker starts', async () => {
   tokens.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
 
   const started = await createBroker({
+    now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
@@ -1439,6 +1440,7 @@ test('it keeps aside a new file whose row never came, on the next start', async 
   await writeFile(join(ctx.dataDir, 'secrets', '.api.half-written'), 'v');
 
   const restarted = await createBroker({
+    now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
@@ -1468,6 +1470,7 @@ test('it removes the old file of a committed replace, on the next start', async 
   await upsertSecret(ctx.db, { name: 'api', kind: 'static', rules, valueFile: next }, false);
 
   const restarted = await createBroker({
+    now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
@@ -1544,6 +1547,7 @@ test('it removes on the next start the old file a replace could not, not keeping
   await writeFile(oldFile, 'v1');
 
   const restarted = await createBroker({
+    now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,

@@ -25,21 +25,25 @@ import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { ImpdMoveBoundaries } from './create-impd-moves';
 
-type BrokerBoundaries = Pick<
-  BrokerDeps,
-  'installBundle' | 'fetch' | 'oauthFetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'
+type BrokerBoundaries = Partial<
+  Pick<
+    BrokerDeps,
+    'installBundle' | 'fetch' | 'oauthFetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'
+  >
 >;
 
-type EgressBoundaries = Pick<
-  EgressDeps,
-  | 'runNft'
-  | 'flushConnections'
-  | 'flushPair'
-  | 'readForwardRules'
-  | 'forward'
-  | 'resolveExact'
-  | 'now'
-  | 'repeat'
+type EgressBoundaries = Partial<
+  Pick<
+    EgressDeps,
+    | 'runNft'
+    | 'flushConnections'
+    | 'flushPair'
+    | 'readForwardRules'
+    | 'forward'
+    | 'resolveExact'
+    | 'now'
+    | 'repeat'
+  >
 >;
 
 export type ImpBoundaries = Partial<

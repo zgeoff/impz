@@ -116,7 +116,7 @@ export interface ImpServiceDeps {
     imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
   ) => string | null;
 
-  readonly now?: () => number;
+  readonly now: () => number;
 
   readonly sleep: (durationMs: number) => Promise<void>;
 
@@ -239,7 +239,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     prefix6: deps.ipv6?.prefix ?? null,
   };
 
-  const now = deps.now ?? Date.now;
+  const now = deps.now;
   const cgroups = deps.cgroups;
 
   const diskBudget =
