@@ -2888,7 +2888,7 @@ test('it refuses a refresh whose credential went during the secret read, and sen
   expect(endpoint.requests).toStrictEqual([]);
 });
 
-test('it refreshes on a tick once the clock passes the point a token falls due', async () => {
+test('it refreshes on a tick once the clock passes the time its token expires', async () => {
   const ctx = await setupTest();
 
   const startedAt = Date.parse('2030-01-01T00:00:00Z');
@@ -2930,7 +2930,7 @@ test('it refreshes on a tick once the clock passes the point a token falls due',
 
   const sentBeforeExpiry = endpoint.requests.length;
 
-  clock.advance(230 * 3_600_000);
+  clock.advance(241 * 3_600_000);
 
   await refresher.tick();
 

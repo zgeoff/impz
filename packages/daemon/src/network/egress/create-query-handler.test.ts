@@ -1287,6 +1287,73 @@ test('#startResolverServer logs a reply that the kernel refuses after a guest we
   });
 });
 
+test('#startResolverServer logs a refused reply again once the clock it was given has gone a minute on', async () => {
+  const ports = claimFreePorts(1);
+  const logs = captureImpdLogs();
+  const clock = createFakeClock();
+  const reached: string[] = [];
+
+  const gates = new Map<string, PromiseWithResolvers<void>>();
+
+  for (const name of ['a.example', 'b.example']) {
+    gates.set(name, Promise.withResolvers<void>());
+  }
+
+  const server = await startResolverServer(
+    ports.take(),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    async (_source, message) => {
+      const name = dnsPacket.decode(Buffer.from(message)).questions?.[0]?.name ?? '';
+
+      reached.push(name);
+
+      await gates.get(name)?.promise;
+
+      return message;
+    },
+    { now: clock.now },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const refuseReplyTo = async (name: string): Promise<void> => {
+    const gone = await Bun.udpSocket({ hostname: '127.0.0.2' });
+
+    onTestFinished(() => {
+      gone.close();
+    });
+
+    gone.send(buildMockDnsQuery({ name, type: 'A' }), server.port, '127.0.0.1');
+
+    // the handler holds the reply until the guest has gone
+    await waitFor(() => {
+      expect(reached).toContain(name);
+    });
+
+    gone.close();
+    gates.get(name)?.resolve();
+  };
+
+  await refuseReplyTo('a.example');
+
+  await waitFor(() => {
+    expect(logs).toHaveLength(1);
+  });
+
+  clock.advance(60_000);
+
+  await refuseReplyTo('b.example');
+
+  await waitFor(() => {
+    expect(logs).toStrictEqual([
+      'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv',
+      'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv',
+    ]);
+  });
+});
+
 test('#startResolverServer reports a TCP query whose handler fails, and answers the next one', async () => {
   const ports = claimFreePorts(1);
   const errors: unknown[] = [];

@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, setSystemTime, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
@@ -429,17 +429,12 @@ test('it records the close of a connection once', async () => {
 });
 
 test('it times the close row from the open row, so the open row’s time is the close row’s time minus its duration', async () => {
-  onTestFinished(() => {
-    setSystemTime();
-  });
-
   const recordAudit = mock<(entry: NewAuditEntry) => void>();
-
-  setSystemTime(new Date('2026-03-01T10:00:00.000Z'));
+  const clock = createFakeClock({ startMs: Date.parse('2026-03-01T10:00:00.000Z') });
 
   const plan = await planUpgrade(
     {
-      now: Date.now,
+      now: clock.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -453,12 +448,10 @@ test('it times the close row from the open row, so the open row’s time is the 
   );
 
   invariant(plan.kind === 'open');
-  setSystemTime(new Date('2026-03-01T10:00:03.000Z'));
 
+  clock.advance(3000);
   plan.audit.recordOpen();
-
-  setSystemTime(new Date('2026-03-01T10:01:03.000Z'));
-
+  clock.advance(60_000);
   plan.audit.recordClose();
 
   expect(recordAudit.mock.calls.map((call) => [call[0].at, call[0].durationMs])).toStrictEqual([
