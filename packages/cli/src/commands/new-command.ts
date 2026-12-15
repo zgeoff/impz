@@ -62,8 +62,8 @@ export const newCommand = defineCommand({
       type: 'boolean',
       negatable: true,
       default: true,
-      description: 'hold the imp in the host’s backups (the default)',
-      negativeDescription: 'leave its disk and checkpoints out of every backup, for its life',
+      description:
+        'hold the imp in the host’s backups (--no-backup leaves its disk and checkpoints out of every backup, for its life)',
     },
     place: {
       type: 'boolean',

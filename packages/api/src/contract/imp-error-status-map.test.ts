@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { COMMON_ERROR_STATUS_MAP } from '@orpc/client';
+import { COMMON_ERROR_STATUSES } from '@orpc/client';
 import { IMP_ERROR_STATUS_MAP } from './imp-error-status-map';
 import { IMP_ERRORS } from './imp-errors';
 
@@ -19,7 +19,7 @@ test('it gives each code of impz its HTTP status', () => {
 });
 
 test('it names a status for every code of the error map that oRPC has no status for', () => {
-  const known = { ...COMMON_ERROR_STATUS_MAP, ...IMP_ERROR_STATUS_MAP };
+  const known = { ...COMMON_ERROR_STATUSES, ...IMP_ERROR_STATUS_MAP };
 
   expect(Object.keys(IMP_ERRORS).filter((code) => !Object.hasOwn(known, code))).toStrictEqual([]);
 });

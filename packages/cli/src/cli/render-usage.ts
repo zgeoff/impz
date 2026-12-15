@@ -31,7 +31,7 @@ export function renderUsage(ctx: Readonly<CommandContext<never>>): string {
       ]);
 
       if (arg.type === 'boolean' && arg.negatable === true) {
-        argLines.push([`--no-${name}`, getNegativeDescription(arg)]);
+        argLines.push([`--no-${name}`, '']);
       }
 
       if (isRequired) {
@@ -120,12 +120,6 @@ function renderDescription(arg: Readonly<ArgSchema>, isRequired: boolean): strin
     .join(' ');
 }
 
-function getNegativeDescription(arg: Readonly<ArgSchema>): string {
-  const text: unknown = 'negativeDescription' in arg ? arg.negativeDescription : undefined;
-
-  return typeof text === 'string' ? text : '';
-}
-
 // gunshi hands a renderer the commands beside the one it renders, that
 // command among them; the root's are those, but for the root itself
 function listCommandLines(ctx: Readonly<CommandContext<never>>): [string, string][] {
@@ -143,7 +137,8 @@ function listCommandLines(ctx: Readonly<CommandContext<never>>): [string, string
 function listOwnSubCommands(command: SubCommandable | undefined): [string, SubCommandable][] {
   const subCommands:
     | Readonly<Record<string, SubCommandable>>
-    | ReadonlyMap<string, SubCommandable> = command?.subCommands ?? {};
+    | ReadonlyMap<string, SubCommandable>
+    | readonly SubCommandable[] = command?.subCommands ?? {};
 
   return listEntries(subCommands);
 }

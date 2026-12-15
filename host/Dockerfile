@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.28@sha256:bb22d9815c728170f72750f4e5b0d672e06176142e1d602c7e66c050100b7e5b
+# syntax=docker/dockerfile:1.29@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 # imp host container: impd, Firecracker and tailscaled. It needs no Docker
 # engine: oci-fetch reads the builder image from its registry.
 # Run with the privileges of deploy/imp-host.args.json, not --privileged
@@ -15,7 +15,7 @@
 # Every input is pinned by version and digest, so a rebuild gets the same
 # bits. To bump one, change the version and its digest together. Bun matches
 # packageManager in package.json.
-FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS bun
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS bun
 
 # --- ksm-exec: starts Firecracker so KSM may merge its guest memory, when
 # IMP_KSM is on (docs/architecture/guests/memory.md#ram-charges) ---
@@ -132,7 +132,7 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 # Ubuntu 22.04 gives gcc 11, the same compiler as Firecracker's CI config. The
 # apt sources point at a dated snapshot, so the toolchain stays the same
 # until UBUNTU_SNAPSHOT changes, and so does the kernel it builds.
-FROM library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS kernel-builder
+FROM library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS kernel-builder
 
 ARG UBUNTU_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
