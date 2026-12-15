@@ -3392,14 +3392,28 @@ test('it removes the working disk of a replay whose own removal of it failed, wh
   }).toStrictEqual({ isRemovalFailed: true, disks: [] });
 });
 
-test('it moves an imp with 64 checkpoints, past the 64 artifacts that a bounded fetch takes', async () => {
-  const ctx = await setupTest();
+test('it aborts a move whose set names more artifacts than the bounded fetch limit of the target', async () => {
+  const ctx = await setupTest({ target: { boundaries: { moves: { maxBoundedManifests: 1 } } } });
+
+  await ctx.stockImages();
+  await ctx.createStopped('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+
+  expect(sending).rejects.toThrow(/the move was aborted/v);
+
+  await Promise.allSettled([sending]);
+});
+
+test('it moves an imp with more checkpoints than the 2 artifacts that a bounded fetch takes', async () => {
+  const ctx = await setupTest({ target: { boundaries: { moves: { maxBoundedManifests: 2 } } } });
 
   await ctx.stockImages();
 
   const created = await ctx.createStopped('dev');
 
-  for (let count = 0; count < 64; count += 1) {
+  for (let count = 0; count < 4; count += 1) {
     await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
   }
 
@@ -3408,7 +3422,7 @@ test('it moves an imp with 64 checkpoints, past the 64 artifacts that a bounded 
 
   const received = await ctx.readCheckpointDisks('target', created.id);
 
-  expect(received).toBeArrayOfSize(64);
+  expect(received).toBeArrayOfSize(4);
 });
 
 test.each(

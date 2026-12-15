@@ -1,10 +1,12 @@
 import { deserializeMessage, isJSONRPCRequest } from '@modelcontextprotocol/server';
 import type { McpServer, RequestId, Transport } from '@modelcontextprotocol/server';
+import { runAfter } from '../after';
 import { createCallRegistry } from '../create-call-registry';
 import { createCallerAuth } from '../create-caller-auth';
 import type { McpCaller } from '../create-caller-auth';
 import { createImpServer } from '../create-imp-server';
 import type { ImpServerOptions } from '../create-imp-server';
+import { createCommandStore } from '../exec/create-command-store';
 
 interface MessageContext extends McpCaller {
   readonly reply: (message: string) => void;
@@ -16,6 +18,7 @@ interface TestMcpServer {
 }
 
 export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpServer {
+  const commands = createCommandStore(options.after ?? runAfter);
   const calls = createCallRegistry();
   const state: { server: McpServer | null } = { server: null };
 
@@ -49,7 +52,7 @@ export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpSer
 
   const openServer = async (caller: Readonly<McpCaller>): Promise<void> => {
     if (state.server === null) {
-      state.server = createImpServer(options, caller, calls);
+      state.server = createImpServer(options, caller, calls, commands);
 
       await state.server.connect(gate);
     }
@@ -94,6 +97,7 @@ export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpSer
     close: async () => {
       await state.server?.close();
       await calls.drain();
+      await commands.close();
     },
   };
 }

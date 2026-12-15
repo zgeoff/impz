@@ -61,8 +61,7 @@ visibility. Events whose imp cannot be identified are visible only to a host man
 
 The RPCs `events.list` and `events.stream` require read access. For a page, impd uses the call's
 time when checking visibility. For a stream, impd checks visibility as it reads and ends the stream
-when the credential expires or is revoked. Dashboard streams also end on logout. `imp_event_list`
-applies the MCP guard as well and preserves the page's cursor when it filters out events.
+when the credential expires or is revoked. Dashboard streams also end on logout.
 
 ## Cursors and snapshots
 

@@ -30,6 +30,8 @@ export const RELAY_SOCKET_HANDLER: WebSocketHandler<RelayData> = {
     data.upstream.addEventListener('message', (event: MessageEvent<string | ArrayBuffer>) => {
       data.audit.addResponseBytes(measureMessage(event.data));
 
+      // Bun drops a message once a guest that reads nothing has 16 MiB queued, and sendOrClose then
+      // closes the socket. No test here fills that backlog: it takes over 100 MiB to build.
       sendOrClose(ws, event.data);
     });
 

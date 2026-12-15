@@ -9,6 +9,7 @@ import type {
 } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import type { After } from '../after';
+import type { CommandStore } from '../exec/create-command-store';
 import { GuardError } from '../imp-guard';
 import type { ImpGuard } from '../imp-guard';
 import type { ToolClient } from './tool-client';
@@ -16,6 +17,10 @@ import type { ToolClient } from './tool-client';
 const JsonObjectSchema = z.record(z.string(), z.unknown());
 
 export interface ToolContext {
+  readonly commands: CommandStore;
+  readonly owner: string;
+  readonly canExec: boolean;
+  readonly ends: AbortSignal | null;
   readonly client: ToolClient;
   readonly guard: ImpGuard;
 
@@ -53,8 +58,7 @@ export interface Tool {
 }
 
 interface ToolOutput {
-  readonly data: Readonly<Record<string, unknown>>;
-  readonly failed?: string;
+  readonly text: string;
 }
 
 interface ToolSpec<Input extends z.ZodObject> {
@@ -68,9 +72,11 @@ interface ToolSpec<Input extends z.ZodObject> {
 }
 
 export function defineTool<Input extends z.ZodObject>(spec: Readonly<ToolSpec<Input>>): Tool {
+  const { title, ...annotations } = spec.annotations;
+
   const definition: ToolDefinition = {
     name: spec.name,
-    title: spec.annotations.title,
+    title,
     description: spec.description,
     inputSchema: {
       ...JsonObjectSchema.parse(
@@ -78,7 +84,7 @@ export function defineTool<Input extends z.ZodObject>(spec: Readonly<ToolSpec<In
       ),
       type: 'object',
     },
-    annotations: spec.annotations,
+    annotations,
   };
 
   const cancellable = spec.cancellable ?? true;
@@ -90,20 +96,9 @@ export function defineTool<Input extends z.ZodObject>(spec: Readonly<ToolSpec<In
     try {
       const output = await spec.run(input, context);
 
-      // Parsing the text back makes each date the same ISO string in the
-      // structured content as in the text.
-      const text = JSON.stringify(output.data, null, 2);
-      const data = JsonObjectSchema.parse(JSON.parse(text));
-
       return {
-        content: [
-          {
-            type: 'text',
-            text: output.failed === undefined ? text : `${output.failed}\n${text}`,
-          },
-        ],
-        structuredContent: data,
-        isError: output.failed !== undefined,
+        content: [{ type: 'text', text: output.text }],
+        isError: false,
       };
     } catch (error) {
       if (cancellable && context.signal.aborted) {

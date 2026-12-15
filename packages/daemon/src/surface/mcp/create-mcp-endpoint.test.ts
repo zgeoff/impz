@@ -98,9 +98,7 @@ test('it names a nameless create under the one prefix its token may touch', asyn
     id: 1,
     result: {
       isError: false,
-      structuredContent: {
-        imp: { name: expect.stringMatching(/^agent-[a-z0-9]{8}$/u) },
-      },
+      content: [{ type: 'text', text: expect.stringMatching(/^Created agent-[a-z0-9]{8} /u) }],
     },
   });
 });
@@ -228,7 +226,7 @@ test('it runs a command in an imp its token may touch', async () => {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'agent-a', command: 'echo hi' } },
+      params: { name: 'imp_exec', arguments: { imp: 'agent-a', command: 'echo hi' } },
     }),
   });
 
@@ -236,7 +234,7 @@ test('it runs a command in an imp its token may touch', async () => {
 
   expect(body).toMatchObject({
     id: 1,
-    result: { isError: false, structuredContent: { exitCode: 0, stdout: 'hi\n' } },
+    result: { isError: false, content: [{ type: 'text', text: '<output>hi\n</output>' }] },
   });
 });
 
@@ -344,10 +342,9 @@ test('it lists only the read tools to a read token', async () => {
     result: {
       tools: [
         { name: 'imp_list' },
-        { name: 'imp_url' },
-        { name: 'imp_image_list' },
-        { name: 'imp_checkpoint_list' },
-        { name: 'imp_event_list' },
+        { name: 'imp_inspect' },
+        { name: 'imp_list_images' },
+        { name: 'imp_list_checkpoints' },
       ],
     },
   });
@@ -404,14 +401,14 @@ test('it lists the imps to a read token', async () => {
 
   expect(body).toMatchObject({
     id: 1,
-    result: { isError: false, structuredContent: { imps: [{ name: 'box' }] } },
+    result: { isError: false, content: [{ type: 'text', text: expect.stringContaining('box  ') }] },
   });
 });
 
 test.each([
-  ['imp_exec', { name: 'box', command: 'echo hi' }],
-  ['imp_write_file', { name: 'box', path: '/x', content: 'x' }],
-  ['imp_destroy', { name: 'box' }],
+  ['imp_exec', { imp: 'box', command: 'echo hi' }],
+  ['imp_write', { imp: 'box', path: '/x', content: 'x' }],
+  ['imp_destroy', { imp: 'box' }],
 ])('it refuses %s to a read token before it reaches the guest', async (tool, args) => {
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
@@ -721,7 +718,7 @@ test('it ends the streamed call and running command of a token that is removed',
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+      params: { name: 'imp_exec', arguments: { imp: 'box', command: 'sleepy' } },
     }),
   });
 
@@ -883,7 +880,10 @@ test('it serves a tailnet identity the wake proxy hands over the imps its rule a
 
   expect(body).toMatchObject({
     id: 1,
-    result: { isError: false, structuredContent: { imps: [{ name: 'dev-a' }] } },
+    result: {
+      isError: false,
+      content: [{ type: 'text', text: expect.stringContaining('dev-a  ') }],
+    },
   });
 });
 
@@ -991,7 +991,7 @@ test('it answers a tool call through the wake proxy’s API route', async () => 
 
   expect(body).toMatchObject({
     id: 1,
-    result: { isError: false, structuredContent: { imps: [{ name: 'box' }] } },
+    result: { isError: false, content: [{ type: 'text', text: expect.stringContaining('box  ') }] },
   });
 });
 
@@ -1071,7 +1071,7 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
 
   const call = client.callTool({
     name: 'imp_exec',
-    arguments: { name: 'box', command: 'wait 1' },
+    arguments: { imp: 'box', command: 'wait 1' },
   });
 
   await waitFor(() => {
@@ -1086,7 +1086,7 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
 
   expect(result).toMatchObject({
     isError: false,
-    structuredContent: { exitCode: 0, stdout: 'waited\n' },
+    content: [{ type: 'text', text: '<output>waited\n</output>' }],
   });
 });
 
@@ -1175,7 +1175,7 @@ test('it keeps a call answered as server-sent events open through the wake proxy
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/call',
-      params: { name: 'imp_exec', arguments: { name: 'box', command: 'wait 1' } },
+      params: { name: 'imp_exec', arguments: { imp: 'box', command: 'wait 1' } },
     }),
   });
 
@@ -1207,7 +1207,7 @@ test('it keeps a call answered as server-sent events open through the wake proxy
   ).toMatchObject([
     {
       id: 1,
-      result: { isError: false, structuredContent: { exitCode: 0, stdout: 'waited\n' } },
+      result: { isError: false, content: [{ type: 'text', text: '<output>waited\n</output>' }] },
     },
   ]);
 });

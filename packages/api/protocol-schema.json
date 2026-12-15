@@ -10675,6 +10675,9 @@
           "expiresAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "impId": {
+            "type": "string"
           }
         },
         "required": [
