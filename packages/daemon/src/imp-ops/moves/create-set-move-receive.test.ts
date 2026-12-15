@@ -3392,6 +3392,18 @@ test('it removes the working disk of a replay whose own removal of it failed, wh
   }).toStrictEqual({ isRemovalFailed: true, disks: [] });
 });
 
+test('it aborts a move whose set names more artifacts than the bounded fetch limit of the target', async () => {
+  const ctx = await setupTest({ target: { boundaries: { moves: { maxBoundedManifests: 1 } } } });
+
+  await ctx.stockImages();
+  await ctx.createStopped('dev');
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow(/the move was aborted/v);
+});
+
 test('it moves an imp with more checkpoints than the 2 artifacts that a bounded fetch takes', async () => {
   const ctx = await setupTest({ target: { boundaries: { moves: { maxBoundedManifests: 2 } } } });
 

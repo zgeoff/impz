@@ -13,7 +13,10 @@ export async function removeFinishedSendTickets(
   readCutoffMs: () => number,
   batchSize: number = REMOVE_BATCH_SIZE,
 ): Promise<number> {
-  invariant(batchSize > 0, 'a prune batch holds at least one ticket');
+  invariant(
+    Number.isInteger(batchSize) && batchSize > 0,
+    'a prune batch holds a whole number of tickets',
+  );
 
   let removed = 0;
 
