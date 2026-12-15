@@ -28,6 +28,7 @@ import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-rec
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedColdBootsCleared } from '../../test-utils/platform/seed-cold-boots-cleared';
 import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
@@ -2114,7 +2115,7 @@ test('it stamps the activity and the boot of a wake with the clock', async () =>
 
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
-  await runSql(ctx.db, 'DELETE FROM imp_cold_boots WHERE imp_id = ?', [created.id]);
+  await seedColdBootsCleared(ctx, created.id);
 
   ctx.advance(60_000);
 

@@ -1,5 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
@@ -11,12 +12,12 @@ import { startStubSessionAgent } from '../../../test-utils/vm/start-stub-session
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../../vm/agent-client/send-agent-request';
 
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+  const harness = await startTestImpd(stack, options);
 
   return Object.assign(harness, { stack });
 }
@@ -191,7 +192,7 @@ test('it records the sessions that the idle loop’s activity read finds', async
 });
 
 test('it records a sleeping imp’s sessions as detached in its snapshot', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
   await ctx.createTestImage('base');
 
@@ -420,7 +421,7 @@ test('it refuses a list of an unknown imp as NOT_FOUND', async () => {
 });
 
 test('it lists a session’s generation, and its end as last seen, from an agent with offsets', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
   await ctx.createTestImage('base');
 
@@ -451,14 +452,21 @@ test('it lists a session’s generation, and its end as last seen, from an agent
 
   const [session] = await ctx.client.sessions.list({ name: 'dev' });
 
-  expect(session).toMatchObject({
+  expect(session).toStrictEqual({
+    name: 'main',
+    pid: 9,
+    argv: ['sh'],
+    state: 'running',
+    attached: true,
+    cols: 80,
+    rows: 24,
+    startedAt: expect.toBeValidDate(),
     continuity: 'offsets',
     executionGeneration: run.generation,
     bootId: '22222222-2222-4222-8222-222222222222',
     end: 4096,
+    endObservedAt: new Date(ctx.now()),
   });
-
-  expect(session?.endObservedAt).toStrictEqual(new Date(ctx.now()));
 });
 
 test('it keeps a session’s generation and when impd saw its end across a sleep', async () => {
@@ -533,7 +541,7 @@ test('#removeSessionLogs runs its guard after it finds the imp, so an unknown im
 });
 
 test('it stamps the activity of a session kill with the clock', async () => {
-  const ctx = await setupTest();
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
   await ctx.createTestImage('base');
 
