@@ -66,6 +66,27 @@ test('it keeps one token for calls before its last minute', async () => {
   expect(stub.requests.filter((request) => request.path === '/oauth/token')).toHaveLength(1);
 });
 
+test('it asks for a new token once the old one has expired', async () => {
+  const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
+
+  network.use(...stub.handlers);
+
+  const clock = createFakeClock();
+
+  const api = createServicesApi({
+    readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: clock.now,
+  });
+
+  await api.listServices();
+
+  clock.advance(3_600_000 + 1);
+
+  await api.listServices();
+
+  expect(stub.requests.filter((request) => request.path === '/oauth/token')).toHaveLength(2);
+});
+
 test('it asks for a new token in the old one’s last minute', async () => {
   const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
 

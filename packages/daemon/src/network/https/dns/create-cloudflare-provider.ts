@@ -172,7 +172,7 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
       await waitForTxt(zone.name_servers, fqdn, values, {
         ...options.propagation,
         now: options.clock.now,
-        wait: (durationMs) => options.clock.sleep(durationMs),
+        wait: options.clock.sleep,
       });
     },
     setA: async (fqdn, ip, owner = MANAGED_COMMENT) => {

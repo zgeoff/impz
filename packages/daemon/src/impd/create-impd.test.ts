@@ -620,6 +620,30 @@ test('it ends a lease once its clock passes the lease end', async () => {
   expect(left).toStrictEqual([]);
 });
 
+test('it puts an imp to sleep once the clock passes its idle timeout', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.impd.idle.runCheck();
+
+  const before = await readImpByName(ctx.db, 'dev');
+
+  ctx.advance(ctx.config.idleTimeoutS * 1000 + 1);
+
+  await ctx.impd.idle.runCheck();
+
+  const after = await readImpByName(ctx.db, 'dev');
+
+  expect([before?.state, after?.state]).toStrictEqual(['running', 'sleeping']);
+});
+
 // The test harness always passes impd a clock, so this test boots impd itself with no clock.
 test('it closes the database it opened itself when it stops', async () => {
   const stack = new AsyncDisposableStack();

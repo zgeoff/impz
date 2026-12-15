@@ -8,7 +8,7 @@ import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
+import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths, buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 
 async function setupTest() {
@@ -202,11 +202,7 @@ test('it stamps the watchdog snapshot with the time on impd’s clock', async ()
 
   const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
 
-  const metaJson: unknown = await Bun.file(slot.snapshotMeta).json();
-
-  const meta = SnapshotMetaSchema.parse(metaJson);
-
-  expect(meta.createdAt).toBe(Date.UTC(2026, 0, 1) + 11_000);
+  expect(readSnapshotMeta(slot).createdAt).toBe(Date.UTC(2026, 0, 1) + 11_000);
 });
 
 test('it removes the watchdog slot with a destroyed imp', async () => {
