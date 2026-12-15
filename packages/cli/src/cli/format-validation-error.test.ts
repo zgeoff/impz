@@ -34,14 +34,24 @@ test.each([
   [
     'a number above an integer bound',
     {
-      code: 'err:arg:custom-parse',
+      code: 'err:arg:too-large',
       values: {
         displayName: "'--lines' or '-n'",
         name: 'lines',
-        reason: 'Integer must be <= 100000, got 200000',
+        expected: 'integer',
+        max: 100_000,
+        actual: '200000',
       },
     },
     '--lines must be at most 100000, not 200000',
+  ],
+  [
+    'a number below an integer bound',
+    {
+      code: 'err:arg:too-small',
+      values: { displayName: "'--limit'", name: 'limit', expected: 'integer', min: 1, actual: '0' },
+    },
+    '--limit must be at least 1, not 0',
   ],
   [
     'a parser’s own refusal',
