@@ -235,6 +235,9 @@ export function createImpdImps(
     repositories: registry === undefined ? {} : { registry },
     connectPeer: peerRepositories.connect,
     readPeerCall: peerRepositories.readCall,
+    ...(deps.moves?.maxBoundedManifests !== undefined && {
+      maxBoundedManifests: deps.moves.maxBoundedManifests,
+    }),
   });
 
   const moveStartHolder: { parts: SetMoveStartParts | null } = { parts: null };

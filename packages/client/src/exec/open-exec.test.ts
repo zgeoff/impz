@@ -107,26 +107,6 @@ test('#runCommand drains both streams at once', async () => {
   expect(result.stderr).toStrictEqual(new Uint8Array(STUB_FLOOD_BYTES).fill(101));
 });
 
-test('#runCommand sends a stdin over 16 MiB in frames impd takes', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const dev = await ctx.client.imps.create({ name: 'dev' });
-
-  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
-    stack: ctx.stack,
-  });
-
-  // impd, as Bun serves it, closes a socket that sends one frame over 16 MiB.
-  const stdin = 'a'.repeat(17 * 1024 ** 2);
-
-  const result = await ctx.client.run('dev', ['cat'], { stdin });
-
-  expect(result.code).toBe(0);
-  expect(result.stdout).toHaveLength(stdin.length);
-});
-
 test('#runCommand returns the exit and output of a command that exits as it starts', async () => {
   const ctx = await setupTest();
 

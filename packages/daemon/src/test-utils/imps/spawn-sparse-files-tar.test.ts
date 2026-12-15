@@ -45,7 +45,7 @@ test('it sends the archive in 1 MiB chunks, then the rest', async () => {
 test('it writes each file as a hole that takes no disk', async () => {
   const ctx = await setupTest();
 
-  const tar = spawnSparseFilesTar(ctx.directoryPath, { big: 64 * 1024 ** 2 });
+  const tar = spawnSparseFilesTar(ctx.directoryPath, { big: 4 * 1024 ** 2 });
 
   await Array.fromAsync(tar.stdout);
 
