@@ -11,21 +11,26 @@ const REMOVE_BATCH_SIZE = 500;
 export async function removeFinishedSendTickets(
   db: ImpQueries,
   readCutoffMs: () => number,
+  batchSize: number = REMOVE_BATCH_SIZE,
 ): Promise<number> {
   let removed = 0;
 
   for (;;) {
-    const count = await removeBatch(db, readCutoffMs);
+    const count = await removeBatch(db, readCutoffMs, batchSize);
 
     removed += count;
 
-    if (count < REMOVE_BATCH_SIZE) {
+    if (count < batchSize) {
       return removed;
     }
   }
 }
 
-function removeBatch(db: ImpQueries, readCutoffMs: () => number): Promise<number> {
+function removeBatch(
+  db: ImpQueries,
+  readCutoffMs: () => number,
+  batchSize: number,
+): Promise<number> {
   return db.transaction().execute(async (trx) => {
     const expiredBeforeMs = readCutoffMs();
 
@@ -43,7 +48,7 @@ function removeBatch(db: ImpQueries, readCutoffMs: () => number): Promise<number
           ]),
         ]),
       )
-      .limit(REMOVE_BATCH_SIZE)
+      .limit(batchSize)
       .execute();
 
     const ids = finished.map((row) => row.id);

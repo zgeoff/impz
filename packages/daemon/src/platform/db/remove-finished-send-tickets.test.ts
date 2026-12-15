@@ -68,14 +68,14 @@ async function setupTest() {
   };
 }
 
-test('it removes every finished ticket of a backlog larger than the variable limit of one statement', async () => {
+test('it removes every finished ticket of a backlog larger than one batch', async () => {
   const ctx = await setupTest();
 
-  await ctx.insertAbortedTickets(250_001);
+  await ctx.insertAbortedTickets(251);
 
-  const removed = await removeFinishedSendTickets(ctx.db, () => 100);
+  const removed = await removeFinishedSendTickets(ctx.db, () => 100, 50);
 
-  expect({ removed, left: await ctx.countTickets() }).toStrictEqual({ removed: 250_001, left: 0 });
+  expect({ removed, left: await ctx.countTickets() }).toStrictEqual({ removed: 251, left: 0 });
 });
 
 test.each([
