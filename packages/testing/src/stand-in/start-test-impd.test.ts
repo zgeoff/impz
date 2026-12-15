@@ -614,6 +614,10 @@ test('it hands the fetch that a test boundary gives to impd', async () => {
           ips: ['100.64.0.1'],
         }),
       fetch: stubFetch,
+
+      // the tailnet names pass reads `tailscale serve status` before it calls the Tailscale API,
+      // and a CI host has no tailscale
+      runCommand: () => Promise.resolve({ exitCode: 0, stdout: '{}', stderr: '' }),
     },
   });
 
