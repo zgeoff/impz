@@ -65,12 +65,16 @@ interface FetchOperationDeps {
   readonly isRoomHeld: (requestId: string) => boolean;
   readonly resolveRepository: (target: FetchRepository) => ArtifactRepository;
   readonly rememberFailure: (requestId: string, error: unknown) => void;
+
+  // the most artifacts that a bounded fetch takes, in place of the 64 of production
+  readonly maxBoundedManifests?: number;
 }
 
 export function createFetchOperation(
   deps: Readonly<FetchOperationDeps>,
 ): OperationDefinition<FetchParams, ImpTransaction> {
   const logger = getImpdLogger('artifact');
+  const maxManifests = deps.maxBoundedManifests ?? MAX_BOUNDED_MANIFESTS;
 
   const guard = async <T>(requestId: string, run: () => Promise<T>): Promise<T> => {
     try {
@@ -119,10 +123,10 @@ export function createFetchOperation(
 
     const described = [];
 
-    if (params.maxBytes !== null && parsedIndex.data.manifests.length > MAX_BOUNDED_MANIFESTS) {
+    if (params.maxBytes !== null && parsedIndex.data.manifests.length > maxManifests) {
       throw new ArtifactSetError(
         'SET_INVALID',
-        `set ${params.name} names ${String(parsedIndex.data.manifests.length)} manifests, over the ${String(MAX_BOUNDED_MANIFESTS)} that a bounded fetch takes`,
+        `set ${params.name} names ${String(parsedIndex.data.manifests.length)} manifests, over the ${String(maxManifests)} that a bounded fetch takes`,
       );
     }
 
