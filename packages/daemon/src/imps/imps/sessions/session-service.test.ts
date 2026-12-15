@@ -16,7 +16,7 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const harness = await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 9, 9, 12) });
 
   return Object.assign(harness, { stack });
 }
@@ -224,7 +224,7 @@ test('it records a sleeping imp’s sessions as detached in its snapshot', async
   expect(attached.attached).toBeTrue();
 
   expect(meta?.sessions).toStrictEqual([
-    { ...attached, attached: false, observedUnixMs: expect.toBeNumber() },
+    { ...attached, attached: false, observedUnixMs: ctx.now() },
   ]);
 });
 
@@ -449,8 +449,6 @@ test('it lists a session’s generation, and its end as last seen, from an agent
 
   invariant(run);
 
-  const before = Date.now();
-
   const [session] = await ctx.client.sessions.list({ name: 'dev' });
 
   expect(session).toMatchObject({
@@ -458,8 +456,9 @@ test('it lists a session’s generation, and its end as last seen, from an agent
     executionGeneration: run.generation,
     bootId: '22222222-2222-4222-8222-222222222222',
     end: 4096,
-    endObservedAt: expect.toBeAfter(new Date(before - 1)),
   });
+
+  expect(session?.endObservedAt).toStrictEqual(new Date(ctx.now()));
 });
 
 test('it keeps a session’s generation and when impd saw its end across a sleep', async () => {
@@ -531,4 +530,34 @@ test('#removeSessionLogs runs its guard after it finds the imp, so an unknown im
   await Promise.allSettled([removing]);
 
   expect(guard).not.toHaveBeenCalled();
+});
+
+test('it stamps the activity of a session kill with the clock', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  const imp = await ctx.client.imps.create({ name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
+
+  await startStubSessionAgent(vsockPath, { stack: ctx.stack });
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  ctx.stack.defer(() => {
+    main.close();
+  });
+
+  ctx.advance(25_000);
+
+  await ctx.client.sessions.kill({ name: 'dev', session: 'main' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(record?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 25_000));
 });
