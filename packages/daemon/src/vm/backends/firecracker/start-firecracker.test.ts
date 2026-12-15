@@ -7,6 +7,7 @@ import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { stopPid } from '../../../platform/process/read-stat-fields';
+import { ABSENT_PID } from '../../../test-utils/vm/absent-pid';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { startStubFirecrackerProcess } from '../../../test-utils/vm/start-stub-firecracker-process';
 import { createGroupIndex } from './create-group-index';
@@ -29,6 +30,7 @@ import {
   waitForExit,
 } from './start-firecracker';
 import type { FirecrackerLaunch } from './start-firecracker';
+import type { SpawnVm } from './types';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-fc-'));
@@ -271,7 +273,7 @@ test('#startFirecracker resolves with the pid and writes it to the pid file once
       pidFile: join(ctx.directoryPath, 'pid'),
     },
     null,
-    { clock: systemClock },
+    { spawn: Bun.spawn, clock: systemClock },
   );
 
   onTestFinished(() => {
@@ -303,7 +305,7 @@ test('#startFirecracker waits past a socket file that refuses connections until 
       pidFile: join(ctx.directoryPath, 'pid'),
     },
     null,
-    { clock: systemClock },
+    { spawn: Bun.spawn, clock: systemClock },
   );
 
   onTestFinished(() => {
@@ -319,25 +321,27 @@ test('#startFirecracker waits past a socket file that refuses connections until 
   expect(connection.readyState).toBe(1);
 });
 
-test('#startFirecracker rejects with the log tail when the process exits before its socket opens', () => {
+test('#startFirecracker rejects with the log tail when the process exits before its socket opens', async () => {
   const ctx = setupTest();
 
-  expect(
-    startFirecracker(
-      ['sh', '-c', 'echo no kvm >&2; exit 1'],
-      {
-        apiSocket: join(ctx.directoryPath, 'api.sock'),
-        vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
-        logFile: join(ctx.directoryPath, 'log'),
-        pidFile: join(ctx.directoryPath, 'pid'),
-      },
-      null,
-      { clock: systemClock },
-    ),
-  ).rejects.toThrowWithMessage(Error, 'firecracker did not open its API socket (exit 1): no kvm');
+  const failure = await startFirecracker(
+    ['sh', '-c', 'echo no kvm >&2; exit 1'],
+    {
+      apiSocket: join(ctx.directoryPath, 'api.sock'),
+      vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+      logFile: join(ctx.directoryPath, 'log'),
+      pidFile: join(ctx.directoryPath, 'pid'),
+    },
+    null,
+    { spawn: Bun.spawn, clock: systemClock },
+  ).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(
+    new Error('firecracker did not open its API socket (exit 1): no kvm'),
+  );
 });
 
-test('#startFirecracker gives up on a process with no socket once its clock passes the wait', () => {
+test('#startFirecracker gives up on a process with no socket once its clock passes the wait', async () => {
   const ctx = setupTest();
   const reads = { count: 0 };
 
@@ -350,19 +354,24 @@ test('#startFirecracker gives up on a process with no socket once its clock pass
     },
   };
 
-  expect(
-    startFirecracker(
-      ['sleep', '30'],
-      {
-        apiSocket: join(ctx.directoryPath, 'api.sock'),
-        vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
-        logFile: join(ctx.directoryPath, 'log'),
-        pidFile: join(ctx.directoryPath, 'pid'),
-      },
-      null,
-      { clock },
-    ),
-  ).rejects.toThrowWithMessage(Error, /^firecracker did not open its API socket \(exit null\)/u);
+  const failure = await startFirecracker(
+    ['sleep', '30'],
+    {
+      apiSocket: join(ctx.directoryPath, 'api.sock'),
+      vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+      logFile: join(ctx.directoryPath, 'log'),
+      pidFile: join(ctx.directoryPath, 'pid'),
+    },
+    null,
+    { spawn: Bun.spawn, clock },
+  ).catch((error_: unknown) => error_);
+
+  expect(failure).toBeInstanceOf(Error);
+
+  expect(failure).toHaveProperty(
+    'message',
+    expect.stringMatching(/^firecracker did not open its API socket \(exit null\)/u),
+  );
 });
 
 test('#readVmOwner reads the uid and the cgroup of a process', async () => {
@@ -597,5 +606,34 @@ test('#startFirecracker stops the process it spawned when the group record canno
 
   await waitFor(() => {
     expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
+  });
+});
+
+test('#startFirecracker starts the command through the spawn it is given', async () => {
+  const ctx = setupTest();
+  const calls: string[][] = [];
+
+  // a firecracker that has already exited, under a pid no process holds
+  const spawn: SpawnVm = (argv) => {
+    calls.push(argv);
+
+    return { pid: ABSENT_PID, exitCode: 1, unref: () => {} };
+  };
+
+  const failure = await startFirecracker(
+    ['/opt/firecracker', '--api-sock', '/i1/api.sock'],
+    {
+      apiSocket: join(ctx.directoryPath, 'api.sock'),
+      vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+      logFile: join(ctx.directoryPath, 'log'),
+      pidFile: join(ctx.directoryPath, 'pid'),
+    },
+    null,
+    { spawn, clock: systemClock },
+  ).catch((error_: unknown) => error_);
+
+  expect({ failure, calls }).toStrictEqual({
+    failure: new Error('firecracker did not open its API socket (exit 1): '),
+    calls: [['setsid', '/opt/firecracker', '--api-sock', '/i1/api.sock']],
   });
 });

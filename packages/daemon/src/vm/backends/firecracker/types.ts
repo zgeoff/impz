@@ -133,3 +133,17 @@ export interface ParkedClaim {
   readonly diskPath: string;
   readonly diskBytes: number;
 }
+
+export interface SpawnedProcess {
+  readonly pid: number;
+  readonly exitCode: number | null;
+  readonly unref: () => void;
+}
+
+interface SpawnOptions {
+  readonly stdin: 'ignore';
+  readonly stdout: number;
+  readonly stderr: number;
+}
+
+export type SpawnVm = (argv: string[], options: SpawnOptions) => SpawnedProcess;

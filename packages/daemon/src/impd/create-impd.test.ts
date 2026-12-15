@@ -686,6 +686,7 @@ test('it closes the database it opened itself when it stops', async () => {
     runCommand,
     runStreamed,
     createStreamRunner,
+    spawn: Bun.spawn,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
     storage: createXfsBackend({
@@ -811,6 +812,7 @@ test('it sets a lease end from the wall clock it was given', async () => {
     runCommand,
     runStreamed,
     createStreamRunner,
+    spawn: Bun.spawn,
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
@@ -969,6 +971,7 @@ test('it answers /health without a token, not ready before the default image is 
     runCommand,
     runStreamed,
     createStreamRunner,
+    spawn: Bun.spawn,
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },

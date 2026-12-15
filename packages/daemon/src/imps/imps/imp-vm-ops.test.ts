@@ -71,6 +71,7 @@ async function setupTest(options: { readonly runNft?: (script: string) => Promis
     invariant(files);
 
     const pid = await startUffdHandler({
+      spawn: Bun.spawn,
       clock: systemClock,
       handlerBin: harness.uffdHandler.path,
       paths,

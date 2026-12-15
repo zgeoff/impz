@@ -67,6 +67,7 @@ test('#buildTemplateVm releases the jail of a build before its files go to root,
       },
     },
     {
+      spawn: Bun.spawn,
       clock: systemClock,
       createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
     },
@@ -120,6 +121,7 @@ test('#buildTemplateVm binds the kernel and the system drive into a jailed build
   });
 
   const building = createTemplateVm(plan, stub.jails, {
+    spawn: Bun.spawn,
     clock: systemClock,
     createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
   });
@@ -163,6 +165,7 @@ test('#buildTemplateVm keeps a group record of the build VM while it runs, and r
   });
 
   const building = createTemplateVm(plan, stub.jails, {
+    spawn: Bun.spawn,
     clock: systemClock,
     createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
   });
@@ -216,6 +219,7 @@ test('#buildTemplateVm configures the VM through the client factory it is given'
   });
 
   const building = createTemplateVm(plan, stub.jails, {
+    spawn: Bun.spawn,
     clock: systemClock,
     createClient: (socketPath, timeouts) => {
       sockets.push(socketPath);
@@ -234,7 +238,7 @@ test('#buildTemplateVm configures the VM through the client factory it is given'
   expect(sockets).toStrictEqual([plan.paths.apiSocket]);
 });
 
-test('#buildTemplateVm fails a build whose VM refuses its config', () => {
+test('#buildTemplateVm fails a build whose VM refuses its config', async () => {
   const ctx = setupTest();
 
   const plan = buildMockTemplateBuildPlan({
@@ -253,15 +257,17 @@ test('#buildTemplateVm fails a build whose VM refuses its config', () => {
     }),
   });
 
-  expect(
-    createTemplateVm(plan, stub.jails, {
-      clock: systemClock,
-      createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
-    }),
-  ).rejects.toThrow(/^template build failed: /u);
+  const failure = await createTemplateVm(plan, stub.jails, {
+    spawn: Bun.spawn,
+    clock: systemClock,
+    createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toBeInstanceOf(Error);
+  expect(failure).toHaveProperty('message', expect.stringMatching(/^template build failed: /u));
 });
 
-test('#buildTemplateVm releases the jail of a build that fails, and leaves no snapshot', () => {
+test('#buildTemplateVm releases the jail of a build that fails, and leaves no snapshot', async () => {
   const ctx = setupTest();
 
   const plan = buildMockTemplateBuildPlan({
@@ -280,13 +286,13 @@ test('#buildTemplateVm releases the jail of a build that fails, and leaves no sn
     }),
   });
 
-  expect(
-    createTemplateVm(plan, stub.jails, {
-      clock: systemClock,
-      createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
-    }),
-  ).rejects.toThrow();
+  const failure = await createTemplateVm(plan, stub.jails, {
+    spawn: Bun.spawn,
+    clock: systemClock,
+    createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
+  }).catch((error_: unknown) => error_);
 
+  expect(failure).toBeInstanceOf(Error);
   expect(stub.notes.at(-1)).toBe('release tpl-build');
   expect(existsSync(plan.snapshotDir)).toBeFalse();
 });
@@ -312,6 +318,7 @@ test('#buildTemplateVm boots a 2M build on 2 MiB pages and snapshots only the bl
   });
 
   const building = createTemplateVm(plan, stub.jails, {
+    spawn: Bun.spawn,
     clock: systemClock,
     createClient: (socketPath, timeouts) => createFirecrackerClient(fetch, socketPath, timeouts),
   });

@@ -274,6 +274,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         ...runnerOptions,
         fetch,
         run: runnerOptions.run ?? runCommand,
+        spawn: runnerOptions.spawn ?? Bun.spawn,
       }),
     );
 
@@ -1839,6 +1840,7 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
   writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}${'c'.repeat(4096)}`);
 
   const handlerPid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,

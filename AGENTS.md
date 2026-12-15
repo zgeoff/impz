@@ -120,9 +120,10 @@ invented name.
   build impd from the layers. Read the system clock and `fetch` only in `main.ts` and the
   `start-*.ts` files, which is where `start-impd.ts` creates impd's real outside dependencies, and
   pass them down. `start-impd.ts` also takes the command runners from `@impz/process-bun`, and
-  passes them down: no other daemon file imports that package but a test. The architecture lint
-  skips `packages/` until the final move, so check by hand that no other file reads the clock or
-  calls `fetch`.
+  passes them down: no other daemon file imports that package but a test. It passes `Bun.spawn` down
+  too, to the code that starts a long-lived process. The architecture lint skips `packages/` until
+  the final move, so check by hand that no other file reads the clock, calls `fetch`, or calls
+  `Bun.spawn`.
 - The vm layer's folders, in `packages/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.
