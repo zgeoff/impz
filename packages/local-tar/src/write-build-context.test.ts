@@ -261,7 +261,7 @@ test.each([
   [
     'a name with a NUL',
     { name: 'a', pax: { path: 'a\u0000b' }, content: 'x' },
-    String.raw`the build context has an entry named "a\u0000b"`,
+    'the build context is not a tar: Invalid tar header: pax path contains a null byte.',
   ],
   [
     'a symlink with no target',

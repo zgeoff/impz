@@ -19,7 +19,7 @@ Use the Pulumi CLI with Bun support and put `bun` on `PATH`. Set `runtime: bun` 
 Replace `<version>` with the version of impd you run.
 
 ```sh
-bun add '@impz/pulumi@<version>' @pulumi/pulumi@3.278.0
+bun add '@impz/pulumi@<version>' @pulumi/pulumi@3.279.0
 ```
 
 Pulumi downloads the matching release plugin for Linux or macOS on amd64 and arm64. On x86-64 NixOS,
