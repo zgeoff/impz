@@ -814,7 +814,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const exported = createTreeTar(ctx.directoryPath, (tree) => {
-      for (let index = 0; index < 400; index += 1) {
+      for (let index = 0; index < 150; index += 1) {
         writeFileSync(
           join(tree, `r${String(index)}`),
           crypto.getRandomValues(new Uint8Array(1024 ** 2)),
@@ -822,7 +822,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       }
     });
 
-    await sampler.fill(300 * 1024 ** 2, 128 * 1024 ** 2);
+    await sampler.fill(100 * 1024 ** 2, 128 * 1024 ** 2);
 
     const chunks = Array.from({ length: Math.ceil(exported.byteLength / 1024 ** 2) }, (_, index) =>
       exported.subarray(index * 1024 ** 2, (index + 1) * 1024 ** 2),
@@ -871,7 +871,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     );
 
     expect(trial.outcome).toBe('DISK_FULL');
-    expect(trial.peakBytes).toBeLessThanOrEqual(300 * 1024 ** 2);
+    expect(trial.peakBytes).toBeLessThanOrEqual(100 * 1024 ** 2);
     expect(trial.lowestFree).toBeGreaterThanOrEqual(128 * 1024 ** 2);
   },
 );
