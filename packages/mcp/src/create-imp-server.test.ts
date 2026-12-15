@@ -10,9 +10,12 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { INVALID_PARAMS, METHOD_NOT_FOUND } from '@modelcontextprotocol/server';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
-import { PROTOCOL_VERSIONS } from './create-imp-server';
+import { createCallRegistry } from './create-call-registry';
+import { PROTOCOL_VERSIONS, createImpServer } from './create-imp-server';
+import { createCommandStore } from './exec/create-command-store';
 import { buildImpGuard } from './imp-guard';
 import { buildStubAfter } from './test-utils/build-stub-after';
 import { buildStubRepeat } from './test-utils/build-stub-repeat';
@@ -1097,3 +1100,26 @@ test('it reports progress on the clock when no repeat is given', async () => {
     },
   ]);
 });
+
+test.each([[0], [-1000], [Number.NaN], [Number.POSITIVE_INFINITY]])(
+  'it refuses a progress interval of %p ms',
+  (progressIntervalMs) => {
+    const after = buildStubAfter();
+    const commands = createCommandStore(after.after);
+
+    onTestFinished(() => commands.close());
+
+    expect(() =>
+      createImpServer(
+        { version: '1.2.3', clock: createFakeClock(), progressIntervalMs, after: after.after },
+        {
+          client: createImpClient({ url: 'http://127.0.0.1:9', token: 'root-token' }),
+          guard: buildImpGuard({ all: true }),
+          scope: 'manage',
+        },
+        createCallRegistry(),
+        commands,
+      ),
+    ).toThrowWithMessage(RangeError, /progressIntervalMs must be a positive number/u);
+  },
+);

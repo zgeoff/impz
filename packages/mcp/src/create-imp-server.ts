@@ -43,6 +43,14 @@ export function createImpServer(
   commands: CommandStore,
 ): McpServer {
   const progressIntervalMs = options.progressIntervalMs ?? PROGRESS_INTERVAL_MS;
+
+  // A zero interval schedules each tick at the time of the last, so a clock's advance never ends.
+  if (!Number.isFinite(progressIntervalMs) || progressIntervalMs <= 0) {
+    throw new RangeError(
+      `progressIntervalMs must be a positive number of milliseconds, got ${String(progressIntervalMs)}`,
+    );
+  }
+
   const killGraceMs = options.killGraceMs ?? KILL_GRACE_MS;
   const repeat = options.repeat ?? buildClockRepeat(options.clock);
   const after = options.after ?? buildClockAfter(options.clock);
