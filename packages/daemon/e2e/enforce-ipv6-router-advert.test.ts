@@ -96,9 +96,9 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
   const solicited = await waitFor('the namespace to accept a solicitation', async () => {
     const counts = await readRaCounts(table, netns);
 
-    if (
-      !(counts.solicits > arrived.solicits && counts.acceptedSolicits > arrived.acceptedSolicits)
-    ) {
+    if (!(
+      counts.solicits > arrived.solicits && counts.acceptedSolicits > arrived.acceptedSolicits
+    )) {
       throw new Error(
         `${String(counts.solicits)} solicitations on ${tap}, ${String(counts.acceptedSolicits)} accepted, ${String(arrived.acceptedSolicits)} before`,
       );
