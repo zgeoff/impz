@@ -122,7 +122,7 @@ async function startImpdParts(
   const systemFiles = await runStep('data-dir', async () => {
     createDataDirs(config.dataDir);
 
-    const files = await (boundaries.systemFiles ?? setupSystemFiles(config));
+    const files = await (boundaries.systemFiles ?? setupSystemFiles(boundaries.spawn, config));
 
     const mke2fsFailure = await (
       boundaries.readMke2fsTarFailure ?? (() => readMke2fsTarFailure(boundaries.runCommand))

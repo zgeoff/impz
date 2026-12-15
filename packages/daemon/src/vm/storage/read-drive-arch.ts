@@ -1,11 +1,12 @@
 import type { GuestArch } from '@impz/api';
 import { parseELFArch } from './parse-elf-arch';
+import type { SpawnUnsquashfs } from './types';
 
 // unsquashfs unpacks the squashfs for us; the agent is the drive's one binary that names its
 // architecture, so its ELF header stands for the drive. Throws when it cannot read one, because a
 // drive of unknown architecture must not boot.
-export async function readDriveArch(drivePath: string): Promise<GuestArch> {
-  const header = await readAgentHeader(drivePath);
+export async function readDriveArch(spawn: SpawnUnsquashfs, drivePath: string): Promise<GuestArch> {
+  const header = await readAgentHeader(spawn, drivePath);
 
   const arch = parseELFArch(header);
 
@@ -18,9 +19,9 @@ export async function readDriveArch(drivePath: string): Promise<GuestArch> {
 
 const ELF_HEADER_BYTES = 20;
 
-async function readAgentHeader(drivePath: string): Promise<Uint8Array> {
+async function readAgentHeader(spawn: SpawnUnsquashfs, drivePath: string): Promise<Uint8Array> {
   try {
-    const unsquashfs = Bun.spawn(['unsquashfs', '-no-progress', '-cat', drivePath, 'imp-agent'], {
+    const unsquashfs = spawn(['unsquashfs', '-no-progress', '-cat', drivePath, 'imp-agent'], {
       stdout: 'pipe',
       stderr: 'ignore',
 

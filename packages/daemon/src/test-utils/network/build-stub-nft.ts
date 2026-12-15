@@ -1,4 +1,4 @@
-import type { NftRunner } from '../../network/egress/run-nft';
+import type { NftRunner } from '../../network/egress/create-nft-writer';
 
 interface NftRun {
   readonly script: string;

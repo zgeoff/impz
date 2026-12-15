@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
+import { createRegistryRepository } from './create-registry-repository';
+import type { SpawnRegistryStandIn } from './create-registry-repository';
 import type { OciIndex } from './types';
 
 function setupTest() {
@@ -161,5 +163,48 @@ test('it ends the oci-fetch process of a blob that stalls mid-stream when the op
 
   await waitFor(() => {
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+test('it runs oci-fetch through the spawn it is given', async () => {
+  const calls: string[][] = [];
+
+  // an oci-fetch that finds nothing and exits 0
+  const spawn: SpawnRegistryStandIn = (argv) => {
+    calls.push(argv);
+
+    return {
+      stdout: new Blob([]).stream(),
+      stderr: new Blob([]).stream(),
+      exited: Promise.resolve(0),
+      kill: () => {},
+    };
+  };
+
+  const repository = createRegistryRepository({
+    spawn,
+    repository: 'registry.example/impz/artifacts',
+    bin: '/opt/oci-fetch',
+  });
+
+  const blob = {
+    mediaType: 'application/vnd.impz.part.disk.v1',
+    digest: `sha256:${'ab'.repeat(32)}`,
+    sizeBytes: 5,
+  };
+
+  const found = await repository.hasBlob(blob, new AbortController().signal);
+
+  expect({ found, calls }).toStrictEqual({
+    found: true,
+    calls: [
+      [
+        '/opt/oci-fetch',
+        'blob-has',
+        'registry.example/impz/artifacts',
+        blob.digest,
+        blob.mediaType,
+      ],
+    ],
   });
 });

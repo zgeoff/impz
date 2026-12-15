@@ -478,6 +478,7 @@ export async function startTestImpd(
 
       // Bun's own spawn, because the stand-ins start real stub programs unless a test passes its own
       spawn: extra.spawn ?? Bun.spawn,
+      spawnSync: extra.spawnSync ?? Bun.spawnSync,
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),

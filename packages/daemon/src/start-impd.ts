@@ -15,5 +15,6 @@ export function startImpd(config: Config): Promise<Impd> {
     runStreamed,
     createStreamRunner,
     spawn: Bun.spawn,
+    spawnSync: Bun.spawnSync,
   });
 }
