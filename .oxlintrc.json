@@ -110,6 +110,9 @@
       {
         "zones": {
           "packages": ["{apps,services,libs,adapters,testing}/**"],
+          "libs": ["libs/**"],
+          "adapters": ["adapters/**"],
+          "mcp": ["libs/mcp/**"],
           "repo-scripts": ["scripts/**"],
           "repo-root": ["*.ts"],
           "shared": ["libs/shared/**"],
@@ -751,6 +754,66 @@
             "from": ["packages"],
             "allow": ["tests"],
             "reason": "production code never imports test support"
+          },
+          {
+            "name": "lib-imports-libs",
+            "modules": [
+              "@impz/cli",
+              "@impz/dashboard",
+              "@impz/pulumi",
+              "@impz/daemon",
+              "@impz/client",
+              "@impz/local-tar",
+              "@impz/process-bun",
+              "@impz/testing",
+              "@impz/e2e-harness"
+            ],
+            "from": ["libs"],
+            // mcp's tools call impd through @impz/client; the next entry holds mcp to the rest of
+            // this edge
+            "ignore": ["libs/mcp/**"],
+            "allow": ["tests"],
+            "reason": "a lib imports only other libs, so it holds no I/O and no code of an app, a service or an adapter"
+          },
+          {
+            "name": "lib-imports-libs",
+            "modules": [
+              "@impz/cli",
+              "@impz/dashboard",
+              "@impz/pulumi",
+              "@impz/daemon",
+              "@impz/local-tar",
+              "@impz/process-bun",
+              "@impz/testing",
+              "@impz/e2e-harness"
+            ],
+            "from": ["mcp"],
+            "allow": ["tests"],
+            "reason": "a lib imports only other libs; @impz/mcp imports @impz/client as well, and nothing else outside libs/"
+          },
+          {
+            "name": "adapter-imports-libs",
+            "modules": [
+              "@impz/cli",
+              "@impz/dashboard",
+              "@impz/pulumi",
+              "@impz/daemon",
+              "@impz/client",
+              "@impz/local-tar",
+              "@impz/process-bun",
+              "@impz/testing",
+              "@impz/e2e-harness"
+            ],
+            "from": ["adapters"],
+            "allow": ["tests"],
+            "reason": "an adapter imports only the module whose port it implements and libs, so a caller can swap it for another adapter"
+          },
+          {
+            "name": "testing-from-tests",
+            "modules": ["@impz/testing", "@impz/e2e-harness"],
+            "from": ["packages"],
+            "allow": ["tests"],
+            "reason": "only tests import a testing/ package: @impz/testing runs impd on its stand-ins, and @impz/e2e-harness drives a dev instance"
           },
           {
             "name": "runtime-neutral",
