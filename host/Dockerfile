@@ -132,7 +132,11 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 # Ubuntu 22.04 gives gcc 11, the same compiler as Firecracker's CI config. The
 # apt sources point at a dated snapshot, so the toolchain stays the same
 # until UBUNTU_SNAPSHOT changes, and so does the kernel it builds.
-FROM library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb AS kernel-builder
+# Bump the image digest and UBUNTU_SNAPSHOT together, by hand, and build this
+# stage: apt upgrades the image's packages to the snapshot's but never
+# downgrades them, so an image newer than the snapshot fails the install on
+# libc6. renovate.json turns off digest updates for this FROM for that reason.
+FROM library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS kernel-builder
 
 ARG UBUNTU_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
