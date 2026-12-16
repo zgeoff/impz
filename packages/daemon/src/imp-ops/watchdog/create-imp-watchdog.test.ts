@@ -8,6 +8,7 @@ import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths, buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 
 async function setupTest() {
@@ -177,6 +178,31 @@ test('it writes the memory to the owner-only watchdog slot under snapshot, then 
   expect(imp?.state).toBe('running');
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['watchdog', 'start']);
+});
+
+test('it stamps the watchdog snapshot with the time on impd’s clock', async () => {
+  updateEnv('IMP_WATCHDOG_ACTION', 'snapshot');
+  updateEnv('IMP_WATCHDOG_TIMEOUT_S', '10');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const created = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof created?.vmId === 'string');
+
+  ctx.impd.imps.watchdog.observe(created, false);
+  ctx.advance(11_000);
+  ctx.fake.queue('agentReady', 'fail', 'fail');
+  ctx.impd.imps.watchdog.observe(created, false);
+
+  await ctx.impd.imps.watchdog.settle();
+
+  const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
+
+  expect(readSnapshotMeta(slot).createdAt).toBe(Date.UTC(2026, 0, 1) + 11_000);
 });
 
 test('it removes the watchdog slot with a destroyed imp', async () => {

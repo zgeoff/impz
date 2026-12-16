@@ -375,7 +375,7 @@ async function startImpdParts(
           networks: services.networks,
           storageGate: stored.storageGate,
           diskBudget: stored.diskBudget,
-          now: () => new Date(now()),
+          now,
         });
 
   const peers = createForwardedPeers(now);
@@ -392,6 +392,7 @@ async function startImpdParts(
           imps,
           readTailscale,
           runCommand: deps.runCommand,
+          now,
         });
 
   namesHolder.names = tailnetNames;
@@ -475,7 +476,7 @@ async function startImpdParts(
     { runStep, plan },
   );
 
-  const idle = createIdleLoop({ config, db, imps, host });
+  const idle = createIdleLoop({ config, db, imps, host, now });
 
   const tickers = runStep('tickers', () =>
     startImpdTickers(

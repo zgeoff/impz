@@ -32,7 +32,7 @@ export interface ExposureService {
 
 interface ExposureDeps {
   readonly db: ImpDatabase;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly https: HttpsConfig | null;
 
   readonly updateRecords: () => Promise<RecordsStatus | null>;
@@ -76,7 +76,7 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
           user,
           hash: credential === null ? null : buildCredentialHash(credential),
         },
-        (trx) => requireLiveCaller(trx, request.name.caller, (deps.now ?? Date.now)()),
+        (trx) => requireLiveCaller(trx, request.name.caller, deps.now()),
       );
 
       if (changed === undefined) {
@@ -100,7 +100,7 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
       const imp = await requireImp(name);
 
       const changed = await updateImpExposure(deps.db, imp.id, null, (trx) =>
-        requireLiveCaller(trx, name.caller, (deps.now ?? Date.now)()),
+        requireLiveCaller(trx, name.caller, deps.now()),
       );
 
       if (changed === undefined) {

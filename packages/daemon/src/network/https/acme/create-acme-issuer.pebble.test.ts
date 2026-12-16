@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { network } from '@impz/shared/test-utils/network';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
 import { startPebbleStack } from '../../../test-utils/network/start-pebble-stack';
@@ -183,7 +184,10 @@ test('it rejects with the DNS provider reason, and no token, when the provider r
     email: null,
     caPem: ctx.pebble.minicaPem,
     store: createCertStore(ctx.directoryPath),
-    dns: createCloudflareProvider({ readToken: () => Promise.resolve('integration-secret-token') }),
+    dns: createCloudflareProvider({
+      readToken: () => Promise.resolve('integration-secret-token'),
+      clock: createFakeClock(),
+    }),
   });
 
   const issued = issue('imp.test');

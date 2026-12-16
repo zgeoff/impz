@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import { createStubCloudflareApi } from '../../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
@@ -13,7 +14,10 @@ test('it adds a TXT value to the zone that holds the name, with a short TTL', as
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   const record = await provider.addTxt('_acme-challenge.imp.example.com', 'value-one');
 
@@ -44,7 +48,10 @@ test('it keeps two TXT values of one name side by side', async () => {
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.addTxt('_acme-challenge.imp.example.com', 'value-one');
   await provider.addTxt('_acme-challenge.imp.example.com', 'value-two');
@@ -62,7 +69,10 @@ test('it removes only the TXT value it is given', async () => {
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   const first = await provider.addTxt('_acme-challenge.imp.example.com', 'value-one');
 
@@ -79,7 +89,10 @@ test('it finds the zone by walking up the labels, once per name', async () => {
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.addTxt('_acme-challenge.deep.imp.example.com', 'v');
   await provider.addTxt('_acme-challenge.deep.imp.example.com', 'w');
@@ -101,7 +114,10 @@ test('it never asks for a wildcard label as a zone', async () => {
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('*.imp.example.com', '100.64.0.7');
 
@@ -117,7 +133,10 @@ test('it sets an A record DNS only and marked as its own', async () => {
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('*.imp.example.com', '100.64.0.7');
 
@@ -152,7 +171,10 @@ test('it changes its own A record in place, and turns proxying off', async () =>
     comment: 'managed by impd',
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('*.imp.example.com', '100.64.0.8');
 
@@ -185,7 +207,10 @@ test('it leaves its own A record unwritten when it already holds the address', a
     comment: 'managed by impd',
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('imp.example.com', '100.64.0.7');
 
@@ -209,7 +234,10 @@ test('it turns proxying off on its own A record that already holds the address',
     comment: 'managed by impd',
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('imp.example.com', '100.64.0.7');
 
@@ -242,7 +270,11 @@ test('it never replaces an address record it did not make, and names it', async 
     content: '203.0.113.5',
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
+
   const setting = provider.setA('example.com', '100.64.0.7');
 
   expect(setting).rejects.toThrowWithMessage(
@@ -275,7 +307,10 @@ test('it warns when it finds more than one A record of its own', async () => {
     comment: 'managed by impd',
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('two.example.com', '100.64.0.9');
 
@@ -344,7 +379,10 @@ test('it lists only its owner’s A records under the domain, page by page', asy
     comment: owner,
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   const listed = await provider.listA('pub.example.com', owner);
 
@@ -372,7 +410,10 @@ test('it lists every page without result_info until a page is short', async () =
     comment: owner,
   }));
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   const listed = await provider.listA('pub.example.com', owner);
 
@@ -412,7 +453,10 @@ test('it removes only its owner’s A records of the name', async () => {
     comment: owner,
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.removeA('web.pub.example.com', owner);
 
@@ -433,7 +477,10 @@ test('it never removes another owner’s A record', async () => {
     comment: 'managed by impd',
   });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   await provider.removeA('dev.pub.example.com', buildPublicOwner('pub.example.com'));
 
@@ -445,7 +492,10 @@ test('it fails with Cloudflare’s status and message for a refused token, witho
 
   network.use(...api.handlers);
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('wrong-secret') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('wrong-secret'),
+    clock: createFakeClock(),
+  });
 
   expect(provider.addTxt('_acme-challenge.imp.example.com', 'v')).rejects.toThrowWithMessage(
     Error,
@@ -460,7 +510,10 @@ test('it rejects a name that no zone the token sees holds', async () => {
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   expect(provider.setA('imp.other.org', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
@@ -475,7 +528,10 @@ test('it fails with no Cloudflare answer when the body is not JSON', () => {
     ),
   );
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
@@ -488,7 +544,10 @@ test('it fails with no Cloudflare answer when the JSON is not an envelope', () =
     http.get('https://api.cloudflare.com/client/v4/zones', () => HttpResponse.json({ zones: [] })),
   );
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
@@ -508,7 +567,10 @@ test('it fails with Cloudflare’s messages when an answer with a 2xx status is 
     ),
   );
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve('cf-token'),
+    clock: createFakeClock(),
+  });
 
   expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
@@ -524,7 +586,10 @@ test('it reads the token at each request, and finds the zone again with a new on
 
   await api.zones.create({ id: 'z1', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve(current.token) });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve(current.token),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('rotate.example.com', '100.64.0.7');
 
@@ -558,7 +623,10 @@ test('it writes to the zone a new token sees after one refused call on the old z
   await api.zones.create({ id: 'z1', name: 'example.com' });
   await api.zones.create({ id: 'z2', name: 'example.com' });
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve(current.token) });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve(current.token),
+    clock: createFakeClock(),
+  });
 
   await provider.setA('rotate.example.com', '100.64.0.7');
 
@@ -589,6 +657,7 @@ test('it fails before any call when the token cannot be read', async () => {
   const provider = createCloudflareProvider({
     readToken: () =>
       Promise.reject(new Error('the DNS API token file /run/imp/dns/token is empty')),
+    clock: createFakeClock(),
   });
 
   await expect(provider.setA('imp.example.com', '100.64.0.7')).toReject();
@@ -600,6 +669,7 @@ test('it passes on the token file’s own error', () => {
   const provider = createCloudflareProvider({
     readToken: () =>
       Promise.reject(new Error('the DNS API token file /run/imp/dns/token is empty')),
+    clock: createFakeClock(),
   });
 
   expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
@@ -635,7 +705,11 @@ test('it keeps no zone that the old token found after a new one took over', asyn
     }),
   );
 
-  const provider = createCloudflareProvider({ readToken: () => Promise.resolve(current.token) });
+  const provider = createCloudflareProvider({
+    readToken: () => Promise.resolve(current.token),
+    clock: createFakeClock(),
+  });
+
   const slow = provider.setA('race.example.com', '100.64.0.7');
 
   await arrived.promise;
@@ -660,6 +734,7 @@ test('it keeps no zone that the old token found after a new one took over', asyn
 test('it keeps the token out of a fetch error', () => {
   const provider = createCloudflareProvider({
     readToken: () => Promise.resolve('cf-token-secret\u0000'),
+    clock: createFakeClock(),
   });
 
   // an older Bun puts the refused value after the header's name
@@ -680,6 +755,7 @@ test('it cuts the token out of a fetch error that names it', () => {
   const provider = createCloudflareProvider({
     readToken: () => Promise.resolve('cf-token-secret'),
     fetch: refuse,
+    clock: createFakeClock(),
   });
 
   expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
@@ -706,6 +782,7 @@ test('it waits for the TXT values on every nameserver of the zone', async () => 
         return Promise.resolve(['a', 'b']);
       },
     },
+    clock: createFakeClock(),
   });
 
   await provider.waitForTxt('_acme-challenge.imp.example.com', ['a', 'b']);

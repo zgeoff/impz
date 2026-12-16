@@ -1,3 +1,4 @@
+import type { Clock } from '@zgeoff/std';
 import * as z from 'zod';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { DnsProvider } from './dns-provider';
@@ -55,7 +56,10 @@ type CloudflareFetch = (url: string, init: RequestInit) => Promise<Response>;
 interface CloudflareOptions {
   readonly readToken: () => Promise<string>;
   readonly apiUrl?: string;
-  readonly propagation?: WaitForTxtOptions;
+
+  // the deadline of a TXT wait and the pause between its checks, on one clock
+  readonly clock: Pick<Clock, 'now' | 'sleep'>;
+  readonly propagation?: Omit<WaitForTxtOptions, 'now' | 'wait'>;
   readonly fetch?: CloudflareFetch;
 }
 
@@ -165,7 +169,11 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
     waitForTxt: async (fqdn, values) => {
       const zone = await readZone(fqdn);
 
-      await waitForTxt(zone.name_servers, fqdn, values, options.propagation);
+      await waitForTxt(zone.name_servers, fqdn, values, {
+        ...options.propagation,
+        now: options.clock.now,
+        wait: options.clock.sleep,
+      });
     },
     setA: async (fqdn, ip, owner = MANAGED_COMMENT) => {
       const zone = await readZone(fqdn);

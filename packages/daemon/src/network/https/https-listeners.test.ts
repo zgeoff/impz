@@ -51,7 +51,15 @@ async function setupTest() {
 
   stack.defer(() => proxy.stop());
 
-  return { db, impd, stack, echo, proxy, createTestImage: harness.createTestImage };
+  return {
+    db,
+    impd,
+    stack,
+    echo,
+    proxy,
+    now: harness.now,
+    createTestImage: harness.createTestImage,
+  };
 }
 
 test('it listens on nothing before the first certificate', async () => {
@@ -680,7 +688,7 @@ test.each([['web.imp.test'], ['WEB.imp.test.'], ['web.imp.test:443']])(
       apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
-      scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+      scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
     });
 
     ctx.stack.defer(() => listeners.stop());
@@ -715,7 +723,7 @@ test('it answers an imp that does not exist on the public listener with the same
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -746,7 +754,7 @@ test('it answers the bare domain on the public listener with the 404 for no imp'
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -786,7 +794,10 @@ test.each([
       apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
-      scope: createPublicScope((label) => readPublicImp(ctx.db, label), createPublicLimits()),
+      scope: createPublicScope(
+        (label) => readPublicImp(ctx.db, label),
+        createPublicLimits(ctx.now),
+      ),
     });
 
     ctx.stack.defer(() => listeners.stop());
@@ -835,7 +846,7 @@ test.each([
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((label) => readPublicImp(ctx.db, label), createPublicLimits()),
+    scope: createPublicScope((label) => readPublicImp(ctx.db, label), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -888,7 +899,7 @@ test('it answers plain http for a tailnet-only imp on the public listener with a
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -920,7 +931,7 @@ test('it wakes no tailnet-only imp for a request on the public listener', async 
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -957,7 +968,7 @@ test('it serves a public imp without auth on the public listener', async () => {
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1004,7 +1015,7 @@ test('it redirects plain http for a public imp to port 443', async () => {
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1049,7 +1060,7 @@ test.each([
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1088,7 +1099,7 @@ test('it wakes no token imp for a request without its token', async () => {
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1132,7 +1143,7 @@ test('it serves a token imp given its token, without passing the token on', asyn
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1189,7 +1200,7 @@ test.each([
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1231,7 +1242,7 @@ test('it serves a basic auth imp given its user and password, without passing th
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1335,7 +1346,7 @@ test('it answers a WebSocket upgrade without the token with a 401', async () => 
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1388,7 +1399,7 @@ test('it replaces a public client’s forwarding headers with its own', async ()
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());
@@ -1442,7 +1453,7 @@ test('it names neither the imp’s port nor the error on the public listener whe
     apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
-    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
+    scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits(ctx.now)),
   });
 
   ctx.stack.defer(() => listeners.stop());

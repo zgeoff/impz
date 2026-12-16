@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { network } from '@impz/shared/test-utils/network';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { updateImpExposure } from '../../platform/db/list-imps';
 import { createStubCloudflareApi } from '../../test-utils/network/create-stub-cloudflare-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -49,6 +50,7 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
     },
     readTailscale: null,
     dnsToken: createDnsToken({ kind: 'file', path: tokenPath }, Date.now),
+    clock: createFakeClock(),
   });
 
   onTestFinished(() => service.stop());
@@ -102,6 +104,7 @@ test('it points the public record of an imp in a project at its host label, and 
     },
     readTailscale: null,
     dnsToken: createDnsToken({ kind: 'value', value: 'cf-token' }, Date.now),
+    clock: createFakeClock(),
   });
 
   onTestFinished(() => service.stop());

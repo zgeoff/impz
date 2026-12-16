@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import { network } from '@impz/shared/test-utils/network';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
@@ -12,6 +13,7 @@ test('it asks for a token by client credentials, with the services scope only', 
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await api.listServices();
@@ -31,6 +33,7 @@ test('it sends the token it was given as a bearer token', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await api.listServices();
@@ -63,6 +66,27 @@ test('it keeps one token for calls before its last minute', async () => {
   expect(stub.requests.filter((request) => request.path === '/oauth/token')).toHaveLength(1);
 });
 
+test('it asks for a new token once the old one has expired', async () => {
+  const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
+
+  network.use(...stub.handlers);
+
+  const clock = createFakeClock();
+
+  const api = createServicesApi({
+    readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: clock.now,
+  });
+
+  await api.listServices();
+
+  clock.advance(3_600_000 + 1);
+
+  await api.listServices();
+
+  expect(stub.requests.filter((request) => request.path === '/oauth/token')).toHaveLength(2);
+});
+
 test('it asks for a new token in the old one’s last minute', async () => {
   const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
 
@@ -91,6 +115,7 @@ test('it rejects with the token endpoint’s status and message when the client 
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'rotated-away' }),
+    now: createFakeClock().now,
   });
 
   expect(api.listServices()).rejects.toMatchObject({
@@ -114,6 +139,7 @@ test('it lists the tailnet’s services', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   const listed = await api.listServices();
@@ -140,6 +166,7 @@ test('it lists no services when the API answers a null list', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   const listed = await api.listServices();
@@ -154,6 +181,7 @@ test('it stores the service it writes', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await api.writeService({
@@ -182,6 +210,7 @@ test('it sends a write to the encoded service path', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await api.writeService({ name: 'svc:box', comment: '', ports: [], tags: [] });
@@ -201,6 +230,7 @@ test('it reads a service by name', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   const read = await api.readService('svc:box');
@@ -220,6 +250,7 @@ test('it reads a service the API does not have as null', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   const read = await api.readService('svc:box');
@@ -239,6 +270,7 @@ test('it rejects a read the API fails with anything but 404', () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   expect(api.readService('svc:box')).rejects.toMatchObject({
@@ -257,6 +289,7 @@ test('it deletes a service by name', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await api.removeService('svc:box');
@@ -271,6 +304,7 @@ test('it counts a delete of a service that is already gone as done', async () =>
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await expect(api.removeService('svc:box')).toResolve();
@@ -288,6 +322,7 @@ test('it rejects a delete the API fails with anything but 404', () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   expect(api.removeService('svc:box')).rejects.toMatchObject({
@@ -304,6 +339,7 @@ test('it rejects a call whose token the API refuses with a 401', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await api.listServices();
@@ -324,6 +360,7 @@ test('it asks for a new token on the call after a 401', async () => {
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   await api.listServices();
@@ -359,6 +396,7 @@ test('it keeps the client secret and the token out of an API error', async () =>
       clientId: 'kExample',
       clientSecret: 'tskey-client-kExample-SECRETVALUE',
     }),
+    now: createFakeClock().now,
   });
 
   const [settled] = await Promise.allSettled([
@@ -393,6 +431,7 @@ test('it puts the start of a body that is not Tailscale’s JSON into the error'
 
   const api = createServicesApi({
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
   });
 
   expect(api.listServices()).rejects.toThrowWithMessage(

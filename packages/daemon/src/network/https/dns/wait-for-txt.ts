@@ -8,23 +8,23 @@ export interface WaitForTxtOptions {
 
   readonly resolveServer?: (hostname: string) => Promise<readonly string[]>;
 
-  readonly now?: () => number;
+  readonly now: () => number;
 
-  readonly wait?: (durationMs: number) => Promise<void>;
+  readonly wait: (durationMs: number) => Promise<void>;
 }
 
 export async function waitForTxt(
   nameservers: readonly string[],
   fqdn: string,
   values: readonly string[],
-  options: WaitForTxtOptions = {},
+  options: WaitForTxtOptions,
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? 180_000;
   const intervalMs = options.intervalMs ?? 5000;
   const readTxt = options.readTxt ?? readTxtFromServer;
   const resolveServer = options.resolveServer ?? resolveServerAddresses;
-  const now = options.now ?? Date.now;
-  const wait = options.wait ?? Bun.sleep;
+  const now = options.now;
+  const wait = options.wait;
   const deadline = now() + timeoutMs;
 
   const addresses = await Promise.all(nameservers.map((name) => resolveServer(name)));

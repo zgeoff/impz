@@ -50,12 +50,12 @@ class TailscaleApiError extends Error {
 interface ServicesApiOptions {
   readonly readCredential: () => OAuthCredential;
   readonly apiUrl?: string;
-  readonly now?: () => number;
+  readonly now: () => number;
 }
 
 export function createServicesApi(options: ServicesApiOptions): ServicesApi {
   const base = options.apiUrl ?? TAILSCALE_API;
-  const now = options.now ?? Date.now;
+  const now = options.now;
   const token: { value: string | null; expiresAt: number } = { value: null, expiresAt: 0 };
 
   const resolveToken = async (): Promise<string> => {

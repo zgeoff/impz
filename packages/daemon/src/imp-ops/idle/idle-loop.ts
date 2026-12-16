@@ -15,7 +15,7 @@ interface IdleLoopDeps {
   readonly config: Pick<ImpOpsConfig, 'idleTimeoutS' | 'idleCpuPercent'>;
   readonly db: ImpDatabase;
   readonly imps: Pick<Imps, 'isImpBusy' | 'readActivity' | 'tracker' | 'trySleepImp' | 'watchdog'>;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly host: Pick<HostResources, 'readCpuTicks'>;
 }
 
@@ -26,7 +26,7 @@ export interface IdleLoop {
 export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
   const samples = new Map<string, { vmId: string; ticks: number; at: number }>();
 
-  const readNow = deps.now ?? Date.now;
+  const readNow = deps.now;
 
   const readCpuPercent = async (
     imp: ImpRecord,

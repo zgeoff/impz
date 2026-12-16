@@ -133,6 +133,7 @@ export async function startImpdListeners(
       proxy,
       readTailscale: config.tailscaleEnabled ? parts.readTailscale : null,
       dnsToken: parts.dnsToken,
+      clock: deps.clock,
     });
 
     parts.publicRecords.attach(service);
