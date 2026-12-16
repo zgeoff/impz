@@ -77,8 +77,8 @@ the command below and paste the token when prompted.
 impz secret add claude --kind static --hosts api.anthropic.com --env CLAUDE_CODE_OAUTH_TOKEN
 ```
 
-For an API key, run `impz secret add claude --preset anthropic`. Then
-[grant access to your coding imp](./coder.md#build-the-image-and-grant-access).
+For an API key, run `impz secret add claude --preset anthropic`. Then grant your coding imp access
+to it.
 
 ## Connect to a service without a public hostname
 
@@ -192,8 +192,8 @@ For an API key, run `impz secret add claude --preset anthropic`. Then
    and remove any exec environment overrides for the broker.
 2. Use a client that honors the HTTPS proxy and trusts the broker CA. Verify the request in
    `impz audit <imp>` even when exec starts successfully. For a shell or session opened before the
-   grant, start a fresh one. For a [guest service](./services.md), use a fresh exec to read the
-   broker environment and set those variables on the service.
+   grant, start a fresh one. For a guest service, use a fresh exec to read the broker environment
+   and set those variables on the service.
 
 ## Restores
 

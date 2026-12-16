@@ -9,10 +9,9 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 1. Install the workspace dependencies with `bun install`. The install also sets up Lefthook.
 2. In the shell where you run the dev tools and tests, set a distinct `IMP_DEV_NAME`,
    `IMP_DEV_PORT_OFFSET` and `IMP_DEV_DATA` for the checkout.
-3. On an x86-64 Linux dev host with Docker, Buildx and KVM,
-   [build the guest kernel](./kernel.md#build) or set `IMP_KERNEL` to an existing build. Run
-   `scripts/dev/dev.sh up`. Expect a container with the checkout's host image and an API on the port
-   that matches your offset.
+3. On an x86-64 Linux dev host with Docker, Buildx and KVM, build the guest kernel with
+   `kernel/build.sh` or set `IMP_KERNEL` to an existing build. Run `scripts/dev/dev.sh up`. Expect a
+   container with the checkout's host image and an API on the port that matches your offset.
 4. Run `scripts/dev/dev.sh down` before removing the worktree. You can bring the instance back with
    its data and image. After you remove the worktree, run `scripts/dev/dev.sh prune` from a
    remaining checkout to clear unused Docker images for removed worktrees and dangling images from
@@ -192,11 +191,10 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 
 ### Check the arm64 guest and reproducible builds
 
-1. Follow [the arm64 kernel build](./kernel.md#build-the-arm64-kernel) and
-   [guest smoke boot](./kernel.md#boot-the-arm64-guest) to build and boot locally. For the CI build,
-   inspect `arm64-guest` in the main workflow. Expect the native build and arm64 base image check to
-   pass before QEMU boots twice with the same user disk. Check the job summary for the shutdown
-   method and the console for a panic or a user disk mount failure.
+1. Run `kernel/build-arm64-guest.sh` and `kernel/smoke-boot-arm64.sh` to build and boot locally. For
+   the CI build, inspect `arm64-guest` in the main workflow. Expect the native build and arm64 base
+   image check to pass before QEMU boots twice with the same user disk. Check the job summary for
+   the shutdown method and the console for a panic or a user disk mount failure.
 2. Run `gh workflow run reproducible.yml --ref <branch>` to check both architectures. Expect
    matching hashes for each architecture's guest kernel and system drive across two cold builds and
    a cached build with an unrelated source edit.

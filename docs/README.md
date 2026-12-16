@@ -60,20 +60,17 @@
 
 - [Set up and check backups, then restore one imp or a whole host](./guides/backups.md).
 - [Run commands from the CLI or TypeScript client, reconnect to sessions and read their logs](./guides/client.md).
-- [Build a coding imp, let it use host credentials and scan the image before sharing it](./guides/coder.md).
 - [Give an imp access to a service through a credential held on the host](./guides/connectors.md).
 - [Choose a host for an imp, list imps across hosts and move an imp](./guides/hosts.md).
 - [Set up wildcard HTTPS on your own domain and check DNS or certificate failures](./guides/https.md).
 - [Pull or build an image, make a template from an imp and roll out a new image version](./guides/images.md).
 - [Verify which imp called your service and rotate the keys your service trusts](./guides/imp-identity.md).
 - [Install a host, connect the CLI, open the dashboard and change host settings](./guides/install.md).
-- [Hold an imp awake and check why impd refused a lease for lack of RAM](./guides/leases.md).
 - [Connect an agent over stdio or HTTP and give it access to the imps it needs](./guides/mcp.md).
 - [Join imps to a private network and check that they can reach each other](./guides/networks.md).
 - [Install the NixOS module, change host settings and enable Tailscale](./guides/nixos.md).
 - [Restart or upgrade a host, clean up storage, limit CPU and inspect events and telemetry](./guides/operations.md).
 - [Declare impz resources and fetch the host's identity trust document with Pulumi](./guides/pulumi.md).
-- [Start a service in an imp and check its status and logs](./guides/services.md).
 - [Connect over SSH, copy files and forward a port in either direction](./guides/ssh.md).
 - [Join the host to your tailnet and reach imps there by name](./guides/tailscale.md).
 - [Test a client with a stand-in impd](./guides/testing.md).
@@ -87,4 +84,3 @@
 
 - [Set up a worktree, run checks and benchmarks, or reproduce a CI failure](./runbooks/development.md).
 - [Set up the end-to-end test tailnet, check isolation or replace its OAuth client](./runbooks/e2e-tailnet.md).
-- [Build and check the guest kernel or smoke-test an arm64 guest](./runbooks/kernel.md).
