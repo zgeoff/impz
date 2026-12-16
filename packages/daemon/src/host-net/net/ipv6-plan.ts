@@ -1,10 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { getErrorMessage } from '@impz/shared';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
 import { buildNat66Removal, buildNat66Ruleset } from './build-nat66-ruleset';
 import { buildUlaPrefix, parsePrefix64 } from './derive-guest-ip6';
 import type { Prefix64 } from './derive-guest-ip6';

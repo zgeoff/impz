@@ -1,5 +1,6 @@
-import { buildExitError, runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
+import { buildExitError } from '../../platform/process/build-exit-error';
+import type { CommandRunner } from '../../platform/process/command-runner';
 
 export async function runForwardRulesList(run: CommandRunner = runCommand): Promise<string> {
   const argv = ['iptables', '-S', 'FORWARD'];

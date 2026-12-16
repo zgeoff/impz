@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';

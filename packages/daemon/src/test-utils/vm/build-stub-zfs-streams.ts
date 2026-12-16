@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import type { StreamRunner } from '../../platform/process/create-stream-runner';
+import type { StreamRunner } from '../../platform/process/command-runner';
 import { SEND_RECORD_BYTES } from '../../vm/storage/zfs/pick-send-begin-refusal';
 import { buildMockSendBegin } from './build-mock-send-begin';
 import type { FakeDataset, FakeSnapshot } from './build-stub-zfs';

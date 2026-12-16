@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CommandRunner } from '../../platform/process/run-command';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { toDigestHex } from '../../vm/storage/build-imp-paths';
 import { createZfsCommands } from '../../vm/storage/zfs/zfs-commands';
 

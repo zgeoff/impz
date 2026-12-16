@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { runChecked } from '../../../platform/process/run-command';
+import { runChecked } from '../../../platform/process/run-checked';
 import type { TarPathKind, TarUsage } from './types';
 
 export interface WriteImageConfigOptions {

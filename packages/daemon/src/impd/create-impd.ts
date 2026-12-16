@@ -148,7 +148,14 @@ async function startImpdParts(
 
   const storage =
     boundaries.storage ??
-    createStorageBackend(config, { now, zfs: { isKernelOopsed: kernelOops.isOopsed } });
+    createStorageBackend(config, {
+      now,
+      zfs: {
+        isKernelOopsed: kernelOops.isOopsed,
+        run: boundaries.runCommand,
+        streams: boundaries.createStreamRunner(),
+      },
+    });
 
   const deps: ImpdDeps = {
     ...boundaries,

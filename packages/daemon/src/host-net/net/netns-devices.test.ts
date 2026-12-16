@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { CommandResult } from '../../platform/process/run-command';
+import type { CommandResult } from '../../platform/process/command-runner';
 import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
 import { createNetnsDevices } from './netns-devices';
 

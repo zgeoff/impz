@@ -3,7 +3,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { createFetchOperation } from '../../../imp-ops/artifact-sets/create-fetch-operation';
-import { runChecked } from '../../../platform/process/run-command';
+import { runChecked } from '../../../platform/process/run-checked';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';

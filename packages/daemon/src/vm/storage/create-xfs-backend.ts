@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 import { writeToDisk } from '../../platform/process/write-file-durably';
 import { RETIRED_DIRECTORY } from './artifacts/constants';
 import {

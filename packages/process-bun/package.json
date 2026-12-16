@@ -1,0 +1,10 @@
+{
+  "name": "@impz/process-bun",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Runs subprocesses with Bun.spawn: a command's captured result, a streamed command, and piped streams",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

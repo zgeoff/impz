@@ -1,7 +1,7 @@
 import { statSync, truncateSync } from 'node:fs';
 import { formatBytes } from '@impz/shared';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 
 export const MIB = 1024 * 1024;
 

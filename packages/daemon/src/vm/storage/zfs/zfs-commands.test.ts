@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'bun:test';
-import type { CommandRunner } from '../../../platform/process/run-command';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import {
   buildReceiveArgv,
   buildSendArgv,

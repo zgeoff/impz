@@ -2,7 +2,7 @@ import { lstatSync, readdirSync } from 'node:fs';
 import type { Stats } from 'node:fs';
 import { join } from 'node:path';
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
-import type { StreamRunner } from '../../../platform/process/create-stream-runner';
+import type { StreamRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isStorageKey } from '../is-storage-key';
 import type { ArtifactStreams, StorageBackend, StreamReceive } from '../storage-backend';

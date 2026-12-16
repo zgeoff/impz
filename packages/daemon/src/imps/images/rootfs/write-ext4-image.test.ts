@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import { updateEnv } from '@zgeoff/testing';
-import { runChecked } from '../../../platform/process/run-command';
+import { runChecked } from '../../../platform/process/run-checked';
 import { writeExt4Image } from './write-ext4-image';
 
 async function setupTest() {

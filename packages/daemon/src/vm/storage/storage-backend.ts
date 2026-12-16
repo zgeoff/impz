@@ -1,4 +1,4 @@
-import type { StreamedCommand } from '../../platform/process/create-stream-runner';
+import type { StreamedCommand } from '../../platform/process/command-runner';
 import type { StorageBackendKind } from '../vm-config';
 import type { FilePart } from './artifacts/types';
 import type { ImpPaths } from './build-imp-paths';

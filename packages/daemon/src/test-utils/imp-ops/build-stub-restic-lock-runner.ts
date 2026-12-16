@@ -1,4 +1,4 @@
-import type { CommandResult } from '../../platform/process/run-command';
+import type { CommandResult } from '../../platform/process/command-runner';
 
 // restic's exclusive commands; unlock takes no lock, every other one shares it
 const EXCLUSIVE_COMMANDS = new Set(['forget', 'prune', 'check']);

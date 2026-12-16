@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { getErrorMessage } from '@impz/shared';
 import { withContext } from '@logtape/logtape';
 import invariant from 'tiny-invariant';
@@ -8,7 +9,6 @@ import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TapDevices } from '../../host-net/net/tap-devices';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { runCommand } from '../../platform/process/run-command';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { createSingleFlight } from '../../platform/process/single-flight';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';

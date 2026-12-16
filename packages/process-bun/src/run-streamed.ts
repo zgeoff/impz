@@ -1,11 +1,5 @@
 import type { CommandResult } from './run-command';
 
-export type StreamedRunner = (
-  argv: readonly string[],
-  onStdout: (chunk: Uint8Array) => Promise<void>,
-  signal: AbortSignal,
-) => Promise<CommandResult>;
-
 export async function runStreamed(
   argv: readonly string[],
   onStdout: (chunk: Uint8Array) => Promise<void>,

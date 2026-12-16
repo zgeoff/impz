@@ -1,5 +1,5 @@
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
-import type { StreamedCommand } from './create-stream-runner';
+import type { StreamedCommand } from './command-runner';
 
 interface Running {
   readonly command: StreamedCommand;

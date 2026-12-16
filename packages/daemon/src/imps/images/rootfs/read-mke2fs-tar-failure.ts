@@ -1,8 +1,8 @@
 import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCommand } from '../../../platform/process/run-command';
-import type { CommandRunner } from '../../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { readMkfsEnv } from './read-mkfs-env';
 
 const PROBE_IMAGE_BYTES = 8 * 1024 ** 2;

@@ -1,6 +1,6 @@
 import * as z from 'zod';
-import { runChecked } from '../../platform/process/run-command';
-import type { CommandOptions, CommandResult } from '../../platform/process/run-command';
+import type { CommandOptions, CommandResult } from '../../platform/process/command-runner';
+import { runChecked } from '../../platform/process/run-checked';
 
 type StubServiceConfig = Map<
   number,

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
-import { runChecked } from '../../../platform/process/run-command';
+import { runChecked } from '../../../platform/process/run-checked';
 import { createTarHeaderScanner } from './create-tar-header-scanner';
 import { createTarUsageCounter } from './create-tar-usage-counter';
 

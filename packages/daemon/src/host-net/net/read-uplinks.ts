@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
-import { runChecked, runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
+import { runCommand } from '@impz/process-bun';
+import type { CommandRunner } from '../../platform/process/command-runner';
+import { runChecked } from '../../platform/process/run-checked';
 import { formatCidr6 } from './derive-guest-ip6';
 import { formatCidr4 } from './derive-slot-address';
 

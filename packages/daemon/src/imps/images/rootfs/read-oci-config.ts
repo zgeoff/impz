@@ -1,6 +1,6 @@
 import * as z from 'zod';
-import { buildExitError } from '../../../platform/process/run-command';
-import type { CommandRunner } from '../../../platform/process/run-command';
+import { buildExitError } from '../../../platform/process/build-exit-error';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 
 const OciConfigSchema = z.object({
   digest: z.string().regex(/^sha256:[a-f0-9]{64}$/v),

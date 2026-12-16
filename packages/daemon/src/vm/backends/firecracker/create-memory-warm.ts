@@ -3,9 +3,9 @@ import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { runChecked } from '../../../platform/process/run-command';
-import type { CommandRunner } from '../../../platform/process/run-command';
+import { runChecked } from '../../../platform/process/run-checked';
 import { createSemaphore } from '../../../platform/process/semaphore';
 
 // the page handler reads the memory file in blocks of the guest's 2 MiB pages

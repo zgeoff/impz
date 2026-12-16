@@ -44,6 +44,7 @@ import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backen
 import { EXTENT_FLAGS } from '@impz/daemon/host/vm/storage/read-extents';
 import type { readExtents } from '@impz/daemon/host/vm/storage/read-extents';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
+import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -468,6 +469,11 @@ export async function startTestImpd(
 
       // the global fetch, which the test's HTTP stand-ins answer, unless the test passes its own
       fetch: extra.fetch ?? fetch,
+
+      // the real subprocess adapter, because the stand-ins run real commands unless a test passes its own
+      runCommand: extra.runCommand ?? runCommand,
+      runStreamed: extra.runStreamed ?? runStreamed,
+      createStreamRunner: extra.createStreamRunner ?? createStreamRunner,
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),

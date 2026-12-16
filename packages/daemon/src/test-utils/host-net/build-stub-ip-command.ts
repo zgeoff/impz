@@ -1,5 +1,5 @@
-import { runChecked } from '../../platform/process/run-command';
-import type { CommandResult } from '../../platform/process/run-command';
+import type { CommandResult } from '../../platform/process/command-runner';
+import { runChecked } from '../../platform/process/run-checked';
 
 interface StubIpCommandOptions {
   readonly failures?: Readonly<Record<string, string>>;

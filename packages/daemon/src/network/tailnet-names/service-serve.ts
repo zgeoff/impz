@@ -1,7 +1,7 @@
 import { parseServeStatus } from '../../host-net/net/read-serve-ports';
 import type { ServedServices } from '../../host-net/net/read-serve-ports';
-import { runChecked } from '../../platform/process/run-command';
-import type { CommandOptions } from '../../platform/process/run-command';
+import type { CommandOptions } from '../../platform/process/command-runner';
+import { runChecked } from '../../platform/process/run-checked';
 
 export interface ServiceServe {
   readonly readServed: () => Promise<ServedServices>;

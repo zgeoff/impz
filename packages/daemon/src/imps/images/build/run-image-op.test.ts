@@ -11,7 +11,7 @@ import invariant from 'tiny-invariant';
 import { createImage } from '../../../platform/db/create-image';
 import { listApiCalls } from '../../../platform/db/list-api-calls';
 import { ImpdError } from '../../../platform/errors/impd-error';
-import { runChecked } from '../../../platform/process/run-command';
+import { runChecked } from '../../../platform/process/run-checked';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildStubImageBuilder } from '../../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';

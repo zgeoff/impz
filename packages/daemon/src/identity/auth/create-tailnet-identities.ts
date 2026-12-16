@@ -1,12 +1,12 @@
 import { ImpPatternSchema, ScopeSchema } from '@impz/api';
+import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
 import { toPrincipalId } from '../../platform/principal/to-principal-id';
 import type { Principal } from '../../platform/principal/types';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
-import { runCommand } from '../../platform/process/run-command';
-import type { CommandRunner } from '../../platform/process/run-command';
 
 const TailnetRuleSchema = z
   .object({

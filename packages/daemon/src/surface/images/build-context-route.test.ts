@@ -15,7 +15,7 @@ import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createApiAudit } from '../../platform/audit/api-audit';
 import { listApiCalls } from '../../platform/db/list-api-calls';
-import { runChecked } from '../../platform/process/run-command';
+import { runChecked } from '../../platform/process/run-checked';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
