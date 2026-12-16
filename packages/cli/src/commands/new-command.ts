@@ -257,8 +257,10 @@ async function runPlacedNew(io: CommandIO, request: NewRequest): Promise<void> {
   const targets = listSavedTargets(io.env, io.printError);
   const place = toPlaceRequest(request);
 
-  const answers = await runOnHosts(targets, (client, signal) =>
-    readHostProbe(client, signal, place),
+  const answers = await runOnHosts(
+    targets,
+    (client, signal) => readHostProbe(client, signal, place),
+    io.clock.schedule,
   );
 
   const ranking = buildRanking(answers, place);

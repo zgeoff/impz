@@ -60,8 +60,8 @@ because each end-to-end test talks to a running impd over the network.
 
 Dashboard component tests run the real client, `@impz/client`, against a real impd. The dashboard's
 `bunfig.toml` preloads the DOM, then the root preload, then
-[its own setup](../../../../packages/dashboard/test-setup.ts). That setup points the page at
-`IMPD_ORIGIN`, a made-up origin that `startDashboardImpd` routes to impd, and adds the
+[its own setup](../../../../packages/dashboard/src/test-utils/test-setup.ts). That setup points the
+page at `IMPD_ORIGIN`, a made-up origin that `startDashboardImpd` routes to impd, and adds the
 `Sec-Fetch-Site` header that impd's same-origin check reads. Never touch `IMPD_ORIGIN` in a test.
 
 To write a dashboard test:

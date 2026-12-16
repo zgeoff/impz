@@ -20,6 +20,7 @@ export interface ImageBuildOptions {
   readonly dockerfile: string | undefined;
   readonly quiet?: boolean;
   readonly output: ProgressOutput;
+  readonly now: () => number;
 }
 
 /* @internal */
@@ -72,7 +73,7 @@ export async function runImageBuild(
     options.output.write(`impz image build: ${text}\n`);
   };
 
-  const progress = createCopyProgress(output, Date.now, 'impz image build');
+  const progress = createCopyProgress(output, options.now, 'impz image build');
   const status = createBuildStatus(output, 'impz image build', quiet);
 
   const size = await countTarBytes(entries);

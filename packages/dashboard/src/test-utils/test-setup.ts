@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, mock } from 'bun:test';
-import { buildStubBrowserFetch } from './src/test-utils/build-stub-browser-fetch';
-import { IMPD_ORIGIN } from './src/test-utils/impd-origin';
+import { buildStubBrowserFetch } from './build-stub-browser-fetch';
+import { IMPD_ORIGIN } from './impd-origin';
 
 const routedFetch = globalThis.fetch;
 

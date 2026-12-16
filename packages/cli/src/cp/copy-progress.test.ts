@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { createCopyProgress, formatProgress } from './copy-progress';
 
 test('#formatProgress shows the percent of a known total', () => {
@@ -59,4 +60,28 @@ test('#createCopyProgress prints nothing off a terminal', () => {
   progress.finish();
 
   expect(write).not.toHaveBeenCalled();
+});
+
+test('#createCopyProgress redraws once a fake clock has moved 250 ms and not before', () => {
+  const write = mock<(text: string) => void>();
+  const clock = createFakeClock({ startMs: 1000 });
+  const progress = createCopyProgress({ isTTY: true, write }, clock.now);
+
+  progress.add(1);
+
+  const writesAfterFirst = write.mock.calls.length;
+
+  clock.advance(249);
+  progress.add(1);
+
+  const writesBeforeBoundary = write.mock.calls.length;
+
+  clock.advance(1);
+  progress.add(1);
+
+  expect({
+    first: writesAfterFirst,
+    beforeBoundary: writesBeforeBoundary,
+    atBoundary: write.mock.calls.length,
+  }).toStrictEqual({ first: 1, beforeBoundary: 1, atBoundary: 2 });
 });

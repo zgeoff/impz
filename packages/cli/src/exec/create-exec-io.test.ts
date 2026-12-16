@@ -27,15 +27,18 @@ import {
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
+import { readProcessIO } from '../cli/command-io';
 import { buildStubCongestedSocket } from '../test-utils/build-stub-congested-socket';
 import { buildStubTerminal } from '../test-utils/build-stub-terminal';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startCli } from '../test-utils/start-cli';
 import { startStubPrefixProxy } from '../test-utils/start-stub-prefix-proxy';
-import { runExec } from './create-exec-io';
+import { createExecIO, runExec } from './create-exec-io';
 import type { ExecIo } from './create-exec-io';
 
 async function setupTest() {
@@ -56,6 +59,8 @@ async function setupTest() {
   const errors: string[] = [];
 
   const io: ExecIo = {
+    now: () => 0,
+    wait: systemClock.sleep,
     env: { IMP_URL: url, IMP_TOKEN: rootToken },
     stdin,
     writeOutput: (fd, data) => {
@@ -271,6 +276,8 @@ test.each([[null], ['SIGNOPE']])(
     const code = await runExec(
       { host: null, name: 'box', argv: ['cmd'], tty: false },
       {
+        now: () => 0,
+        wait: systemClock.sleep,
         env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
         stdin: new PassThrough(),
         writeOutput: () => {},
@@ -305,6 +312,8 @@ test('it sends stdin once when impd faults by repeating started', async () => {
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false },
     {
+      now: () => 0,
+      wait: systemClock.sleep,
       env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
       stdin,
       writeOutput: () => {},
@@ -328,6 +337,8 @@ test('it exits 255 for an IMP_URL that is not an http URL', async () => {
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false },
     {
+      now: () => 0,
+      wait: systemClock.sleep,
       env: { IMP_URL: 'localhost:7070', IMP_TOKEN: 'root-token' },
       stdin: new PassThrough(),
       writeOutput: () => {},
@@ -415,6 +426,8 @@ test('it ends the session and closes the socket when impd faults with a frame on
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false },
     {
+      now: () => 0,
+      wait: systemClock.sleep,
       env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
       stdin: new PassThrough(),
       writeOutput: () => {},
@@ -444,6 +457,8 @@ test('it ends the session and closes the socket when impd faults with text that 
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false },
     {
+      now: () => 0,
+      wait: systemClock.sleep,
       env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
       stdin: new PassThrough(),
       writeOutput: () => {},
@@ -473,6 +488,8 @@ test('it ends the session and closes the socket when impd faults with a frame on
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false },
     {
+      now: () => 0,
+      wait: systemClock.sleep,
       env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
       stdin: new PassThrough(),
       writeOutput: () => {},
@@ -523,6 +540,8 @@ test('it exits 255 and gives the reason when impd faults by closing after starte
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false },
     {
+      now: () => 0,
+      wait: systemClock.sleep,
       env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
       stdin: new PassThrough(),
       writeOutput: () => {},
@@ -557,6 +576,8 @@ test('it exits 255 and names the address when nothing listens there', async () =
   const code = await runExec(
     { host: null, name: 'box', argv: ['cmd'], tty: false },
     {
+      now: () => 0,
+      wait: systemClock.sleep,
       env: { IMP_URL: url, IMP_TOKEN: 'root-token' },
       stdin: new PassThrough(),
       writeOutput: () => {},
@@ -688,6 +709,7 @@ test('it exits 255 and says the connection was lost once the window to attach ag
       session: { name: 'main', attachOnly: false, detachKey: 0x1d },
     },
     {
+      now: () => 0,
       env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
       stdin: terminal.stdin,
       writeOutput: () => {},
@@ -1907,4 +1929,86 @@ test('it takes the terminal out of raw mode when an output write calls process.e
 
   expect(code).toBe(3);
   expect(stderr).toBe('[true]\n[true,false]\n');
+});
+
+test('#createExecIO gives up on attaching again once the clock of the command io passes the window', async () => {
+  const peer = buildStubExecPeer((link, message) => {
+    if (message.type === 'start') {
+      link.send({ type: 'started', pid: 7, session: 'main', created: true });
+    }
+
+    link.send({ type: 'detached', reason: 'lost' });
+  });
+
+  const clock = createFakeClock({ startMs: 5000 });
+  const terminal = buildStubTerminal();
+  const errors: string[] = [];
+
+  const io: ExecIo = {
+    ...createExecIO({ ...readProcessIO(clock), openStdin: () => terminal.stdin }),
+    env: { IMP_URL: 'http://impd.test', IMP_TOKEN: 'root-token' },
+    printError: (line) => {
+      errors.push(line);
+    },
+    connect: peer.connect,
+    isAttachedElsewhere: () => Promise.resolve(false),
+    reattachWindowMs: 1500,
+  };
+
+  const sigintListenersBefore = process.listenerCount('SIGINT');
+  const finished: { code: number | null } = { code: null };
+
+  const exiting = runExec(
+    {
+      host: null,
+      name: 'box',
+      argv: ['sh'],
+      tty: true,
+      session: { name: 'main', attachOnly: false, detachKey: 0x1d },
+    },
+    io,
+  );
+
+  // the detach key ends a run that never gives up, so its signal handlers
+  // can't reach a later test
+  onTestFinished(() => {
+    terminal.stdin.write(Uint8Array.of(0x1d));
+  });
+
+  void (async () => {
+    finished.code = await exiting;
+  })();
+
+  await waitFor(() => {
+    expect(clock.countPending()).toBe(1);
+  });
+
+  clock.advance(1000);
+
+  await waitFor(() => {
+    expect({ delays: clock.delays, pending: clock.countPending() }).toStrictEqual({
+      delays: [1000, 2000],
+      pending: 1,
+    });
+  });
+
+  clock.advance(2000);
+
+  await waitFor(() => {
+    expect(finished.code !== null || clock.countPending() === 1).toBeTrue();
+  });
+
+  expect({
+    code: finished.code,
+    delays: clock.delays,
+    sent: peer.received.map((message) => message.type),
+    sigintListeners: process.listenerCount('SIGINT'),
+    errors,
+  }).toStrictEqual({
+    code: 255,
+    delays: [1000, 2000],
+    sent: ['start', 'attach', 'attach'],
+    sigintListeners: sigintListenersBefore,
+    errors: ['impz: detached, the connection was lost: session main (impz attach box main)'],
+  });
 });

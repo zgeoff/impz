@@ -1,6 +1,7 @@
 import { writeSync } from 'node:fs';
 import type { Readable } from 'node:stream';
 import { isatty } from 'node:tty';
+import type { Clock } from '@zgeoff/std';
 import type { CliEnv } from '../config/read-host-config';
 import type { ProgressOutput } from '../cp/copy-progress';
 
@@ -20,12 +21,13 @@ export interface CommandIO {
   readonly readStdin: () => Promise<string>;
   readonly openStdin: () => CommandStdin;
   readonly sleep: (durationMs: number) => Promise<void>;
+  readonly clock: Clock;
 }
 
 // an open stdin keeps the process alive, so nothing opens it until a command
 // asks; raw writes go out whole and at once, so `impz exec` keeps the order
 // of stdout and stderr
-export function readProcessIO(): CommandIO {
+export function readProcessIO(clock: Clock): CommandIO {
   const encoder = new TextEncoder();
 
   return {
@@ -46,7 +48,8 @@ export function readProcessIO(): CommandIO {
     isStderrTerminal: isatty(2),
     readStdin: () => Bun.stdin.text(),
     openStdin: () => process.stdin,
-    sleep: (durationMs) => Bun.sleep(durationMs),
+    sleep: (durationMs) => clock.sleep(durationMs),
+    clock,
   };
 }
 

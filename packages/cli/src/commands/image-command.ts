@@ -65,6 +65,7 @@ const buildCommand = defineCommand({
         onHost: ctx.values['on-host'] === true,
         quiet: ctx.values.quiet === true,
         output: toProgressOutput(ctx.extensions.impz.io),
+        now: ctx.extensions.impz.io.clock.now,
       });
 
       ctx.extensions.impz.io.print(
@@ -84,7 +85,9 @@ const buildsCommand = defineCommand({
       const builds = await client.images.builds();
 
       ctx.extensions.impz.io.print(
-        formatOutput(builds, ctx.values.json, (all) => formatImageBuilds(all, Date.now())),
+        formatOutput(builds, ctx.values.json, (all) =>
+          formatImageBuilds(all, ctx.extensions.impz.io.clock.now()),
+        ),
       );
     }),
 });
@@ -193,6 +196,7 @@ interface BuildArgs {
   readonly onHost: boolean;
   readonly quiet: boolean;
   readonly output: ProgressOutput;
+  readonly now: () => number;
 }
 
 function runBuild(client: ImpClient, args: Readonly<BuildArgs>): Promise<Image> {

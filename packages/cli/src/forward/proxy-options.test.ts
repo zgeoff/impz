@@ -1,4 +1,4 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, spyOn, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Socket } from 'node:net';
@@ -28,6 +28,7 @@ import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { createImpClient } from '../config/create-imp-client';
@@ -89,7 +90,7 @@ test('#startProxy relays a half-closed request and its reply on both loopbacks',
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 5432 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {
@@ -151,7 +152,7 @@ test('#startProxy stops reading an upload at the window while the guest takes no
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 80 }],
-    { writeNotice: () => {}, onWindowFull },
+    { now: () => 0, writeNotice: () => {}, onWindowFull },
   );
 
   ctx.stack.defer(() => {
@@ -230,7 +231,7 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 80 }],
-    { writeNotice, onWindowFull },
+    { now: () => 0, writeNotice, onWindowFull },
   );
 
   ctx.stack.defer(() => {
@@ -277,7 +278,7 @@ test('#startProxy fails at once naming a local port in use, before any call to i
     { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
     'box',
     [{ local: port, remote: 5432 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toThrowWithMessage(
@@ -307,7 +308,7 @@ test('#startProxy fails naming the local port when only its IPv6 loopback is in 
     { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
     'box',
     [{ local: port, remote: 5432 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toThrowWithMessage(
@@ -324,7 +325,7 @@ test.skipIf(
     { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
     'box',
     [{ local: 1, remote: 80 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toThrowWithMessage(
@@ -342,7 +343,7 @@ test('#startProxy rejects an imp that impd does not have, and frees its local po
     { url: ctx.url, token: ctx.rootToken, host: null },
     'nope',
     [{ local: port, remote: 80 }],
-    { writeNotice: () => {} },
+    { now: () => 0, writeNotice: () => {} },
   );
 
   expect(started).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -395,7 +396,7 @@ test('#startProxy reports impd’s refusal of a dial and resets the local connec
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 9 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {
@@ -444,7 +445,7 @@ test('#startProxy ends only the tunnel that gets a message that is not JSON, and
     { url: faulty.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 5432 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {
@@ -537,7 +538,7 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
     { url: ctx.url, token: ctx.rootToken, host: null },
     'box',
     [{ local: 0, remote: 80 }],
-    { writeNotice },
+    { now: () => 0, writeNotice },
   );
 
   ctx.stack.defer(() => {
@@ -641,6 +642,67 @@ test('#startProxy prints the notice again once the quiet time passed without a f
     [`could not reach impd at ${ctx.url}`],
     [`could not reach impd at ${ctx.url}`],
   ]);
+});
+
+test('#proxyCommand prints the notice again once the clock of the command io has moved past the quiet time', async () => {
+  const ctx = await setupTest();
+
+  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'box' });
+
+  const port = claimFreePorts(1).take();
+  const clock = createFakeClock({ startMs: Date.UTC(2026, 0, 1) });
+  const output = { stdout: '', stderr: '' };
+  const unreachable = `impz: could not reach impd at ${ctx.url}`;
+
+  const countUnreachable = () =>
+    output.stderr.split('\n').filter((line) => line === unreachable).length;
+
+  const sendRequest = () => sendLocalRequest('127.0.0.1', port, new Uint8Array(1));
+  const log = spyOn(console, 'log').mockImplementation(() => {});
+
+  onTestFinished(() => {
+    log.mockRestore();
+  });
+
+  const proxying = runCLIInProcess({
+    args: ['proxy', 'box', `${String(port)}:80`],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
+    clock,
+    liveOutput: output,
+  });
+
+  await waitFor(() => {
+    expect(log).toHaveBeenCalledWith(`forwarding localhost:${String(port)} -> box:80`);
+  });
+
+  await ctx.server.stop(true);
+  await Promise.allSettled([sendRequest()]);
+
+  const firstCount = countUnreachable();
+
+  await Promise.allSettled([sendRequest()]);
+
+  const quietCount = countUnreachable();
+
+  clock.advance(5001);
+
+  await Promise.allSettled([sendRequest()]);
+
+  process.emit('SIGINT');
+
+  await proxying;
+
+  expect({ firstCount, quietCount, laterCount: countUnreachable() }).toStrictEqual({
+    firstCount: 1,
+    quietCount: 1,
+    laterCount: 2,
+  });
 });
 
 test('#runProxy prints the usage error for a proxy with no port and no reverse forward', async () => {

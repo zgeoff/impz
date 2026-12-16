@@ -7,5 +7,5 @@ preload = [
   "@zgeoff/testing/preload",
   "../shared/src/test-utils/preload.ts",
   "../shared/src/test-utils/network.ts",
-  "./test-setup.ts",
+  "./src/test-utils/test-setup.ts",
 ]
