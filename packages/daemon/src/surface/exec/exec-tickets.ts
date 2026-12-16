@@ -37,7 +37,6 @@ interface LiveTicket {
 interface ExecTicketsDeps {
   readonly now: () => number;
 
-  // the most live tickets of every caller together, past which the oldest goes; 1024 unless set
   readonly maxLiveTickets?: number;
 
   readonly isLive: (principal: Readonly<Principal>) => boolean;
