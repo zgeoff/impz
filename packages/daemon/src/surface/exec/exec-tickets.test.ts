@@ -240,15 +240,19 @@ test('#issue evicts the oldest ticket of any caller past its live ticket limit',
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const first = tickets.issue('first', buildMockPrincipal());
+  const issued = Array.from({ length: 5 }, (_, index) =>
+    tickets.issue(`imp-${String(index)}`, buildMockPrincipal()),
+  );
 
-  for (let index = 0; index < 4; index++) {
-    tickets.issue(`imp-${String(index)}`, buildMockPrincipal());
-  }
+  const redeemed = await Promise.all(issued.map((ticket) => tickets.redeem(ticket.ticket)));
 
-  const redeemed = await tickets.redeem(first.ticket);
-
-  expect(redeemed).toBeNull();
+  expect(redeemed.map((holder) => holder?.impId ?? null)).toStrictEqual([
+    null,
+    'imp-1',
+    'imp-2',
+    'imp-3',
+    'imp-4',
+  ]);
 });
 
 test('#redeem refuses a ticket whose token was removed', async () => {
