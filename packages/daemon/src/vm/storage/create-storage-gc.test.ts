@@ -35,6 +35,7 @@ function setupTest(
   return startTestImpd(stack, {
     createStorage: (dataDir) =>
       createXfsBackend({
+        now: Date.now,
         dataDir,
         cloneFile:
           options.cloneFile ??

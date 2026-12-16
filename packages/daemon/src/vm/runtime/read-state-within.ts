@@ -1,3 +1,4 @@
+import type { Clock } from '@zgeoff/std';
 import type { InstanceState } from '../backends/firecracker/firecracker-client';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { ImpVmPaths } from '../storage/vm-paths';
@@ -10,16 +11,17 @@ export async function readStateWithin(
   runner: Pick<VmRunner, 'readVmState'>,
   paths: ImpVmPaths,
   waitMs: number,
+  clock: Pick<Clock, 'now' | 'sleep'>,
 ): Promise<InstanceState | null> {
-  const deadline = Date.now() + waitMs;
+  const deadline = clock.now() + waitMs;
 
   for (;;) {
     const state = await runner.readVmState(paths);
 
-    if (state !== null || Date.now() >= deadline) {
+    if (state !== null || clock.now() >= deadline) {
       return state;
     }
 
-    await Bun.sleep(STATE_RETRY_MS);
+    await clock.sleep(STATE_RETRY_MS);
   }
 }

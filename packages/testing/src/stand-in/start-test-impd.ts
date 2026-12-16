@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { rm, stat } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import type { GuestArch, ImpContract } from '@impz/api';
@@ -41,6 +41,8 @@ import {
 } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import type { ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
+import { EXTENT_FLAGS } from '@impz/daemon/host/vm/storage/read-extents';
+import type { readExtents } from '@impz/daemon/host/vm/storage/read-extents';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
@@ -161,6 +163,7 @@ export async function startTestImpd(
   stack.defer(() => rm(handlerDir, { recursive: true, force: true }));
 
   const uffdHandler = createStubUffdHandler(handlerDir);
+  const timers = createFakeClock();
 
   const clock: { frozenAt: number | undefined; offsetMs: number } = {
     frozenAt: options.frozenClockMs,
@@ -168,6 +171,22 @@ export async function startTestImpd(
   };
 
   const readClock = () => (clock.frozenAt ?? Date.now()) + clock.offsetMs;
+
+  // every move, by a test or by a sleep, fires each timer due by the new time, in due order; each
+  // one reads the new time, so a periodic check that a long advance passes sees its deadline gone
+  const moveClock = (durationMs: number): void => {
+    clock.offsetMs += durationMs;
+
+    timers.advance(durationMs);
+  };
+
+  // a pause of impd's own, such as the retry of a state probe, moves the clock by its whole wait and
+  // returns at once, so no test has to advance the timers for it
+  const sleepOnClock = (durationMs: number): Promise<void> => {
+    moveClock(durationMs);
+
+    return Promise.resolve();
+  };
 
   const db = await (options.openDatabase ?? openMigratedCopy)(readClock);
 
@@ -216,7 +235,6 @@ export async function startTestImpd(
 
   const fake = buildStubVmm();
   const tickers = buildStubTickerTimer();
-  const reconcilerTimers = createFakeClock();
   const taps: string[] = [];
 
   // the stub VMs load a snapshot only into a host tap that impd made
@@ -251,8 +269,31 @@ export async function startTestImpd(
       await $`cp --sparse=always ${source} ${target}`.quiet();
     });
 
+  // The real FIEMAP call fails on tmpfs, so the test daemon reads each file's allocated blocks as one
+  // extent. Each file gets its own physical range, so no two files share bytes.
+  const physicalStarts = new Map<string, number>();
+
+  const readAllocatedExtents: typeof readExtents = async (path) => {
+    const stats = await stat(path);
+
+    const physical = physicalStarts.get(path) ?? (physicalStarts.size + 1) * 2 ** 40;
+
+    physicalStarts.set(path, physical);
+
+    return {
+      extents: [{ logical: 0, physical, length: stats.blocks * 512, flags: EXTENT_FLAGS.last }],
+      isComplete: true,
+    };
+  };
+
   const createStorage = (): StorageBackend =>
-    options.createStorage?.(dataDir) ?? createXfsBackend({ dataDir, cloneFile: cloneDisk });
+    options.createStorage?.(dataDir) ??
+    createXfsBackend({
+      now: readClock,
+      dataDir,
+      cloneFile: cloneDisk,
+      readFileExtents: readAllocatedExtents,
+    });
 
   const diskUsage = { usedBytes: 0, availableBytes: 1024 ** 4 };
 
@@ -402,6 +443,8 @@ export async function startTestImpd(
     },
   });
 
+  const impdClock = { now: readClock, schedule: timers.schedule, sleep: sleepOnClock };
+
   const buildBoundaries = (
     identity: HostIdentity,
     runner: VmRunner,
@@ -421,7 +464,7 @@ export async function startTestImpd(
         info: TEST_SYSTEM_FILES,
       },
       logRpcFailure: printRpcFailure,
-      clock: { now: readClock, schedule: reconcilerTimers.schedule, sleep: reconcilerTimers.sleep },
+      clock: impdClock,
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),
@@ -439,7 +482,7 @@ export async function startTestImpd(
       freezer: extra.freezer ?? NO_FREEZER,
       host: { ...buildHost(), ...extra.host },
       tickerTimer: tickers.timer,
-      reconcilerTimer: reconcilerTimers.schedule,
+      reconcilerTimer: timers.schedule,
       proxyPorts: extra.proxyPorts ?? { proxy: 0, slot: () => 0 },
 
       // loopback unless a test names another address, because the fixed test token is root to
@@ -569,11 +612,7 @@ export async function startTestImpd(
         ...(options.frozenClockMs !== undefined && {
           sleepTiming: {
             now: readClock,
-            sleep: (durationMs: number) => {
-              clock.offsetMs += durationMs;
-
-              return Promise.resolve();
-            },
+            sleep: sleepOnClock,
           },
         }),
         ...extra.imps,
@@ -695,12 +734,9 @@ export async function startTestImpd(
     diskUsage,
     now: readClock,
 
-    // the reconcilers' timers run on the same clock, so each one due in the advance fires
-    advance: (durationMs: number) => {
-      clock.offsetMs += durationMs;
-
-      reconcilerTimers.advance(durationMs);
-    },
+    // the clock impd reads, schedules on and sleeps on
+    clock: impdClock,
+    advance: moveClock,
     setClock: (nowMs: number) => {
       invariant(options.frozenClockMs !== undefined, 'setClock needs a frozen clock');
 

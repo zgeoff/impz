@@ -29,6 +29,7 @@ async function setupTest(
     parentDir?: string;
     reserveFileBytes?: number;
     readFileExtents?: typeof readExtents;
+    now?: () => number;
   }> = {},
 ) {
   // what each flush to the disk found in place when it ran
@@ -42,6 +43,7 @@ async function setupTest(
 
   const backend = createXfsBackend({
     dataDir,
+    now: options.now ?? Date.now,
 
     // written byte by byte, because a temp dir's filesystem may reflink a copy and share extents
     cloneFile: (source, target) => {
@@ -895,6 +897,46 @@ test('#measureUsage counts the blocks of each imp and its checkpoints through FI
     sharedBytes: 0,
     isUpperBound: false,
   });
+});
+
+test('#measureUsage gives each read a deadline that is 20 s after the time of its clock', async () => {
+  const deadlines: number[] = [];
+
+  const ctx = await setupTest({
+    now: () => 5000,
+    readFileExtents: (_path, deadline) => {
+      deadlines.push(deadline);
+
+      return Promise.resolve({ extents: [], isComplete: true });
+    },
+  });
+
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.measureUsage([{ impId: 'a', checkpointIds: [], sleepKeys: [] }]);
+
+  expect(new Set(deadlines)).toStrictEqual(new Set([25_000]));
+});
+
+test('#measureUsage passes the clock to each read, so a read gives up on the clock', async () => {
+  const reads: number[] = [];
+
+  const ctx = await setupTest({
+    now: () => 5000,
+    readFileExtents: (_path, _deadline, now) => {
+      reads.push(now());
+
+      return Promise.resolve({ extents: [], isComplete: true });
+    },
+  });
+
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.measureUsage([{ impId: 'a', checkpointIds: [], sleepKeys: [] }]);
+
+  expect(new Set(reads)).toStrictEqual(new Set([5000]));
 });
 
 test('#measureUsage leaves out the imp a pass cut short at, and the imps after it', async () => {

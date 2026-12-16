@@ -10,11 +10,13 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { buildImpPaths } from '../storage/build-imp-paths';
 import { baseLostFile } from './base-lost-file';
 import { FORK_KIND, ForkParamsSchema } from './fork-params';
 
 interface TestOptions {
+  readonly frozenClockMs?: number;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
 
@@ -26,6 +28,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     cgroups: cgroups.cgroups,
     env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
+    ...(options.frozenClockMs !== undefined && { frozenClockMs: options.frozenClockMs }),
   });
 
   ctx.fake.agent.version = '0.22.0';
@@ -104,6 +107,34 @@ test('it runs every step of a fork and leaves no holder and an unpaused source',
     state: 'succeeded',
     holders: [],
     vm: 'Running',
+  });
+});
+
+test('it stamps a fork and the memory it commits with the clock impd was given', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const forkedAtMs = Date.UTC(2026, 2, 4, 5, 6, 7);
+
+  const ctx = await setupTest(stack, { frozenClockMs: forkedAtMs });
+
+  await ctx.createWokenDev();
+
+  ctx.setClock(forkedAtMs + 90_000);
+
+  await ctx.forkDev();
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  invariant(copy);
+
+  const copyMeta = await readSleepMeta(ctx.db, copy.id);
+
+  expect({
+    sleptAt: copy.sleptAt?.getTime(),
+    copyCreatedAt: copyMeta?.createdAt,
+  }).toStrictEqual({
+    sleptAt: forkedAtMs + 90_000,
+    copyCreatedAt: forkedAtMs + 90_000,
   });
 });
 

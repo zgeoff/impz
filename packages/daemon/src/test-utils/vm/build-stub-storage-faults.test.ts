@@ -11,6 +11,7 @@ async function setupTest() {
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
 
   const backend = createXfsBackend({
+    now: Date.now,
     dataDir,
     cloneFile: (source, target) => copyFile(source, target),
   });

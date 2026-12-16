@@ -10,6 +10,7 @@ import type { ZfsBackendDeps } from './zfs/zfs-backend';
 const MARKER_FILE = 'storage-backend';
 
 interface StorageBoundaries {
+  readonly now: () => number;
   readonly xfsReserveFileBytes?: number;
   readonly zfs?: Omit<ZfsBackendDeps, 'dataDir' | 'root' | 'isUiomoveBugAllowed'>;
 }
@@ -21,7 +22,7 @@ type StorageConfig = Pick<
 
 export function createStorageBackend(
   config: StorageConfig,
-  boundaries: Readonly<StorageBoundaries> = {},
+  boundaries: Readonly<StorageBoundaries>,
 ): StorageBackend {
   checkStorageMarker(config.dataDir, config.storageBackend);
 
@@ -48,6 +49,7 @@ function createBackend(
   if (config.storageBackend === 'xfs') {
     return createXfsBackend({
       dataDir: config.dataDir,
+      now: boundaries.now,
       reserveFileBytes: boundaries.xfsReserveFileBytes ?? XFS_RESERVE_FILE_BYTES,
     });
   }

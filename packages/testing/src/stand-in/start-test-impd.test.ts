@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { IMPD_STARTUP_STEPS } from '@impz/daemon/host/impd/impd-startup-steps';
 import { listImps } from '@impz/daemon/host/platform/db/list-imps';
+import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -443,6 +444,26 @@ test('it freezes the clock at the time the test sets', async () => {
   expect(harness.now()).toBe(2_000_000);
 });
 
+test('it fires a timer at its due time when a sleep moved the clock before the test advance', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { frozenClockMs: 1_000_000 });
+
+  const firedAt: number[] = [];
+
+  harness.clock.schedule(() => {
+    firedAt.push(harness.now());
+  }, 10_000);
+
+  await harness.clock.sleep(250);
+
+  harness.advance(9750);
+
+  expect(firedAt).toStrictEqual([1_010_000]);
+});
+
 test('it moves a frozen clock by the pauses of a young guest wait', async () => {
   const stack = new AsyncDisposableStack();
 
@@ -478,5 +499,53 @@ test('it reads the disk space a test boundary gives', async () => {
 
   expect(harness.client.imps.create({ name: 'dev', image: 'ubuntu' })).rejects.toMatchObject({
     code: 'DISK_FULL',
+  });
+});
+
+test('it adopts a VM whose first state probe fails, with no test advance', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  ctx.fake.queue('vmState', 'fail');
+
+  await ctx.restartImpd();
+
+  const [imp] = await listImps(ctx.db);
+
+  expect(imp?.state).toBe('running');
+}, 5000);
+
+test('it refreshes the disk usage when the test advances the clock past the refresh delay', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  let measures = 0;
+
+  const harness = await startTestImpd(stack, {
+    createStorage: (dataDir) => {
+      const storage = createXfsBackend({
+        now: Date.now,
+        dataDir,
+        cloneFile: (source, target) => copyFile(source, target),
+      });
+
+      return {
+        ...storage,
+        measureUsage: (...args) => {
+          measures += 1;
+
+          return storage.measureUsage(...args);
+        },
+      };
+    },
+  });
+
+  harness.advance(10_000);
+
+  await waitFor(() => {
+    expect(measures).toBeGreaterThan(0);
   });
 });

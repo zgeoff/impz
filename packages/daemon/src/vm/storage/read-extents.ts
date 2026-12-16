@@ -31,21 +31,33 @@ interface ExtentRead {
   readonly isComplete: boolean;
 }
 
-export async function readExtents(path: string, deadline: number): Promise<ExtentRead> {
+export type ExtentBatchRead = { readonly extents: Extent[] } | { readonly errno: number };
+
+export type ReadExtentBatch = (fd: number, start: number) => ExtentBatchRead;
+
+export async function readExtents(
+  path: string,
+  deadline: number,
+  now: () => number,
+  readExtentBatch?: ReadExtentBatch,
+): Promise<ExtentRead> {
   const fd = openSync(path, 'r');
 
   const buffer = new Uint8Array(HEADER_BYTES + BATCH_EXTENTS * EXTENT_BYTES);
+
+  // FIEMAP_FLAG_SYNC stays off, because it flushes the guest's dirty pages first
+  const readNextBatch =
+    readExtentBatch ?? ((batchFd, start) => readBatch(batchFd, start, buffer, 0));
 
   const extents: Extent[] = [];
 
   try {
     for (let start = 0; ;) {
-      if (Date.now() > deadline) {
+      if (now() > deadline) {
         return { extents, isComplete: false };
       }
 
-      // FIEMAP_FLAG_SYNC stays off, because it flushes the guest's dirty pages first
-      const read = readBatch(fd, start, buffer, 0);
+      const read = readNextBatch(fd, start);
 
       if ('errno' in read) {
         throw new Error(`FIEMAP failed: errno ${String(read.errno)}`);
@@ -71,8 +83,6 @@ export async function readExtents(path: string, deadline: number): Promise<Exten
 
 // _IOWR('f', 11, struct fiemap): the kernel's 32-byte header, with the extents after it
 const FS_IOC_FIEMAP = 0xc0_20_66_0b;
-
-export type ExtentBatchRead = { readonly extents: Extent[] } | { readonly errno: number };
 
 function readBatch(fd: number, start: number, buffer: Uint8Array, flags: number): ExtentBatchRead {
   const view = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
@@ -104,8 +114,6 @@ function readBatch(fd: number, start: number, buffer: Uint8Array, flags: number)
 
   return { extents };
 }
-
-export type ReadExtentBatch = (fd: number, start: number) => ExtentBatchRead;
 
 // null where the file system has no FIEMAP, as on ZFS or tmpfs
 export function readOpenFileExtents(fd: number, readExtentBatch: ReadExtentBatch): Extent[] | null {

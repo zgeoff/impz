@@ -28,6 +28,7 @@ test('it answers the extents set for a file, complete', async () => {
   const read = await fiemap.readFileExtents(
     join(ctx.directoryPath, 'disk.ext4'),
     Number.POSITIVE_INFINITY,
+    Date.now,
   );
 
   expect(read).toStrictEqual({
@@ -46,6 +47,7 @@ test('it answers no extents for a file with none set', async () => {
   const read = await fiemap.readFileExtents(
     join(ctx.directoryPath, 'disk.ext4'),
     Number.POSITIVE_INFINITY,
+    Date.now,
   );
 
   expect(read).toStrictEqual({ extents: [], isComplete: true });
@@ -63,6 +65,7 @@ test('it answers a cut read as incomplete until the cut is lifted', async () => 
   const cut = await fiemap.readFileExtents(
     join(ctx.directoryPath, 'disk.ext4'),
     Number.POSITIVE_INFINITY,
+    Date.now,
   );
 
   fiemap.setCut(join(ctx.directoryPath, 'disk.ext4'), false);
@@ -70,6 +73,7 @@ test('it answers a cut read as incomplete until the cut is lifted', async () => 
   const whole = await fiemap.readFileExtents(
     join(ctx.directoryPath, 'disk.ext4'),
     Number.POSITIVE_INFINITY,
+    Date.now,
   );
 
   expect(cut.isComplete).toBeFalse();
@@ -86,7 +90,11 @@ test('it rejects a read of a failed file with its error', async () => {
   fiemap.failAt(join(ctx.directoryPath, 'disk.ext4'), new Error('EIO: i/o error'));
 
   expect(
-    fiemap.readFileExtents(join(ctx.directoryPath, 'disk.ext4'), Number.POSITIVE_INFINITY),
+    fiemap.readFileExtents(
+      join(ctx.directoryPath, 'disk.ext4'),
+      Number.POSITIVE_INFINITY,
+      Date.now,
+    ),
   ).rejects.toThrowWithMessage(Error, 'EIO: i/o error');
 });
 
@@ -96,11 +104,15 @@ test('it rejects a read of a missing file, as the real FIEMAP read does', async 
   const fiemap = buildStubFiemap();
 
   expect(
-    fiemap.readFileExtents(join(ctx.directoryPath, 'gone.ext4'), Number.POSITIVE_INFINITY),
+    fiemap.readFileExtents(
+      join(ctx.directoryPath, 'gone.ext4'),
+      Number.POSITIVE_INFINITY,
+      Date.now,
+    ),
   ).rejects.toThrowWithMessage(Error, /^ENOENT: no such file or directory/u);
 
   expect(
-    readExtents(join(ctx.directoryPath, 'gone.ext4'), Number.POSITIVE_INFINITY),
+    readExtents(join(ctx.directoryPath, 'gone.ext4'), Number.POSITIVE_INFINITY, Date.now),
   ).rejects.toThrowWithMessage(Error, /^ENOENT: no such file or directory/u);
 });
 
@@ -114,7 +126,11 @@ test('it removes a file marked to go just before its read, and rejects the read 
   fiemap.removeBefore(join(ctx.directoryPath, 'disk.ext4'));
 
   expect(
-    fiemap.readFileExtents(join(ctx.directoryPath, 'disk.ext4'), Number.POSITIVE_INFINITY),
+    fiemap.readFileExtents(
+      join(ctx.directoryPath, 'disk.ext4'),
+      Number.POSITIVE_INFINITY,
+      Date.now,
+    ),
   ).rejects.toThrowWithMessage(
     Error,
     `ENOENT: no such file or directory, open '${join(ctx.directoryPath, 'disk.ext4')}'`,
@@ -131,8 +147,17 @@ test('it records each path it reads, in order', async () => {
   writeFileSync(join(ctx.directoryPath, 'a.ext4'), 'a');
   writeFileSync(join(ctx.directoryPath, 'b.ext4'), 'b');
 
-  await fiemap.readFileExtents(join(ctx.directoryPath, 'b.ext4'), Number.POSITIVE_INFINITY);
-  await fiemap.readFileExtents(join(ctx.directoryPath, 'a.ext4'), Number.POSITIVE_INFINITY);
+  await fiemap.readFileExtents(
+    join(ctx.directoryPath, 'b.ext4'),
+    Number.POSITIVE_INFINITY,
+    Date.now,
+  );
+
+  await fiemap.readFileExtents(
+    join(ctx.directoryPath, 'a.ext4'),
+    Number.POSITIVE_INFINITY,
+    Date.now,
+  );
 
   expect(fiemap.reads).toStrictEqual([
     join(ctx.directoryPath, 'b.ext4'),

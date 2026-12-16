@@ -462,7 +462,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
 
             const meta = {
               ...params.meta,
-              createdAt: Date.now(),
+              createdAt: deps.now(),
               fork: { machineId: params.machineId, sourceDiskPath: params.sourceDiskPath },
             };
 
@@ -499,7 +499,7 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
                     },
                     state: 'sleeping',
                     vmId: null,
-                    sleptAt: new Date(),
+                    sleptAt: new Date(deps.now()),
                     via: 'memory fork',
                   },
                   expected: { state: 'creating', vmId: null },

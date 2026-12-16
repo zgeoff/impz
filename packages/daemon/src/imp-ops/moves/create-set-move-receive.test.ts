@@ -3279,6 +3279,7 @@ test('it removes the staged imp after a restart when the first removal of a fail
     target: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
             copyFileSync(source, target);
@@ -3344,6 +3345,7 @@ test('it removes the working disk of a replay whose own removal of it failed, wh
     target: {
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
             copyFileSync(source, target);
@@ -3573,6 +3575,7 @@ test('it replays the checkpoints after a restart that cut a replay, with room fo
       env: { IMP_DISK_RESERVE_GIB: '1' },
       createStorage: (dataDir) => {
         const backend = createXfsBackend({
+          now: Date.now,
           dataDir,
           cloneFile: (source, target) => {
             copyFileSync(source, target);

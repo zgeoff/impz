@@ -1,3 +1,4 @@
+import type { Clock } from '@zgeoff/std';
 import { sendClaim } from '../../agent-client/send-agent-request';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { Jails } from './create-jails';
@@ -9,6 +10,7 @@ import type { ParkedClaim, StepTimings } from './types';
 
 interface ParkedClaimDeps {
   readonly createClient: CreateFirecrackerClient;
+  readonly clock: Pick<Clock, 'now'>;
   readonly jails: Pick<Jails, 'setupDiskOwner'>;
 }
 
@@ -36,7 +38,7 @@ export async function claimParkedGuest(
   await sendClaim(createVsockDial(paths), {
     ...request.claim,
     diskBytes: request.diskBytes,
-    unixMs: Date.now(),
+    unixMs: deps.clock.now(),
   });
 
   timer.setMark('claim');

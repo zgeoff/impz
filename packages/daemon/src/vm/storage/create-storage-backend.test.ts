@@ -115,6 +115,7 @@ test('#createStorageBackend refuses a data dir another backend marked', async ()
         IMP_STORAGE_BACKEND: 'zfs',
         IMP_ZFS_ROOT: 'tank/imp',
       }),
+      { now: Date.now },
     ),
   ).toThrowWithMessage(Error, /holds xfs storage, but IMP_STORAGE_BACKEND is zfs/u);
 });
@@ -128,10 +129,9 @@ test('#createStorageBackend refuses the zfs backend with no root dataset', async
     IMP_ZFS_ROOT: 'tank/imp',
   });
 
-  expect(() => createStorageBackend({ ...config, zfsRoot: null })).toThrowWithMessage(
-    Error,
-    'IMP_STORAGE_BACKEND=zfs needs IMP_ZFS_ROOT',
-  );
+  expect(() =>
+    createStorageBackend({ ...config, zfsRoot: null }, { now: Date.now }),
+  ).toThrowWithMessage(Error, 'IMP_STORAGE_BACKEND=zfs needs IMP_ZFS_ROOT');
 });
 
 test('#createStorageBackend writes no marker when start fails', async () => {
@@ -142,6 +142,7 @@ test('#createStorageBackend writes no marker when start fails', async () => {
   const backend = createStorageBackend(
     loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/imp' }),
     {
+      now: Date.now,
       zfs: {
         run: zfs.run,
         streams: zfs.streams,
@@ -173,6 +174,7 @@ test('#createStorageBackend marks the data dir xfs once start succeeds', async (
 
   // a temp dir may sit on a tmpfs, which takes no reserve file
   const backend = createStorageBackend(loadConfig({ IMP_DATA_DIR: ctx.dataDir }), {
+    now: Date.now,
     xfsReserveFileBytes: 0,
   });
 
@@ -196,6 +198,7 @@ test('#createStorageBackend accepts a data dir with imps and no marker, and mark
   writeFileSync(join(ctx.dataDir, 'imps', 'some-imp', 'disk.ext4'), '');
 
   const backend = createStorageBackend(loadConfig({ IMP_DATA_DIR: ctx.dataDir }), {
+    now: Date.now,
     xfsReserveFileBytes: 0,
   });
 
@@ -219,6 +222,7 @@ test('#createStorageBackend marks the data dir zfs once start succeeds', async (
   const backend = createStorageBackend(
     loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/imp' }),
     {
+      now: Date.now,
       zfs: {
         run: zfs.run,
         streams: zfs.streams,
@@ -248,6 +252,7 @@ test('#createStorageBackend refuses a zfs module with the zfs_uiomove bug by def
   const backend = createStorageBackend(
     loadConfig({ IMP_DATA_DIR: ctx.dataDir, IMP_STORAGE_BACKEND: 'zfs', IMP_ZFS_ROOT: 'tank/imp' }),
     {
+      now: Date.now,
       zfs: {
         run: zfs.run,
         streams: zfs.streams,
@@ -290,6 +295,7 @@ test('#createStorageBackend starts on a zfs module with the zfs_uiomove bug with
       IMP_ZFS_ALLOW_UIOMOVE_BUG: '1',
     }),
     {
+      now: Date.now,
       zfs: {
         run: zfs.run,
         streams: zfs.streams,

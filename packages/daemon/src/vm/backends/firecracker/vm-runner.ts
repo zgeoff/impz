@@ -23,7 +23,7 @@ import type { GroupLaunch } from './create-group-launch';
 import type { Jails } from './create-jails';
 import { createTemplateVm } from './create-template-vm';
 import type { TemplateBuildPlan } from './create-template-vm';
-import { createUffdWatch } from './create-uffd-watch';
+import { createUffdWatch, startWatchInterval } from './create-uffd-watch';
 import { createVmStopper } from './create-vm-stopper';
 import { createVsockDial } from './create-vsock-dial';
 import { createFirecrackerClient } from './firecracker-client';
@@ -76,8 +76,6 @@ import type {
 } from './types';
 import { waitForGuest, waitForParkedGuest, waitForWokenGuest } from './wait-for-guest';
 import { writeVmMemory } from './write-vm-memory';
-
-const UFFD_WATCH_INTERVAL_MS = 100;
 
 // the memory controller asks every 500 ms: a VM that does not answer soon is
 // asked again on the next tick
@@ -247,18 +245,10 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     probeVmAlive: (pid, paths) => probeProcessAlive(pid, paths.apiSocket, procRoot),
     readHandlerState: (paths) => readHandlerState(paths, procRoot),
     stopPid,
-    startTimer: (tick) => {
-      const timer = setInterval(tick, UFFD_WATCH_INTERVAL_MS);
-
-      timer.unref();
-
-      return () => {
-        clearInterval(timer);
-      };
-    },
+    startTimer: startWatchInterval,
   });
 
-  const templates = { mergeWrapper, createClient, uffdHandlerBin, uffdWatch, groups };
+  const templates = { mergeWrapper, createClient, uffdHandlerBin, uffdWatch, groups, clock };
 
   // The record goes after the mounts, so a failed release leaves it for the retry. A stray process
   // on the imp's socket is no VM of the record, and its stop leaves the mounts of the VM that the
@@ -306,6 +296,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         mergeWrapper,
         netnsPath: netns === null ? null : buildNetnsPath(netns),
         group,
+        clock,
       });
     } catch (error) {
       // the release can find a survivor of its own, and it outranks the start's error
@@ -364,6 +355,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
           memFile: plan.template?.memFile ?? plan.paths.memFile,
           jail: plan.jail,
           cgroup: plan.cgroup,
+          clock,
         });
 
         group.setPageHandler(handlerPid);
@@ -454,7 +446,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
     waitForParkedGuest: (paths) => waitForParkedGuest(paths),
     claimParkedGuest: (group, paths, request) =>
-      claimParkedGuest({ createClient, jails }, group, paths, request),
+      claimParkedGuest({ createClient, clock, jails }, group, paths, request),
     checkMemory: makeMemoryCheck(procRoot),
     readDirtyTracking: (paths) => readDirtyTracking(createClient(paths.apiSocket)),
     copyMemoryBase: (paths, target, cloneBase) =>

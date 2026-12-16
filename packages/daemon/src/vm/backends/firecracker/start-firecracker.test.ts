@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
+import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { stopPid } from '../../../platform/process/read-stat-fields';
@@ -261,12 +262,17 @@ test('#startFirecracker resolves with the pid and writes it to the pid file once
   const apiSocket = join(ctx.directoryPath, 'api.sock');
   const listen = `Bun.listen({ unix: ${JSON.stringify(apiSocket)}, socket: { data() {} } }); await Bun.sleep(30_000);`;
 
-  const pid = await startFirecracker([process.execPath, '-e', listen], {
-    apiSocket,
-    vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
-    logFile: join(ctx.directoryPath, 'log'),
-    pidFile: join(ctx.directoryPath, 'pid'),
-  });
+  const pid = await startFirecracker(
+    [process.execPath, '-e', listen],
+    {
+      apiSocket,
+      vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+      logFile: join(ctx.directoryPath, 'log'),
+      pidFile: join(ctx.directoryPath, 'pid'),
+    },
+    null,
+    { clock: systemClock },
+  );
 
   onTestFinished(() => {
     stopPid(pid);
@@ -288,12 +294,17 @@ test('#startFirecracker waits past a socket file that refuses connections until 
     'await Bun.sleep(30_000);',
   ].join(' ');
 
-  const pid = await startFirecracker([process.execPath, '-e', listenLate], {
-    apiSocket,
-    vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
-    logFile: join(ctx.directoryPath, 'log'),
-    pidFile: join(ctx.directoryPath, 'pid'),
-  });
+  const pid = await startFirecracker(
+    [process.execPath, '-e', listenLate],
+    {
+      apiSocket,
+      vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+      logFile: join(ctx.directoryPath, 'log'),
+      pidFile: join(ctx.directoryPath, 'pid'),
+    },
+    null,
+    { clock: systemClock },
+  );
 
   onTestFinished(() => {
     stopPid(pid);
@@ -312,13 +323,46 @@ test('#startFirecracker rejects with the log tail when the process exits before 
   const ctx = setupTest();
 
   expect(
-    startFirecracker(['sh', '-c', 'echo no kvm >&2; exit 1'], {
-      apiSocket: join(ctx.directoryPath, 'api.sock'),
-      vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
-      logFile: join(ctx.directoryPath, 'log'),
-      pidFile: join(ctx.directoryPath, 'pid'),
-    }),
+    startFirecracker(
+      ['sh', '-c', 'echo no kvm >&2; exit 1'],
+      {
+        apiSocket: join(ctx.directoryPath, 'api.sock'),
+        vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+        logFile: join(ctx.directoryPath, 'log'),
+        pidFile: join(ctx.directoryPath, 'pid'),
+      },
+      null,
+      { clock: systemClock },
+    ),
   ).rejects.toThrowWithMessage(Error, 'firecracker did not open its API socket (exit 1): no kvm');
+});
+
+test('#startFirecracker gives up on a process with no socket once its clock passes the wait', () => {
+  const ctx = setupTest();
+  const reads = { count: 0 };
+
+  // each read of the clock is 2 s later than the one before
+  const clock = {
+    now: () => {
+      reads.count += 1;
+
+      return reads.count * 2000;
+    },
+  };
+
+  expect(
+    startFirecracker(
+      ['sleep', '30'],
+      {
+        apiSocket: join(ctx.directoryPath, 'api.sock'),
+        vsockSocket: join(ctx.directoryPath, 'vsock.sock'),
+        logFile: join(ctx.directoryPath, 'log'),
+        pidFile: join(ctx.directoryPath, 'pid'),
+      },
+      null,
+      { clock },
+    ),
+  ).rejects.toThrowWithMessage(Error, /^firecracker did not open its API socket \(exit null\)/u);
 });
 
 test('#readVmOwner reads the uid and the cgroup of a process', async () => {
@@ -477,6 +521,7 @@ test('#startFirecracker writes the group record before it spawns the process, an
   };
 
   const pid = await startFirecracker([process.execPath, '-e', script], paths, null, {
+    clock: systemClock,
     group,
     spawn,
   });
@@ -533,6 +578,7 @@ test('#startFirecracker stops the process it spawned when the group record canno
     paths,
     null,
     {
+      clock: systemClock,
       group,
       spawn,
     },

@@ -89,7 +89,7 @@ async function setupTest() {
       ),
   };
 
-  const storage = createXfsBackend({ dataDir });
+  const storage = createXfsBackend({ now: Date.now, dataDir });
 
   return {
     stack,

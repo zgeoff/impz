@@ -129,12 +129,12 @@ export interface BootTemplateDeps {
   readonly cgroups: Pick<CpuCgroups, 'setup' | 'remove'>;
   readonly admission: RamAdmission;
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'> | undefined;
-  readonly now?: () => number;
+  readonly now: () => number;
 }
 
 export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
   const root = join(deps.dataDir, 'templates');
-  const now = deps.now ?? Date.now;
+  const now = deps.now;
 
   // A Firecracker snapshot records its drive paths, so every template shares this one.
   const placeholder = join(root, TEMPLATE_PLACEHOLDER_NAME);

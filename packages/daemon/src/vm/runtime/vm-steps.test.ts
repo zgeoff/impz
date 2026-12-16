@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { systemClock } from '@zgeoff/std';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -44,6 +45,7 @@ function setupTest() {
       findVmPaths: findPaths,
       prepareLaunchPaths: findPaths,
       stateWaitMs: 50,
+      clock: systemClock,
     });
 
   // the plans that reach the runner's launch, and the stand-in jail's view of what it was handed
@@ -52,6 +54,7 @@ function setupTest() {
     const stubJails = buildStubJails();
 
     const steps = createVmSteps({
+      clock: systemClock,
       runner: {
         ...createVmRunner(stubJails.jails, { readFile: readFileSync }),
         launch: (plan) => {

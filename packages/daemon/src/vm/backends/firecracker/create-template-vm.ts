@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import type { Clock } from '@zgeoff/std';
 import { buildNetnsPath } from '../../../host-net/net/constants';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { stopPid } from '../../../platform/process/read-stat-fields';
@@ -63,12 +64,13 @@ export interface TemplateVmOptions {
   readonly uffdHandlerBin?: string | null;
   readonly uffdWatch?: UffdWatch;
   readonly groups?: GroupIndex;
+  readonly clock: Pick<Clock, 'now'>;
 }
 
 export async function createTemplateVm(
   plan: Readonly<TemplateBuildPlan>,
   jails: Jails,
-  options: Readonly<TemplateVmOptions> = {},
+  options: Readonly<TemplateVmOptions>,
 ): Promise<void> {
   try {
     await runBuildVm(plan, jails, options);
@@ -116,6 +118,7 @@ async function runBuildVm(
       mergeWrapper: options.mergeWrapper ?? null,
       netnsPath: pickNetnsPath(plan),
       group,
+      clock: options.clock,
     });
 
     try {

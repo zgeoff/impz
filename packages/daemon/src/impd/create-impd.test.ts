@@ -659,7 +659,11 @@ test('it closes the database it opened itself when it stops', async () => {
   const impd = await createImpd(config, {
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
-    storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
+    storage: createXfsBackend({
+      now: Date.now,
+      dataDir,
+      cloneFile: (source, target) => copyFile(source, target),
+    }),
     systemFiles: {
       arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
@@ -776,7 +780,11 @@ test('it sets a lease end from the wall clock it was given', async () => {
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
-    storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
+    storage: createXfsBackend({
+      now: Date.now,
+      dataDir,
+      cloneFile: (source, target) => copyFile(source, target),
+    }),
     systemFiles: {
       arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
@@ -925,7 +933,11 @@ test('it answers /health without a token, not ready before the default image is 
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
-    storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
+    storage: createXfsBackend({
+      now: Date.now,
+      dataDir,
+      cloneFile: (source, target) => copyFile(source, target),
+    }),
     systemFiles: {
       arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),

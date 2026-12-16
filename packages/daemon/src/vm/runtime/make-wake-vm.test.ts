@@ -21,6 +21,7 @@ import type { WakeRequest } from './types';
 import { CLAIM_WAKE_KIND, WAKE_KIND, WakeParamsSchema } from './wake-params';
 
 interface TestOptions {
+  readonly frozenClockMs?: number;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
 
@@ -29,6 +30,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
   const harness = await startTestImpd(stack, {
     env: { ...readImpEnv(), IMP_GUEST_NETNS: 'true' },
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
+    ...(options.frozenClockMs !== undefined && { frozenClockMs: options.frozenClockMs }),
   });
 
   harness.fake.agent.version = '0.22.0';
@@ -289,7 +291,9 @@ test('#wakeVm refuses a claim whose memory holds an agent of 0.21.0, and sends n
 test('#wakeVm of a claim drops the memory, and boots fresh, when the lease is released after the resume began', async () => {
   await using stack = new AsyncDisposableStack();
 
-  const ctx = await setupTest(stack);
+  const fallbackAtMs = Date.UTC(2026, 2, 4, 5, 6, 7);
+
+  const ctx = await setupTest(stack, { frozenClockMs: fallbackAtMs });
 
   await ctx.sleepDev();
 
@@ -319,7 +323,7 @@ test('#wakeVm of a claim drops the memory, and boots fresh, when the lease is re
     sent: [],
     freshBoots: [
       {
-        atMs: expect.any(Number),
+        atMs: fallbackAtMs,
         isMemoryKept: false,
         reason: {
           code: 'load-failed',

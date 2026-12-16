@@ -91,6 +91,7 @@ export async function createTestArtifacts(
     options.buildStorage?.(dataDir) ??
     createXfsBackend({
       dataDir,
+      now: clock.now,
       cloneFile: (source, target) => {
         writeFileSync(target, readFileSync(source));
 

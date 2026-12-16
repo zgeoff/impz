@@ -4,6 +4,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { systemClock } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
@@ -70,6 +71,7 @@ async function setupTest(options: { readonly runNft?: (script: string) => Promis
     invariant(files);
 
     const pid = await startUffdHandler({
+      clock: systemClock,
       handlerBin: harness.uffdHandler.path,
       paths,
       memFile: files.memFile,

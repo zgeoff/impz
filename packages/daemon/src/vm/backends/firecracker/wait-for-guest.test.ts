@@ -10,7 +10,7 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { systemClock } from '@zgeoff/std';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
 import { createFirecrackerClient } from './firecracker-client';
@@ -25,6 +25,8 @@ async function setupTest(stage: string) {
 
   const paths = buildTestVmPaths(directory, 'i1');
   const ops: string[] = [];
+  const resumedAt: (number | undefined)[] = [];
+  const clock = createFakeClock({ startMs: 1_700_000_000_000 });
 
   mkdirSync(paths.runDir, { recursive: true });
 
@@ -33,7 +35,13 @@ async function setupTest(stage: string) {
   });
 
   await startStubAgent(paths.vsockSocket, (socket, request) => {
-    ops.push(decodeMessageFrame(RequestSchema, request).op);
+    const decoded = decodeMessageFrame(RequestSchema, request);
+
+    ops.push(decoded.op);
+
+    if (decoded.op === 'resumed') {
+      resumedAt.push(decoded.unixMs);
+    }
 
     socket.end(
       encodeMessageFrame(FRAME_TYPES.response, PingSchema, {
@@ -49,7 +57,7 @@ async function setupTest(stage: string) {
     waitForGuest(
       {
         createClient: createFirecrackerClient,
-        clock: systemClock,
+        clock,
         readFile: () => Buffer.from(''),
         bootVersions: new Map(),
       },
@@ -59,7 +67,7 @@ async function setupTest(stage: string) {
 
   const waitParked = () => waitForParkedGuest(paths);
 
-  return { wait, waitParked, ops, apiCalls: api.calls };
+  return { wait, waitParked, ops, resumedAt, clock, apiCalls: api.calls };
 }
 
 test('#waitForGuest sends a parked guest nothing but pings', async () => {
@@ -79,4 +87,12 @@ test('#waitForGuest sends a woken guest the resumed message', async () => {
   await ctx.wait({ kind: 'wake', hasPageHandler: false });
 
   expect(ctx.ops).toStrictEqual(['ping', 'resumed']);
+});
+
+test('#waitForGuest tells a woken guest the time of its clock', async () => {
+  const ctx = await setupTest('');
+
+  await ctx.wait({ kind: 'wake', hasPageHandler: false });
+
+  expect(ctx.resumedAt).toStrictEqual([ctx.clock.now()]);
 });

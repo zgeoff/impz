@@ -53,6 +53,7 @@ async function setupTest(options: SetupOptions) {
   const storages = {
     xfs: () =>
       createXfsBackend({
+        now: Date.now,
         dataDir,
         cloneFile: (source, target) => {
           events.push(`clone ${source.slice(dataDir.length)}`);
