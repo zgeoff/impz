@@ -6,6 +6,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
+import { readImpByName } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
@@ -1271,4 +1272,38 @@ test('it stores the lease of a tagged node whose stable ID is 42 under the strin
   const leases = await listLeases(ctx.db, ctx.now());
 
   expect(leases.map((lease) => lease.principal)).toStrictEqual(['tailnet:42']);
+});
+
+test('it stamps the activity of a lease acquire with the clock', async () => {
+  const ctx = await setupTest();
+
+  ctx.setClock(Date.UTC(2026, 9, 1, 12));
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  ctx.advance(20_000);
+
+  await ctx.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 30 });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 1, 12) + 20_000));
+});
+
+test('it stamps the activity of a hold with the clock', async () => {
+  const ctx = await setupTest();
+
+  ctx.setClock(Date.UTC(2026, 9, 1, 12));
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  ctx.advance(20_000);
+
+  await ctx.client.imps.hold({ name: 'dev', seconds: 600 });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 1, 12) + 20_000));
 });

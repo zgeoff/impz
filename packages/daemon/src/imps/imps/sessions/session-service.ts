@@ -11,7 +11,7 @@ import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { toSeenSessions } from '../../../vm/agent-client/seen-session';
 import { sendActivity, sendSessionKill } from '../../../vm/agent-client/send-agent-request';
 import { dialImpAgent } from '../dial-imp-agent';
-import type { ImpDisk, ImpGuest, ImpHost, ImpVms } from '../imp-context';
+import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpVms } from '../imp-context';
 import type { ImpLock } from '../imp-lock';
 import type { ImpRuntime } from '../imp-runtime';
 import { findSessionLogImp } from '../session-logs/find-session-log-imp';
@@ -36,7 +36,11 @@ export interface SessionService {
 }
 
 interface SessionServiceParts {
-  readonly context: ImpHost & ImpVms & ImpGuest & Pick<ImpDisk, 'sleepMemory'>;
+  readonly context: ImpHost &
+    Pick<ImpClock, 'now'> &
+    ImpVms &
+    ImpGuest &
+    Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: Pick<ImpLock, 'findImp'>;
   readonly requireRunning: ImpRuntime['requireRunning'];
 }
@@ -49,7 +53,7 @@ export function createSessionService(parts: SessionServiceParts): SessionService
       try {
         const activity = await sendActivity(dialImpAgent(context.vms, imp));
 
-        const seen = toSeenSessions(activity.sessions, new Date());
+        const seen = toSeenSessions(activity.sessions, new Date(context.now()));
 
         context.sessions.record(imp.id, seen);
         context.sessionLogs.observe(findSessionLogImp(context, imp), activity.sessions);
@@ -107,7 +111,7 @@ export function createSessionService(parts: SessionServiceParts): SessionService
 
         const imp = running.imp;
 
-        await updateImpActivity(context.db, imp.id, new Date());
+        await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
         await sendSessionKill(dialImpAgent(context.vms, imp), session).catch((error: unknown) => {
           if (isAgentError(error, 'NO_SESSION')) {

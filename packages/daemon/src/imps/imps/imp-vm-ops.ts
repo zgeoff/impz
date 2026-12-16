@@ -254,11 +254,15 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
       ...(vm.hugePages !== 'None' && { hugePages: vm.hugePages }),
     });
 
-    await updateImpActivity(context.db, imp.id, new Date());
+    await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
     await (vm.bootId === undefined
       ? removeNextBootCause(context.db, imp.id)
-      : writeColdBoot(context.db, imp.id, { bootId: vm.bootId, cause, at: new Date() }));
+      : writeColdBoot(context.db, imp.id, {
+          bootId: vm.bootId,
+          cause,
+          at: new Date(context.now()),
+        }));
 
     const running = await updateState(imp, {
       reason: 'booted',

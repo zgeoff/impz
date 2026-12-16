@@ -7,9 +7,11 @@ import {
   ServiceDefSchema,
   ServiceStatusSchema,
 } from '@impz/agent-protocol';
+import { awaitWhileAdvancing } from '@impz/shared/test-utils/await-while-advancing';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -23,12 +25,12 @@ import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { startStubServiceAgent } from '../../../test-utils/vm/start-stub-service-agent';
 import { createServiceApi } from './service-api';
 
-async function setupTest() {
+async function setupTest(options: Pick<TestImpdOptions, 'frozenClockMs'> = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const harness = await startTestImpd(stack, options);
 
   return Object.assign(harness, { stack });
 }
@@ -621,12 +623,19 @@ test('it waits out a sleep in a follow without a wake, and goes on from its curs
   agent.stopFollows();
   agent.writeLog('web', 'two\n');
 
-  const sleeping = await iterator.next();
+  // the follow looks again after a retry on impd's clock, which moves only when the test moves it
+  const sleeping = await awaitWhileAdvancing(iterator.next(), () => {
+    ctx.advance(500);
+  });
+
   const asleep = await ctx.client.imps.get({ name: 'dev' });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
-  const awake = await iterator.next();
+  const awake = await awaitWhileAdvancing(iterator.next(), () => {
+    ctx.advance(500);
+  });
+
   const two = await iterator.next();
 
   agent.writeLog('web', 'three\n');
@@ -842,11 +851,17 @@ test('it keeps a character that a sleep splits whole in a follow', async () => {
   agent.stopFollows();
   agent.writeLog('web', new Uint8Array([0xa9, 0x0a]));
 
-  const sleeping = await iterator.next();
+  // the follow looks again after a retry on impd's clock, which moves only when the test moves it
+  const sleeping = await awaitWhileAdvancing(iterator.next(), () => {
+    ctx.advance(500);
+  });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
-  const awake = await iterator.next();
+  const awake = await awaitWhileAdvancing(iterator.next(), () => {
+    ctx.advance(500);
+  });
+
   const rest = await iterator.next();
 
   await iterator.return?.();
@@ -883,7 +898,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
 
       return meta?.services;
     },
-    startTimer: timers.schedule,
+    clock: timers,
   });
 
   const stream = await api.openServiceLogs(
@@ -959,7 +974,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
 
       return meta?.services;
     },
-    startTimer: timers.schedule,
+    clock: timers,
   });
 
   const stream = await api.openServiceLogs(
@@ -1032,7 +1047,7 @@ test('it says the imp stopped when it stops after a step held it running', async
 
       return meta?.services;
     },
-    startTimer: timers.schedule,
+    clock: timers,
   });
 
   const stream = await api.openServiceLogs(
@@ -1108,7 +1123,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
       return meta?.services;
     },
-    startTimer: timers.schedule,
+    clock: timers,
   });
 
   const stream = await api.openServiceLogs(
@@ -1191,7 +1206,7 @@ test('it ends a follow with the error once its log fails to open five times in a
 
       return meta?.services;
     },
-    startTimer: timers.schedule,
+    clock: timers,
   });
 
   const stream = await api.openServiceLogs(
@@ -1251,8 +1266,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
       return meta?.services;
     },
-    now: () => 0,
-    startTimer: timers.schedule,
+    clock: timers,
   });
 
   const release = Promise.withResolvers<void>();
@@ -1281,7 +1295,6 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
   await ctx.client.imps.create({ name: 'dev' });
 
   const timers = createFakeClock();
-  const clock = { durationMs: 0 };
 
   const api = createServiceApi({
     runtime: ctx.impd.imps,
@@ -1291,8 +1304,7 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
 
       return meta?.services;
     },
-    now: () => clock.durationMs,
-    startTimer: timers.schedule,
+    clock: timers,
   });
 
   const release = Promise.withResolvers<void>();
@@ -1310,11 +1322,39 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
     expect(readNextDelayMs(timers)).not.toBeNull();
   });
 
-  clock.durationMs = 10_001;
-
-  fireNextTimer(timers);
+  timers.advance(10_001);
 
   expect(listing).rejects.toMatchObject({ code: 'INVALID_STATE' });
+});
+
+test('it refuses a list as INVALID_STATE once the impd clock passes 10 s while a step holds a running imp', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 0, 1) });
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const release = Promise.withResolvers<void>();
+  const held = ctx.impd.imps.lockImp({ kind: 'name', name: 'dev' }, () => release.promise);
+
+  ctx.stack.defer(async () => {
+    release.resolve();
+
+    await held;
+  });
+
+  const listing = ctx.impd.imps.listServices({ kind: 'name', name: 'dev' });
+
+  // each step is a quarter of the wait, so the listing has begun to wait before the clock passes
+  // it; the timeout is shorter than the 500 ms retry, so a wall-clock retry never ends the wait
+  const [settled] = await awaitWhileAdvancing(
+    Promise.allSettled([listing]),
+    () => {
+      ctx.advance(2500);
+    },
+    { timeoutMs: 400 },
+  );
+
+  expect(settled).toMatchObject({ status: 'rejected', reason: { code: 'INVALID_STATE' } });
 });
 
 test('it ends a follow when the imp is destroyed', async () => {

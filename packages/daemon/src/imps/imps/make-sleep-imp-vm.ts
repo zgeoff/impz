@@ -70,7 +70,7 @@ export function makeSleepImpVm(
 
   const readSessionsForSleep = async (imp: LockedImp) => {
     const seen = await sendActivity(dialImpAgent(context.vms, imp)).then(
-      (activity) => toSeenSessions(activity.sessions, new Date()),
+      (activity) => toSeenSessions(activity.sessions, new Date(context.now())),
       () => context.sessions.read(imp.id) ?? [],
     );
 

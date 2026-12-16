@@ -82,7 +82,7 @@ async function setupTest(options: TestImpdOptions = {}) {
     };
 
     return createImpContext({
-      now: Date.now,
+      clock: harness.clock,
       config: harness.config,
       db: harness.db,
       gatewayPorts: {

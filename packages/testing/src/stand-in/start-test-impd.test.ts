@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { IMPD_STARTUP_STEPS } from '@impz/daemon/host/impd/impd-startup-steps';
 import { listImps } from '@impz/daemon/host/platform/db/list-imps';
+import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
 import { waitFor } from '@zgeoff/testing';
@@ -482,6 +483,34 @@ test('it moves a frozen clock by the pauses of a young guest wait', async () => 
   await harness.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   expect(harness.now()).toBe(1_000_200);
+});
+
+test('it moves a frozen clock by the polls of an unplug that stalls at a sleep', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { frozenClockMs: 1_000_000 });
+
+  await harness.createTestImage('ubuntu');
+
+  const created = await harness.client.imps.create({
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 1024,
+  });
+
+  harness.fake.guestMemory.set(buildImpPaths(harness.dataDir, created.id).directory, {
+    baseMib: 256,
+    pluggedMib: 512,
+    requestedMib: 512,
+    usedMib: 100,
+    unplugFloorMib: 512,
+  });
+
+  await harness.client.imps.sleep({ name: 'dev' });
+
+  expect(harness.now()).toBe(1_000_500);
 });
 
 test('it reads the disk space a test boundary gives', async () => {

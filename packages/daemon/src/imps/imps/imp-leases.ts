@@ -96,7 +96,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
   return {
     acquireLease: (target, holder, label, ttlSeconds) =>
       lock.withImp(target, async (imp) => {
-        await updateImpActivity(context.db, imp.id, new Date());
+        await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
         await ops.requireRunningImp(imp);
 
@@ -201,7 +201,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
           { at, reason: 'held' },
         );
 
-        await updateImpActivity(context.db, imp.id, new Date());
+        await updateImpActivity(context.db, imp.id, new Date(context.now()));
 
         const running = await ops.requireRunningImp(toLockedImp(imp, updated));
 

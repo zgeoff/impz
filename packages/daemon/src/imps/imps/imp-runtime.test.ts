@@ -20,6 +20,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { writeLease } from '../../platform/db/list-leases';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -27,6 +28,7 @@ import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-rec
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImpBeforeColdBoots } from '../../test-utils/platform/seed-imp-before-cold-boots';
 import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
@@ -2071,4 +2073,82 @@ test('#readAgent refuses a caller whose credential is gone, as a follow does on 
   expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([reading]);
+});
+
+test('it stamps the activity and the cold boot of a created imp with the clock', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+  const imp = await readImpByName(ctx.db, 'dev');
+  const boots = await listColdBoots(ctx.db, created.id);
+
+  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12)));
+
+  expect(boots.map((boot) => boot.at)).toStrictEqual([
+    new Date(Date.UTC(2026, 9, 9, 12)).toISOString(),
+  ]);
+});
+
+test('it stamps the activity of a recorded request with the clock', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  ctx.advance(30_000);
+
+  await ctx.imps.recordActivity('dev');
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 30_000));
+});
+
+test('it stamps the activity and the boot of a wake with the clock', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  await seedImpBeforeColdBoots(ctx, created.id);
+
+  ctx.advance(60_000);
+
+  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const boots = await listColdBoots(ctx.db, created.id);
+
+  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 60_000));
+
+  expect(boots.map((boot) => [boot.cause, boot.at])).toStrictEqual([
+    ['unknown', new Date(Date.UTC(2026, 9, 9, 12) + 60_000).toISOString()],
+  ]);
+});
+
+test('it stamps the activity of an exec with the clock', async () => {
+  const ctx = await setupTest({ frozenClockMs: Date.UTC(2026, 9, 9, 12) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+
+  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
+    stack: ctx.stack,
+  });
+
+  ctx.advance(45_000);
+
+  const exec = await ctx.imps.openExec('dev', { argv: ['true'], tty: false });
+
+  exec.close();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.lastActiveAt).toStrictEqual(new Date(Date.UTC(2026, 9, 9, 12) + 45_000));
 });

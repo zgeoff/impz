@@ -609,6 +609,10 @@ export async function startTestImpd(
           return options.growFilesystem?.(disk) ?? Promise.resolve(true);
         },
         kernelOops,
+
+        // a poll of impd's, such as the wait for a guest to unplug memory, reads its deadline from
+        // the clock its sleeps move, so it ends after its whole wait with no real time passing
+        sleep: sleepOnClock,
         ...(options.frozenClockMs !== undefined && {
           sleepTiming: {
             now: readClock,

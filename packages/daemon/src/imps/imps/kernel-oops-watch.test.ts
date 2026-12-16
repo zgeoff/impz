@@ -24,7 +24,7 @@ test('it reads a clear taint mask as no oops', () => {
 
   writeFileSync(ctx.taintPath, '0\n');
 
-  expect(createKernelOopsWatch(ctx.taintPath).isOopsed()).toBeFalse();
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).isOopsed()).toBeFalse();
 });
 
 test('it reads taint flag D as an oops', () => {
@@ -32,7 +32,7 @@ test('it reads taint flag D as an oops', () => {
 
   writeFileSync(ctx.taintPath, '128\n');
 
-  expect(createKernelOopsWatch(ctx.taintPath).isOopsed()).toBeTrue();
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).isOopsed()).toBeTrue();
 });
 
 test('it reads flag D among other taint flags as an oops', () => {
@@ -41,7 +41,7 @@ test('it reads flag D among other taint flags as an oops', () => {
   // Taint flag D with O, an out-of-tree module such as zfs, and E, an unsigned one.
   writeFileSync(ctx.taintPath, `${String(128 + 4096 + 8192)}\n`);
 
-  expect(createKernelOopsWatch(ctx.taintPath).isOopsed()).toBeTrue();
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).isOopsed()).toBeTrue();
 });
 
 test('it reads other taint flags without D as no oops', () => {
@@ -49,13 +49,13 @@ test('it reads other taint flags without D as no oops', () => {
 
   writeFileSync(ctx.taintPath, `${String(4096 + 8192)}\n`);
 
-  expect(createKernelOopsWatch(ctx.taintPath).isOopsed()).toBeFalse();
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).isOopsed()).toBeFalse();
 });
 
 test('it reads a missing taint file as no oops', () => {
   const ctx = setupTest();
 
-  expect(createKernelOopsWatch(ctx.taintPath).isOopsed()).toBeFalse();
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).isOopsed()).toBeFalse();
 });
 
 test('it reads a malformed taint file as no oops', () => {
@@ -63,7 +63,7 @@ test('it reads a malformed taint file as no oops', () => {
 
   writeFileSync(ctx.taintPath, 'tainted\n');
 
-  expect(createKernelOopsWatch(ctx.taintPath).isOopsed()).toBeFalse();
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).isOopsed()).toBeFalse();
 });
 
 test('it reads the flag clear from a taint mask without D', () => {
@@ -71,7 +71,7 @@ test('it reads the flag clear from a taint mask without D', () => {
 
   writeFileSync(ctx.taintPath, `${String(4096)}\n`);
 
-  expect(createKernelOopsWatch(ctx.taintPath).readFlag()).toBe('clear');
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).readFlag()).toBe('clear');
 });
 
 test('it reads the flag set from a taint mask with D', () => {
@@ -79,13 +79,13 @@ test('it reads the flag set from a taint mask with D', () => {
 
   writeFileSync(ctx.taintPath, `${String(128 + 4096)}\n`);
 
-  expect(createKernelOopsWatch(ctx.taintPath).readFlag()).toBe('set');
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).readFlag()).toBe('set');
 });
 
 test('it reads the flag unknown from a missing taint file', () => {
   const ctx = setupTest();
 
-  expect(createKernelOopsWatch(ctx.taintPath).readFlag()).toBe('unknown');
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).readFlag()).toBe('unknown');
 });
 
 test('it reads the flag unknown from a taint file it cannot read', () => {
@@ -93,7 +93,7 @@ test('it reads the flag unknown from a taint file it cannot read', () => {
 
   mkdirSync(ctx.taintPath);
 
-  expect(createKernelOopsWatch(ctx.taintPath).readFlag()).toBe('unknown');
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).readFlag()).toBe('unknown');
 });
 
 test('it reads the flag unknown from a malformed taint file', () => {
@@ -101,7 +101,7 @@ test('it reads the flag unknown from a malformed taint file', () => {
 
   writeFileSync(ctx.taintPath, 'tainted\n');
 
-  expect(createKernelOopsWatch(ctx.taintPath).readFlag()).toBe('unknown');
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).readFlag()).toBe('unknown');
 });
 
 test('it reads the flag unknown from a taint mask too large to hold its low bits', () => {
@@ -110,12 +110,12 @@ test('it reads the flag unknown from a taint mask too large to hold its low bits
   // 2^60 + 128: as a double, the low bits, flag D among them, round away.
   writeFileSync(ctx.taintPath, '1152921504606847104\n');
 
-  expect(createKernelOopsWatch(ctx.taintPath).readFlag()).toBe('unknown');
+  expect(createKernelOopsWatch(ctx.taintPath, Date.now).readFlag()).toBe('unknown');
 });
 
 test('it reads the flag clear once the file reads clear after an unknown read', () => {
   const ctx = setupTest();
-  const watch = createKernelOopsWatch(ctx.taintPath);
+  const watch = createKernelOopsWatch(ctx.taintPath, Date.now);
 
   watch.readFlag();
 
@@ -150,7 +150,7 @@ test('it finds no oops since clear when the flag was set at the first read', () 
 
   writeFileSync(ctx.taintPath, '128\n');
 
-  const watch = createKernelOopsWatch(ctx.taintPath);
+  const watch = createKernelOopsWatch(ctx.taintPath, Date.now);
 
   watch.isOopsed();
 
@@ -162,7 +162,7 @@ test('it finds no oops since clear while the flag stays clear', () => {
 
   writeFileSync(ctx.taintPath, '0\n');
 
-  const watch = createKernelOopsWatch(ctx.taintPath);
+  const watch = createKernelOopsWatch(ctx.taintPath, Date.now);
 
   watch.isOopsed();
 
@@ -174,7 +174,7 @@ test('it keeps an oops it saw once the file reads clear again', () => {
 
   writeFileSync(ctx.taintPath, '128\n');
 
-  const watch = createKernelOopsWatch(ctx.taintPath);
+  const watch = createKernelOopsWatch(ctx.taintPath, Date.now);
 
   watch.isOopsed();
 

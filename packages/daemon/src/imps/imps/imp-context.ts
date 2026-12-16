@@ -1,4 +1,5 @@
 import type { EgressPolicy } from '@impz/api';
+import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createHostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
@@ -116,7 +117,7 @@ export interface ImpServiceDeps {
     imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
   ) => string | null;
 
-  readonly now: () => number;
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
 
   readonly sleep: (durationMs: number) => Promise<void>;
 
@@ -161,6 +162,7 @@ export interface ImpHost {
 }
 
 export interface ImpClock {
+  readonly clock: Pick<Clock, 'now' | 'schedule'>;
   readonly now: () => number;
   readonly sleep: (durationMs: number) => Promise<void>;
   readonly sleepTiming: SleepTiming;
@@ -239,7 +241,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     prefix6: deps.ipv6?.prefix ?? null,
   };
 
-  const now = deps.now;
+  const now = deps.clock.now;
   const cgroups = deps.cgroups;
 
   const diskBudget =
@@ -257,6 +259,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   const clock: ImpClock = {
+    clock: deps.clock,
     now,
     sleep: deps.sleep,
     sleepTiming: deps.sleepTiming,
@@ -421,6 +424,6 @@ function createDefaultTemplates(
     cgroups,
     admission: deps.admission,
     diskBudget: deps.diskBudget,
-    now: deps.now,
+    now: deps.clock.now,
   });
 }
