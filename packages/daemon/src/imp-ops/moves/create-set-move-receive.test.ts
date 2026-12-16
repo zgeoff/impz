@@ -1299,14 +1299,17 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
+  // the sender's wait ends with an error at its next poll once its ticket is pruned, which can come
+  // before the restart below ends, so the rejection is handled from the start
+  const settled = Promise.allSettled([sending]);
+
   await waitFor(() => {
     expect(state.isForgotten).toBe(true);
   });
 
   await ctx.target.restartImpd();
 
-  // the sender's wait ends with an error once its ticket is pruned
-  await Promise.allSettled([sending]);
+  await settled;
 
   await waitFor(async () => {
     const tickets = await listMoveTickets(ctx.target.db);
