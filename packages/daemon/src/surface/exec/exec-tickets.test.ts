@@ -232,16 +232,17 @@ test('#issue counts the tickets of an OAuth grant against the token that approve
   expect(redeemed).toBeNull();
 });
 
-test('#issue evicts the oldest ticket of any caller past 1024 live tickets', async () => {
+test('#issue evicts the oldest ticket of any caller past its live ticket limit', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
+    maxLiveTickets: 4,
     isLive: () => true,
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const first = tickets.issue('first', buildMockPrincipal());
 
-  for (let index = 0; index < 1024; index++) {
+  for (let index = 0; index < 4; index++) {
     tickets.issue(`imp-${String(index)}`, buildMockPrincipal());
   }
 
