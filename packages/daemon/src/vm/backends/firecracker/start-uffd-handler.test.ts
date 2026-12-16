@@ -15,6 +15,7 @@ import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uff
 import { systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { stopPid } from '../../../platform/process/read-stat-fields';
+import { ABSENT_PID } from '../../../test-utils/vm/absent-pid';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
 import { probeProcessAlive } from './start-firecracker';
@@ -27,6 +28,7 @@ import {
   startUffdHandler,
   stopUffdHandler,
 } from './start-uffd-handler';
+import type { SpawnUffdHandler } from './start-uffd-handler';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-uffd-'));
@@ -55,6 +57,7 @@ test('#startUffdHandler starts the handler on the imp socket with the memory fil
   writeFileSync(memFile, 'guest pages');
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -85,6 +88,7 @@ test("#startUffdHandler hands the handler a zeroed file of the memory file's blo
   writeFileSync(paths.uffdTouchedFile, Buffer.from([1, 1, 1]));
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -114,6 +118,7 @@ test('#startUffdHandler lets the handler mark the blocks it serves in the file i
   handler.answerWarm({ touches: [3, 0, 3, 1] });
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -142,6 +147,7 @@ test('#startUffdHandler hands a jailed imp handler the jail user', async () => {
   writeFileSync(memFile, '');
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -162,7 +168,7 @@ test('#startUffdHandler hands a jailed imp handler the jail user', async () => {
   ]);
 });
 
-test('#startUffdHandler refuses a handler that exits before its socket is up, with its log', () => {
+test('#startUffdHandler refuses a handler that exits before its socket is up, with its log', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath, 'refuse');
@@ -170,22 +176,27 @@ test('#startUffdHandler refuses a handler that exits before its socket is up, wi
 
   writeFileSync(memFile, '');
 
-  expect(
-    startUffdHandler({
-      clock: systemClock,
-      handlerBin: handler.path,
-      paths,
-      memFile,
-      jail: null,
-      cgroup: null,
-    }),
-  ).rejects.toThrowWithMessage(
-    Error,
-    /the page handler did not open its socket \(exit 1\): .*not enough 2 MiB pages/su,
+  const failure = await startUffdHandler({
+    spawn: Bun.spawn,
+    clock: systemClock,
+    handlerBin: handler.path,
+    paths,
+    memFile,
+    jail: null,
+    cgroup: null,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toBeInstanceOf(Error);
+
+  expect(failure).toHaveProperty(
+    'message',
+    expect.stringMatching(
+      /the page handler did not open its socket \(exit 1\): .*not enough 2 MiB pages/su,
+    ),
   );
 });
 
-test('#startUffdHandler gives up on a handler with no socket once its clock passes the wait', () => {
+test('#startUffdHandler gives up on a handler with no socket once its clock passes the wait', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handlerBin = join(ctx.directoryPath, 'hanging-handler');
@@ -204,9 +215,22 @@ test('#startUffdHandler gives up on a handler with no socket once its clock pass
   writeFileSync(handlerBin, '#!/bin/sh\nexec sleep 30\n', { mode: 0o755 });
   writeFileSync(memFile, '');
 
-  expect(
-    startUffdHandler({ clock, handlerBin, paths, memFile, jail: null, cgroup: null }),
-  ).rejects.toThrowWithMessage(Error, /the page handler did not open its socket \(exit null\)/u);
+  const failure = await startUffdHandler({
+    spawn: Bun.spawn,
+    clock,
+    handlerBin,
+    paths,
+    memFile,
+    jail: null,
+    cgroup: null,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toBeInstanceOf(Error);
+
+  expect(failure).toHaveProperty(
+    'message',
+    expect.stringMatching(/the page handler did not open its socket \(exit null\)/u),
+  );
 });
 
 test('#startUffdHandler removes the files a handler of an earlier run left', async () => {
@@ -219,6 +243,7 @@ test('#startUffdHandler removes the files a handler of an earlier run left', asy
   writeFileSync(paths.uffdSocket, 'stale');
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -244,6 +269,7 @@ test('#startUffdHandler hands the handler zeroed counts as descriptor 4, over th
   writeStubUffdStats(paths.uffdStatsFile, { faults: 31, blocks: 12, serveNs: 9_000_000 });
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -305,6 +331,7 @@ test('#buildServedFilePath reads the memory file a handler serves after its name
   writeFileSync(memFile, 'template pages');
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -331,6 +358,7 @@ test('#stopUffdHandler stops the handler of an imp', async () => {
   writeFileSync(memFile, '');
 
   const pid = await startUffdHandler({
+    spawn: Bun.spawn,
     clock: systemClock,
     handlerBin: handler.path,
     paths,
@@ -379,4 +407,35 @@ test('#requireHandlerBin refuses a 2M restore with huge pages off', () => {
 
 test('#requireHandlerBin answers the handler binary it is given', () => {
   expect(requireHandlerBin('/usr/local/bin/uffd-handler')).toBe('/usr/local/bin/uffd-handler');
+});
+
+test('#startUffdHandler starts the handler through the spawn it is given', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const memFile = join(ctx.directoryPath, 'mem');
+  const calls: string[][] = [];
+
+  writeFileSync(memFile, '');
+
+  // a handler that has already exited, under a pid no process holds
+  const spawn: SpawnUffdHandler = (argv) => {
+    calls.push(argv);
+
+    return { pid: ABSENT_PID, exitCode: 1, unref: () => {} };
+  };
+
+  const failure = await startUffdHandler({
+    spawn,
+    clock: systemClock,
+    handlerBin: '/opt/uffd-handler',
+    paths,
+    memFile,
+    jail: null,
+    cgroup: null,
+  }).catch((error_: unknown) => error_);
+
+  expect({ failed: failure instanceof Error, calls }).toStrictEqual({
+    failed: true,
+    calls: [['setsid', '/opt/uffd-handler', '--socket', paths.uffdSocket]],
+  });
 });

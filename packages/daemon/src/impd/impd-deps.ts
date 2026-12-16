@@ -19,6 +19,7 @@ import type {
 } from '../platform/process/command-runner';
 import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
+import type { SpawnProcess } from '../platform/process/types';
 import type { TestRegistryBoundaries } from '../resolve-test-registry';
 import type { AppDeps } from '../surface/create-app';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
@@ -93,6 +94,9 @@ export interface ImpdDeps {
   readonly runCommand: CommandRunner;
   readonly runStreamed: StreamedRunner;
   readonly createStreamRunner: () => StreamRunner;
+
+  // Bun's spawn function, which starts impd's long-lived processes
+  readonly spawn: SpawnProcess;
   readonly taps?: TapDevices;
 
   // the devices of a guest's namespace, when IMP_GUEST_NETNS is true

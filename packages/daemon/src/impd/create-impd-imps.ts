@@ -162,6 +162,7 @@ export function createImpdImps(
         clock: deps.clock,
         fetch: deps.fetch,
         run: deps.runCommand,
+        spawn: deps.spawn,
       },
     );
 

@@ -15,6 +15,7 @@ import {
   readPidFile,
   waitForExit,
 } from './start-firecracker';
+import type { SpawnedProcess } from './types';
 import { UFFD_STATS_BYTES, UFFD_STATS_LAYOUT } from './uffd-stats-layout';
 
 // the descriptor the handler reads the memory file from, which outlives the
@@ -22,7 +23,14 @@ import { UFFD_STATS_BYTES, UFFD_STATS_LAYOUT } from './uffd-stats-layout';
 const MEM_FILE_FD = 3;
 const SOCKET_WAIT_MS = 3000;
 
+interface UffdSpawnOptions {
+  readonly stdio: ['ignore', number, number, number, number, number];
+}
+
+export type SpawnUffdHandler = (argv: string[], options: UffdSpawnOptions) => SpawnedProcess;
+
 export interface UffdHandlerPlan {
+  readonly spawn: SpawnUffdHandler;
   readonly handlerBin: string;
   readonly paths: ImpVmPaths;
   readonly memFile: string;
@@ -51,7 +59,7 @@ export async function startUffdHandler(plan: Readonly<UffdHandlerPlan>): Promise
   const touchedFd = createZeroedFile(paths.uffdTouchedFile, 0);
   const log = setupLogFile(paths.logFile);
 
-  const child = Bun.spawn(buildSpawnArgv(command, plan.cgroup?.procsPath ?? null, null), {
+  const child = plan.spawn(buildSpawnArgv(command, plan.cgroup?.procsPath ?? null, null), {
     stdio: ['ignore', log, log, memFd, statsFd, touchedFd],
   });
 

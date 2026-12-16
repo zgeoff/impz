@@ -29,6 +29,7 @@ import {
   startFirecracker,
   waitForExit,
 } from './start-firecracker';
+import type { SpawnVm } from './types';
 
 export interface TemplateBuildPlan {
   readonly firecrackerBin: string;
@@ -58,6 +59,7 @@ export interface TemplateBuildPlan {
 }
 
 export interface TemplateVmOptions {
+  readonly spawn: SpawnVm;
   readonly mergeWrapper?: string | null;
   readonly createClient: CreateFirecrackerClient;
   readonly uffdHandlerBin?: string | null;
@@ -117,6 +119,7 @@ async function runBuildVm(
       mergeWrapper: options.mergeWrapper ?? null,
       netnsPath: pickNetnsPath(plan),
       group,
+      spawn: options.spawn,
       clock: options.clock,
     });
 

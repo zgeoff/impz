@@ -8,6 +8,7 @@ import { readRegularFile, setupLogFile, writeRegularFile } from '../../files/wri
 import type { VmPaths } from '../../storage/vm-paths';
 import type { GroupLaunch } from './create-group-launch';
 import { readProcessCgroup, readProcessUid } from './read-process-uid';
+import type { SpawnVm } from './types';
 
 // a jailed process cannot change its uid or its cgroup, so ownership rests
 // on those two alone
@@ -51,25 +52,14 @@ export function buildSpawnArgv(
   return ['sh', '-c', 'echo $$ > "$1" && shift && exec setsid "$@"', 'sh', cgroupProcs, ...wrapped];
 }
 
-interface SpawnedProcess {
-  readonly pid: number;
-  readonly exitCode: number | null;
-  readonly unref: () => void;
-}
-
-interface SpawnOptions {
-  readonly stdin: 'ignore';
-  readonly stdout: number;
-  readonly stderr: number;
-}
-
 export interface FirecrackerLaunch {
+  readonly spawn: SpawnVm;
+
   readonly mergeWrapper?: string | null;
 
   // the namespace's path, for a VM that runs without the jailer
   readonly netnsPath?: string | null;
   readonly group?: GroupLaunch | null;
-  readonly spawn?: (argv: string[], options: SpawnOptions) => SpawnedProcess;
   readonly clock: Pick<Clock, 'now'>;
 }
 
@@ -90,7 +80,7 @@ export async function startFirecracker(
 
   group?.begin();
 
-  const child = (launch.spawn ?? Bun.spawn)(argv, {
+  const child = launch.spawn(argv, {
     stdin: 'ignore',
     stdout: log,
     stderr: log,

@@ -1,9 +1,9 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
-import { buildNetnsPath } from '../../../host-net/net/constants';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
+import type { SpawnProcess } from '../../../platform/process/types';
 import { sendGrow, sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import type { VmHandle } from '../../imps-contract/vm-handle';
@@ -12,7 +12,6 @@ import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
-import { buildGroupNamedFailure } from './build-group-named-failure';
 import { buildLoadOptions } from './build-load-options';
 import { claimParkedGuest } from './claim-parked-guest';
 import { commitVmMemory, finishVmMemory } from './commit-vm-memory';
@@ -20,7 +19,6 @@ import { copyMemoryBase } from './copy-memory-base';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
-import type { GroupLaunch } from './create-group-launch';
 import type { Jails } from './create-jails';
 import { createTemplateVm } from './create-template-vm';
 import type { TemplateBuildPlan } from './create-template-vm';
@@ -42,7 +40,6 @@ import { pickResumeAction } from './pick-resume-action';
 import { readDirtyTracking } from './read-dirty-tracking';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { sendIdentityToGuest } from './send-identity-to-guest';
-import { setupLaunchCommand } from './setup-launch-command';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
 import {
@@ -51,17 +48,16 @@ import {
   readLogTail,
   readPidFile,
   readVmOwner,
-  startFirecracker,
 } from './start-firecracker';
 import {
   explainUffdFailure,
   readHandlerState,
-  removeUffdFiles,
   requireHandlerBin,
   startUffdHandler,
   stopUffdHandler,
 } from './start-uffd-handler';
 import type { UffdStats } from './start-uffd-handler';
+import { startVmProcess } from './start-vm-process';
 import type {
   BootConfig,
   GuestExpectation,
@@ -222,6 +218,7 @@ export interface VmRunner {
 }
 
 export interface VmRunnerOptions {
+  readonly spawn: SpawnProcess;
   readonly run: CommandRunner;
   readonly mergeWrapper?: string | null;
   readonly uffdHandlerBin?: string | null;
@@ -255,7 +252,8 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     startTimer: startWatchInterval,
   });
 
-  const templates = { mergeWrapper, createClient, uffdHandlerBin, uffdWatch, groups, clock };
+  const spawn = options.spawn;
+  const templates = { spawn, mergeWrapper, createClient, uffdHandlerBin, uffdWatch, groups, clock };
 
   // The record goes after the mounts, so a failed release leaves it for the retry. A stray process
   // on the imp's socket is no VM of the record, and its stop leaves the mounts of the VM that the
@@ -285,36 +283,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     }
   };
 
-  const startVmProcess = async (
-    plan: Readonly<LaunchPlan>,
-    group: GroupLaunch,
-  ): Promise<number> => {
-    const paths = plan.paths;
-
-    try {
-      const argv = await setupLaunchCommand(jails, plan);
-
-      removeUffdFiles(paths);
-
-      // with the jailer, the jailer joins the namespace
-      const netns = plan.jail === null ? (plan.netns ?? null) : null;
-
-      return await startFirecracker(argv, paths, plan.cgroup?.procsPath ?? null, {
-        mergeWrapper,
-        netnsPath: netns === null ? null : buildNetnsPath(netns),
-        group,
-        clock,
-      });
-    } catch (error) {
-      // the release can find a survivor of its own, and it outranks the start's error
-      const failure = await removeVmMounts(paths).then(
-        () => error,
-        (releaseError: unknown) => releaseError,
-      );
-
-      throw buildGroupNamedFailure(failure, group.handle.vmId);
-    }
-  };
+  const vmProcess = { jails, mergeWrapper, spawn, clock, removeVmMounts };
 
   const requireRecord = (vmId: string): GroupRecord => {
     const record = groups.read(vmId);
@@ -351,12 +320,13 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         isJailed: plan.jail !== null,
       });
 
-      const pid = await startVmProcess(plan, group);
+      const pid = await startVmProcess(vmProcess, plan, group);
 
       setMark('spawn');
 
       if (plan.hasPageHandler) {
         const handlerPid = await startUffdHandler({
+          spawn,
           handlerBin: requireHandlerBin(uffdHandlerBin),
           paths: plan.paths,
           memFile: plan.template?.memFile ?? plan.paths.memFile,
