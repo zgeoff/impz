@@ -5,6 +5,7 @@ import invariant from 'tiny-invariant';
 import type { ArtifactRow } from '../../../platform/db/artifact-row';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
 import { buildArtifactManifest } from './build-artifact-manifest';
@@ -23,6 +24,7 @@ export interface ArtifactSealerDeps {
   readonly storage: Pick<StorageBackend, 'openPart'>;
   readonly now: () => number;
   readonly hashParts?: RunPartHashes;
+  readonly run: CommandRunner;
 }
 
 export interface ArtifactSealer {
@@ -40,7 +42,7 @@ export interface ArtifactSealer {
 // and the hash runs in a child at idle priority.
 export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): ArtifactSealer {
   const logger = getImpdLogger('artifact');
-  const hashParts = deps.hashParts ?? runPartHashes;
+  const hashParts = deps.hashParts ?? ((paths, signal) => runPartHashes(paths, signal, deps.run));
 
   const listeners = new Set<() => void>();
 

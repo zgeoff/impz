@@ -1,4 +1,3 @@
-import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
 import type { CommandRunner } from '../../platform/process/command-runner';
 
@@ -63,7 +62,7 @@ export function parseServeStatus(json: string): ServeStatus {
 
 // tailscaled takes a serve port on the tailnet IP itself, so an impd listener
 // on it never sees the traffic.
-export async function readServePorts(run: CommandRunner = runCommand): Promise<readonly number[]> {
+export async function readServePorts(run: CommandRunner): Promise<readonly number[]> {
   try {
     const result = await run(['tailscale', 'serve', 'status', '--json']);
 

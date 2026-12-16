@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import { runChecked } from '../../../platform/process/run-checked';
 import { writeImplicitDirectories } from './write-implicit-directories';
@@ -26,9 +27,9 @@ test('#writeImplicitDirectories puts an entry for each name in front of the entr
     ]),
   );
 
-  await writeImplicitDirectories(ctx.tarPath, ['usr', 'usr/lib']);
+  await writeImplicitDirectories(ctx.tarPath, ['usr', 'usr/lib'], runCommand);
 
-  const names = await runChecked(['tar', '-tf', ctx.tarPath]);
+  const names = await runChecked(['tar', '-tf', ctx.tarPath], {}, runCommand);
 
   expect(names).toBe('usr/\nusr/lib/\nusr/lib/file\n');
 });
@@ -41,9 +42,13 @@ test('#writeImplicitDirectories gives an entry the owner root and the mode 0755'
     buildTarArchive([{ name: 'a/f', type: 'file', mode: 0o600, uid: 1000, gid: 1000 }]),
   );
 
-  await writeImplicitDirectories(ctx.tarPath, ['a']);
+  await writeImplicitDirectories(ctx.tarPath, ['a'], runCommand);
 
-  const listing = await runChecked(['tar', '-tvv', '--numeric-owner', '-f', ctx.tarPath]);
+  const listing = await runChecked(
+    ['tar', '-tvv', '--numeric-owner', '-f', ctx.tarPath],
+    {},
+    runCommand,
+  );
 
   expect(listing.split('\n')[0]).toStartWith('drwxr-xr-x 0/0 ');
 });
@@ -59,11 +64,15 @@ test('#writeImplicitDirectories keeps the bytes of a name that is not UTF-8', as
     buildTarArchive([{ name: 'plain/f', type: 'file', mode: 0o644, uid: 0, gid: 0 }]),
   );
 
-  await writeImplicitDirectories(ctx.tarPath, [name]);
+  await writeImplicitDirectories(ctx.tarPath, [name], runCommand);
 
-  const names = await runChecked(['tar', '-tf', ctx.tarPath], {
-    env: { ...process.env, LC_ALL: 'C' },
-  });
+  const names = await runChecked(
+    ['tar', '-tf', ctx.tarPath],
+    {
+      env: { ...process.env, LC_ALL: 'C' },
+    },
+    runCommand,
+  );
 
   expect(names).toStartWith('caf\\351/\n');
 });
@@ -76,7 +85,7 @@ test('#writeImplicitDirectories leaves only the tar in its folder', async () => 
     buildTarArchive([{ name: 'a/f', type: 'file', mode: 0o644, uid: 0, gid: 0 }]),
   );
 
-  await writeImplicitDirectories(ctx.tarPath, ['a']);
+  await writeImplicitDirectories(ctx.tarPath, ['a'], runCommand);
 
   const entries = await readdir(ctx.directory);
 
@@ -89,7 +98,7 @@ test('#writeImplicitDirectories leaves a tar alone when no directory is missing'
   const bytes = buildTarArchive([{ name: 'f', type: 'file', mode: 0o644, uid: 0, gid: 0 }]);
 
   await writeFile(ctx.tarPath, bytes);
-  await writeImplicitDirectories(ctx.tarPath, []);
+  await writeImplicitDirectories(ctx.tarPath, [], runCommand);
 
   const after = await Bun.file(ctx.tarPath).bytes();
 

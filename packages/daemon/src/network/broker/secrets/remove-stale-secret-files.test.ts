@@ -53,6 +53,7 @@ test('it keeps aside a value no row of an older database names', async () => {
   const ctx = await setupTest();
 
   const first = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -85,6 +86,7 @@ test('it keeps aside a value no row of an older database names', async () => {
   const logs = captureImpdLogs();
 
   const restored = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     ...createStubGuestNetwork().deps,
     config: ctx.config,
@@ -133,6 +135,7 @@ test('it keeps aside a github-app value file no row names without its installati
   );
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     ...createStubGuestNetwork().deps,
     config: ctx.config,
@@ -164,6 +167,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
   const ctx = await setupTest();
 
   const first = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -196,6 +200,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
   await writeFile(oldFile, 'ghp_OLD');
 
   const restarted = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -219,6 +224,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
   const ctx = await setupTest();
 
   const first = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -251,6 +257,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
   await writeFile(oldFile, 'ghp_OLD');
 
   const restarted = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -278,6 +285,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   const ctx = await setupTest();
 
   const first = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -309,6 +317,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   const logs = captureImpdLogs();
 
   const restarted = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -336,6 +345,7 @@ test('it never removes a recorded file that a row still names', async () => {
   const ctx = await setupTest();
 
   const first = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
@@ -358,6 +368,7 @@ test('it never removes a recorded file that a row still names', async () => {
   await createFileRemoval(ctx.db, saved.valueFile, Date.now());
 
   const restarted = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,

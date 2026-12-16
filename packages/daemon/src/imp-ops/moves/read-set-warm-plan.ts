@@ -35,7 +35,7 @@ interface SetWarmPlanDeps {
   readonly egress: Pick<EgressService, 'readPolicy'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
-  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
+  readonly readNetnsTapMac: (netns: string, tap: string) => Promise<string | null>;
 }
 
 // What a move of a sleeping imp over a set carries of its memory, or the refusal that moves it cold
@@ -55,7 +55,7 @@ export async function readSetWarmPlan(
       config: deps.config,
       db: deps.db,
       ...(deps.readTapMac !== undefined && { readTapMac: deps.readTapMac }),
-      ...(deps.readNetnsTapMac !== undefined && { readNetnsTapMac: deps.readNetnsTapMac }),
+      readNetnsTapMac: deps.readNetnsTapMac,
     },
     imp,
     memory.meta,

@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
@@ -870,6 +871,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
     { signal: new AbortController().signal, imageName: 'box' },
     (exec) =>
       writeGuestTar({
+        run: runCommand,
         exec,
         tarPath: join(tree, 'root.tar'),
         limits: { maxBytes: 1024 ** 3, maxFiles: 1 },
@@ -933,6 +935,7 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
     { signal: new AbortController().signal, imageName: 'box' },
     (exec) =>
       writeGuestTar({
+        run: runCommand,
         exec,
         tarPath: join(tree, 'root.tar'),
         limits: { maxBytes: 1024 ** 3, maxFiles: 1000 },

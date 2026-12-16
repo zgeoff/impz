@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import invariant from 'tiny-invariant';
 import { runChecked } from '../../platform/process/run-checked';
@@ -20,14 +21,14 @@ async function setupTest() {
     await rm(dataDir, { recursive: true, force: true });
   });
 
-  const storage = createXfsBackend({ now: Date.now, dataDir });
+  const storage = createXfsBackend({ run: runCommand, now: Date.now, dataDir });
   const deps = createImageArtifactDeps({ db, storage, now: () => 1000 });
   const tree = join(dataDir, 'tree');
 
   mkdirSync(tree, { recursive: true });
   writeFileSync(join(tree, 'hello'), 'hi');
 
-  await runChecked(['tar', '-cf', join(dataDir, 'root.tar'), '-C', tree, '.']);
+  await runChecked(['tar', '-cf', join(dataDir, 'root.tar'), '-C', tree, '.'], {}, runCommand);
 
   return { dataDir, db, deps, tarPath: join(dataDir, 'root.tar') };
 }

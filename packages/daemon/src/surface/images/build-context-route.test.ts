@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
 import { readErrorStatus } from '@impz/client';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -44,7 +45,7 @@ async function setupTest() {
 
     // A sparse copy stands in for a reflink, because the temp dir is not XFS.
     cloneDisk: async (source: string, target: string) => {
-      await runChecked(['cp', '--sparse=always', source, target]);
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
     },
   };
 }

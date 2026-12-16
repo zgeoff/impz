@@ -10,6 +10,7 @@ import { createReachPolicy } from '../host-net/net/reach-policy';
 import {
   readConnectedPrefixes,
   readIpv6DefaultRoute,
+  readRouteDevice,
   readUplinks,
 } from '../host-net/net/read-uplinks';
 import type { BuilderTestRegistry } from '../imps/images/builders/create-builders';
@@ -20,8 +21,14 @@ import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upst
 import { createUpstreamResolver } from '../network/create-upstream-resolver';
 import { createEgressService } from '../network/egress/egress-service';
 import type { EgressService } from '../network/egress/egress-service';
+import {
+  runConntrackFlush,
+  runForwardRulesList,
+  runPairFlush,
+} from '../network/egress/run-forward-rules-list';
 import { runNft } from '../network/egress/run-nft';
 import { createSendWithCA } from '../platform/http/send-with-ca';
+import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
 import type { ImpdDeps } from './impd-deps';
 import type { ImpdStopParts } from './stop-impd';
@@ -59,13 +66,15 @@ export async function createImpdFirewall(
   const findLease: GuestNetwork['findLease'] = (by) =>
     parts.leaseView.network?.findLease(by) ?? null;
 
+  const runIp = (argv: readonly string[]): Promise<string> => runChecked(argv, {}, deps.runCommand);
+
   const ipv6 = await (
     deps.resolveIpv6 ??
     (() =>
       resolveIpv6Plan(config.ipv6, {
-        readDefaultRoute: readIpv6DefaultRoute,
+        readDefaultRoute: () => readIpv6DefaultRoute(deps.runCommand),
         readUlaPrefix: () => readOrCreateUlaPrefix(join(config.dataDir, 'net', 'ipv6-ula')),
-        checkHostRules: () => checkHostRules6(),
+        checkHostRules: () => checkHostRules6(deps.runCommand),
         runNft: deps.egress?.runNft ?? runNft,
       }))
   )();
@@ -75,9 +84,9 @@ export async function createImpdFirewall(
     deny: config.egressDeny,
     ipv6,
     now: deps.clock.now,
-    readConnected4: () => readConnectedPrefixes('ipv4'),
-    readConnected6: () => readConnectedPrefixes('ipv6'),
-    readUplinks: () => readUplinks(),
+    readConnected4: () => readConnectedPrefixes('ipv4', runIp),
+    readConnected6: () => readConnectedPrefixes('ipv6', runIp),
+    readUplinks: () => readUplinks(runIp),
     ...deps.reach,
   });
 
@@ -97,6 +106,7 @@ export async function createImpdFirewall(
 
     // after the spread, so an override that passes `now: undefined` can't erase the clock
     sendWithCA: createSendWithCA(deps.fetch),
+    readRouteDevice: (address) => readRouteDevice(address, runIp),
     now: deps.broker?.now ?? deps.clock.now,
   });
 
@@ -123,6 +133,11 @@ export async function createImpdFirewall(
     attribution,
     ...deps.egress,
     now: deps.egress?.now ?? deps.clock.now,
+    flushConnections:
+      deps.egress?.flushConnections ?? ((guestIp) => runConntrackFlush(guestIp, deps.runCommand)),
+    flushPair:
+      deps.egress?.flushPair ?? ((first, second) => runPairFlush(first, second, deps.runCommand)),
+    readForwardRules: deps.egress?.readForwardRules ?? (() => runForwardRulesList(deps.runCommand)),
   });
 
   plan.egress = egress;

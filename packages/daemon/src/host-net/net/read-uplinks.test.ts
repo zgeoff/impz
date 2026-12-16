@@ -213,7 +213,7 @@ test('#readUplinks reads the uplinks of each family from the default routes', as
 
   await mkdir(join(ctx.directoryPath, 'ipv6'));
 
-  const uplinks = await readUplinks(join(ctx.directoryPath, 'ipv6'), ip.runChecked);
+  const uplinks = await readUplinks(ip.runChecked, join(ctx.directoryPath, 'ipv6'));
 
   expect(uplinks).toStrictEqual({ ipv4: ['eth0'], ipv6: ['eth1'] });
 });
@@ -225,7 +225,7 @@ test('#readUplinks reads no IPv6 uplinks, and runs no IPv6 read, on a kernel wit
     outputs: { 'ip -4 route show default': 'default via 172.17.0.1 dev eth0\n' },
   });
 
-  const uplinks = await readUplinks(join(ctx.directoryPath, 'ipv6'), ip.runChecked);
+  const uplinks = await readUplinks(ip.runChecked, join(ctx.directoryPath, 'ipv6'));
 
   expect(uplinks).toStrictEqual({ ipv4: ['eth0'], ipv6: [] });
   expect(ip.calls).toStrictEqual(['ip -4 route show default']);

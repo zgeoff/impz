@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { runChecked } from '../../platform/process/run-checked';
@@ -22,7 +23,7 @@ async function setupTest(
 
   const harness = await startTestImpd(stack, {
     cloneDisk: async (source, target) => {
-      await runChecked(['cp', '--sparse=always', source, target]);
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
     },
     ...(config.growFilesystem !== undefined && { growFilesystem: config.growFilesystem }),
   });
@@ -477,12 +478,12 @@ test.skipIf(Bun.which('mkfs.ext4') === null || Bun.which('resize2fs') === null)(
     writeFileSync(disk, '');
     truncateSync(disk, 64 * 1024 * 1024);
 
-    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk]);
+    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk], {}, runCommand);
 
     truncateSync(disk, 256 * 1024 * 1024);
 
-    const isGrown = await growFilesystem(disk);
-    const header = await runChecked(['dumpe2fs', '-h', disk]);
+    const isGrown = await growFilesystem(disk, runCommand);
+    const header = await runChecked(['dumpe2fs', '-h', disk], {}, runCommand);
 
     expect(isGrown).toBeTrue();
     expect(header).toMatch(/^Block count:\s+65536$/mu);
@@ -499,23 +500,23 @@ test.skipIf(Bun.which('mkfs.ext4') === null || Bun.which('resize2fs') === null)(
     writeFileSync(disk, '');
     truncateSync(disk, 64 * 1024 * 1024);
 
-    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk]);
+    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk], {}, runCommand);
 
     truncateSync(disk, 256 * 1024 * 1024);
 
     const allocatedBefore = statSync(disk).blocks * 512;
 
-    const isGrown = await growFilesystem(disk);
+    const isGrown = await growFilesystem(disk, runCommand);
 
     const allocatedAfter = statSync(disk).blocks * 512;
 
-    const header = await runChecked(['dumpe2fs', '-h', disk]);
+    const header = await runChecked(['dumpe2fs', '-h', disk], {}, runCommand);
 
     expect(isGrown).toBeTrue();
     expect(header).toMatch(/^Block count:\s+65536$/mu);
     expect(allocatedAfter - allocatedBefore).toBeLessThan(1024 * 1024);
 
-    await expect(runChecked(['e2fsck', '-fn', disk])).toResolve();
+    await expect(runChecked(['e2fsck', '-fn', disk], {}, runCommand)).toResolve();
   },
 );
 
@@ -529,15 +530,15 @@ test.skipIf(Bun.which('mkfs.ext4') === null || Bun.which('resize2fs') === null)(
     writeFileSync(disk, '');
     truncateSync(disk, 64 * 1024 * 1024);
 
-    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk]);
+    await runChecked(['mkfs.ext4', '-q', '-F', '-b', '4096', disk], {}, runCommand);
 
     // A VM killed with its filesystem mounted leaves this state.
-    await runChecked(['debugfs', '-w', '-R', 'ssv state 0', disk]);
+    await runChecked(['debugfs', '-w', '-R', 'ssv state 0', disk], {}, runCommand);
 
     truncateSync(disk, 256 * 1024 * 1024);
 
-    const isGrown = await growFilesystem(disk);
-    const header = await runChecked(['dumpe2fs', '-h', disk]);
+    const isGrown = await growFilesystem(disk, runCommand);
+    const header = await runChecked(['dumpe2fs', '-h', disk], {}, runCommand);
 
     expect(isGrown).toBeFalse();
     expect(header).toMatch(/^Block count:\s+16384$/mu);

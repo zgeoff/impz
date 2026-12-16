@@ -376,7 +376,7 @@ function createGuestNetwork(
 
   return createNetnsGuestNetwork({
     ...shared,
-    devices: deps.netns ?? createNetnsDevices(),
+    devices: deps.netns ?? createNetnsDevices(deps.runCommand),
     instance: deps.config.guestNetns.instance,
     ports: deps.gatewayPorts,
   });
@@ -399,6 +399,7 @@ function createDefaultTemplates(
   }
 
   return createBootTemplates({
+    run: deps.runCommand,
     dataDir: deps.config.dataDir,
     db: deps.db,
     artifacts: deps.artifacts,
@@ -415,7 +416,7 @@ function createDefaultTemplates(
     taps: deps.taps,
     ...(deps.config.guestNetns !== null && {
       netns: {
-        devices: deps.netns ?? createNetnsDevices(),
+        devices: deps.netns ?? createNetnsDevices(deps.runCommand),
         instance: deps.config.guestNetns.instance,
       },
     }),

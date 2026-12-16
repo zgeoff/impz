@@ -1,5 +1,6 @@
 import { createOperationRunner } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
+import { runCommand } from '@impz/process-bun';
 import { loadConfig } from '../../config';
 import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -43,7 +44,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
         tarPath,
         directory,
         { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
-        config,
+        { run: runCommand, config },
       ),
     writeFiles: writeDiskPart,
     now: options.now,
@@ -58,6 +59,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
   });
 
   const sealer = createArtifactSealer({
+    run: runCommand,
     db: options.db,
     storage: options.storage,
     now: options.now,

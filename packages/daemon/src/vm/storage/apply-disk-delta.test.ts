@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
 import { runChecked } from '../../platform/process/run-checked';
 import { createZfsTestDataset } from '../../test-utils/vm/create-zfs-test-dataset';
@@ -164,7 +165,11 @@ test.skipIf(readZfsTestPool() === null)(
 
     const dataset = await createZfsTestDataset(stack, pool);
 
-    await runChecked(['zfs', 'set', 'recordsize=16K', 'compression=off', dataset.root]);
+    await runChecked(
+      ['zfs', 'set', 'recordsize=16K', 'compression=off', dataset.root],
+      {},
+      runCommand,
+    );
 
     const base = Buffer.from(crypto.getRandomValues(new Uint8Array(8 * 1024 ** 2)));
     const current = Buffer.from(base);
@@ -183,12 +188,16 @@ test.skipIf(readZfsTestPool() === null)(
 
     writeFileSync(working, base);
 
-    await runChecked(['zpool', 'sync', poolName]);
-    await runChecked(['zfs', 'snapshot', `${dataset.root}@checkpoint`]);
+    await runChecked(['zpool', 'sync', poolName], {}, runCommand);
+    await runChecked(['zfs', 'snapshot', `${dataset.root}@checkpoint`], {}, runCommand);
     await applyDiskDelta({ delta: ctx.path('delta'), target: working, diskBytes: delta.diskBytes });
-    await runChecked(['zpool', 'sync', poolName]);
+    await runChecked(['zpool', 'sync', poolName], {}, runCommand);
 
-    const written = await runChecked(['zfs', 'get', '-Hp', '-o', 'value', 'written', dataset.root]);
+    const written = await runChecked(
+      ['zfs', 'get', '-Hp', '-o', 'value', 'written', dataset.root],
+      {},
+      runCommand,
+    );
 
     expect(Number(written.trim())).toBeLessThanOrEqual(delta.deltaBytes + 512 * 1024);
   },

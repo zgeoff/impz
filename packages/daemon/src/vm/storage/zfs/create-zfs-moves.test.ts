@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
+import { createStreamRunner, runCommand } from '@impz/process-bun';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { listCheckpoints } from '../../../platform/db/checkpoint-record';
@@ -56,6 +56,8 @@ async function setupTest(
           dataDir: directory,
           root: sourceSet.root,
           isUiomoveBugAllowed: true,
+          run: runCommand,
+          streams: createStreamRunner(),
         });
 
         backends.push(backend);
@@ -71,6 +73,8 @@ async function setupTest(
           dataDir: directory,
           root: targetSet.root,
           isUiomoveBugAllowed: true,
+          run: runCommand,
+          streams: createStreamRunner(),
         });
 
         backends.push(backend);
@@ -165,17 +169,11 @@ test.skipIf(readZfsTestPool() === null)(
 
     const checkpointDisk = readFileSync(landedPath, 'utf8');
 
-    const sourceSets = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-o',
-      'name',
-      '-t',
-      'all',
-      '-r',
-      ctx.sourceRoot,
-    ]);
+    const sourceSets = await runChecked(
+      ['zfs', 'list', '-H', '-o', 'name', '-t', 'all', '-r', ctx.sourceRoot],
+      {},
+      runCommand,
+    );
 
     expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
     expect(moved).toMatchObject({ id: created.id, state: 'stopped' });
@@ -295,17 +293,11 @@ test.skipIf(readZfsTestPool() === null)(
 
     const left = await readImpByName(ctx.source.db, 'dev');
 
-    const sourceSets = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-o',
-      'name',
-      '-t',
-      'all',
-      '-r',
-      ctx.sourceRoot,
-    ]);
+    const sourceSets = await runChecked(
+      ['zfs', 'list', '-H', '-o', 'name', '-t', 'all', '-r', ctx.sourceRoot],
+      {},
+      runCommand,
+    );
 
     expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 

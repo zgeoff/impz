@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
 import { getErrorMessage } from '@impz/shared';
 import { withContext } from '@logtape/logtape';
 import invariant from 'tiny-invariant';
@@ -8,6 +7,7 @@ import { match } from 'ts-pattern';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TapDevices } from '../../host-net/net/tap-devices';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { createSingleFlight } from '../../platform/process/single-flight';
@@ -130,6 +130,7 @@ export interface BootTemplateDeps {
   readonly admission: RamAdmission;
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'> | undefined;
   readonly now: () => number;
+  readonly run: CommandRunner;
 }
 
 export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
@@ -295,7 +296,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     }
 
     // Digging holes in the mem file is safe only before any VM maps it.
-    await runCommand(['fallocate', '--dig-holes', join(snapshotDir, 'mem')]);
+    await deps.run(['fallocate', '--dig-holes', join(snapshotDir, 'mem')]);
 
     const meta: TemplateMeta = {
       buildId,

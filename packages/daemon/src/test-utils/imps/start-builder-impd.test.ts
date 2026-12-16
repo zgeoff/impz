@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { readImageByName } from '../../platform/db/create-image';
 import { runChecked } from '../../platform/process/run-checked';
 import { buildStubImageBuilder } from './build-stub-image-builder';
@@ -32,7 +33,7 @@ test('it adds an image through its stub builder, which runs the pull', async () 
     dataDir: join(ctx.directoryPath, 'data'),
 
     cloneDisk: async (source, target) => {
-      await runChecked(['cp', '--sparse=always', source, target]);
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
     },
   });
 

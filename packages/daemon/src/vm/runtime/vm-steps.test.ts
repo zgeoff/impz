@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { systemClock } from '@zgeoff/std';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
@@ -34,6 +35,7 @@ function setupTest() {
     createVmSteps({
       runner: {
         ...createVmRunner(buildStubJails().jails, {
+          run: runCommand,
           readFile: readFileSync,
           fetch,
           createClient: (_, timeouts) => createFirecrackerClient(fetch, paths.apiSocket, timeouts),
@@ -57,7 +59,7 @@ function setupTest() {
     const steps = createVmSteps({
       clock: systemClock,
       runner: {
-        ...createVmRunner(stubJails.jails, { readFile: readFileSync, fetch }),
+        ...createVmRunner(stubJails.jails, { run: runCommand, readFile: readFileSync, fetch }),
         launch: (plan) => {
           plans.push(plan);
 

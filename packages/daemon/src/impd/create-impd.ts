@@ -123,7 +123,10 @@ async function startImpdParts(
     createDataDirs(config.dataDir);
 
     const files = await (boundaries.systemFiles ?? setupSystemFiles(config));
-    const mke2fsFailure = await (boundaries.readMke2fsTarFailure ?? readMke2fsTarFailure)();
+
+    const mke2fsFailure = await (
+      boundaries.readMke2fsTarFailure ?? (() => readMke2fsTarFailure(boundaries.runCommand))
+    )();
 
     if (mke2fsFailure !== null) {
       throw new Error(mke2fsFailure);
@@ -150,11 +153,9 @@ async function startImpdParts(
     boundaries.storage ??
     createStorageBackend(config, {
       now,
-      zfs: {
-        isKernelOopsed: kernelOops.isOopsed,
-        run: boundaries.runCommand,
-        streams: boundaries.createStreamRunner(),
-      },
+      run: boundaries.runCommand,
+      streams: boundaries.createStreamRunner(),
+      zfs: { isKernelOopsed: kernelOops.isOopsed },
     });
 
   const deps: ImpdDeps = {
@@ -201,7 +202,10 @@ async function startImpdParts(
   const dnsTokenSource = config.https?.dns.token ?? null;
   const dnsToken = dnsTokenSource === null ? null : createDnsToken(dnsTokenSource, now);
   const namesHolder: { names: TailnetNames | null } = { names: null };
-  const readTailscale = deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled));
+
+  const readTailscale =
+    deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled, deps.runCommand));
+
   const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
   const governed = runStep('imps', () =>
@@ -383,6 +387,7 @@ async function startImpdParts(
           storageGate: stored.storageGate,
           diskBudget: stored.diskBudget,
           now,
+          runCommand: deps.runCommand,
         });
 
   const peers = createForwardedPeers(now);

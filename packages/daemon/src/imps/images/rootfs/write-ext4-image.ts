@@ -1,7 +1,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
 import type { planRootfs } from './plan-rootfs';
 import { readMkfsEnv } from './read-mkfs-env';
@@ -11,6 +11,11 @@ type ImageFixes = Readonly<Pick<TarUsage, 'linkFixes' | 'attributeFixes'>>;
 
 const NO_FIXES: ImageFixes = { linkFixes: [], attributeFixes: [] };
 
+interface WriteExt4ImageOptions {
+  readonly run: CommandRunner;
+  readonly fixes?: ImageFixes;
+}
+
 // mke2fs -d takes owners and modes from the tar's headers, so impd needs no privilege to set them.
 // Two things go in after: the owner and mode of a hard link's target, which the link's header
 // overwrites, and the user attributes, because mke2fs reads only security.capability.
@@ -18,9 +23,12 @@ export async function writeExt4Image(
   tarPath: string,
   image: string,
   plan: ReturnType<typeof planRootfs>,
-  fixes: ImageFixes = NO_FIXES,
+  options: Readonly<WriteExt4ImageOptions>,
 ): Promise<void> {
-  await runChecked(['truncate', '-s', String(plan.bytes), image]);
+  const run = options.run;
+  const fixes = options.fixes ?? NO_FIXES;
+
+  await runChecked(['truncate', '-s', String(plan.bytes), image], {}, run);
 
   await runChecked(
     [
@@ -35,12 +43,17 @@ export async function writeExt4Image(
       image,
     ],
     { env: readMkfsEnv() },
+    run,
   );
 
-  await writeImageFixes(image, fixes);
+  await writeImageFixes(image, fixes, run);
 }
 
-async function writeImageFixes(image: string, fixes: ImageFixes): Promise<void> {
+async function writeImageFixes(
+  image: string,
+  fixes: ImageFixes,
+  run: CommandRunner,
+): Promise<void> {
   if (fixes.linkFixes.length === 0 && fixes.attributeFixes.length === 0) {
     return;
   }
@@ -68,7 +81,7 @@ async function writeImageFixes(image: string, fixes: ImageFixes): Promise<void> 
       }
     }
 
-    const result = await runCommand(['debugfs', '-w', '-f', commands, image]);
+    const result = await run(['debugfs', '-w', '-f', commands, image]);
 
     // debugfs exits 0 when a command fails, and its banner is on stderr too
     const failures = result.stderr

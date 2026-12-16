@@ -830,6 +830,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
   await ctx.client.secrets.refresh({ name: 'app' });
 
   const restarted = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
@@ -893,6 +894,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
   });
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
@@ -930,6 +932,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
   invariant(imp);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
@@ -1984,6 +1987,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2038,6 +2042,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2094,6 +2099,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2142,6 +2148,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2220,6 +2227,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
   const nowMs = Date.now();
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     ...guests.deps,
     config: ctx.config,
@@ -2294,6 +2302,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
   guests.replaceLease(0, other.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2351,6 +2360,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
   guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2426,6 +2436,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
   const lease = guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2511,6 +2522,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
   const lease = guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2589,6 +2601,7 @@ test('it counts no refusal for a lease that retired while its request was under 
   const lease = guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2669,6 +2682,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
   const lease = guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    readRouteDevice: () => Promise.resolve('eth0'),
     sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
@@ -2742,6 +2756,7 @@ test.each([
     guests.replaceLease(0, dev.id);
 
     const broker = await createBroker({
+      readRouteDevice: () => Promise.resolve('eth0'),
       sendWithCA: createSendWithCA(fetch),
       now: Date.now,
       ...guests.deps,

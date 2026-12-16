@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import { buildNetnsPath } from '../../../host-net/net/constants';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { sendGrow, sendPing } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
@@ -221,6 +222,7 @@ export interface VmRunner {
 }
 
 export interface VmRunnerOptions {
+  readonly run: CommandRunner;
   readonly mergeWrapper?: string | null;
   readonly uffdHandlerBin?: string | null;
   readonly sendUptimePing?: typeof sendPing;
@@ -464,8 +466,8 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     writeMemory: (paths, target, snapshotType) =>
       writeVmMemory(createClient, { paths, target, snapshotType }),
-    finishMemory: finishVmMemory,
-    commitMemory: commitVmMemory,
+    finishMemory: (paths, target, gid) => finishVmMemory(paths, target, options.run, gid),
+    commitMemory: (paths, target) => commitVmMemory(paths, target, options.run),
     describeFailure: (paths, error, kind) =>
       kind === 'boot'
         ? { reason: getErrorMessage(error), logTail: readLogTail(paths.logFile) }

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { runCommand } from '@impz/process-bun';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactInvariantBreaks } from '../../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
@@ -41,7 +42,7 @@ async function setupTest() {
     return () => stack.sealer.reconciler.reconcile(base.reconcilerContext);
   };
 
-  const seal = sealWith(runPartHashes);
+  const seal = sealWith((paths, signal) => runPartHashes(paths, signal, runCommand));
 
   return { ...base, create, readSealRows, sealWith, seal };
 }
@@ -115,7 +116,7 @@ test('it seals a parent before its child and names the parent in the child', asy
   const seal = ctx.sealWith((paths, signal) => {
     hashed.push(...paths.map((path) => path.split('/').at(-2) ?? ''));
 
-    return runPartHashes(paths, signal);
+    return runPartHashes(paths, signal, runCommand);
   });
 
   await seal();
@@ -164,7 +165,7 @@ test('it leaves a grandchild unsealed while its grandparent is migrated and nobo
   const seal = ctx.sealWith((paths, signal) => {
     hashed += 1;
 
-    return runPartHashes(paths, signal);
+    return runPartHashes(paths, signal, runCommand);
   });
 
   const result = await seal();
@@ -259,7 +260,7 @@ test('it records a failed seal and retries it only after the backoff', async () 
 
     return calls === 1
       ? Promise.reject(new Error('the disk is unreadable'))
-      : runPartHashes(paths, signal);
+      : runPartHashes(paths, signal, runCommand);
   });
 
   const failed = await seal();
@@ -354,7 +355,7 @@ test('it writes no digest for a row that turns removing while it hashes', async 
     await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:a' });
     await ctx.refusedRetention.reconcile(ctx.reconcilerContext).catch(() => null);
 
-    return runPartHashes(paths, signal);
+    return runPartHashes(paths, signal, runCommand);
   });
 
   await seal();
@@ -393,7 +394,7 @@ test('it does not block a create while a seal hashes', async () => {
 
     await hashing.promise;
 
-    return runPartHashes(paths, signal);
+    return runPartHashes(paths, signal, runCommand);
   });
 
   const sealing = seal();

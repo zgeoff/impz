@@ -5,6 +5,7 @@ import { readServePorts } from '../../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listPublicImpNames, readPublicImp } from '../../platform/db/read-public-imp';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { WakeProxy } from '../proxy/wake-proxy';
 import { createCertStore } from './acme/cert-store';
@@ -25,6 +26,7 @@ interface BuildHttpsOptions {
   readonly dnsToken: DnsToken | null;
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly fetch: typeof fetch;
+  readonly runCommand: CommandRunner;
 }
 
 export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
@@ -48,7 +50,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
     dns,
     proxy: options.proxy,
     readTailscale: options.readTailscale,
-    readServePorts,
+    readServePorts: () => readServePorts(options.runCommand),
     now: options.clock.now,
     listPublicImps: () => listPublicImpNames(options.db),
     readPublicImpByLabel: (label) => readPublicImp(options.db, label),

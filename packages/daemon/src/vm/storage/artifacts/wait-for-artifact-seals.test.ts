@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
@@ -17,7 +18,7 @@ async function setupTest(options: Readonly<{ isFailing?: boolean; onTrigger?: ()
     hashParts: (paths, signal) =>
       options.isFailing === true
         ? Promise.reject(new Error('the disk is unreadable'))
-        : runPartHashes(paths, signal),
+        : runPartHashes(paths, signal, runCommand),
   });
 
   await base.seed.impDisk('imp-a', 'abc');

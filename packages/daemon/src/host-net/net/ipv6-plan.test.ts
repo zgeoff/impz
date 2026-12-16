@@ -283,7 +283,7 @@ test("#checkHostRules6 finds every one of setup-net's IPv6 rules and settings in
   await writeFile(join(ctx.directoryPath, 'default', 'accept_redirects'), '0\n');
   await writeFile(join(ctx.directoryPath, 'all', 'forwarding'), '1\n');
 
-  const missing = await checkHostRules6(ctx.directoryPath, ip.run);
+  const missing = await checkHostRules6(ip.run, ctx.directoryPath);
 
   expect(missing).toBeNull();
 });
@@ -297,7 +297,7 @@ test('#checkHostRules6 names the first missing filter rule', async () => {
     },
   });
 
-  const missing = await checkHostRules6(ctx.directoryPath, ip.run);
+  const missing = await checkHostRules6(ip.run, ctx.directoryPath);
 
   expect(missing).toBe('no ip6tables -t filter -A FORWARD -i imp+ -o imp+ -j DROP');
 });
@@ -318,7 +318,7 @@ test('#checkHostRules6 names the missing raw rule once the filter rules are in p
     },
   });
 
-  const missing = await checkHostRules6(ctx.directoryPath, ip.run);
+  const missing = await checkHostRules6(ip.run, ctx.directoryPath);
 
   expect(missing).toBe('no ip6tables -t raw -A PREROUTING -i imp+ -m rpfilter --invert -j DROP');
 });
@@ -342,7 +342,7 @@ test.each(['filter', 'raw'])(
       },
     });
 
-    const missing = await checkHostRules6(ctx.directoryPath, ip.run);
+    const missing = await checkHostRules6(ip.run, ctx.directoryPath);
 
     expect(missing).toBe(
       `ip6tables -t ${table}: ip6tables v1.8.10 (nf_tables): table '${table}' does not exist`,
@@ -370,7 +370,7 @@ test('#checkHostRules6 names an IPv6 sysctl the kernel does not have', async () 
   await writeFile(join(ctx.directoryPath, 'default', 'accept_redirects'), '0\n');
   await writeFile(join(ctx.directoryPath, 'all', 'forwarding'), '1\n');
 
-  const missing = await checkHostRules6(ctx.directoryPath, ip.run);
+  const missing = await checkHostRules6(ip.run, ctx.directoryPath);
 
   expect(missing).toBe('net.ipv6.conf.default.accept_ra is missing, not 0');
 });
@@ -396,7 +396,7 @@ test('#checkHostRules6 names an IPv6 sysctl that holds the wrong value', async (
   await writeFile(join(ctx.directoryPath, 'default', 'accept_ra'), '0\n');
   await writeFile(join(ctx.directoryPath, 'all', 'forwarding'), '0\n');
 
-  const missing = await checkHostRules6(ctx.directoryPath, ip.run);
+  const missing = await checkHostRules6(ip.run, ctx.directoryPath);
 
   expect(missing).toBe('net.ipv6.conf.all.forwarding is 0, not 1');
 });

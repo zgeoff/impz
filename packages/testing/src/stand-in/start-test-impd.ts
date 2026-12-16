@@ -291,6 +291,7 @@ export async function startTestImpd(
     options.createStorage?.(dataDir) ??
     createXfsBackend({
       now: readClock,
+      run: options.boundaries?.runCommand ?? runCommand,
       dataDir,
       cloneFile: cloneDisk,
       readFileExtents: readAllocatedExtents,

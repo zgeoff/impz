@@ -1,6 +1,7 @@
 import { statSync, truncateSync } from 'node:fs';
 import { formatBytes } from '@impz/shared';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { CommandRunner } from '../../platform/process/command-runner';
 import { runChecked } from '../../platform/process/run-checked';
 
 export const MIB = 1024 * 1024;
@@ -18,8 +19,8 @@ export function growDiskFile(disk: string, diskBytes: number): number {
   return size;
 }
 
-export async function growFilesystem(disk: string): Promise<boolean> {
-  const header = await runChecked(['dumpe2fs', '-h', disk]);
+export async function growFilesystem(disk: string, run: CommandRunner): Promise<boolean> {
+  const header = await runChecked(['dumpe2fs', '-h', disk], {}, run);
 
   const state = /^Filesystem state:\s+(?<state>.+)$/mu.exec(header)?.groups?.['state']?.trim();
   const features = /^Filesystem features:\s+(?<features>.+)$/mu.exec(header)?.groups?.['features'];
@@ -28,7 +29,7 @@ export async function growFilesystem(disk: string): Promise<boolean> {
     return false;
   }
 
-  await runChecked(['resize2fs', '-f', disk]);
+  await runChecked(['resize2fs', '-f', disk], {}, run);
 
   return true;
 }

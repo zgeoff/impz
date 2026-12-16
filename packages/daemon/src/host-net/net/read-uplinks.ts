@@ -1,7 +1,5 @@
 import { existsSync } from 'node:fs';
-import { runCommand } from '@impz/process-bun';
 import type { CommandRunner } from '../../platform/process/command-runner';
-import { runChecked } from '../../platform/process/run-checked';
 import { formatCidr6 } from './derive-guest-ip6';
 import { formatCidr4 } from './derive-slot-address';
 
@@ -25,7 +23,7 @@ export type IpFamily = 'ipv4' | 'ipv6';
 // or a tunnel reach them.
 export async function readConnectedPrefixes(
   family: IpFamily,
-  run: RunChecked = runChecked,
+  run: RunChecked,
 ): Promise<readonly string[]> {
   const flag = family === 'ipv4' ? '-4' : '-6';
 
@@ -91,8 +89,8 @@ export interface Uplinks {
 }
 
 export async function readUplinks(
+  run: RunChecked,
   procNet = '/proc/sys/net/ipv6',
-  run: RunChecked = runChecked,
 ): Promise<Uplinks> {
   const ipv4 = await run(['ip', '-4', 'route', 'show', 'default']);
 
@@ -101,9 +99,7 @@ export async function readUplinks(
   return { ipv4: parseUplinks(ipv4), ipv6: parseUplinks(ipv6) };
 }
 
-export async function readIpv6DefaultRoute(
-  run: CommandRunner = runCommand,
-): Promise<string | null> {
+export async function readIpv6DefaultRoute(run: CommandRunner): Promise<string | null> {
   const result = await run(['ip', '-6', 'route', 'show', 'default']);
 
   return result.exitCode === 0 ? (parseUplinks(result.stdout)[0] ?? null) : null;
@@ -128,10 +124,7 @@ export function parseUplinks(routes: string): readonly string[] {
   return [...new Set(devs)];
 }
 
-export async function readRouteDevice(
-  address: string,
-  run: RunChecked = runChecked,
-): Promise<string> {
+export async function readRouteDevice(address: string, run: RunChecked): Promise<string> {
   const route = await run(['ip', 'route', 'get', address]);
 
   return parseRouteDevice(route, address);

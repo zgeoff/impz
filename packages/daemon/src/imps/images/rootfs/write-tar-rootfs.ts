@@ -1,6 +1,7 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonValue } from '@impz/durable';
+import type { CommandRunner } from '../../../platform/process/command-runner';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildImageRuntimeConfig } from '../derive-image-name';
 import { planRootfs } from './plan-rootfs';
@@ -10,6 +11,11 @@ import { writeImageConfig } from './write-image-config';
 import { writeStreamedTar } from './write-streamed-tar';
 import type { TreeLimits } from './write-streamed-tar';
 
+interface WriteTarRootfsOptions {
+  readonly run: CommandRunner;
+  readonly config?: JsonValue | null;
+}
+
 // The tar is copied into the staged directory under the same limits as an image build, and mke2fs
 // reads that copy, so the archive cannot change between the listing and the write. The stage keeps
 // the image's OCI config as `config.json`.
@@ -17,8 +23,10 @@ export async function writeTarRootfs(
   tarPath: string,
   directory: string,
   limits: Readonly<TreeLimits>,
-  config: JsonValue | null = null,
+  options: Readonly<WriteTarRootfsOptions>,
 ): Promise<void> {
+  const run = options.run;
+  const config = options.config ?? null;
   const staged = join(directory, 'root.tar');
 
   try {
@@ -27,6 +35,7 @@ export async function writeTarRootfs(
       limits,
       signal: new AbortController().signal,
       source: 'the tar',
+      run,
       startTar: startTarProcess,
       countTreeBytes: () => Promise.resolve(0),
       startTimer: startRealTimer,
@@ -48,13 +57,14 @@ export async function writeTarRootfs(
             tarPath: staged,
             contents: JSON.stringify(buildImageRuntimeConfig(config)),
             usage,
+            run,
           });
 
     await writeExt4Image(
       staged,
       join(directory, 'rootfs.ext4'),
       planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes }),
-      fixes,
+      { run, fixes },
     );
 
     if (config !== null) {

@@ -1150,3 +1150,15 @@ test('#buildStubZfs drops every mount but the root on a restart that drops mount
   expect(fake.readMounts()).toBe('tank/imp /var/lib/imp zfs rw,noatime,xattr,noacl 0 0\n');
   expect(fake.listDatasets()).toStrictEqual(['tank/imp', 'tank/imp/a']);
 });
+
+test('#buildStubZfs gives a copy the options it was run with', async () => {
+  const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
+
+  const controller = new AbortController();
+
+  controller.abort();
+
+  const copy = fake.run(['cp', '--version'], { signal: controller.signal });
+
+  expect((await copy.catch((error: unknown) => error)) instanceof Error).toBe(true);
+});

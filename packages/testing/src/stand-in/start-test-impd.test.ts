@@ -10,6 +10,7 @@ import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
 import { buildStubFetch } from '@impz/daemon/test-utils/network/build-stub-fetch';
+import { runCommand } from '@impz/process-bun';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatRunPrefix } from './platform/format-run-prefix';
@@ -557,6 +558,7 @@ test('it refreshes the disk usage when the test advances the clock past the refr
   const harness = await startTestImpd(stack, {
     createStorage: (dataDir) => {
       const storage = createXfsBackend({
+        run: runCommand,
         now: Date.now,
         dataDir,
         cloneFile: (source, target) => copyFile(source, target),

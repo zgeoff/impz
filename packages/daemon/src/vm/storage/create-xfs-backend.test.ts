@@ -12,6 +12,7 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { writeToDisk } from '../../platform/process/write-file-durably';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
@@ -42,6 +43,7 @@ async function setupTest(
   const logs = captureImpdLogs();
 
   const backend = createXfsBackend({
+    run: runCommand,
     dataDir,
     now: options.now ?? Date.now,
 

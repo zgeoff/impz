@@ -135,6 +135,7 @@ export async function startImpdListeners(
       dnsToken: parts.dnsToken,
       clock: deps.clock,
       fetch: deps.fetch,
+      runCommand: deps.runCommand,
     });
 
     parts.publicRecords.attach(service);

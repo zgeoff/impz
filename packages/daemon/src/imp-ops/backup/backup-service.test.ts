@@ -13,6 +13,7 @@ import { copyFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
+import { runCommand } from '@impz/process-bun';
 import { network as testNetwork } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -70,6 +71,7 @@ async function setupTest() {
     createStorage: (dataDir) =>
       pressure.wrap(
         createXfsBackend({
+          run: runCommand,
           now: Date.now,
           dataDir,
           cloneFile: (source, target) => copyFile(source, target),
@@ -83,6 +85,7 @@ async function setupTest() {
   const backupLogs = captureImpdLogs();
 
   const deps: Omit<BackupServiceDeps, 'backup'> = {
+    runCommand,
     dataDir: host.dataDir,
     db: host.db,
     imps: host.imps,
@@ -1164,6 +1167,7 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -1226,6 +1230,7 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -1274,6 +1279,7 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -1334,6 +1340,7 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -1456,6 +1463,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -2709,6 +2717,7 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
   const freshRestic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) });
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -3488,6 +3497,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -3550,6 +3560,7 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
   const freshRestic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) });
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -3648,6 +3659,7 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -3709,6 +3721,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    runCommand,
     artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
@@ -3750,6 +3763,7 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
   });
 
   const backupsB = createBackupService({
+    runCommand,
     artifacts: hostB.artifacts,
     dataDir: hostB.dataDir,
     backup: buildMockBackupConfig(),

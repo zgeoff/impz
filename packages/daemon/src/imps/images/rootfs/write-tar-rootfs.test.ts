@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'no
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
 import { updateEnv } from '@zgeoff/testing';
@@ -29,7 +30,9 @@ async function setupTest() {
 
   const limits = { maxBytes: 1024 ** 3, maxFiles: 1000 };
   const image = join(staged, 'rootfs.ext4');
-  const debugfs = (request: string) => runChecked(['debugfs', '-R', request, image]);
+
+  const debugfs = (request: string) =>
+    runChecked(['debugfs', '-R', request, image], {}, runCommand);
 
   // a mkfs.ext4 that leaves a file where it ran, and writes nothing
   const stubMkfs = () => {
@@ -55,7 +58,7 @@ test('it writes an ext4 image that holds the files of the tar', async () => {
     { name: 'etc/hostname', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'imp-a\n' },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   const hostname = await ctx.debugfs('cat /etc/hostname');
 
@@ -70,7 +73,7 @@ test('it leaves only the image in the staged directory', async () => {
     { name: 'etc/hostname', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'imp-a\n' },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   expect({
     staged: readdirSync(ctx.staged),
@@ -85,7 +88,7 @@ test('it rejects a file that is not a tar and leaves nothing in the staged direc
 
   writeFileSync(notTar, 'plain text');
 
-  expect(writeTarRootfs(notTar, ctx.staged, ctx.limits)).rejects.toThrow();
+  expect(writeTarRootfs(notTar, ctx.staged, ctx.limits, { run: runCommand })).rejects.toThrow();
   expect(readdirSync(ctx.staged)).toStrictEqual([]);
 });
 
@@ -96,9 +99,9 @@ test('it refuses a tar of more bytes than the limit and leaves nothing in the st
     { name: 'big', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'x'.repeat(10_000) },
   ]);
 
-  expect(writeTarRootfs(tar, ctx.staged, { maxBytes: 4096, maxFiles: 1000 })).rejects.toThrow(
-    ImageLimitError,
-  );
+  expect(
+    writeTarRootfs(tar, ctx.staged, { maxBytes: 4096, maxFiles: 1000 }, { run: runCommand }),
+  ).rejects.toThrow(ImageLimitError);
 
   expect(readdirSync(ctx.staged)).toStrictEqual([]);
 });
@@ -112,9 +115,9 @@ test('it refuses a tar of more entries than the limit', async () => {
     { name: 'c', type: 'file', mode: 0o644, uid: 0, gid: 0, content: '3' },
   ]);
 
-  expect(writeTarRootfs(tar, ctx.staged, { maxBytes: 1024 ** 3, maxFiles: 2 })).rejects.toThrow(
-    ImageLimitError,
-  );
+  expect(
+    writeTarRootfs(tar, ctx.staged, { maxBytes: 1024 ** 3, maxFiles: 2 }, { run: runCommand }),
+  ).rejects.toThrow(ImageLimitError);
 });
 
 test('it counts the directories that a name lies in against the entry limit', async () => {
@@ -124,9 +127,9 @@ test('it counts the directories that a name lies in against the entry limit', as
     { name: 'a/b/c/file', type: 'file', mode: 0o644, uid: 0, gid: 0, content: '1' },
   ]);
 
-  expect(writeTarRootfs(tar, ctx.staged, { maxBytes: 1024 ** 3, maxFiles: 3 })).rejects.toThrow(
-    ImageLimitError,
-  );
+  expect(
+    writeTarRootfs(tar, ctx.staged, { maxBytes: 1024 ** 3, maxFiles: 3 }, { run: runCommand }),
+  ).rejects.toThrow(ImageLimitError);
 });
 
 test('it writes a file whose directory comes after it in the tar, with the directory as the tar gives it', async () => {
@@ -137,7 +140,7 @@ test('it writes a file whose directory comes after it in the tar, with the direc
     { name: 'etc/', type: 'directory', mode: 0o700, uid: 1000, gid: 1001 },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   const stat = await ctx.debugfs('stat /etc');
 
@@ -155,7 +158,7 @@ test('it writes a file in a directory that the tar never makes, and one with a n
     { name: 'usr/lib/café/file', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'x\n' },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   const content = await ctx.debugfs('cat /usr/lib/café/file');
 
@@ -170,7 +173,7 @@ test("it keeps the owner and mode of a hard link's target when the link's header
     { name: 'alias', type: 'hardlink', mode: 0o644, uid: 0, gid: 0, linkName: 'real' },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   const stat = await ctx.debugfs('stat /alias');
 
@@ -196,7 +199,7 @@ test("it keeps the owner and mode of a hard link's target when the link's own na
     },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   const stat = await ctx.debugfs('stat /real');
 
@@ -222,7 +225,7 @@ test('it keeps the user attributes of a file, which mke2fs does not read', async
     },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   const attribute = await ctx.debugfs('ea_get /note user.note');
 
@@ -245,7 +248,7 @@ test('it keeps the user attributes that the last entry of a name holds and no ea
     { name: 'note', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'new\n' },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+  await writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand });
 
   const attributes = await ctx.debugfs('ea_list /note');
 
@@ -271,7 +274,7 @@ test.each([
     },
   ]);
 
-  expect(writeTarRootfs(tar, ctx.staged, ctx.limits)).rejects.toMatchObject({
+  expect(writeTarRootfs(tar, ctx.staged, ctx.limits, { run: runCommand })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 
@@ -288,7 +291,12 @@ test('it writes a symlink whose target is one byte short of the length mke2fs ov
     { name: 'link', type: 'symlink', mode: 0o777, uid: 0, gid: 0, linkName: 'a'.repeat(1023) },
   ]);
 
-  await writeTarRootfs(tar, ctx.staged, { maxBytes: 1024 ** 3, maxFiles: 1000 });
+  await writeTarRootfs(
+    tar,
+    ctx.staged,
+    { maxBytes: 1024 ** 3, maxFiles: 1000 },
+    { run: runCommand },
+  );
 
   const stat = await ctx.debugfs('stat /link');
 

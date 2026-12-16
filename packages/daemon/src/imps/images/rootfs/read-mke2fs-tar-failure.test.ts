@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { updateEnv } from '@zgeoff/testing';
 import { readMke2fsTarFailure } from './read-mke2fs-tar-failure';
 
@@ -32,7 +33,7 @@ async function setupTest() {
 }
 
 test('it finds no failure where mke2fs -d reads a tar', async () => {
-  const failure = await readMke2fsTarFailure();
+  const failure = await readMke2fsTarFailure(runCommand);
 
   expect(failure).toBeNull();
 });
@@ -42,7 +43,7 @@ test('it says mke2fs cannot read a tar, and how to fix it, without libarchive', 
 
   ctx.installMkfsWithoutLibarchive();
 
-  const failure = await readMke2fsTarFailure();
+  const failure = await readMke2fsTarFailure(runCommand);
 
   expect(failure).toBe(
     'mke2fs -d cannot read a tar: mke2fs: you need libarchive to be able to process tarballs; imp needs an e2fsprogs 1.47.1 or later built with libarchive (the Debian package libarchive13t64 provides it)',

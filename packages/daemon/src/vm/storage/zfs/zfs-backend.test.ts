@@ -16,7 +16,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { runCommand } from '@impz/process-bun';
+import { createStreamRunner, runCommand } from '@impz/process-bun';
 import invariant from 'tiny-invariant';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
@@ -103,6 +103,7 @@ function setupTest() {
     const startPoolBackend = (run: CommandRunner = runCommand) => {
       // The zfs_uiomove bug needs a VM killed during a disk read, and these tests run no VM.
       const backend = createZfsBackend({
+        streams: createStreamRunner(),
         dataDir: dataset.dataDir,
         root: dataset.root,
         run,
@@ -146,6 +147,7 @@ test('#start refuses a userland and kernel module of different major versions', 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -172,6 +174,7 @@ test('#start warns about a minor version skew and goes on', async () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -203,6 +206,7 @@ test.each(['2.2.2-0ubuntu9.5', '2.3.4-1ubuntu2', '2.4.1'])(
     const ctx = setupTest();
 
     const backend = createZfsBackend({
+      streams: createStreamRunner(),
       dataDir: ctx.dataDir,
       root: 'tank/imp',
       run: ctx.fake.run,
@@ -235,6 +239,7 @@ test.each(['2.2.2-0ubuntu9.5', '2.3.4-1ubuntu2', '2.4.1'])(
     const ctx = setupTest();
 
     const backend = createZfsBackend({
+      streams: createStreamRunner(),
       dataDir: ctx.dataDir,
       root: 'tank/imp',
       run: ctx.fake.run,
@@ -266,6 +271,7 @@ test.each(['2.3.7', '2.4.2', '2.4.4', '2.5.0-1'])(
     const ctx = setupTest();
 
     const backend = createZfsBackend({
+      streams: createStreamRunner(),
       dataDir: ctx.dataDir,
       root: 'tank/imp',
       run: ctx.fake.run,
@@ -293,6 +299,7 @@ test('#start logs the zfs_uiomove warning and still mounts the storage when the 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -323,6 +330,7 @@ test('#start mounts nothing on a kernel module with the zfs_uiomove bug', async 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -350,6 +358,7 @@ test('#start refuses a host whose zfs kernel module is not loaded', () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -376,6 +385,7 @@ test('#start refuses a data dir that is not the root dataset', () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/other',
     run: ctx.fake.run,
@@ -3669,6 +3679,7 @@ test('#removeImpDisk logs a busy dataset once while a kernel oops holds it, not 
   const ctx = setupTest();
 
   const backend = createZfsBackend({
+    streams: createStreamRunner(),
     dataDir: ctx.dataDir,
     root: 'tank/imp',
     run: ctx.fake.run,
@@ -3956,17 +3967,11 @@ test.skipIf(readZfsTestPool() === null)(
     await pool.backend.removeImpDisk('c', []);
     await pool.backend.waitForReclaim();
 
-    const left = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-r',
-      '-t',
-      'all',
-      '-o',
-      'name',
-      pool.root,
-    ]);
+    const left = await runChecked(
+      ['zfs', 'list', '-H', '-r', '-t', 'all', '-o', 'name', pool.root],
+      {},
+      runCommand,
+    );
 
     expect(left.trim().split('\n')).toIncludeSameMembers([
       pool.root,
@@ -4065,17 +4070,11 @@ test.skipIf(readZfsTestPool() === null)(
     await pool.backend.removeImpDisk('c', []);
     await pool.backend.waitForReclaim();
 
-    const left = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-r',
-      '-t',
-      'all',
-      '-o',
-      'name',
-      pool.root,
-    ]);
+    const left = await runChecked(
+      ['zfs', 'list', '-H', '-r', '-t', 'all', '-o', 'name', pool.root],
+      {},
+      runCommand,
+    );
 
     expect(left.trim().split('\n')).toIncludeSameMembers([
       pool.root,
@@ -4145,8 +4144,8 @@ test.skipIf(readZfsTestPool() === null)(
     );
 
     // A container restart drops every mount but the root.
-    await runChecked(['umount', join(pool.dataDir, 'mem')]);
-    await runChecked(['umount', join(pool.dataDir, 'images', 'real')]);
+    await runChecked(['umount', join(pool.dataDir, 'mem')], {}, runCommand);
+    await runChecked(['umount', join(pool.dataDir, 'images', 'real')], {}, runCommand);
 
     await dying.waitForReclaim();
 
@@ -4211,19 +4210,23 @@ test.skipIf(readZfsTestPool() === null)(
       return Promise.resolve();
     });
 
-    const listed = await runChecked([
-      'zfs',
-      'list',
-      '-Hp',
-      '-r',
-      '-t',
-      'filesystem,snapshot',
-      '-s',
-      'createtxg',
-      '-o',
-      'name,type,origin,defer_destroy',
-      pool.root,
-    ]);
+    const listed = await runChecked(
+      [
+        'zfs',
+        'list',
+        '-Hp',
+        '-r',
+        '-t',
+        'filesystem,snapshot',
+        '-s',
+        'createtxg',
+        '-o',
+        'name,type,origin,defer_destroy',
+        pool.root,
+      ],
+      {},
+      runCommand,
+    );
 
     expect(listed).toInclude(`${pool.root}/images/real@base\tsnapshot\t-\toff\n`);
   },
@@ -4440,17 +4443,11 @@ test.skipIf(readZfsTestPool() === null)(
     await secondTree.close();
     await pool.backend.waitForReclaim();
 
-    const left = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-t',
-      'all',
-      '-o',
-      'name',
-      '-r',
-      pool.root,
-    ]);
+    const left = await runChecked(
+      ['zfs', 'list', '-H', '-t', 'all', '-o', 'name', '-r', pool.root],
+      {},
+      runCommand,
+    );
 
     expect(left).not.toInclude('@bk-');
     expect(left).not.toInclude('/staging/bk');
@@ -4546,17 +4543,11 @@ test.skipIf(readZfsTestPool() === null)(
     await tree.close();
     await pool.backend.waitForReclaim();
 
-    const left = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-t',
-      'all',
-      '-o',
-      'name',
-      '-r',
-      pool.root,
-    ]);
+    const left = await runChecked(
+      ['zfs', 'list', '-H', '-t', 'all', '-o', 'name', '-r', pool.root],
+      {},
+      runCommand,
+    );
 
     expect(left).not.toInclude('/retired/');
     expect(left).not.toInclude('/staging/');
@@ -4608,12 +4599,11 @@ test.skipIf(readZfsTestPool() === null)(
 
     await seedLegacyZfsCheckpoint(pool.host, 'c', 'cp-two');
 
-    await runChecked([
-      'zfs',
-      'clone',
-      `${pool.root}/disks/c@cp-two`,
-      `${pool.root}/staging/restore-c`,
-    ]);
+    await runChecked(
+      ['zfs', 'clone', `${pool.root}/disks/c@cp-two`, `${pool.root}/staging/restore-c`],
+      {},
+      runCommand,
+    );
 
     const swept: { dropped: readonly { kind: string; id: string }[] } = { dropped: [] };
 
@@ -4635,7 +4625,11 @@ test.skipIf(readZfsTestPool() === null)(
       swept.dropped = result.dropped;
     });
 
-    const datasets = await runChecked(['zfs', 'list', '-H', '-o', 'name', '-r', pool.root]);
+    const datasets = await runChecked(
+      ['zfs', 'list', '-H', '-o', 'name', '-r', pool.root],
+      {},
+      runCommand,
+    );
 
     expect(swept.dropped.map((dropped) => dropped.id)).toSatisfyAll(
       (id: string) => !['b', 'c', 'cp-two'].includes(id) && !/staging|building/u.test(id),
@@ -4702,17 +4696,11 @@ test.skipIf(readZfsTestPool() === null)(
       templateKeys: new Set(),
     });
 
-    const names = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-o',
-      'name',
-      '-t',
-      'all',
-      '-r',
-      pool.root,
-    ]);
+    const names = await runChecked(
+      ['zfs', 'list', '-H', '-o', 'name', '-t', 'all', '-r', pool.root],
+      {},
+      runCommand,
+    );
 
     expect(ctx.logs.filter((line) => line.includes('kept orphan'))).toHaveLength(3);
 
@@ -4783,17 +4771,11 @@ test.skipIf(readZfsTestPool() === null)(
 
     await restarted.waitForReclaim();
 
-    const names = await runChecked([
-      'zfs',
-      'list',
-      '-H',
-      '-o',
-      'name',
-      '-t',
-      'all',
-      '-r',
-      pool.root,
-    ]);
+    const names = await runChecked(
+      ['zfs', 'list', '-H', '-o', 'name', '-t', 'all', '-r', pool.root],
+      {},
+      runCommand,
+    );
 
     expect(retired.dropped).toIncludeSameMembers([
       { kind: 'checkpoint', id: 'cp-one' },

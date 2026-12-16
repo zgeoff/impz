@@ -53,7 +53,7 @@ async function setupTest() {
     readHugePagePool: () => ({ ...hugePool }),
 
     cloneDisk: async (source, target) => {
-      await runChecked(['cp', '--sparse=always', source, target]);
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
     },
   });
 

@@ -1,4 +1,3 @@
-import { runCommand } from '@impz/process-bun';
 import * as z from 'zod';
 import type { CommandRunner } from '../../platform/process/command-runner';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
@@ -50,7 +49,7 @@ export function parseTailscaleStatus(json: string): TailscaleStatus {
 
 export async function readTailscaleStatus(
   configured: boolean,
-  run: CommandRunner = runCommand,
+  run: CommandRunner,
 ): Promise<TailscaleStatus> {
   if (!configured) {
     return UNKNOWN;

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCommand } from '@impz/process-bun';
 import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
 import { runChecked } from '../../../platform/process/run-checked';
@@ -23,14 +24,11 @@ async function setupTest() {
   mkdirSync(root);
 
   const writeConfigToTar = async (contents: string) => {
-    const listing = await runChecked([
-      'tar',
-      '-tvvR',
-      '--numeric-owner',
-      '--quoting-style=c',
-      '-f',
-      tarPath,
-    ]);
+    const listing = await runChecked(
+      ['tar', '-tvvR', '--numeric-owner', '--quoting-style=c', '-f', tarPath],
+      {},
+      runCommand,
+    );
 
     const scanner = createTarHeaderScanner();
     const counter = createTarUsageCounter(scanner.findEntry);
@@ -41,11 +39,11 @@ async function setupTest() {
       counter.add(line);
     }
 
-    await writeImageConfig({ tarPath, contents, usage: counter.read() });
+    await writeImageConfig({ run: runCommand, tarPath, contents, usage: counter.read() });
   };
 
   const writeConfig = async (contents: string) => {
-    await runChecked(['tar', '-cf', tarPath, '-C', root, '.']);
+    await runChecked(['tar', '-cf', tarPath, '-C', root, '.'], {}, runCommand);
     await writeConfigToTar(contents);
   };
 
@@ -56,12 +54,18 @@ async function setupTest() {
   };
 
   const readImageFile = async (path: string) => {
-    await writeExt4Image(tarPath, image, { bytes: 64 * 1024 ** 2, inodes: null });
+    await writeExt4Image(
+      tarPath,
+      image,
+      { bytes: 64 * 1024 ** 2, inodes: null },
+      { run: runCommand },
+    );
 
-    return runChecked(['debugfs', '-R', `cat ${path}`, image]);
+    return runChecked(['debugfs', '-R', `cat ${path}`, image], {}, runCommand);
   };
 
-  const debugfs = (request: string) => runChecked(['debugfs', '-R', request, image]);
+  const debugfs = (request: string) =>
+    runChecked(['debugfs', '-R', request, image], {}, runCommand);
 
   return { root, writeConfig, writeConfigAfter, readImageFile, debugfs };
 }
