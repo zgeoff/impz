@@ -1277,18 +1277,17 @@ test('it leaves no grant row on the target when the sender aborts the move', asy
 test('it removes its ticket and keeps the imp when the sender no longer has the ticket at done', async () => {
   const ctx = await setupTest();
 
-  const state = { isForgotten: false };
+  const state: { pruned: number | null } = { pruned: null };
 
   await ctx.stockImages();
 
   ctx.setOnCall(async (call, forward) => {
-    if (call === 'done' && !state.isForgotten) {
+    if (call === 'done' && state.pruned === null) {
       await forward();
 
       // the finished ticket is pruned, so the next done meets a sender that has none
-      await removeFinishedSendTickets(ctx.source.db, () => Number.MAX_SAFE_INTEGER);
+      state.pruned = await removeFinishedSendTickets(ctx.source.db, () => Number.MAX_SAFE_INTEGER);
 
-      state.isForgotten = true;
       throw new Error('the answer to the done was lost');
     }
 
@@ -1299,14 +1298,17 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
+  // the sender's wait ends with an error at its next poll once its ticket is pruned, which can come
+  // before the restart below ends, so the rejection is handled from the start
+  const settled = Promise.allSettled([sending]);
+
   await waitFor(() => {
-    expect(state.isForgotten).toBe(true);
+    expect(state.pruned).not.toBeNull();
   });
 
   await ctx.target.restartImpd();
 
-  // the sender's wait ends with an error once its ticket is pruned
-  await Promise.allSettled([sending]);
+  await settled;
 
   await waitFor(async () => {
     const tickets = await listMoveTickets(ctx.target.db);
@@ -1317,7 +1319,12 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
   const kept = await readImpById(ctx.target.db, created.id);
 
   expect(kept).toMatchObject({ name: 'dev', moveState: null });
-  expect(ctx.readSenderCalls()).toStrictEqual(['accept', 'done', 'done']);
+
+  expect({ pruned: state.pruned, calls: ctx.readSenderCalls() }).toStrictEqual({
+    pruned: 1,
+    calls: ['accept', 'done', 'done'],
+  });
+
   expect(ctx.commits).toStrictEqual(['dev']);
 });
 

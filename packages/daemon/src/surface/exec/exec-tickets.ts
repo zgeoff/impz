@@ -36,6 +36,9 @@ interface LiveTicket {
 
 interface ExecTicketsDeps {
   readonly now: () => number;
+
+  readonly maxLiveTickets?: number;
+
   readonly isLive: (principal: Readonly<Principal>) => boolean;
 
   // the holder with its principal as it stands now, or null when the principal's grants no longer
@@ -58,7 +61,7 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
   // lru-cache keeps an entry until its age passes the ttl, so the ttl is one
   // ms under the ticket's life.
   const live = createTtlCache<string, LiveTicket>({
-    max: MAX_LIVE_TICKETS,
+    max: deps.maxLiveTickets ?? MAX_LIVE_TICKETS,
     ttlMs: TICKET_TTL_MS - 1,
     now,
   });
