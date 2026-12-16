@@ -48,13 +48,13 @@ export function createImpdServices(
     storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,
     runImageEviction: parts.storage.images.runImageEviction,
-    ...(deps.now !== undefined && { clock: { now: deps.now } }),
+    clock: { now: deps.clock.now },
     ...freezer,
   });
 
   const networks = createNetworkService({
     db,
-    ...(deps.now !== undefined && { now: deps.now }),
+    now: deps.clock.now,
     egress: parts.egress,
     imps: parts.imps,
   });
@@ -66,7 +66,7 @@ export function createImpdServices(
     secretFiles: parts.secretFiles,
   });
 
-  const audit = createApiAudit({ db, now: deps.now ?? Date.now, readErrorCode });
+  const audit = createApiAudit({ db, now: deps.clock.now, readErrorCode });
 
   return { checkpoints, templates, networks, gc, audit };
 }

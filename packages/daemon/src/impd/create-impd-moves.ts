@@ -58,7 +58,7 @@ export function createImpdTrust(
     db: deps.db,
     self: { issuer: self.key.kid, key: self.key },
     sign: self.sign,
-    now: deps.now ?? Date.now,
+    now: deps.clock.now,
   });
 
   const peerDeps = buildPeerDeps(deps, trust);
@@ -91,7 +91,7 @@ export function createImpdMoves(
     }
   >,
 ): ImpdMoves {
-  const now = deps.now ?? Date.now;
+  const now = deps.clock.now;
   const boundaries = deps.moves ?? {};
   const peerDeps = buildPeerDeps(deps, parts.trust);
   const signer = peerDeps.signer;
@@ -206,7 +206,7 @@ function buildPeerDeps(deps: Readonly<ImpdDeps>, trust: PeerTrust): PeerDeps {
       issuer: trust.self.issuer,
       sign: trust.sign,
       readIssuer: trust.readIssuer,
-      now: deps.now ?? Date.now,
+      now: deps.clock.now,
     },
     ...(moves?.fetch !== undefined && { fetch: moves.fetch }),
     ...(moves?.startPeerDeadline !== undefined && { startPeerDeadline: moves.startPeerDeadline }),

@@ -115,7 +115,7 @@ export interface RamGovernorDeps {
   readonly isBusy: (id: string) => boolean;
   readonly trySleepImp: LockFreeSleep;
   readonly readDiskFullError?: () => Error | null;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly events?: Pick<ImpEventLog, 'write'>;
   readonly reclaim?: (excludeId: string | null) => Promise<number>;
   readonly priority?: PriorityRam | null;
@@ -134,7 +134,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     Reservation & { readonly beforeGrow?: Reservation | null }
   >();
 
-  const now = deps.now ?? Date.now;
+  const now = deps.now;
   const priority = deps.priority ?? null;
   const admittedPriority = createPriorityAdmissions(priority);
   const isPriority = admittedPriority.isPriority;

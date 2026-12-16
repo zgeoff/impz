@@ -111,10 +111,13 @@ invented name.
   starts, builds or fakes. Import it through that package's `./test-utils` export, such as
   `@impz/daemon/test-utils`. Put a helper that knows nothing about imp in
   `packages/shared/src/test-utils/`.
-- impd's code in `packages/daemon/src/` sits in one folder per layer, and the `daemon-layer-*`
-  entries of `zgeoff/import-zones` give the order. In a layer, import only from that layer and the
-  layers below it. The composition root sits above every layer: `main.ts` at the top of `src/`, and
-  `create-impd.ts` with its siblings in `src/impd/`. They build impd from the layers.
+- impd's code in `packages/daemon/src/` sits in one folder per layer. Take the order of the layers
+  from the `daemon-layer-*` entries of `zgeoff/import-zones`. In a layer, import only from that
+  layer and the layers below it. The composition root sits above every layer: `main.ts` and
+  `start-impd.ts` at the top of `src/`, and `create-impd.ts` with its siblings in `src/impd/`. They
+  build impd from the layers. Create impd's real outside dependencies, such as the system clock,
+  only in `start-impd.ts`, and pass them down: the architecture lint fails a clock read in any file
+  but `src/main.ts` and `src/start-*.ts`.
 - The vm layer's folders, in `packages/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.

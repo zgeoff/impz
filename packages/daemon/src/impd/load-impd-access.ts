@@ -15,7 +15,7 @@ export async function loadImpdAccess(
   isFileKey: (blob: Buffer) => boolean,
   parts: Readonly<{ hostId: string; trust: TrustBundle }>,
 ) {
-  const now = deps.now ?? Date.now;
+  const now = deps.clock.now;
   const revocations = createRevocations();
 
   // the OAuth server reads the tokens, so it opens after them, and a token's removal reaches it

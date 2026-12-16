@@ -1,3 +1,4 @@
+import type { Clock } from '@zgeoff/std';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
@@ -24,21 +25,25 @@ import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { ImpdMoveBoundaries } from './create-impd-moves';
 
-type BrokerBoundaries = Pick<
-  BrokerDeps,
-  'installBundle' | 'fetch' | 'oauthFetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'
+type BrokerBoundaries = Partial<
+  Pick<
+    BrokerDeps,
+    'installBundle' | 'fetch' | 'oauthFetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'
+  >
 >;
 
-type EgressBoundaries = Pick<
-  EgressDeps,
-  | 'runNft'
-  | 'flushConnections'
-  | 'flushPair'
-  | 'readForwardRules'
-  | 'forward'
-  | 'resolveExact'
-  | 'now'
-  | 'repeat'
+type EgressBoundaries = Partial<
+  Pick<
+    EgressDeps,
+    | 'runNft'
+    | 'flushConnections'
+    | 'flushPair'
+    | 'readForwardRules'
+    | 'forward'
+    | 'resolveExact'
+    | 'now'
+    | 'repeat'
+  >
 >;
 
 export type ImpBoundaries = Partial<
@@ -63,7 +68,7 @@ export interface ImpdDeps {
   readonly storage: StorageBackend;
   readonly systemFiles: SystemFiles;
   readonly logRpcFailure?: AppDeps['logRpcFailure'];
-  readonly now?: () => number;
+  readonly clock: Clock;
   readonly readDiskSpace?: StorageBackend['readUsage'];
   readonly resolveIpv6?: () => Promise<Ipv6Plan | null>;
   readonly readTailscale?: () => Promise<TailscaleStatus>;

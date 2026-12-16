@@ -59,7 +59,7 @@ import { startImpdTickers } from './start-impd-tickers';
 import { stopImpd } from './stop-impd';
 import type { ImpdStopOptions, ImpdStopParts, ImpdStopStep } from './stop-impd';
 
-export async function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries> = {}) {
+export async function createImpd(config: Config, boundaries: Readonly<ImpdBoundaries>) {
   const plan: ImpdStopParts = {};
 
   try {
@@ -78,7 +78,7 @@ async function startImpdParts(
   boundaries: Readonly<ImpdBoundaries>,
   plan: ImpdStopParts,
 ) {
-  const now = boundaries.now ?? Date.now;
+  const now = boundaries.clock.now;
   const startup: ImpdStartupStep[] = [];
 
   const runStep: RunImpdStartupStep = (step, task) => {

@@ -64,7 +64,7 @@ export interface MemoryControllerDeps {
   // A guest that swaps in faster than this, in MiB a second, grows a step; 0 turns it off.
   readonly swapInMibPerS: number;
   readonly swapActivity: SwapActivity;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly sleep?: (durationMs: number) => Promise<void>;
 }
 
@@ -89,7 +89,7 @@ export interface MemoryController {
 }
 
 export function createMemoryController(deps: MemoryControllerDeps): MemoryController {
-  const now = deps.now ?? Date.now;
+  const now = deps.now;
 
   const states = new Map<string, ImpState>();
 

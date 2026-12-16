@@ -165,7 +165,7 @@ export async function startImpdListeners(
       tokens: parts.access.tokens,
       revocations: parts.access.revocations,
       audit: parts.audit,
-      now: Date.now,
+      now: deps.clock.now,
     }),
   );
 

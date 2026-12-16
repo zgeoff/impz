@@ -73,7 +73,7 @@ export interface EgressDeps {
   readonly readForwardRules?: () => Promise<string>;
   readonly forward?: DnsForward;
   readonly resolveExact?: (name: string) => Promise<readonly AddressAnswer[]>;
-  readonly now?: () => number;
+  readonly now: () => number;
 
   readonly repeat?: (run: () => void, durationMs: number) => () => void;
 
@@ -134,7 +134,7 @@ interface HostRanges {
 }
 
 export function createEgressService(deps: EgressDeps): EgressService {
-  const now = deps.now ?? Date.now;
+  const now = deps.now;
   const repeat = deps.repeat ?? startInterval;
   const write = createNftWriter(deps.runNft ?? runNft);
   const flushConnections = deps.flushConnections ?? ((guestIp) => runConntrackFlush(guestIp));

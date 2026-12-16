@@ -69,7 +69,7 @@ export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): Imp
     startTar: startTarProcess,
     countTreeBytes,
     startTimer: startRealTimer,
-    ...(deps.now !== undefined && { clock: { now: deps.now } }),
+    clock: { now: deps.clock.now },
     ...deps.images,
   });
 

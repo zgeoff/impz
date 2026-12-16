@@ -680,7 +680,13 @@ test('it names no imp the caller cannot see in a join or a leave of a limited to
 test('#createNetwork refuses a caller whose token row is gone, and makes no network', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
+
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
   const creating = networks.createNetwork('lab', (queries = ctx.db) =>
@@ -699,7 +705,13 @@ test('#createNetwork refuses a caller whose token row is gone, and makes no netw
 test('#createNetwork reads the caller first in the transaction that writes the network', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
+
   const token = buildMockTokenRecord();
 
   await writeTokenRecord(ctx.db, token, []);
@@ -720,7 +732,12 @@ test('#createNetwork reads the caller first in the transaction that writes the n
 test('#removeNetwork refuses a caller whose token row is gone, and keeps the network', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await networks.createNetwork('lab');
 
@@ -742,7 +759,12 @@ test('#removeNetwork refuses a caller whose token row is gone, and keeps the net
 test('#removeNetwork reads the caller first in the transaction that removes the network', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await networks.createNetwork('lab');
 
@@ -766,7 +788,12 @@ test('#removeNetwork reads the caller first in the transaction that removes the 
 test('#joinNetwork reads the caller first in the transaction that adds the member', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
@@ -790,7 +817,12 @@ test('#joinNetwork reads the caller first in the transaction that adds the membe
 test('#leaveNetwork reads the caller first in the transaction that removes the member', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
@@ -814,7 +846,12 @@ test('#leaveNetwork reads the caller first in the transaction that removes the m
 test('#joinNetwork refuses a caller whose token was removed, and adds no member', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
@@ -835,7 +872,12 @@ test('#joinNetwork refuses a caller whose token was removed, and adds no member'
 test('#leaveNetwork refuses a caller whose token was removed, and keeps the member', async () => {
   const ctx = await setupTest();
 
-  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const networks = createNetworkService({
+    now: Date.now,
+    db: ctx.db,
+    egress: ctx.egress,
+    imps: ctx.imps,
+  });
 
   await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
