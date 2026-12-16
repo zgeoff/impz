@@ -17,10 +17,10 @@ function setupTest() {
     writeFileSync(join(root, path), text);
   };
 
-  for (const name of ['client', 'testing', 'pulumi']) {
+  for (const folder of ['adapters/client', 'testing/testing', 'apps/pulumi']) {
     write(
-      `packages/${name}/package.json`,
-      JSON.stringify({ name: `@impz/${name}`, version: '1.2.3' }),
+      `${folder}/package.json`,
+      JSON.stringify({ name: `@impz/${folder.split('/')[1]}`, version: '1.2.3' }),
     );
   }
 
@@ -60,7 +60,7 @@ test('it lists the client alone when neither of the other packages is turned on'
 
   expect(ctx.readPacked()).toStrictEqual([
     {
-      folder: 'packages/client',
+      folder: 'adapters/client',
       name: '@impz/client',
       version: '1.2.3',
       file: 'impz-client-1.2.3.tgz',
@@ -79,16 +79,16 @@ test('it lists a package that the repo turned on, and gathers its tarball beside
   expect(result.exitCode).toBe(0);
 
   expect(ctx.readPacked()).toStrictEqual([
-    expect.objectContaining({ folder: 'packages/client' }),
+    expect.objectContaining({ folder: 'adapters/client' }),
     {
-      folder: 'packages/testing',
+      folder: 'testing/testing',
       name: '@impz/testing',
       version: '1.2.3',
       file: 'impz-testing-1.2.3.tgz',
       sha256: ctx.digest('testing tarball'),
     },
     {
-      folder: 'packages/pulumi',
+      folder: 'apps/pulumi',
       name: '@impz/pulumi',
       version: '1.2.3',
       file: 'impz-pulumi-1.2.3.tgz',

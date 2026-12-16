@@ -34,7 +34,7 @@ function setupTest() {
       await $`tar -xzf ${tarball} -C ${installed} --strip-components=1`.quiet();
 
       symlinkSync(
-        join(import.meta.dir, '../../packages/pulumi/node_modules/@pulumi/pulumi'),
+        join(import.meta.dir, '../../apps/pulumi/node_modules/@pulumi/pulumi'),
         join(project, 'node_modules/@pulumi/pulumi'),
       );
 
@@ -140,7 +140,7 @@ test('it packs a manifest that an install resolves and that names the release pl
 
   const manifest: unknown = JSON.parse(manifestText);
   const workspacePath = join(import.meta.dir, '../../package.json');
-  const ownPath = join(import.meta.dir, '../../packages/pulumi/package.json');
+  const ownPath = join(import.meta.dir, '../../apps/pulumi/package.json');
 
   const workspaceText = await Bun.file(workspacePath).text();
   const ownText = await Bun.file(ownPath).text();

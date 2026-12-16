@@ -2,8 +2,8 @@ name: Breaking change
 
 # From 1.0 a client accepts any impd of its own major, and release-please bumps the major only for
 # a `!` or a BREAKING CHANGE footer. The shared workflow compares the protocol
-# (packages/api/protocol-schema.json) and the CLI's --json output
-# (packages/cli/json-output-schema.json) with the base's.
+# (libs/api/protocol-schema.json) and the CLI's --json output
+# (apps/cli/json-output-schema.json) with the base's.
 # Its own workflow, so that editing the
 # title reruns only this check. The job's name, `breaking-change / breaking-change`, is a required
 # status check: rename both together. An edit cancels only an older edit's run, and a push only an
@@ -26,6 +26,10 @@ jobs:
   breaking-change:
     uses: zgeoff/tools/.github/workflows/breaking-change.yml@60a09dfb3756ef50b743af17604911bb165e1d2c # main
     with:
-      # sed drops the comma at the end of each line, so a new last entry or key changes no line
-      compare: sed 's/,$//' packages/api/protocol-schema.json packages/cli/json-output-schema.json
+      # sed drops the comma at the end of each line, so a new last entry or key changes no line. A
+      # base from before the move to libs/ and apps/ keeps both files under packages/.
+      compare: >-
+        api=libs/api/protocol-schema.json; cli=apps/cli/json-output-schema.json; [ -e "$api" ] ||
+        api=packages/api/protocol-schema.json; [ -e "$cli" ] ||
+        cli=packages/cli/json-output-schema.json; sed 's/,$//' "$api" "$cli"
       against: base

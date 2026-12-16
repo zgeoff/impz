@@ -42,16 +42,28 @@
           {
             "key": "ms",
             "files": [
-              "packages/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
-              "packages/daemon/src/vm/backends/firecracker/vm-runner.test.ts",
-              "packages/daemon/src/vm/runtime/create-vm-runtime.test.ts"
+              "services/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
+              "services/daemon/src/vm/backends/firecracker/vm-runner.test.ts",
+              "services/daemon/src/vm/runtime/create-vm-runtime.test.ts"
             ]
           },
           // the key of the manifest that stored backups hold
           {
             "key": "dir",
-            "files": ["packages/daemon/src/imp-ops/backup/backup-{manifest,service}.{test.,}ts"]
+            "files": ["services/daemon/src/imp-ops/backup/backup-{manifest,service}.{test.,}ts"]
           }
+        ]
+      }
+    ],
+    "zgeoff/no-unported-call": [
+      "error",
+      {
+        "ignore": [
+          // a released migration is never edited, so it keeps its read of the system clock
+          "services/daemon/src/platform/db/migrations/migration-013-add-imp-leases.ts",
+          // a code generator that bun run gen runs on a developer's machine; the provider never
+          // runs it
+          "apps/pulumi/src/schema/write-sdk.ts"
         ]
       }
     ],
@@ -60,7 +72,7 @@
     "zgeoff/feature-folders": [
       "error",
       {
-        "pending": ["packages/e2e-harness"]
+        "pending": ["testing/e2e-harness"]
       }
     ],
     "zgeoff/file-named-for-export": "error",
@@ -75,7 +87,13 @@
       {
         "patterns": [
           {
-            "group": ["@impz/*/src", "@impz/*/src/**", "**/packages/*/**"],
+            "group": [
+              "@impz/*/src",
+              "@impz/*/src/**",
+              "**/{apps,services,libs,adapters}/*/**",
+              // never **/testing/*/**, which matches @impz/testing/stand-in/...
+              "**/testing/{testing,e2e-harness}/**"
+            ],
             "message": "import a package by its name and an entry its package.json exports, never its files by path"
           },
           {
@@ -91,75 +109,83 @@
       "error",
       {
         "zones": {
-          "packages": ["packages/**"],
+          "packages": ["{apps,services,libs,adapters,testing}/**"],
+          "libs": ["libs/**"],
+          "adapters": ["adapters/**"],
+          "mcp": ["libs/mcp/**"],
           "repo-scripts": ["scripts/**"],
           "repo-root": ["*.ts"],
-          "shared": ["packages/shared/**"],
-          "agent-protocol": ["packages/agent-protocol/**"],
-          "client": ["packages/client/**"],
-          "durable": ["packages/durable/**"],
-          "process-bun": ["packages/process-bun/**"],
-          "start-impd": ["packages/daemon/src/start-impd.ts"],
-          "above-client": ["packages/{mcp,cli,daemon,dashboard,pulumi}/**"],
-          "test-utils": ["packages/shared/src/test-utils/**"],
-          "runtime-neutral": ["packages/{shared,agent-protocol,api,client}/**"],
+          "shared": ["libs/shared/**"],
+          "agent-protocol": ["libs/agent-protocol/**"],
+          "client": ["adapters/client/**"],
+          "durable": ["libs/durable/**"],
+          "process-bun": ["adapters/process-bun/**"],
+          "start-impd": ["services/daemon/src/start-impd.ts"],
+          "above-client": ["libs/mcp/**", "apps/**", "services/daemon/**"],
+          "test-utils": ["libs/shared/src/test-utils/**"],
+          "runtime-neutral": [
+            "libs/shared/**",
+            "libs/agent-protocol/**",
+            "libs/api/**",
+            "adapters/client/**"
+          ],
           // the daemon's own test helpers build queries against real databases
           "db": [
-            "packages/daemon/src/platform/db/**",
-            "packages/daemon/src/test-utils/**",
-            "packages/testing/src/stand-in/**"
+            "services/daemon/src/platform/db/**",
+            "services/daemon/src/test-utils/**",
+            "testing/testing/src/stand-in/**"
           ],
           "tests": [
             "**/*.{test,e2e}.{ts,tsx}",
             "**/{test-utils,smoke,mocks}/**",
             // impd's harness, published for the tests of code that drives impd
-            "packages/testing/**",
+            "testing/testing/**",
             // the end-to-end harness that the suites in e2e/ run on
-            "packages/e2e-harness/**",
-            "packages/dashboard/e2e/**",
+            "testing/e2e-harness/**",
+            "apps/dashboard/e2e/**",
             "**/test-setup.ts"
           ],
           // impd's layers from the bottom up, and the composition root's files above them all
-          "daemon-src": ["packages/daemon/src/**"],
-          "daemon-root": ["packages/daemon/src/*.ts", "packages/daemon/src/impd/**"],
+          "daemon-src": ["services/daemon/src/**"],
+          "daemon-root": ["services/daemon/src/*.ts", "services/daemon/src/impd/**"],
           // the version that the system routes and the MCP endpoint report
-          "daemon-manifest": ["packages/daemon/package.json"],
-          "daemon-platform": ["packages/daemon/src/platform/**"],
-          "daemon-host-net": ["packages/daemon/src/host-net/**"],
-          "daemon-vm": ["packages/daemon/src/vm/**"],
-          "daemon-imps": ["packages/daemon/src/imps/**"],
-          "daemon-network": ["packages/daemon/src/network/**"],
-          "daemon-identity": ["packages/daemon/src/identity/**"],
-          "daemon-imp-ops": ["packages/daemon/src/imp-ops/**"],
-          "daemon-surface": ["packages/daemon/src/surface/**"],
-          "daemon-test-utils": ["packages/daemon/src/test-utils/**"],
+          "daemon-manifest": ["services/daemon/package.json"],
+          "daemon-platform": ["services/daemon/src/platform/**"],
+          "daemon-host-net": ["services/daemon/src/host-net/**"],
+          "daemon-vm": ["services/daemon/src/vm/**"],
+          "daemon-imps": ["services/daemon/src/imps/**"],
+          "daemon-network": ["services/daemon/src/network/**"],
+          "daemon-identity": ["services/daemon/src/identity/**"],
+          "daemon-imp-ops": ["services/daemon/src/imp-ops/**"],
+          "daemon-surface": ["services/daemon/src/surface/**"],
+          "daemon-test-utils": ["services/daemon/src/test-utils/**"],
           // the vm layer's folders from the bottom up, with vm-config.ts at the bottom
-          "daemon-vm-config": ["packages/daemon/src/vm/*.ts"],
-          "daemon-vm-files": ["packages/daemon/src/vm/files/**"],
-          "daemon-vm-imps-contract": ["packages/daemon/src/vm/imps-contract/**"],
-          "daemon-vm-storage": ["packages/daemon/src/vm/storage/**"],
+          "daemon-vm-config": ["services/daemon/src/vm/*.ts"],
+          "daemon-vm-files": ["services/daemon/src/vm/files/**"],
+          "daemon-vm-imps-contract": ["services/daemon/src/vm/imps-contract/**"],
+          "daemon-vm-storage": ["services/daemon/src/vm/storage/**"],
           // the sockets, run directory and group file of a VM, which only vm/ reads
-          "daemon-vm-paths": ["packages/daemon/src/vm/storage/vm-paths.ts"],
-          "daemon-vm-agent-client": ["packages/daemon/src/vm/agent-client/**"],
-          "daemon-vm-guest-channels": ["packages/daemon/src/vm/guest-channels/**"],
-          "daemon-vm-sleep": ["packages/daemon/src/vm/sleep/**"],
-          "daemon-vm-backends": ["packages/daemon/src/vm/backends/**"],
-          "daemon-vm-runtime": ["packages/daemon/src/vm/runtime/**"],
+          "daemon-vm-paths": ["services/daemon/src/vm/storage/vm-paths.ts"],
+          "daemon-vm-agent-client": ["services/daemon/src/vm/agent-client/**"],
+          "daemon-vm-guest-channels": ["services/daemon/src/vm/guest-channels/**"],
+          "daemon-vm-sleep": ["services/daemon/src/vm/sleep/**"],
+          "daemon-vm-backends": ["services/daemon/src/vm/backends/**"],
+          "daemon-vm-runtime": ["services/daemon/src/vm/runtime/**"],
           // the steps that boot, wake and sleep run, which only the lifecycle operations call
-          "daemon-vm-steps": ["packages/daemon/src/vm/runtime/vm-steps.ts"],
-          "daemon-vm-memory": ["packages/daemon/src/vm/memory/**"],
-          "daemon-vm-host": ["packages/daemon/src/vm/host/**"],
-          "daemon-vm-watchdog": ["packages/daemon/src/vm/watchdog/**"],
-          "daemon-vm-templates": ["packages/daemon/src/vm/templates/**"],
+          "daemon-vm-steps": ["services/daemon/src/vm/runtime/vm-steps.ts"],
+          "daemon-vm-memory": ["services/daemon/src/vm/memory/**"],
+          "daemon-vm-host": ["services/daemon/src/vm/host/**"],
+          "daemon-vm-watchdog": ["services/daemon/src/vm/watchdog/**"],
+          "daemon-vm-templates": ["services/daemon/src/vm/templates/**"],
           // the broker's folders from the bottom up, with broker-service.ts above them all
-          "daemon-broker": ["packages/daemon/src/network/broker/**"],
-          "daemon-broker-identity": ["packages/daemon/src/network/broker/identity/**"],
-          "daemon-broker-guest": ["packages/daemon/src/network/broker/guest/**"],
-          "daemon-broker-tls": ["packages/daemon/src/network/broker/tls/**"],
-          "daemon-broker-secrets": ["packages/daemon/src/network/broker/secrets/**"],
-          "daemon-broker-proxy": ["packages/daemon/src/network/broker/proxy/**"],
+          "daemon-broker": ["services/daemon/src/network/broker/**"],
+          "daemon-broker-identity": ["services/daemon/src/network/broker/identity/**"],
+          "daemon-broker-guest": ["services/daemon/src/network/broker/guest/**"],
+          "daemon-broker-tls": ["services/daemon/src/network/broker/tls/**"],
+          "daemon-broker-secrets": ["services/daemon/src/network/broker/secrets/**"],
+          "daemon-broker-proxy": ["services/daemon/src/network/broker/proxy/**"],
           "daemon-below-surface": [
-            "packages/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**"
+            "services/daemon/src/{platform,host-net,vm,imps,network,identity,imp-ops}/**"
           ]
         },
         "edges": [
@@ -167,7 +193,7 @@
             "name": "package-by-name",
             "from": ["packages"],
             "to": ["packages"],
-            "allowWithin": "packages/*",
+            "allowWithin": "{apps,services,libs,adapters,testing}/*",
             "reason": "import another package by its package name, never by a relative path"
           },
           {
@@ -177,9 +203,9 @@
             "ignore": [
               "**/*.{test,e2e}.{ts,tsx}",
               "**/{test-utils,smoke,mocks}/**",
-              "packages/testing/**",
-              "packages/e2e-harness/**",
-              "packages/dashboard/e2e/**",
+              "testing/testing/**",
+              "testing/e2e-harness/**",
+              "apps/dashboard/e2e/**",
               "**/test-setup.ts"
             ],
             "reason": "production code never imports test support"
@@ -463,8 +489,8 @@
               "**/*.{test,e2e}.{ts,tsx}",
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
-              "packages/daemon/src/vm/**",
-              "packages/testing/src/stand-in/vm/**"
+              "services/daemon/src/vm/**",
+              "testing/testing/src/stand-in/vm/**"
             ],
             "to": ["daemon-vm-paths"],
             "allow": [],
@@ -473,7 +499,7 @@
           {
             "name": "daemon-vm-steps-sealed",
             "from": ["packages", "repo-scripts"],
-            "ignore": ["packages/daemon/src/vm/runtime/**"],
+            "ignore": ["services/daemon/src/vm/runtime/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
             "reason": "run a VM through the lifecycle operations of VmRuntime (bootVm, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only vm/runtime calls them"
@@ -485,9 +511,9 @@
               "**/*.{test,e2e}.{ts,tsx}",
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
-              "packages/daemon/src/vm/**",
-              "packages/daemon/src/main.ts",
-              "packages/daemon/src/impd/**"
+              "services/daemon/src/vm/**",
+              "services/daemon/src/main.ts",
+              "services/daemon/src/impd/**"
             ],
             "to": ["daemon-vm-backends"],
             "allow": [],
@@ -715,7 +741,7 @@
             "modules": ["kysely", "kysely-codegen", "@zgeoff/kysely-bun-sqlite"],
             "from": ["packages"],
             "allow": ["db", "durable"],
-            "reason": "query through a repository in packages/daemon/src/platform/db instead"
+            "reason": "query through a repository in services/daemon/src/platform/db instead"
           },
           {
             "name": "test-support",
@@ -728,6 +754,63 @@
             "from": ["packages"],
             "allow": ["tests"],
             "reason": "production code never imports test support"
+          },
+          {
+            "name": "lib-imports-libs",
+            "modules": [
+              "@impz/cli",
+              "@impz/dashboard",
+              "@impz/pulumi",
+              "@impz/daemon",
+              "@impz/client",
+              "@impz/local-tar",
+              "@impz/process-bun"
+            ],
+            "from": ["libs"],
+            // mcp's tools call impd through @impz/client; the next entry holds mcp to the rest of
+            // this edge
+            "ignore": ["libs/mcp/**"],
+            "allow": ["tests"],
+            "reason": "a lib imports only other libs, so it holds no I/O and no code of an app, a service or an adapter"
+          },
+          {
+            "name": "lib-imports-libs",
+            "modules": [
+              "@impz/cli",
+              "@impz/dashboard",
+              "@impz/pulumi",
+              "@impz/daemon",
+              "@impz/local-tar",
+              "@impz/process-bun"
+            ],
+            "from": ["mcp"],
+            "allow": ["tests"],
+            "reason": "a lib imports only other libs; @impz/mcp imports @impz/client as well, and nothing else outside libs/"
+          },
+          {
+            "name": "adapter-imports-libs",
+            "modules": [
+              "@impz/cli",
+              "@impz/dashboard",
+              "@impz/pulumi",
+              "@impz/daemon",
+              "@impz/client",
+              "@impz/local-tar",
+              "@impz/process-bun"
+            ],
+            "from": ["adapters"],
+            "allow": ["tests"],
+            "reason": "an adapter imports only the module whose port it implements and libs, so a caller can swap it for another adapter"
+          },
+          {
+            "name": "testing-from-tests",
+            "modules": ["@impz/testing", "@impz/e2e-harness"],
+            "from": ["packages", "repo-scripts"],
+            // a bench and bun verify's local target drive impd on its stand-ins or a dev
+            // instance, as a test does
+            "ignore": ["scripts/bench/**", "scripts/verify/**"],
+            "allow": ["tests"],
+            "reason": "only tests import a testing/ package: @impz/testing runs impd on its stand-ins, and @impz/e2e-harness drives a dev instance"
           },
           {
             "name": "runtime-neutral",
@@ -835,12 +918,12 @@
   "overrides": [
     {
       // kysely-codegen writes this file, one interface per table, so it grows with the schema
-      "files": ["packages/daemon/src/platform/db/db.ts"],
+      "files": ["services/daemon/src/platform/db/db.ts"],
       "rules": { "max-lines": "off" }
     },
     {
       // @pulumi/pulumi's Provider interface hands update its five parameters
-      "files": ["packages/pulumi/src/provider/create-impz-provider.ts"],
+      "files": ["apps/pulumi/src/provider/create-impz-provider.ts"],
       "rules": { "max-params": "off" }
     },
     {
@@ -848,8 +931,8 @@
       // for impd starts the whole daemon on its stand-ins, so their line counts run past
       // the limit
       "files": [
-        "packages/testing/src/stand-in/vm/build-stub-vmm.ts",
-        "packages/testing/src/stand-in/start-test-impd.ts"
+        "testing/testing/src/stand-in/vm/build-stub-vmm.ts",
+        "testing/testing/src/stand-in/start-test-impd.ts"
       ],
       "rules": { "max-lines": "off" }
     },
@@ -885,16 +968,16 @@
     },
     {
       // the cli keeps every error that main.ts maps to an exit code in one module
-      "files": ["packages/cli/src/cli/usage-error.ts"],
+      "files": ["apps/cli/src/cli/usage-error.ts"],
       "rules": { "max-classes-per-file": "off" }
     },
     {
       // these calls may stay silent for longer than Bun's fetch allows, and only an end-to-end
       // journey can show that the limit is lifted, so each goes through the one helper
       "files": [
-        "packages/client/src/connection/send-long-call.ts",
-        "packages/daemon/src/platform/process/send-long-request.ts",
-        "packages/daemon/src/network/proxy/wake-proxy.ts"
+        "adapters/client/src/connection/send-long-call.ts",
+        "services/daemon/src/platform/process/send-long-request.ts",
+        "services/daemon/src/network/proxy/wake-proxy.ts"
       ],
       "rules": {
         "no-restricted-globals": [
@@ -917,9 +1000,9 @@
     "kernel/out/**",
     "agent/**",
     // a throwaway provider and program that the spike runs, not shipped code
-    // generated by bun run gen in packages/pulumi, from its schema
-    "packages/pulumi/sdk/**",
+    // generated by bun run gen in apps/pulumi, from its schema
+    "apps/pulumi/sdk/**",
     // protoc-gen-es output (bun run gen:proto)
-    "packages/agent-protocol/src/gen/**"
+    "libs/agent-protocol/src/gen/**"
   ]
 }

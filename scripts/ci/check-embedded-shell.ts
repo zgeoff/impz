@@ -5,7 +5,7 @@ import { CONSOLE_SHELL } from '@impz/api';
 import { READ_SCRIPT, WRITE_SCRIPT } from '@impz/mcp/internal';
 import { $ } from 'bun';
 
-const CLI_MAIN = join(import.meta.dir, '..', '..', 'packages', 'cli', 'src', 'main.ts');
+const CLI_MAIN = join(import.meta.dir, '..', '..', 'apps', 'cli', 'src', 'main.ts');
 
 async function main(): Promise<void> {
   const completion = await $`bun ${CLI_MAIN} completion bash`.text();

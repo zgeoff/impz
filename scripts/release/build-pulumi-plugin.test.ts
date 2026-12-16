@@ -25,7 +25,7 @@ function setupTest() {
 
   const tree = join(directory, 'tree');
   const release = join(tree, 'scripts', 'release');
-  const source = join(tree, 'packages', 'pulumi', 'src');
+  const source = join(tree, 'apps', 'pulumi', 'src');
 
   mkdirSync(release, { recursive: true });
   mkdirSync(source, { recursive: true });
@@ -37,7 +37,7 @@ function setupTest() {
   );
 
   writeFileSync(
-    join(tree, 'packages', 'pulumi', 'package.json'),
+    join(tree, 'apps', 'pulumi', 'package.json'),
     JSON.stringify({ name: '@impz/pulumi', version: '4.5.6' }),
   );
 

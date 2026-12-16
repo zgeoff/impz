@@ -165,7 +165,7 @@ export function buildHostRunArgs(options: HostRunOptions): string[] {
     '-e',
     'IMP_BROKER_TEST_UPSTREAMS=/data/broker-test-upstreams.json',
     '-e',
-    'IMP_DASHBOARD_DIR=/src/packages/dashboard/dist',
+    'IMP_DASHBOARD_DIR=/src/apps/dashboard/dist',
     checkout.hostImage,
   ];
 }

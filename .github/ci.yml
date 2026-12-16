@@ -37,15 +37,19 @@ slow-tests:
   # The VM and ZFS tests read what these paths hold, and nothing else.
   e2e: &vm-tests
     run-when-changed:
+      - adapters/**
       - agent/**
+      - apps/**
       - deploy/**
       - host/**
       - images/**
       - kernel/**
-      - packages/**
+      - libs/**
       - patches/**
       - proto/**
       - scripts/**
+      - services/**
+      - testing/**
       - .bun-version
       - .dockerignore
       - bun.lock
@@ -80,10 +84,10 @@ slow-tests:
     run-when-changed:
       - deploy/**
       - scripts/test-bootstrap.*
-      - packages/e2e-harness/src/bootstrap/**
-      - packages/e2e-harness/src/e2e-images.ts
-      - packages/e2e-harness/src/read-pool-properties.ts
-      - packages/daemon/src/platform/process/read-text.ts
+      - testing/e2e-harness/src/bootstrap/**
+      - testing/e2e-harness/src/e2e-images.ts
+      - testing/e2e-harness/src/read-pool-properties.ts
+      - services/daemon/src/platform/process/read-text.ts
       - scripts/lib/parse-zfs-pool-properties.ts
       - scripts/lib/plain-word.ts
       - scripts/lib/run-bun-shell.ts

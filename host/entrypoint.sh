@@ -6,7 +6,7 @@
 # are detached (setsid), so an impd restart keeps the VMs; impd re-adopts them.
 # SIGTERM or SIGINT stops impd and ends the container.
 #
-# Env: IMP_DAEMON (default /src/packages/daemon/src/main.ts) is the impd entry:
+# Env: IMP_DAEMON (default /src/services/daemon/src/main.ts) is the impd entry:
 #      a .ts source file runs under bun (dev), anything else is the compiled
 #      impd (the release image sets /usr/local/bin/impd).
 #      IMP_ENV_FILE names a docker --env-file whose lines are exported first,
@@ -20,7 +20,7 @@ if [ -n "${IMP_ENV_FILE:-}" ]; then
   # shellcheck source=host/scripts/load-env-file.sh
   . "$lib/load-env-file.sh" "$IMP_ENV_FILE"
 fi
-daemon=${IMP_DAEMON:-/src/packages/daemon/src/main.ts}
+daemon=${IMP_DAEMON:-/src/services/daemon/src/main.ts}
 case $daemon in
   *.ts) run_daemon=(bun "$daemon") ;;
   *) run_daemon=("$daemon") ;;

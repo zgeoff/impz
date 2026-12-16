@@ -68,12 +68,12 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 ## Dashboard tests
 
 1. Start the [worktree dev instance](#worktrees). Run `bun run build:dashboard` from the root.
-   Expect the build in `packages/dashboard/dist`. Open `/ui/` on the instance. See
+   Expect the build in `apps/dashboard/dist`. Open `/ui/` on the instance. See
    [dashboard login](../guides/install.md#open-the-dashboard) and
    [caller identity](../architecture/access/authorization.md#caller-identity).
-2. For live UI edits, run `bun run --cwd packages/dashboard dev` with the same
-   `IMP_DEV_PORT_OFFSET`. Open `http://localhost:5173/ui/`. Vite forwards API, auth and exec
-   requests to dev impd and preserves the browser's Host header for the origin check.
+2. For live UI edits, run `bun run --cwd apps/dashboard dev` with the same `IMP_DEV_PORT_OFFSET`.
+   Open `http://localhost:5173/ui/`. Vite forwards API, auth and exec requests to dev impd and
+   preserves the browser's Host header for the origin check.
 3. Run `bun run test:dashboard` separately from the root unit tests because the dashboard tests
    register a DOM. Expect the component tests to exercise the app through impd with stand-in host
    dependencies.
@@ -82,13 +82,13 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    and pass its token through the environment.
 
    ```sh
-   bun run --cwd packages/dashboard e2e:install
-   IMP_TOKEN="$(scripts/dev/dev.sh token)" bun run --cwd packages/dashboard e2e
+   bun run --cwd apps/dashboard e2e:install
+   IMP_TOKEN="$(scripts/dev/dev.sh token)" bun run --cwd apps/dashboard e2e
    ```
 
    Expect Chromium to log in, create an imp and use its console. Chromium then puts the imp to
    sleep, destroys it and logs out. The test skips without `IMP_TOKEN`. Look in
-   `packages/dashboard/.test-results` for failure traces and screenshots.
+   `apps/dashboard/.test-results` for failure traces and screenshots.
 
 ## End-to-end tests
 
@@ -105,7 +105,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    `scripts/test-e2e.sh --only checkpoints,sleep` to rerun specific suites or
    `scripts/test-e2e.sh --group 2` to reproduce a CI group. Run `scripts/test-e2e.sh` for the
    acceptance tests with timing limits enforced. For suite order, fixtures and journey filenames,
-   see [the suite definitions](../../packages/e2e-harness/src/suites.ts).
+   see [the suite definitions](../../testing/e2e-harness/src/suites.ts).
 3. Prepare the host and fixtures for the suites you run.
 
    - For Headscale, follow the [end-to-end tailnet runbook](./e2e-tailnet.md). For per-imp names,
@@ -127,7 +127,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    journey on an instance with its fixtures in place, use the e2e Bun config.
 
    ```sh
-   bun test --config=packages/daemon/e2e/bunfig.toml ./packages/daemon/e2e/journey-sleep-memory.test.ts
+   bun test --config=services/daemon/e2e/bunfig.toml ./services/daemon/e2e/journey-sleep-memory.test.ts
    ```
 
 ## Check the Dockerfile parser

@@ -21,7 +21,7 @@ function setupTest() {
 
   mkdirSync(join(checkout, 'host', 'uffd-handler'), { recursive: true });
 
-  mkdirSync(join(checkout, 'packages', 'daemon', 'src', 'vm', 'backends', 'firecracker'), {
+  mkdirSync(join(checkout, 'services', 'daemon', 'src', 'vm', 'backends', 'firecracker'), {
     recursive: true,
   });
 

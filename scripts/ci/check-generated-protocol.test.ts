@@ -52,7 +52,7 @@ test('it fails, listing what changed, when the generator rewrites the generated 
 
   writeFileSync(
     join(ctx.checkout, 'package.json'),
-    '{ "scripts": { "gen:proto": "mkdir -p packages/agent-protocol/src/gen && echo export {} > packages/agent-protocol/src/gen/frames.ts && echo \'# Agent protocol\' > docs/reference/agent-protocol.md" } }\n',
+    '{ "scripts": { "gen:proto": "mkdir -p libs/agent-protocol/src/gen && echo export {} > libs/agent-protocol/src/gen/frames.ts && echo \'# Agent protocol\' > docs/reference/agent-protocol.md" } }\n',
   );
 
   await $`git -C ${ctx.checkout} add .`.env(ctx.env).quiet();
@@ -67,7 +67,7 @@ test('it fails, listing what changed, when the generator rewrites the generated 
     exitCode: 1,
     stdout: [
       ' M docs/reference/agent-protocol.md',
-      '?? packages/agent-protocol/src/gen/',
+      '?? libs/agent-protocol/src/gen/',
       '::error::the generated protocol code differs from proto/; run bun run gen:proto',
       '',
     ].join('\n'),

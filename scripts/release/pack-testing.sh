@@ -15,7 +15,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-package=$root/packages/testing
+package=$root/testing/testing
 stage=$root/build/npm/imp-testing
 declarations=$root/build/npm/imp-testing-types
 
@@ -39,17 +39,17 @@ bun build "$package/src/index.ts" --target=bun --format=esm \
 bun build "$package/src/identity/index.ts" --target=bun --format=esm \
   --outfile "$stage/dist/identity.js" "${external_args[@]}" >&2
 
-"$root/node_modules/.bin/tsrs" -p "$root/packages/tsconfig.testing-dts.json" \
+"$root/node_modules/.bin/tsrs" -p "$root/testing/tsconfig.testing-dts.json" \
   --outDir "$declarations" >&2
 
 for name in index start-test-impd test-token types; do
-  cp "$declarations/packages/testing/src/$name.d.ts" "$stage/dist/"
+  cp "$declarations/testing/testing/src/$name.d.ts" "$stage/dist/"
 done
 
 mkdir "$stage/dist/identity"
 
 for name in index create-test-identity-issuer; do
-  cp "$declarations/packages/testing/src/identity/$name.d.ts" "$stage/dist/identity/"
+  cp "$declarations/testing/testing/src/identity/$name.d.ts" "$stage/dist/identity/"
 done
 
 cp "$package/README.md" "$root/LICENSE" "$stage/"

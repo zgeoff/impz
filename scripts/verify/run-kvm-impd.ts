@@ -12,7 +12,7 @@ import { waitForStop } from './wait-for-stop.ts';
 import { writeServiceFiles } from './write-service-files.ts';
 
 const DEV_SH = join(REPO_ROOT, 'scripts', 'dev', 'dev.sh');
-const TINY_FIXTURE = join(REPO_ROOT, 'packages', 'daemon', 'e2e', 'fixtures', 'tiny');
+const TINY_FIXTURE = join(REPO_ROOT, 'services', 'daemon', 'e2e', 'fixtures', 'tiny');
 
 // A port that nothing answers on, for the endpoints of a run whose instance never started.
 const NO_INSTANCE = 'http://127.0.0.1:9';

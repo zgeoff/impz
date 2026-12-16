@@ -34,11 +34,10 @@ Watch for these traps:
 
 Choose the kind by the boundary that the code under test reaches:
 
-- **The fake VMM**,
-  [`buildStubVmm`](../../../../packages/testing/src/stand-in/vm/build-stub-vmm.ts), replaces the VM
-  runner, which starts and drives each Firecracker, under every impd test above the VM layer. Script
-  each VM step to succeed, fail, die or hang. A hung step blocks until the test lets it go. Before
-  you inspect a hung step, wait until the fake's `countHungCalls()` rises.
+- **The fake VMM**, [`buildStubVmm`](../../../../testing/testing/src/stand-in/vm/build-stub-vmm.ts),
+  replaces the VM runner, which starts and drives each Firecracker, under every impd test above the
+  VM layer. Script each VM step to succeed, fail, die or hang. A hung step blocks until the test
+  lets it go. Before you inspect a hung step, wait until the fake's `countHungCalls()` rises.
 - **Guest agent stand-ins**, the `start-stub-*-agent` files, listen on an imp's vsock socket and
   speak the agent protocol. Pick the one for the protocol area the test drives, such as exec,
   sessions, attach, services or dial. They write each answer through the generated schemas in
@@ -46,8 +45,8 @@ Choose the kind by the boundary that the code under test reaches:
   that leaves out a field the schema always writes.
 - **Command fakes** answer a CLI that impd spawns, such as `zfs`, `nft`, `tailscale`, `restic` or
   `docker`. Each is a `build-stub-*` or `create-stub-*` file named for its CLI, such as
-  [`build-stub-zfs.ts`](../../../../packages/daemon/src/test-utils/vm/build-stub-zfs.ts) or
-  [`create-stub-docker-cli.ts`](../../../../packages/daemon/src/test-utils/imps/create-stub-docker-cli.ts).
+  [`build-stub-zfs.ts`](../../../../services/daemon/src/test-utils/vm/build-stub-zfs.ts) or
+  [`create-stub-docker-cli.ts`](../../../../services/daemon/src/test-utils/imps/create-stub-docker-cli.ts).
   Each one keeps a model of the state behind the CLI and records the argv it got. Assert on the
   resulting state, and on the argv only when the argv is the contract.
 - **Real servers on loopback or a unix socket** answer a call that MSW passes through or can't see:
@@ -55,7 +54,7 @@ Choose the kind by the boundary that the code under test reaches:
   with real TLS checks or from a child process. Each is a `start-stub-*` file in a `src/test-utils/`
   folder; search there for the service's name before you write one. When a server returns the calls
   it doesn't model, such as the `unexpected` list of
-  [`startStubAcmeServer`](../../../../packages/daemon/src/test-utils/network/start-stub-acme-server.ts),
+  [`startStubAcmeServer`](../../../../services/daemon/src/test-utils/network/start-stub-acme-server.ts),
   assert that list empty in each test that uses the server.
 - **MSW handler sets** replace a remote HTTP API that impd calls at its real origin, such as
   Tailscale, Cloudflare or an OAuth token endpoint. Build the set in the test and register it there;
@@ -69,9 +68,9 @@ Choose the kind by the boundary that the code under test reaches:
 - **Version-skew proxies** wrap a real impd's answers and drop or add fields or events, to check
   behaviour against an older or a newer impd. Each is a `make-stub-*` file named for the version it
   plays, such as
-  [`makeStubImpdWithNewReason`](../../../../packages/client/src/test-utils/make-stub-impd-with-new-reason.ts)
+  [`makeStubImpdWithNewReason`](../../../../adapters/client/src/test-utils/make-stub-impd-with-new-reason.ts)
   or
-  [`makeStubImpdWithoutFeature`](../../../../packages/client/src/test-utils/make-stub-impd-without-feature.ts).
+  [`makeStubImpdWithoutFeature`](../../../../adapters/client/src/test-utils/make-stub-impd-without-feature.ts).
 - **Stub binaries on a temporary `PATH`** replace the commands that the shell scripts in `scripts/`
   and `deploy/` run. Each stub logs its calls to one file and answers from a script that the test
   gives it.
@@ -81,17 +80,17 @@ each applies it at a different time. Pick the one whose timing the code under te
 
 - the fake VMM applies the unplug when the request arrives;
 - `buildStubGuestMemory`, used by
-  [`memory-controller.test.ts`](../../../../packages/daemon/src/vm/memory/memory-controller.test.ts),
+  [`memory-controller.test.ts`](../../../../services/daemon/src/vm/memory/memory-controller.test.ts),
   returns the new size on the next read;
 - `buildStubElasticGuest`, used by
-  [`shrink-guest.test.ts`](../../../../packages/daemon/src/vm/memory/shrink-guest.test.ts), unplugs
+  [`shrink-guest.test.ts`](../../../../services/daemon/src/vm/memory/shrink-guest.test.ts), unplugs
   one step on each read.
 
 ## Booting impd
 
-[`createImpd`](../../../../packages/daemon/src/impd/create-impd.ts) builds impd from its config and
+[`createImpd`](../../../../services/daemon/src/impd/create-impd.ts) builds impd from its config and
 its boundaries; `main.ts` calls it in production. Tests call it through
-[`startTestImpd`](../../../../packages/testing/src/stand-in/start-test-impd.ts), which
+[`startTestImpd`](../../../../testing/testing/src/stand-in/start-test-impd.ts), which
 `@impz/testing/stand-in/start-test-impd` exports. `startTestImpd` runs every startup step that
 production runs, opens the API, the broker and the wake proxy on free ports, and passes a stand-in
 for each host boundary.
@@ -114,8 +113,8 @@ component that calls `Date.now()` itself stays on the wall clock, and a test can
 Before you control time in a test, check which kind the code under test is:
 
 ```bash
-grep -nw "now" packages/daemon/src/impd/create-impd.ts
-grep -rln "Date.now()" packages/daemon/src --include='*.ts' | grep -v '\.test\.ts$'
+grep -nw "now" services/daemon/src/impd/create-impd.ts
+grep -rln "Date.now()" services/daemon/src --include='*.ts' | grep -v '\.test\.ts$'
 ```
 
 A hit in the first search on the call that builds your component means it gets impd's clock, with
@@ -130,20 +129,20 @@ Without `frozenClockMs`, the wait runs on the wall clock.
 These harnesses build on `startTestImpd`:
 
 - **The impd pool**,
-  [`createTestImpdPool`](../../../../packages/daemon/src/test-utils/imps/create-test-impd-pool.ts),
+  [`createTestImpdPool`](../../../../services/daemon/src/test-utils/imps/create-test-impd-pool.ts),
   lends one impd to each case of a property-based test, and removes every imp the case left before
   the next case. When a case shuts impd down, call the `retire` the case receives. The pool then
   drops that impd, and the next case boots a fresh one.
 - **The move hosts**,
-  [`createMoveHosts`](../../../../packages/daemon/src/test-utils/imp-ops/create-move-hosts.ts),
+  [`createMoveHosts`](../../../../services/daemon/src/test-utils/imp-ops/create-move-hosts.ts),
   start a source impd and a target impd for a move. `setupMoveHosts`, in the same file, registers a
   stack itself and calls `createMoveHosts` with it. Pass a fetch hook to see every request the
   source sends to the target. The fake VMM numbers VMs from 1 on each host, so match the two hosts'
   VMs by imp, never by the VM's number.
 - **The CLI's impd host**,
-  [`startImpdHost`](../../../../packages/cli/src/test-utils/start-impd-host.ts), runs one real impd
-  per saved host, each with its own data dir, database, port and root token, for CLI tests that
-  switch between hosts.
+  [`startImpdHost`](../../../../apps/cli/src/test-utils/start-impd-host.ts), runs one real impd per
+  saved host, each with its own data dir, database, port and root token, for CLI tests that switch
+  between hosts.
 
 The CLI, client and MCP tests drive a `startTestImpd` impd with the real client or the real binary.
 To test a protocol fault that impd never sends, such as a cut stream or a bad frame, use a stand-in
@@ -162,7 +161,7 @@ these Bun behaviours:
   sending. Run a client in such a child to test its keepalive.
 - A Bun server on a unix socket closes a silent connection after its default idle timeout. A
   stand-in that keeps a connection silent on purpose, such as
-  [`startStubSilentOrigin`](../../../../packages/daemon/src/test-utils/network/start-stub-silent-origin.ts),
+  [`startStubSilentOrigin`](../../../../services/daemon/src/test-utils/network/start-stub-silent-origin.ts),
   sets the idle timeout to 0 behind a type assertion: Bun's types leave the option off unix servers.
 - Over a unix socket, Bun's fetch replaces the Content-Length of a Blob's stream with the Blob's
   real size. To send a declared size, build the stream yourself.
@@ -179,6 +178,6 @@ the file to a test server. It still checks certificates, against the file's CA.
 In a daemon test, pass `IMP_BROKER_TEST_UPSTREAMS` in the `env` option of `startTestImpd`, with
 `IMP_SUBNET` set to a loopback range, so that a loopback address counts as a guest. For an example,
 and for the file's format, see the broker proxy's test,
-[`create-broker-proxy.test.ts`](../../../../packages/daemon/src/network/broker/proxy/create-broker-proxy.test.ts).
+[`create-broker-proxy.test.ts`](../../../../services/daemon/src/network/broker/proxy/create-broker-proxy.test.ts).
 The dev instance and the `connectors` end-to-end suite use the same file, as the
 [development runbook](../../../../docs/runbooks/development.md#end-to-end-tests) describes.

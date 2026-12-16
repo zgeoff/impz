@@ -15,7 +15,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 dist=${IMP_DIST:-$root/dist}
-package=$root/packages/pulumi
+package=$root/apps/pulumi
 version=$(jq -r .version "$package/package.json")
 
 targets=("$@")

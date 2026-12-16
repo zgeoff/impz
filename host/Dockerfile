@@ -260,7 +260,11 @@ WORKDIR /src
 COPY package.json bun.lock bunfig.toml ./
 # patchedDependencies: bun install applies these
 COPY patches/ patches/
-COPY packages/ packages/
+COPY apps/ apps/
+COPY services/ services/
+COPY libs/ libs/
+COPY adapters/ adapters/
+COPY testing/ testing/
 COPY scripts/package.json scripts/package.json
 # --ignore-scripts: the root prepare script installs git hooks. No
 # --production: the CLI builds @impz/client from source, and the client
@@ -273,8 +277,8 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 # which matches the debian runtime stage and needs no download.
 # --external cpu-features: ssh2 loads this optional native module in a
 # try/catch, and --ignore-scripts leaves its .node file unbuilt.
-RUN bun build --compile --external cpu-features packages/daemon/src/main.ts --outfile /out/impd \
- && bun build --compile packages/cli/src/main.ts --outfile /out/impz
+RUN bun build --compile --external cpu-features services/daemon/src/main.ts --outfile /out/impd \
+ && bun build --compile apps/cli/src/main.ts --outfile /out/impz
 
 # --- dashboard: the web dashboard's static files. Its own stage: the build
 # needs the dev dependencies (vite) that the compile stage leaves out. ---
@@ -282,11 +286,15 @@ FROM bun AS dashboard
 WORKDIR /src
 COPY package.json bun.lock bunfig.toml tsconfig.base.json ./
 COPY patches/ patches/
-COPY packages/ packages/
+COPY apps/ apps/
+COPY services/ services/
+COPY libs/ libs/
+COPY adapters/ adapters/
+COPY testing/ testing/
 COPY scripts/package.json scripts/package.json
 RUN --mount=type=cache,target=/root/.bun/install/cache \
     bun install --frozen-lockfile --ignore-scripts
-RUN bun run --cwd packages/dashboard build
+RUN bun run --cwd apps/dashboard build
 
 # --- release: the runtime with everything baked in; nothing from the repo
 # is mounted. The default target. impd reports its package.json version;
@@ -302,7 +310,7 @@ LABEL org.opencontainers.image.title="imp-host" \
 
 COPY --from=system-files / /usr/local/share/imp/
 COPY --from=compile /out/impd /out/impz /usr/local/bin/
-COPY --from=dashboard /src/packages/dashboard/dist /usr/local/share/imp/dashboard
+COPY --from=dashboard /src/apps/dashboard/dist /usr/local/share/imp/dashboard
 # deploy/bootstrap.sh and deploy/upgrade.sh install the units and seccomp
 # profile of the image they run; a host on an older release gets upgrade.sh,
 # with the lib/host-env.sh it sources, from here (docs/guides/operations.md)
