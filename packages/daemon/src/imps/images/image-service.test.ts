@@ -38,7 +38,7 @@ import { createDiskBudget } from '../../vm/storage/disk-budget';
 import { createStorageGate } from '../../vm/storage/storage-gate';
 import { BUILDER_IMAGE } from './builders/create-builders';
 import { createImageService } from './image-service';
-import { startTarProcess } from './rootfs/start-tar-process';
+import { createTarStarter } from './rootfs/create-tar-starter';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -64,7 +64,7 @@ async function setupTest() {
   const images = createImageService({
     ...artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -108,7 +108,7 @@ test.each(['--help', '-v/:/host', 'ubuntu --privileged', ''])(
     const images = createImageService({
       ...ctx.artifactDeps,
       runCommand,
-      startTar: startTarProcess,
+      startTar: createTarStarter(Bun.spawn),
       startTimer: startRealTimer,
       countTreeBytes,
       runStreamed,
@@ -135,7 +135,7 @@ test('#runImageBuild refuses a context path that docker could read as a flag', a
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -170,7 +170,7 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -212,7 +212,7 @@ test('#ensureBuilderImage records the architecture of the platform manifest it p
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -256,7 +256,7 @@ test('#ensureBuilderImage exports the platform manifest whose config it read', a
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -298,7 +298,7 @@ test('#ensureBuilderImage refuses a builder image of an architecture impd does n
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -350,7 +350,7 @@ test('#ensureBuilderImage refuses a builder image of another architecture than t
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -399,7 +399,7 @@ test('#ensureBuilderImage fails with the error of the given export runner and pu
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     config,
@@ -441,7 +441,7 @@ test('#ensureBuilderImage reads the builder config through the given command run
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand: run,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -496,7 +496,7 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: timers.schedule,
     countTreeBytes,
     runStreamed,
@@ -596,7 +596,7 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_MIB and pub
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -649,7 +649,7 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_FILES and p
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -687,7 +687,7 @@ test('#addImage answers SERVICE_UNAVAILABLE while the builders are not up', asyn
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -721,7 +721,7 @@ test('#buildImageFromContext answers SERVICE_UNAVAILABLE while the builders are 
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -749,7 +749,7 @@ test('#addImage refuses the name imp-builder, which is impd’s', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -775,7 +775,7 @@ test('#buildImageFromContext refuses the name imp-builder, which is impd’s', a
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -803,7 +803,7 @@ test('#runImageBuild refuses a context that is not on the impd host', async () =
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -829,7 +829,7 @@ test('#runImageBuild refuses a context on the impd host with no Dockerfile', asy
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -861,7 +861,7 @@ test('#runImageBuild refuses a context over IMP_BUILD_CONTEXT_MAX_MIB before it 
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -893,7 +893,7 @@ test('#runImageBuild refuses a Dockerfile image that is not an image reference',
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -929,7 +929,7 @@ test('#runImageBuild answers BAD_REQUEST when the pinned Dockerfile does not par
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -955,7 +955,7 @@ test('#resolveImage records the lookup as a use of the image', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -983,7 +983,7 @@ test('#resolveCallerImage reads the image an alias names, and records no use', a
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1016,7 +1016,7 @@ test('#addImage evicts an old image under storage pressure, even when the add fa
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1055,7 +1055,7 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1094,7 +1094,7 @@ test('#buildImageFromContext evicts an old image under storage pressure, even wh
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1137,7 +1137,7 @@ test('#updateImagePin answers NOT_FOUND for a name no image has', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1162,7 +1162,7 @@ test('#updateImagePin answers NOT_FOUND to a prefix for a name no image has', as
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1189,7 +1189,7 @@ test('#updateImagePin refuses a prefix the pin of an image whose ref does not st
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1226,7 +1226,7 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1273,7 +1273,7 @@ test('#runImageEviction logs an eviction that fails as an error, and resolves', 
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1303,7 +1303,7 @@ test('#resolveImage answers NOT_FOUND for a name no image has', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1329,7 +1329,7 @@ test('#resolveImage answers NOT_FOUND naming the default image when neither defa
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1352,7 +1352,7 @@ test('#removeImage answers NOT_FOUND for a name no image has', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1523,7 +1523,7 @@ test('#resolveImage resolves the default image name as an alias', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1548,7 +1548,7 @@ test('#resolveImage falls back to the built-in default image when the configured
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1571,7 +1571,7 @@ test('#findDefaultImage finds the image the default image name is an alias for',
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,

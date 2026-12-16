@@ -44,7 +44,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
         tarPath,
         directory,
         { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
-        { run: runCommand, config },
+        { run: runCommand, spawn: Bun.spawn, config },
       ),
     writeFiles: writeDiskPart,
     now: options.now,

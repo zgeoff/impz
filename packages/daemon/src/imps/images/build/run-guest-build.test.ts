@@ -18,7 +18,7 @@ import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
 import { createGuestExec } from '../builders/guest-exec';
 import { PIN_INSPECT_FORMAT } from '../pull/pick-repo-digest';
-import { startTarProcess } from '../rootfs/start-tar-process';
+import { createTarStarter } from '../rootfs/create-tar-starter';
 import { DockerBuildError } from './docker-build-error';
 import { ImageLimitError } from './image-limit-error';
 import { loadGuestImage, runGuestBuild, writeGuestTar } from './run-guest-build';
@@ -54,7 +54,7 @@ test('#writeGuestTar writes the builder export to the staged tar', async () => {
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -80,7 +80,7 @@ test('#writeGuestTar gives the image config the builder inspected', async () => 
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -105,7 +105,7 @@ test('#writeGuestTar gives a build digest of 64 hex characters', async () => {
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -135,7 +135,7 @@ test('#writeGuestTar gives the same digest for the same config and export', asyn
     tarPath: ctx.tarPath,
     limits,
     signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -146,7 +146,7 @@ test('#writeGuestTar gives the same digest for the same config and export', asyn
     tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -185,7 +185,7 @@ test('#writeGuestTar gives another digest for another config of the same export'
     tarPath: ctx.tarPath,
     limits,
     signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -196,7 +196,7 @@ test('#writeGuestTar gives another digest for another config of the same export'
     tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -233,7 +233,7 @@ test('#writeGuestTar gives another digest for another export of the same config'
     tarPath: ctx.tarPath,
     limits,
     signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -244,7 +244,7 @@ test('#writeGuestTar gives another digest for another export of the same config'
     tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -268,7 +268,7 @@ test('#writeGuestTar inspects, creates and exports the built image in the builde
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -291,7 +291,7 @@ test("#writeGuestTar lists through the given tar starter with tar's listing flag
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const startTar = mock(startTarProcess);
+  const startTar = mock(createTarStarter(Bun.spawn));
 
   await writeGuestTar({
     run: runCommand,
@@ -338,7 +338,7 @@ test('#writeGuestTar holds disk ahead of the export in 256 MiB steps', async () 
 
       return Promise.resolve();
     },
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -370,7 +370,7 @@ test('#writeGuestTar grows the hold with the written bytes that the given tree c
 
       return Promise.resolve();
     },
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes: () => Promise.resolve(4096),
   });
@@ -393,21 +393,18 @@ test('#writeGuestTar refuses an export past the byte cap', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 2 * 65_536, maxFiles: 100 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 0 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
-  );
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 2 * 65_536, maxFiles: 100 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new ImageLimitError('bytes', 2 * 65_536));
 });
 
 test('#writeGuestTar ends the export exec at the byte cap', async () => {
@@ -431,7 +428,7 @@ test('#writeGuestTar ends the export exec at the byte cap', async () => {
     tarPath: ctx.tarPath,
     limits: { maxBytes: 2 * 65_536, maxFiles: 100 },
     signal: new AbortController().signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -456,21 +453,18 @@ test('#writeGuestTar refuses an export of more entries than the file cap', async
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024 ** 3, maxFiles: 10 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 10 files (IMP_BUILD_IMAGE_MAX_FILES)",
-  );
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 10 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new ImageLimitError('files', 10));
 });
 
 test('#writeGuestTar counts a sparse file at its full size against the cap', async () => {
@@ -487,21 +481,18 @@ test('#writeGuestTar counts a sparse file at its full size against the cap', asy
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 1 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
-  );
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new ImageLimitError('bytes', 1024 ** 2));
 });
 
 test('#writeGuestTar counts a block for each small file against the cap', async () => {
@@ -520,21 +511,18 @@ test('#writeGuestTar counts a block for each small file against the cap', async 
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 1 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
-  );
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new ImageLimitError('bytes', 1024 ** 2));
 });
 
 test('#writeGuestTar counts the directories that a member lies in as entries', async () => {
@@ -557,21 +545,18 @@ test('#writeGuestTar counts the directories that a member lies in as entries', a
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024 ** 3, maxFiles: 3 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 3 files (IMP_BUILD_IMAGE_MAX_FILES)",
-  );
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 3 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new ImageLimitError('files', 3));
 });
 
 test('#writeGuestTar counts the directories that a member lies in as blocks', async () => {
@@ -596,21 +581,18 @@ test('#writeGuestTar counts the directories that a member lies in as blocks', as
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 64 * 1024, maxFiles: 1000 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 0 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
-  );
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 64 * 1024, maxFiles: 1000 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new ImageLimitError('bytes', 64 * 1024));
 });
 
 test('#writeGuestTar ends an export that stalls past a limit', async () => {
@@ -632,7 +614,7 @@ test('#writeGuestTar ends an export that stalls past a limit', async () => {
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 1 },
     signal: new AbortController().signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -664,7 +646,7 @@ test('#writeGuestTar ends an export that sends nothing for its idle limit', asyn
     signal: new AbortController().signal,
     grow: () => Promise.resolve(),
     startTimer: timers.schedule,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     countTreeBytes,
   });
 
@@ -698,7 +680,7 @@ test("#writeGuestTar refuses a builder's config that is not one JSON object", as
     tarPath: ctx.tarPath,
     limits: { maxBytes: 1024, maxFiles: 100 },
     signal: new AbortController().signal,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -716,20 +698,19 @@ test('#writeGuestTar fails when the inspect in the builder exits non-zero', asyn
     failures: { config: 'No such image: imp-build:latest' },
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024, maxFiles: 100 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    Error,
-    'docker image inspect in the builder: No such image: imp-build:latest',
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024, maxFiles: 100 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(
+    new Error('docker image inspect in the builder: No such image: imp-build:latest'),
   );
 });
 
@@ -742,18 +723,18 @@ test('#writeGuestTar fails when the create in the builder exits non-zero', async
     failures: { create: 'no space left on device' },
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024, maxFiles: 100 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(Error, 'docker create in the builder: no space left on device');
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024, maxFiles: 100 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new Error('docker create in the builder: no space left on device'));
 });
 
 test('#writeGuestTar fails when the export in the builder exits non-zero', async () => {
@@ -765,18 +746,18 @@ test('#writeGuestTar fails when the export in the builder exits non-zero', async
     failures: { export: 'container gone' },
   });
 
-  expect(
-    writeGuestTar({
-      run: runCommand,
-      exec: createGuestExec(builder.guest.open),
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(Error, 'docker export in the builder: container gone');
+  const failure = await writeGuestTar({
+    run: runCommand,
+    exec: createGuestExec(builder.guest.open),
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new Error('docker export in the builder: container gone'));
 });
 
 test('#runGuestBuild sends the context to the build as its stdin', async () => {

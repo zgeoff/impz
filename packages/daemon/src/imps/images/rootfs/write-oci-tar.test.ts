@@ -13,7 +13,7 @@ import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../../../test-utils/imps/create-stub-oci-fetch';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { ImageLimitError } from '../build/image-limit-error';
-import { startTarProcess } from './start-tar-process';
+import { createTarStarter } from './create-tar-starter';
 import { writeOciTar } from './write-oci-tar';
 
 async function setupTest() {
@@ -48,7 +48,7 @@ test('it writes the tar oci-fetch exports to the staged file and reads its usage
     signal: new AbortController().signal,
     grow: () => Promise.resolve(),
     runStreamed,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -85,7 +85,7 @@ test("it lists through the given tar starter with tar's listing flags", async ()
     ],
   });
 
-  const startTar = mock(startTarProcess);
+  const startTar = mock(createTarStarter(Bun.spawn));
 
   updateEnv('PATH', ociFetch.path);
 
@@ -142,7 +142,7 @@ test('it holds disk ahead of the tree in 256 MiB steps', async () => {
       return Promise.resolve();
     },
     runStreamed,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -180,7 +180,7 @@ test('it grows the hold with the written bytes that the given tree counter reads
       return Promise.resolve();
     },
     runStreamed,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes: () => Promise.resolve(4096),
   });
@@ -195,22 +195,23 @@ test('it fails with the stderr of an export that fails', async () => {
 
   updateEnv('PATH', ociFetch.path);
 
-  expect(
-    writeOciTar({
-      run: runCommand,
-      ref: 'registry.test/builder@sha256:1',
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
-      signal: new AbortController().signal,
-      grow: () => Promise.resolve(),
-      runStreamed,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    Error,
-    'oci-fetch export registry.test/builder@sha256:1: oci-fetch: fetch registry.test/builder@sha256:1: MANIFEST_UNKNOWN: manifest unknown',
+  const failure = await writeOciTar({
+    run: runCommand,
+    ref: 'registry.test/builder@sha256:1',
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    grow: () => Promise.resolve(),
+    runStreamed,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(
+    new Error(
+      'oci-fetch export registry.test/builder@sha256:1: oci-fetch: fetch registry.test/builder@sha256:1: MANIFEST_UNKNOWN: manifest unknown',
+    ),
   );
 });
 
@@ -241,7 +242,7 @@ test('it stops a stalled export and fails the write when the signal aborts', asy
     signal: stop.signal,
     grow: () => Promise.resolve(),
     runStreamed,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
   });
@@ -292,7 +293,7 @@ test('it ends an export that sends nothing for its idle limit on the given timer
     signal: new AbortController().signal,
     grow: () => Promise.resolve(),
     runStreamed,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     countTreeBytes,
     startTimer: timers.schedule,
   });
@@ -325,21 +326,18 @@ test('it refuses a tree of more entries than the file cap', async () => {
 
   updateEnv('PATH', ociFetch.path);
 
-  expect(
-    writeOciTar({
-      run: runCommand,
-      ref: 'registry.test/builder@sha256:1',
-      tarPath: ctx.tarPath,
-      limits: { maxBytes: 1024 ** 3, maxFiles: 2 },
-      signal: new AbortController().signal,
-      grow: () => Promise.resolve(),
-      runStreamed,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 2 files (IMP_BUILD_IMAGE_MAX_FILES)",
-  );
+  const failure = await writeOciTar({
+    run: runCommand,
+    ref: 'registry.test/builder@sha256:1',
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 2 },
+    signal: new AbortController().signal,
+    grow: () => Promise.resolve(),
+    runStreamed,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+  }).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new ImageLimitError('files', 2));
 });

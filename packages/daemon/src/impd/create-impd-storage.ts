@@ -3,7 +3,7 @@ import type { Config } from '../config';
 import type { Builders } from '../imps/images/builders/create-builders';
 import { createImageService } from '../imps/images/image-service';
 import type { ImageService } from '../imps/images/image-service';
-import { startTarProcess } from '../imps/images/rootfs/start-tar-process';
+import { createTarStarter } from '../imps/images/rootfs/create-tar-starter';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
@@ -64,7 +64,7 @@ export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): Imp
     readBuilders: () => buildersHolder.builders,
     runCommand: deps.runCommand,
     runStreamed: deps.runStreamed,
-    startTar: startTarProcess,
+    startTar: createTarStarter(deps.spawn),
     countTreeBytes,
     startTimer: startRealTimer,
     clock: { now: deps.clock.now },

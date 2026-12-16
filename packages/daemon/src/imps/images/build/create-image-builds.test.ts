@@ -41,7 +41,7 @@ import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
 import { createDiskBudget } from '../../../vm/storage/disk-budget';
 import { createStorageGate } from '../../../vm/storage/storage-gate';
 import { createImageService } from '../image-service';
-import { startTarProcess } from '../rootfs/start-tar-process';
+import { createTarStarter } from '../rootfs/create-tar-starter';
 import { normalizeDockerfilePath } from './create-image-builds';
 
 async function setupTest() {
@@ -132,7 +132,7 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -210,7 +210,7 @@ test('it asks for its builder under the name of the image it builds', async () =
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -253,7 +253,7 @@ test('it logs the pins of a build and the time of each phase on its clock', asyn
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -293,7 +293,7 @@ test('it builds in its builder, with no host engine call, under a leftover IMP_B
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -351,7 +351,7 @@ test('it lists an on-host build with its builder and step while it runs, and sen
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -419,7 +419,7 @@ test('it holds disk in 256 MiB steps as the export grows, not at the image cap',
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -456,7 +456,7 @@ test('it refuses with DISK_FULL an export that outgrows the free disk', async ()
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -498,7 +498,7 @@ test('it stops the export at the step the free disk refuses', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -545,7 +545,7 @@ test('it releases the disk hold once a build succeeds', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -585,7 +585,7 @@ test('it removes the least recently used images after a build under storage pres
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -682,7 +682,7 @@ test('it keeps every image after a build under storage pressure while no marks a
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -737,7 +737,7 @@ test('it records the service clock as the last use of an image it builds', async
       now: () => Date.parse('2030-01-01T00:00:00Z'),
     }),
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -783,7 +783,7 @@ test('it builds an image from a context directory on the host', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -823,7 +823,7 @@ test('it answers CONFLICT, and keeps no row, when an alias takes the name during
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -891,7 +891,7 @@ test('it returns a row that still exists when an eviction reaches a same-digest 
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -978,7 +978,7 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1053,7 +1053,7 @@ test('it releases the disk hold when the export is over the file limit', async (
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1107,7 +1107,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_FILES', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1152,7 +1152,7 @@ test('it releases the disk hold when the free disk refuses the export', async ()
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1200,7 +1200,7 @@ test('it releases the disk hold when the client goes while the builder holds its
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1255,7 +1255,7 @@ test('it fails the build when the client goes while the builder holds its export
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1311,7 +1311,7 @@ test('it leaves no new row and no rootfs when a template takes the name during t
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1375,7 +1375,7 @@ test('it refuses a build whose name a template took during the build', async () 
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1427,7 +1427,7 @@ test('it keeps the rootfs another build of the digest is writing when its own ro
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1519,7 +1519,7 @@ test('it keeps the rootfs when an image rm runs while a build of its digest is b
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1605,7 +1605,7 @@ test('it leaves a template that takes the name during a build as it is, and rete
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1690,7 +1690,7 @@ test('it removes the files of an artifact whose rename fails after they are writ
   const images = createImageService({
     ...failing,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1747,7 +1747,7 @@ test('it returns the error of an artifact rename that fails after the files are 
   const images = createImageService({
     ...failing,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1792,7 +1792,7 @@ test('it answers the client that went the abort, and leaves no hold or staged fi
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1853,7 +1853,7 @@ test('it stages the tar of an image outside the stage of its artifact, and remov
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1915,7 +1915,7 @@ test('it ends a stalled export over a limit at once, with its builder and its di
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -1963,7 +1963,7 @@ test('it refuses a Dockerfile the input guard refuses', async () => {
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -2002,7 +2002,7 @@ test('it boots no builder for a Dockerfile the input guard refuses', async () =>
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -2056,7 +2056,7 @@ test("it changes no host file through a built image's image.json link", async ()
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -2099,7 +2099,7 @@ test('it refuses an image whose /etc/imp is a link to a host directory', async (
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -2150,7 +2150,7 @@ test('it writes nothing into the host directory an /etc/imp link names', async (
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
@@ -2197,7 +2197,7 @@ test('#runImageBuild refuses a caller whose guard fails once a builder is ready,
   const images = createImageService({
     ...ctx.artifactDeps,
     runCommand,
-    startTar: startTarProcess,
+    startTar: createTarStarter(Bun.spawn),
     startTimer: startRealTimer,
     countTreeBytes,
     runStreamed,
