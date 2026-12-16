@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { loadTokenStore } from '../../identity/auth/token-store';
-import { createSecret, readSecret } from '../../platform/db/create-checked-grant';
+import { readSecret } from '../../platform/db/create-checked-grant';
 import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { runMigrationsTo } from '../../platform/db/run-migrations';
 import { writeConsistentCopy } from '../../platform/db/write-database-copy';
@@ -12,6 +12,7 @@ import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { createRestoredAccess } from './create-restored-access';
 
 async function setupTest() {
@@ -40,7 +41,7 @@ test('it writes the copy’s secrets and tokens, each secret with its generation
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  const secret = await createSecret(source.db, {
+  const secret = await seedSecret(source, {
     name: 'gh',
     kind: 'static',
     rules: [],
@@ -73,14 +74,14 @@ test('it keeps this host’s own secret under a name the copy has', async () => 
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  await createSecret(source.db, {
+  await seedSecret(source, {
     name: 'gh',
     kind: 'static',
     rules: [],
     valueFile: 'gh.0123456789abcdef',
   });
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.here' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.here' });
   await writeConsistentCopy(source.db, ctx.copyPath);
 
   const result = await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
@@ -127,7 +128,7 @@ test('it refuses a copy from a newer impd and writes nothing', async () => {
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  await createSecret(source.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(source, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   await runSql(
     source.db,
@@ -153,9 +154,9 @@ test('it leaves out a secret whose value file names a path outside the secrets d
   const ctx = await setupTest();
   const source = await createTestDatabase();
 
-  await createSecret(source.db, { name: 'gh', kind: 'static', rules: [], valueFile: '../token' });
+  await seedSecret(source, { name: 'gh', kind: 'static', rules: [], valueFile: '../token' });
 
-  await createSecret(source.db, {
+  await seedSecret(source, {
     name: 'npm',
     kind: 'static',
     rules: [],

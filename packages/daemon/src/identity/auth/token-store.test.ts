@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../imps/ssh/authorized-keys';
-import { createSecret, readSecret, upsertSecret } from '../../platform/db/create-checked-grant';
+import { readSecret, upsertSecret } from '../../platform/db/create-checked-grant';
 import {
   listTokenRecords,
   removeTokenRecord,
@@ -20,6 +20,7 @@ import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock
 import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { findBearer, loadTokenStore } from './token-store';
 
 async function setupTest() {
@@ -964,8 +965,8 @@ test('#create binds a grantable list to each secret’s generation now', async (
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
 
   const gh = await readSecret(ctx.db, 'gh');
   const npm = await readSecret(ctx.db, 'npm');
@@ -993,7 +994,7 @@ test('#authenticate gives a made token’s grantable list, after a restart', asy
   const ctx = await setupTest();
   const before = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   const gh = await readSecret(ctx.db, 'gh');
 
@@ -1039,7 +1040,7 @@ test('#update takes a token’s image ref prefix away and keeps its grantable li
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   const gh = await readSecret(ctx.db, 'gh');
 
@@ -1084,7 +1085,7 @@ test('#list shows a grantable list by name, after a restart', async () => {
   const ctx = await setupTest();
   const before = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   await before.create(
     { name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] },
@@ -1102,7 +1103,7 @@ test('#findSshKey gives a key’s login its token’s grantable list, after a re
 
   const line = `${generateEd25519Key().public} me@laptop`;
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   const gh = await readSecret(ctx.db, 'gh');
 
@@ -1132,7 +1133,7 @@ test('#create refuses a grantable list for a host-wide token', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   expect(
     tokens.create(
@@ -1149,7 +1150,7 @@ test('#create refuses a grantable list for a token below manage', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   expect(
     tokens.create(
@@ -1178,8 +1179,8 @@ test('#update binds a new list to each secret’s generation now', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret', () => 1_800_000_000_000);
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
 
   await tokens.create(
     { name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] },
@@ -1207,8 +1208,8 @@ test('#update reports the stale names of the list it wrote, whatever a concurren
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'alpha', kind: 'static', rules: [], valueFile: 'alpha' });
-  await createSecret(ctx.db, { name: 'beta', kind: 'static', rules: [], valueFile: 'beta' });
+  await seedSecret(ctx, { name: 'alpha', kind: 'static', rules: [], valueFile: 'alpha' });
+  await seedSecret(ctx, { name: 'beta', kind: 'static', rules: [], valueFile: 'beta' });
 
   await tokens.create(
     {
@@ -1243,7 +1244,7 @@ test('#update gives the token’s next caller the new list', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
 
   const npm = await readSecret(ctx.db, 'npm');
 
@@ -1306,7 +1307,7 @@ test('#update refuses a list for a host-wide token', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   await tokens.create({ name: 'host', scope: 'manage', imps: null }, buildMockPrincipal());
 
@@ -1595,7 +1596,7 @@ test('#create refuses grantable for grants that include all imps or no manage', 
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   const creating = tokens.create(
     {

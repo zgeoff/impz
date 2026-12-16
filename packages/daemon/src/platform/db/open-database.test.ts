@@ -38,7 +38,7 @@ function setupTest() {
 test('it closes the database file when the database is destroyed', async () => {
   const ctx = setupTest();
 
-  const db = await openDatabase(join(ctx.directory, 'imp.sqlite'));
+  const db = await openDatabase(join(ctx.directory, 'imp.sqlite'), Date.now);
 
   ctx.stack.defer(() => db.destroy());
 
@@ -66,7 +66,7 @@ test("it leaves the handle open when the shared dialect's driver is destroyed", 
 });
 
 test("it tells impd's own followers each imp write once it commits", async () => {
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -93,7 +93,7 @@ test("it tells impd's own followers each imp write once it commits", async () =>
 });
 
 test('it tells the other followers when one of them throws', async () => {
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -131,11 +131,11 @@ test('it tells the other followers when one of them throws', async () => {
 });
 
 test('it gives each database a log of its own', async () => {
-  const first = await openDatabase(':memory:');
+  const first = await openDatabase(':memory:', Date.now);
 
   onTestFinished(() => first.destroy());
 
-  const second = await openDatabase(':memory:');
+  const second = await openDatabase(':memory:', Date.now);
 
   onTestFinished(() => second.destroy());
 
@@ -179,7 +179,7 @@ test('it keeps the event of a committed write when impd stops right after the co
   const ctx = setupTest();
   const path = join(ctx.directory, 'imp.sqlite');
 
-  const before = await openDatabase(path);
+  const before = await openDatabase(path, Date.now);
   const image = await createImage(before, buildMockNewImage());
 
   const imp = await createImp(
@@ -189,7 +189,7 @@ test('it keeps the event of a committed write when impd stops right after the co
 
   await before.destroy();
 
-  const after = await openDatabase(path);
+  const after = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => after.destroy());
 
@@ -207,7 +207,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
   const ctx = setupTest();
   const path = join(ctx.directory, 'imp.sqlite');
 
-  const first = await openDatabase(path);
+  const first = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => first.destroy());
 
@@ -230,7 +230,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 
   await older.destroy();
 
-  const second = await openDatabase(path);
+  const second = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => second.destroy());
 
@@ -240,7 +240,7 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
 
   await second.destroy();
 
-  const third = await openDatabase(path);
+  const third = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => third.destroy());
 
@@ -272,7 +272,7 @@ test.each([
     const ctx = setupTest();
     const path = join(ctx.directory, 'imp.sqlite');
 
-    const before = await openDatabase(path);
+    const before = await openDatabase(path, Date.now);
 
     ctx.stack.defer(() => before.destroy());
 
@@ -297,7 +297,7 @@ test.each([
 
     await older.destroy();
 
-    const after = await openDatabase(path);
+    const after = await openDatabase(path, Date.now);
 
     ctx.stack.defer(() => after.destroy());
 
@@ -311,7 +311,7 @@ test('it keeps the log ID that an impd which logs events but makes no triggers r
   const ctx = setupTest();
   const path = join(ctx.directory, 'imp.sqlite');
 
-  const upgraded = await openDatabase(path);
+  const upgraded = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => upgraded.destroy());
 
@@ -357,7 +357,7 @@ test('it stamps each event with the clock it was opened with', async () => {
 });
 
 test("it tells impd's own followers every event of a burst longer than one read", async () => {
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -453,7 +453,7 @@ test("it moves impd's own followers past events a prune removed before they read
 });
 
 test("it keeps impd's own followers going after a read of the log fails", async () => {
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -499,7 +499,7 @@ test("it keeps impd's own followers going after a read of the log fails", async 
 test("it waits for another process's write lock instead of failing at once", async () => {
   const ctx = setupTest();
 
-  const db = await openDatabase(join(ctx.directory, 'imp.sqlite'));
+  const db = await openDatabase(join(ctx.directory, 'imp.sqlite'), Date.now);
 
   ctx.stack.defer(() => db.destroy());
 

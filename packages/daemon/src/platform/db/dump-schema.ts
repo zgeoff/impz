@@ -79,7 +79,8 @@ const HEADER = `// Written by kysely-codegen from the migrated database: run
 `;
 
 export async function dumpSchema(): Promise<string> {
-  const db = await openDatabase(':memory:');
+  // the dump writes no time, so a fixed clock does
+  const db = await openDatabase(':memory:', () => 0);
 
   try {
     const body = await generate({

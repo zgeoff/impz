@@ -25,7 +25,7 @@ export function createTestVmOperations(): TestVmOperations {
 
   const openDb = (): Promise<ImpDatabase> => {
     if (opened.db === null) {
-      const db = openDatabase(new Database(':memory:'));
+      const db = openDatabase(new Database(':memory:'), Date.now);
 
       opened.db = db;
 

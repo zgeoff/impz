@@ -8,7 +8,7 @@ import { createStorageGate } from '../vm/storage/storage-gate';
 import { createImpdOperations } from './register-reconcilers';
 
 async function setupTest() {
-  const db = await openDatabase(new Database(':memory:'));
+  const db = await openDatabase(new Database(':memory:'), Date.now);
 
   onTestFinished(() => db.destroy());
 

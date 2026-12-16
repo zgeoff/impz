@@ -176,7 +176,6 @@ async function writeImpRow(
   at: number,
   onInserted?: FreeSlots['onInserted'],
 ): Promise<ImpRecord> {
-  const now = Date.now();
   const project = imp.project ?? null;
 
   await requireFreeHostLabel(db, { project, name: imp.name });
@@ -217,8 +216,8 @@ async function writeImpRow(
       owner_sub: imp.owner?.sub ?? null,
       project: imp.project ?? null,
       ...(imp.labels !== undefined && { labels: JSON.stringify(imp.labels) }),
-      created_at: now,
-      last_active_at: now,
+      created_at: at,
+      last_active_at: at,
       jail_uid: jailUid,
     })
     .returningAll()
@@ -269,7 +268,7 @@ export function createImpInFreeSlot(
     await slots.check?.(trx);
 
     if (slots.slot === undefined) {
-      const slot = await allocateSlot(trx, slots.count, (slots.now ?? Date.now)());
+      const slot = await allocateSlot(trx, slots.count, slots.now?.() ?? at);
 
       return writeImpRow(trx, { ...imp, slot, ip: slots.findIp(slot) }, at, slots.onInserted);
     }
@@ -286,7 +285,7 @@ export function createImpInFreeSlot(
       .where('slot', '=', slots.slot)
       .executeTakeFirst();
 
-    const now = (slots.now ?? Date.now)();
+    const now = slots.now?.() ?? at;
 
     const reserved = await readSlotReservation(trx, slots.slot, now, slots.ownTicketId);
 

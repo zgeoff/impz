@@ -15,7 +15,7 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { createReachPolicy } from '../../host-net/net/reach-policy';
-import { createSecret, readSecret } from '../../platform/db/create-checked-grant';
+import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import {
   AUDIT_ROWS_PER_IMP,
@@ -35,6 +35,7 @@ import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { createBroker } from './broker-service';
@@ -880,7 +881,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
     }),
   );
 
-  await createSecret(ctx.db, {
+  await seedSecret(ctx, {
     name: 'app',
     kind: 'github-app',
     rules: SECRET_PRESETS.github.rules,

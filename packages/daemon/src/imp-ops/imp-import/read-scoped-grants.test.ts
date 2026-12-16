@@ -1,8 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { createSecret, readSecret, upsertSecret } from '../../platform/db/create-checked-grant';
+import { readSecret, upsertSecret } from '../../platform/db/create-checked-grant';
 import { writeGrant } from '../../platform/db/write-grant';
+import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { readScopedGrants } from './read-scoped-grants';
 
 async function setupTest() {
@@ -18,7 +19,7 @@ async function setupTest() {
 
   const githubApp = { clientId: 'Iv1.fakeclient', installationId: '4242' };
 
-  await createSecret(harness.db, {
+  await seedSecret(harness, {
     name: 'app',
     kind: 'github-app',
     rules: [],

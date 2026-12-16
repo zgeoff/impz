@@ -6,8 +6,8 @@ interface TestDatabase {
   readonly db: ImpDatabase;
 }
 
-export async function createTestDatabase(): Promise<TestDatabase> {
-  const db = await openMigratedCopy();
+export async function createTestDatabase(now?: () => number): Promise<TestDatabase> {
+  const db = await openMigratedCopy(now);
 
   onTestFinished(() => db.destroy());
 

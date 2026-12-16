@@ -119,6 +119,7 @@ export type ReplaceOutcome =
 export async function createSecret(
   db: ImpQueries,
   secret: Readonly<NewSecret>,
+  now: number,
 ): Promise<SecretRecord | null> {
   const row = await db
     .insertInto('secrets')
@@ -130,7 +131,7 @@ export async function createSecret(
       ...formatBindingColumns(secret),
       generation: createGeneration(),
       value_file: secret.valueFile,
-      created_at: Date.now(),
+      created_at: now,
     })
     .onConflict((conflict) => conflict.column('name').doNothing())
     .returningAll()
@@ -155,7 +156,7 @@ export function upsertSecret(
     const existing = await readSecret(trx, secret.name);
 
     if (existing === undefined) {
-      const made = await createSecret(trx, secret);
+      const made = await createSecret(trx, secret, db.log.now());
 
       if (made === null) {
         throw new Error(`secret ${secret.name} was not saved`);
@@ -188,7 +189,7 @@ export function upsertSecret(
       .returningAll()
       .executeTakeFirstOrThrow();
 
-    await createFileRemoval(trx, existing.valueFile);
+    await createFileRemoval(trx, existing.valueFile, db.log.now());
 
     return {
       kind: 'saved',
@@ -267,7 +268,7 @@ export function removeSecret(
       return null;
     }
 
-    await createFileRemoval(trx, row.value_file);
+    await createFileRemoval(trx, row.value_file, db.log.now());
 
     return row.value_file;
   });
@@ -374,7 +375,7 @@ export function createCheckedGrant(
 export async function createFileRemoval(
   db: ImpQueries,
   valueFile: string,
-  now: number = Date.now(),
+  now: number,
 ): Promise<void> {
   await db
     .insertInto('secret_file_removals')

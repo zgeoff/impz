@@ -31,7 +31,7 @@ async function setupTest() {
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-  const db = await openDatabase(':memory:');
+  const db = await openDatabase(':memory:', Date.now);
 
   stack.defer(() => db.destroy());
 
@@ -76,7 +76,7 @@ test('it keeps aside a value no row of an older database names', async () => {
 
   invariant(late);
 
-  const older = await openDatabase(copyPath);
+  const older = await openDatabase(copyPath, Date.now);
 
   ctx.stack.defer(() => older.destroy());
 
@@ -344,7 +344,7 @@ test('it never removes a recorded file that a row still names', async () => {
 
   invariant(saved);
 
-  await createFileRemoval(ctx.db, saved.valueFile);
+  await createFileRemoval(ctx.db, saved.valueFile, Date.now());
 
   const restarted = await createBroker({
     now: Date.now,

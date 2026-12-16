@@ -50,7 +50,7 @@ async function setupTest() {
 
   await createMigratedDatabaseFile(join(dataDir, 'imp.sqlite'), lastMigration);
 
-  const db = await openDatabase(join(dataDir, 'imp.sqlite'));
+  const db = await openDatabase(join(dataDir, 'imp.sqlite'), Date.now);
 
   stack.defer(() => db.destroy());
 
@@ -358,7 +358,7 @@ test('#writeConsistentCopy writes a copy of an older schema that migrates forwar
 
   await writeConsistentCopy(older, restored);
 
-  const db = await openDatabase(restored);
+  const db = await openDatabase(restored, Date.now);
 
   onTestFinished(() => db.destroy());
 
@@ -382,7 +382,7 @@ test('#writeConsistentCopy gives the copy a log ID of its own', async () => {
 
   await writeConsistentCopy(ctx.db, path);
 
-  const copy = await openDatabase(path);
+  const copy = await openDatabase(path, Date.now);
 
   onTestFinished(() => copy.destroy());
 
@@ -434,11 +434,11 @@ test('#writeConsistentCopy gives each restore of one copy a log ID of its own', 
 
   copyFileSync(path, again);
 
-  const first = await openDatabase(path);
+  const first = await openDatabase(path, Date.now);
 
   onTestFinished(() => first.destroy());
 
-  const second = await openDatabase(again);
+  const second = await openDatabase(again, Date.now);
 
   onTestFinished(() => second.destroy());
 

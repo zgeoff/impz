@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { sql } from 'kysely';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -32,6 +33,14 @@ import { writeMoveTicket } from './read-move-ticket';
 import { requireLiveCredential } from './require-live-credential';
 import { SlotTakenError } from './slot-taken-error';
 import { updateImpState } from './update-imp-state';
+
+async function setupTest() {
+  const clock = createFakeClock();
+
+  const database = await createTestDatabase(clock.now);
+
+  return { ...database, clock };
+}
 
 test('#createImp returns a creating imp with the defaults for what it leaves out', async () => {
   const ctx = await createTestDatabase();
@@ -1139,4 +1148,83 @@ test('#createImp writes no row for an imp whose host label is taken', async () =
   const imps = await listImps(ctx.db);
 
   expect(imps.map((imp) => imp.name)).toStrictEqual(['pr--shop']);
+});
+
+test('#createImpInFreeSlot stamps the time of the database clock when slots give none', async () => {
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImpInFreeSlot(
+    ctx.db,
+    {
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
+    { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
+  );
+
+  expect(imp.createdAt).toStrictEqual(new Date(1_700_000_000_000));
+});
+
+test('#createImpInFreeSlot leaves a slot to a ticket that is live on the database clock', async () => {
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ slot: 0, issued_at: 1_700_000_000_000, stream_by: 1_700_000_060_000 }),
+  );
+
+  const imp = await createImpInFreeSlot(
+    ctx.db,
+    {
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
+    { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
+  );
+
+  expect(imp.slot).toBe(1);
+});
+
+test('#createImpInFreeSlot refuses a named slot that a ticket live on the database clock keeps', async () => {
+  const ctx = await setupTest();
+
+  ctx.clock.advance(1_700_000_000_000);
+
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  await writeMoveTicket(
+    ctx.db,
+    buildMockMoveTicketRow({ slot: 1, issued_at: 1_700_000_000_000, stream_by: 1_700_000_060_000 }),
+  );
+
+  expect(
+    createImpInFreeSlot(
+      ctx.db,
+      {
+        name: 'dev',
+        imageName: image.name,
+        imageArtifactId: image.id,
+        imageDigest: image.digest,
+        vcpus: 2,
+        memoryMib: 2048,
+      },
+      { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 1 },
+    ),
+  ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
 });

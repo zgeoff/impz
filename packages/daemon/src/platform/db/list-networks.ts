@@ -28,7 +28,7 @@ export async function writeNetwork(
 
     return trx
       .insertInto('networks')
-      .values({ id: Bun.randomUUIDv7(), name, created_at: Date.now() })
+      .values({ id: Bun.randomUUIDv7(), name, created_at: db.log.now() })
       .onConflict((conflict) => conflict.column('name').doNothing())
       .returningAll()
       .executeTakeFirst();

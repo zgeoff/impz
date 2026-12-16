@@ -34,7 +34,7 @@ export interface NewImage {
 export async function createImage(
   db: ImpDatabase,
   image: NewImage,
-  now: number = Date.now(),
+  now: number = db.log.now(),
 ): Promise<ImageRecord> {
   // the alias check and the insert share a transaction, so an alias set during a long write makes
   // the write answer a conflict

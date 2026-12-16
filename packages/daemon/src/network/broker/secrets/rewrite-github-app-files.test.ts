@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SECRET_PRESETS } from '@impz/api';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
-import { createSecret } from '../../../platform/db/create-checked-grant';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedSecret } from '../../../test-utils/platform/seed-secret';
 import { parseGithubAppFile } from './github-app-file';
 import { formatOAuthState } from './parse-oauth-state';
 import { rewriteGithubAppFiles } from './rewrite-github-app-files';
@@ -29,7 +29,7 @@ async function setupTest() {
 
       files.write(valueFile, content);
 
-      await createSecret(testDatabase.db, {
+      await seedSecret(testDatabase, {
         name,
         kind: 'github-app',
         rules: SECRET_PRESETS.github.rules,
@@ -142,7 +142,7 @@ test('it leaves the value file of an oauth secret alone', async () => {
 
   ctx.files.write(valueFile, content);
 
-  await createSecret(ctx.db, {
+  await seedSecret(ctx, {
     name: 'codex',
     kind: 'oauth',
     rules: [buildMockBrokerRule()],

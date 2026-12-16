@@ -6,7 +6,7 @@ import type { ImpQueries } from './open-database';
 export async function allocateSlot(
   db: ImpQueries,
   slotCount: number,
-  now: number = Date.now(),
+  now: number,
 ): Promise<number> {
   const taken = await listTakenSlots(db, now);
 

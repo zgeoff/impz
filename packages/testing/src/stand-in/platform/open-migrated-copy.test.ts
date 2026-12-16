@@ -24,7 +24,7 @@ test('it opens a copy with the schema of a database migrated on open', async () 
 
   onTestFinished(() => copy.destroy());
 
-  const fresh = await openDatabase(':memory:');
+  const fresh = await openDatabase(':memory:', Date.now);
 
   onTestFinished(() => fresh.destroy());
 

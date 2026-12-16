@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
-import { createCheckedGrant, createSecret } from '../../platform/db/create-checked-grant';
+import { createCheckedGrant } from '../../platform/db/create-checked-grant';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
@@ -18,6 +18,7 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
 import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
+import { seedSecret } from '../../test-utils/platform/seed-secret';
 import { readDatabaseCopy } from './read-database-copy';
 
 async function setupTest() {
@@ -256,8 +257,8 @@ test('it copies the grants by secret name', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
   );
 
-  await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
-  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+  await seedSecret(ctx, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
+  await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'npm', authority: null });
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'gh', authority: null });
 
