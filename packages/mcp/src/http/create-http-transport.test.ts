@@ -21,6 +21,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {
     rootToken: 'root-token',
+    frozenClockMs: Date.UTC(2026, 0, 1),
     wrapDatabase: (db) => gate.wrap(db),
   });
 
