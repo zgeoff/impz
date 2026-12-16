@@ -81,7 +81,6 @@ example, put the following in `/etc/imp/services.d/web.json` and include BusyBox
 
 Run the process in the foreground so the agent can track it. If the process needs another service,
 have the process retry the connection while that service starts. See
-[service definitions and logs](./services.md) and
 [guest startup](../architecture/guests/boot.md#workload-container).
 
 ### Isolated builds

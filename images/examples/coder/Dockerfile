@@ -1,6 +1,6 @@
 # Coding imp example: images/base plus Claude Code and gh, for an agent that
 # works on a repo. The broker adds the Claude and GitHub credentials to each
-# request (docs/guides/coder.md), so the image holds none.
+# request, so the image holds none.
 #   impz image build images/examples/coder --name coder
 # The published images/base, pinned by digest, which brings git and curl.
 FROM ghcr.io/zgeoff/imp-base:7.15.0@sha256:8382a397b16d38a778e5889b2bf7582c06be75e1520dc8decf3955c112fdd90f

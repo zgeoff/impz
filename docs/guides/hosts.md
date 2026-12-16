@@ -101,9 +101,9 @@ a host that lacks its original image because the move transfers the imp's disk.
 
 ### Leases
 
-If a live [lease](./leases.md) prevents you from stopping a running imp, wait for the lease to end
-or use `--stop` when you can interrupt the lease holder. Take any leases you still need on the
-destination after either kind of move.
+If a live lease prevents you from stopping a running imp, wait for the lease to end or use `--stop`
+when you can interrupt the lease holder. Take any leases you still need on the destination after
+either kind of move.
 
 ### Check the destination
 

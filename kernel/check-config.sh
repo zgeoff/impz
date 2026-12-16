@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
 # shellcheck disable=SC2086,SC2295,SC2235,SC2166 # moby's script, kept as upstream wrote it
+# Run it as `bash kernel/check-config.sh kernel/out/config`. Expect SECURITY_APPARMOR and the zfs lines
+# reported missing. The cgroup section reads the host you run it on, not the config file.
 set -e
 
 EXITCODE=0

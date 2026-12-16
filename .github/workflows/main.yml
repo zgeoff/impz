@@ -745,7 +745,7 @@ jobs:
         run: scripts/test-bootstrap.sh --stub --zfs
 
   # The arm64 guest, built natively on an arm64 runner: the kernel, the agent, busybox and the
-  # system drive (docs/runbooks/kernel.md#boot-the-arm64-guest). Then the base image's checks in
+  # system drive. Then the base image's checks in
   # Docker, the user disk built from it, and two boots of the Image under QEMU's virt machine with no
   # acceleration, the second from the disk that the first used. Each boot probes
   # /dev/vhost-vsock and writes the result to the job summary. The build step
