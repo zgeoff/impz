@@ -1,10 +1,10 @@
 # End-to-end journeys
 
-A journey is one file in [`packages/daemon/e2e/`](../../../../packages/daemon/e2e/), named
+A journey is one file in [`services/daemon/e2e/`](../../../../services/daemon/e2e/), named
 `<kind>-<journey>.test.ts`, where `<kind>` is one of the testing skill's e2e prefixes, such as
 `journey` or `enforce`. The harness runs it as its own `bun test` process against one
 [dev instance](../../../../scripts/dev/dev.sh). Add the journey's name to the `journeys` of a suite
-in [`suites.ts`](../../../../packages/e2e-harness/src/suites.ts); the harness finds the file by the
+in [`suites.ts`](../../../../testing/e2e-harness/src/suites.ts); the harness finds the file by the
 name after `<kind>-`. For how to run the harness,
 [`scripts/test-e2e.sh`](../../../../scripts/test-e2e.sh), and what its flags do, read the
 [development runbook](../../../../docs/runbooks/development.md#end-to-end-tests).
@@ -53,7 +53,7 @@ Watch for these traps:
 2. Start the name of each imp, network, secret, OAuth client, token, image and template the journey
    makes with the name prefix.
 3. Register the removal of each one with
-   [`registerRemoval`](../../../../packages/e2e-harness/src/register-removal.ts), directly after the
+   [`registerRemoval`](../../../../testing/e2e-harness/src/register-removal.ts), directly after the
    call that makes it. The stack runs removals in reverse order, so an imp goes before the template
    it boots and the network it joins.
 4. Remove anything the baseline reset leaves, such as a registry container or an SSH key, with
@@ -76,10 +76,10 @@ you defer on the stack yourself still runs.
   server, and prove each connection with a round trip before you open the next.
 - A unix socket path holds at most 107 bytes, and a session's `TMPDIR` alone can pass 80. Put the
   socket of an ssh-agent, or of an SSH unix-socket forward, in a directory under `/tmp`, as
-  `startLocalSshAgent` in [`run-ssh.ts`](../../../../packages/e2e-harness/src/run-ssh.ts) does.
+  `startLocalSshAgent` in [`run-ssh.ts`](../../../../testing/e2e-harness/src/run-ssh.ts) does.
 - To prove that something keeps an imp awake past its idle timeout, use
-  [`waitAwakePastIdle`](../../../../packages/e2e-harness/src/wait-awake-past-idle.ts). Run no exec
-  in the imp while it waits: impd counts an exec as activity.
+  [`waitAwakePastIdle`](../../../../testing/e2e-harness/src/wait-awake-past-idle.ts). Run no exec in
+  the imp while it waits: impd counts an exec as activity.
 
 ## Around each journey
 
@@ -118,9 +118,9 @@ The reset leaves these alone:
 The `acceptance` set is every suite. The `fast` set is the subset that CI runs, split into groups,
 one per CI job, each with its own instance.
 
-- `FAST_GROUPS` in [`suites.ts`](../../../../packages/e2e-harness/src/suites.ts) holds the groups.
+- `FAST_GROUPS` in [`suites.ts`](../../../../testing/e2e-harness/src/suites.ts) holds the groups.
 - The `e2e` matrix in [`main.yml`](../../../../.github/workflows/main.yml) runs one job per group.
-- [`suites.test.ts`](../../../../packages/e2e-harness/src/suites.test.ts) lists each set's suites,
+- [`suites.test.ts`](../../../../testing/e2e-harness/src/suites.test.ts) lists each set's suites,
   and checks that each suite sits in one group at most, that the groups make up the `fast` set, and
   that `main.yml` runs each group.
 
@@ -131,7 +131,7 @@ group runs only in `acceptance`.
 ## Timing limits
 
 A journey checks a measured duration against a limit with
-[`checkLimit`](../../../../packages/e2e-harness/src/check-limit.ts). An overrun prints a warning. In
+[`checkLimit`](../../../../testing/e2e-harness/src/check-limit.ts). An overrun prints a warning. In
 a run that includes `acceptance`, an overrun fails the journey.
 
 ## Resources outside the instance
@@ -142,8 +142,8 @@ owner file beside it, as the `registry` suite does. The harness guards its own r
 ways:
 
 - When the harness resets an instance, it deletes the instance's data dir as root.
-  [`wipe-target.ts`](../../../../packages/e2e-harness/src/wipe-target.ts) decides which data dirs
-  and ZFS roots it may delete.
+  [`wipe-target.ts`](../../../../testing/e2e-harness/src/wipe-target.ts) decides which data dirs and
+  ZFS roots it may delete.
 - The `registry` suite marks Docker's per-registry certificate directory with an owner file, and
   removes a stale directory only when that file's process is gone.
 - The `boot-templates` suite drops the machine's caches and sets `primarycache` on the ZFS root only
@@ -151,7 +151,7 @@ ways:
   to itself. The `zfs` job in `main.yml` sets it.
 - A tailnet journey joins as `tag:imp-e2e`, never `tag:imp`, so a test node cannot reach a live
   impd. When the run's suites need Headscale, as
-  [`pick-run-tailnet.ts`](../../../../packages/e2e-harness/src/pick-run-tailnet.ts) decides, the run
+  [`pick-run-tailnet.ts`](../../../../testing/e2e-harness/src/pick-run-tailnet.ts) decides, the run
   starts Headscale in a container, and a second container that joins it as a tailnet member. A
   journey reads that member with `readTailnetMember`, and reaches the tailnet through it, never
   through this machine's own tailscaled.

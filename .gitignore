@@ -8,9 +8,9 @@ node_modules/
 .env
 .env.*
 !.env.example
-/packages/client/dist/
-/packages/dashboard/dist/
-/packages/dashboard/.test-results/
+/adapters/client/dist/
+/apps/dashboard/dist/
+/apps/dashboard/.test-results/
 
 # git worktrees
 .worktrees

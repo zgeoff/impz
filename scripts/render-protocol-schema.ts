@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { buildProtocolSchema } from '@impz/api';
 import { buildJsonOutputSchema } from '@impz/cli/output-schema';
 
-export const PROTOCOL_SCHEMA_FILE = 'packages/api/protocol-schema.json';
-export const JSON_OUTPUT_SCHEMA_FILE = 'packages/cli/json-output-schema.json';
+export const PROTOCOL_SCHEMA_FILE = 'libs/api/protocol-schema.json';
+export const JSON_OUTPUT_SCHEMA_FILE = 'apps/cli/json-output-schema.json';
 
 export function renderProtocolSchema(): string {
   return `${JSON.stringify(buildProtocolSchema(), null, 2)}\n`;
@@ -17,8 +17,8 @@ function main(): void {
   const isCheck = process.argv.includes('--check');
 
   const files = [
-    { path: PROTOCOL_SCHEMA_FILE, source: 'packages/api', next: renderProtocolSchema() },
-    { path: JSON_OUTPUT_SCHEMA_FILE, source: 'packages/cli', next: renderJsonOutputSchema() },
+    { path: PROTOCOL_SCHEMA_FILE, source: 'libs/api', next: renderProtocolSchema() },
+    { path: JSON_OUTPUT_SCHEMA_FILE, source: 'apps/cli', next: renderJsonOutputSchema() },
   ];
 
   for (const file of files) {

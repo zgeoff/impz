@@ -1,14 +1,14 @@
 #!/bin/bash
 # Install a packed @impz/testing (scripts/release/pack-testing.sh) into an empty
 # Bun project, as a user would, beside the @impz/client tarball of the same
-# release, which npm may not have yet. Then run packages/testing/smoke/ under
+# release, which npm may not have yet. Then run testing/testing/smoke/ under
 # bun test, and check its types against the published declarations only.
 #
 #   scripts/release/check-testing-package.sh build/npm/impz-testing-X.Y.Z.tgz build/npm/impz-client-X.Y.Z.tgz
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-smoke=$root/packages/testing/smoke
+smoke=$root/testing/testing/smoke
 testing=$(realpath "$1")
 client=$(realpath "$2")
 project=$(mktemp -d)

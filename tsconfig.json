@@ -2,17 +2,21 @@
   "extends": "./tsconfig.base.json",
   "compilerOptions": {
     // Uint8Array's base64 methods, which Bun has; the client's published types
-    // stay on ES2024 (packages/tsconfig.client-dts.json)
+    // stay on ES2024 (tsconfig.client-dts.json)
     "lib": ["ES2024", "ESNext.TypedArrays"],
     "types": ["bun", "@zgeoff/bun-test-extended"]
   },
   "include": [
-    "packages/*/src/**/*.ts",
-    "packages/client/smoke/*.ts",
-    "packages/testing/smoke/*.ts",
-    "packages/testing/declarations/*.d.ts",
-    "packages/daemon/e2e/**/*.ts",
-    "packages/pulumi/e2e/**/*.ts",
+    "apps/*/src/**/*.ts",
+    "services/*/src/**/*.ts",
+    "libs/*/src/**/*.ts",
+    "adapters/*/src/**/*.ts",
+    "testing/*/src/**/*.ts",
+    "adapters/client/smoke/*.ts",
+    "testing/testing/smoke/*.ts",
+    "testing/testing/declarations/*.d.ts",
+    "services/daemon/e2e/**/*.ts",
+    "apps/pulumi/e2e/**/*.ts",
     "scripts/**/*.ts",
     "deploy/**/*.ts",
     "images/**/*.ts",
@@ -24,5 +28,5 @@
     ".oxfmtrc.test.ts"
   ],
   // a browser app with its own tsconfig (DOM, JSX)
-  "exclude": ["node_modules", "tmp", "packages/dashboard"]
+  "exclude": ["node_modules", "tmp", "apps/dashboard"]
 }

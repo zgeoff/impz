@@ -4,12 +4,12 @@
     "bun.lock",
     "kernel/out/**",
     ".cache/**",
-    "packages/api/protocol-schema.json",
-    "packages/pulumi/sdk/**",
-    "packages/pulumi/schema.json",
-    "packages/cli/json-output-schema.json",
-    "packages/daemon/src/platform/db/db.ts",
-    "packages/agent-protocol/src/gen/**"
+    "libs/api/protocol-schema.json",
+    "apps/pulumi/sdk/**",
+    "apps/pulumi/schema.json",
+    "apps/cli/json-output-schema.json",
+    "services/daemon/src/platform/db/db.ts",
+    "libs/agent-protocol/src/gen/**"
   ],
   "proseWrap": "always",
   "semi": true,

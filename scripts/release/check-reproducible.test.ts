@@ -18,9 +18,9 @@ function setupTest() {
   const stubs = join(directory, 'stubs');
 
   mkdirSync(join(tree, 'scripts', 'release'), { recursive: true });
-  mkdirSync(join(tree, 'packages', 'daemon', 'src'), { recursive: true });
+  mkdirSync(join(tree, 'services', 'daemon', 'src'), { recursive: true });
   mkdirSync(join(tree, 'host'));
-  writeFileSync(join(tree, 'packages', 'daemon', 'src', 'main.ts'), '// main\n');
+  writeFileSync(join(tree, 'services', 'daemon', 'src', 'main.ts'), '// main\n');
   writeFileSync(join(tree, 'host', 'Dockerfile'), 'FROM scratch\n');
 
   Bun.spawnSync(['git', 'init', '-q', tree], { env: createGitFreeEnv(process.env) });

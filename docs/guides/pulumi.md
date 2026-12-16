@@ -1,7 +1,7 @@
 # Manage impz resources with Pulumi
 
-[Install the provider and run the first example](../../packages/pulumi/README.md#install). Create
-each imp before declaring its grants, network memberships or templates. Run `pulumi preview` before
+[Install the provider and run the first example](../../apps/pulumi/README.md#install). Create each
+imp before declaring its grants, network memberships or templates. Run `pulumi preview` before
 applying changes.
 
 ## Choose a host
@@ -32,7 +32,7 @@ const options = { provider };
 
 ## Secrets and tokens
 
-Add the [secret and grant example](../../packages/pulumi/README.md#usage) to your program. Pass
+Add the [secret and grant example](../../apps/pulumi/README.md#usage) to your program. Pass
 `options` to both constructors if you use an explicit provider. Use the secret's `ref` in grants and
 tokens so Pulumi updates them after a rebind. To rotate a secret, change its value.
 
@@ -109,5 +109,5 @@ const trustResult = await getIdentityJwks(options);
 const document = trustResult.document;
 ```
 
-See the [provider schema](https://github.com/zgeoff/impz/blob/main/packages/pulumi/schema.json) for
+See the [provider schema](https://github.com/zgeoff/impz/blob/main/apps/pulumi/schema.json) for
 resource arguments and output types.

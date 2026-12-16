@@ -37,11 +37,11 @@ minimumReleaseAgeExcludes = [
 [test]
 # restores env overrides, seeds faker and registers a tracer for every test, then
 # starts the test network that fails a request no handler matches
-# (packages/shared/src/test-utils), then registers jest-extended matchers
+# (libs/shared/src/test-utils), then registers jest-extended matchers
 preload = [
   "@zgeoff/testing/preload",
-  "./packages/shared/src/test-utils/preload.ts",
-  "./packages/shared/src/test-utils/network.ts",
+  "./libs/shared/src/test-utils/preload.ts",
+  "./libs/shared/src/test-utils/network.ts",
   "@zgeoff/bun-test-extended",
 ]
 
@@ -54,4 +54,4 @@ randomize = true
 # e2e/ folder needs a dev instance, and scripts/test-e2e.sh runs it. rig
 # leaves each lane's files out of the unit run, and its ignores replace this
 # list there, so the ignore list in rig.config.ts names the dashboard again.
-pathIgnorePatterns = ["packages/dashboard/**", "packages/*/e2e/**"]
+pathIgnorePatterns = ["apps/dashboard/**", "apps/*/e2e/**", "services/*/e2e/**"]

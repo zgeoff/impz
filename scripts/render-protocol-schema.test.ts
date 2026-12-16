@@ -5,9 +5,9 @@ import { renderJsonOutputSchema, renderProtocolSchema } from './render-protocol-
 
 // The breaking-change check compares the committed file, so a contract change
 // without `bun run render:protocol` fails here.
-test('it matches the committed packages/api/protocol-schema.json', () => {
+test('it matches the committed libs/api/protocol-schema.json', () => {
   const committed = readFileSync(
-    join(import.meta.dir, '..', 'packages/api/protocol-schema.json'),
+    join(import.meta.dir, '..', 'libs/api/protocol-schema.json'),
     'utf8',
   );
 
@@ -18,9 +18,9 @@ test('it renders the same file twice', () => {
   expect(renderProtocolSchema()).toBe(renderProtocolSchema());
 });
 
-test('it matches the committed packages/cli/json-output-schema.json', () => {
+test('it matches the committed apps/cli/json-output-schema.json', () => {
   const committed = readFileSync(
-    join(import.meta.dir, '..', 'packages/cli/json-output-schema.json'),
+    join(import.meta.dir, '..', 'apps/cli/json-output-schema.json'),
     'utf8',
   );
 

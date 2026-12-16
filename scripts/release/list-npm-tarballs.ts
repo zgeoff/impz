@@ -29,9 +29,9 @@ interface PackageToList {
 }
 
 const packages: readonly PackageToList[] = [
-  { folder: 'packages/client', enabledBy: null, packedIn: 'release-npm' },
-  { folder: 'packages/testing', enabledBy: 'TESTING_ENABLED', packedIn: 'build/npm' },
-  { folder: 'packages/pulumi', enabledBy: 'PULUMI_ENABLED', packedIn: 'build/npm' },
+  { folder: 'adapters/client', enabledBy: null, packedIn: 'release-npm' },
+  { folder: 'testing/testing', enabledBy: 'TESTING_ENABLED', packedIn: 'build/npm' },
+  { folder: 'apps/pulumi', enabledBy: 'PULUMI_ENABLED', packedIn: 'build/npm' },
 ];
 
 // Lists, in the shape that the shared npm-publish.yml reads, each package that the repo has turned

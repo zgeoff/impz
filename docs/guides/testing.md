@@ -1,6 +1,6 @@
 # Test a client with a stand-in impd
 
-Start with the [Bun test example](../../packages/testing/README.md#usage). Add a fault to check how
+Start with the [Bun test example](../../testing/testing/README.md#usage). Add a fault to check how
 your client handles a failure. Start a stand-in guest to test a TCP reverse forward. To import
 `@impz/client` in your tests, add the matching version as a direct dev dependency.
 
@@ -87,7 +87,7 @@ Verify `forged` against `issuer.document` to test a wrong signature. Verify `tok
 
 ## Connect to a reverse forward
 
-Add these imports to the [first example](../../packages/testing/README.md#usage).
+Add these imports to the [first example](../../testing/testing/README.md#usage).
 
 ```ts
 import { openReverseForward } from '@impz/client';

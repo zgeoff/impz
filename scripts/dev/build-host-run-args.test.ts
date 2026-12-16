@@ -80,7 +80,7 @@ test('it runs the host container with the deploy privileges, the repo, the data 
     '-e',
     'IMP_BROKER_TEST_UPSTREAMS=/data/broker-test-upstreams.json',
     '-e',
-    'IMP_DASHBOARD_DIR=/src/packages/dashboard/dist',
+    'IMP_DASHBOARD_DIR=/src/apps/dashboard/dist',
     'imp-host:dev-test',
   ]);
 });

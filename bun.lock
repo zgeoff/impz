@@ -35,7 +35,7 @@
         "zod": "catalog:",
       },
     },
-    "packages/agent-protocol": {
+    "libs/agent-protocol": {
       "name": "@impz/agent-protocol",
       "version": "0.0.0",
       "dependencies": {
@@ -48,7 +48,7 @@
         "tiny-invariant": "catalog:",
       },
     },
-    "packages/api": {
+    "libs/api": {
       "name": "@impz/api",
       "version": "9.0.0-rc.1",
       "dependencies": {
@@ -63,7 +63,7 @@
         "tiny-invariant": "catalog:",
       },
     },
-    "packages/cli": {
+    "apps/cli": {
       "name": "@impz/cli",
       "version": "9.0.0-rc.1",
       "bin": {
@@ -90,7 +90,7 @@
         "tiny-invariant": "catalog:",
       },
     },
-    "packages/client": {
+    "adapters/client": {
       "name": "@impz/client",
       "version": "9.0.0-rc.1",
       "dependencies": {
@@ -120,7 +120,7 @@
         "@opentelemetry/api",
       ],
     },
-    "packages/daemon": {
+    "services/daemon": {
       "name": "@impz/daemon",
       "version": "9.0.0-rc.1",
       "dependencies": {
@@ -177,7 +177,7 @@
         "tiny-invariant": "catalog:",
       },
     },
-    "packages/dashboard": {
+    "apps/dashboard": {
       "name": "@impz/dashboard",
       "version": "0.0.0",
       "dependencies": {
@@ -214,7 +214,7 @@
         "zod": "catalog:",
       },
     },
-    "packages/durable": {
+    "libs/durable": {
       "name": "@impz/durable",
       "version": "0.0.0",
       "dependencies": {
@@ -228,7 +228,7 @@
         "@zgeoff/kysely-bun-sqlite": "catalog:",
       },
     },
-    "packages/e2e-harness": {
+    "testing/e2e-harness": {
       "name": "@impz/e2e-harness",
       "version": "0.0.0",
       "dependencies": {
@@ -251,7 +251,7 @@
         "@types/ssh2": "catalog:",
       },
     },
-    "packages/local-tar": {
+    "adapters/local-tar": {
       "name": "@impz/local-tar",
       "version": "0.0.0",
       "dependencies": {
@@ -260,7 +260,7 @@
         "zod": "catalog:",
       },
     },
-    "packages/mcp": {
+    "libs/mcp": {
       "name": "@impz/mcp",
       "version": "0.0.0",
       "dependencies": {
@@ -279,11 +279,11 @@
         "tiny-invariant": "catalog:",
       },
     },
-    "packages/process-bun": {
+    "adapters/process-bun": {
       "name": "@impz/process-bun",
       "version": "0.0.0",
     },
-    "packages/pulumi": {
+    "apps/pulumi": {
       "name": "@impz/pulumi",
       "version": "9.0.0-rc.1",
       "dependencies": {
@@ -301,7 +301,7 @@
         "msw": "catalog:",
       },
     },
-    "packages/shared": {
+    "libs/shared": {
       "name": "@impz/shared",
       "version": "0.0.0",
       "devDependencies": {
@@ -317,7 +317,7 @@
         "zod": "catalog:",
       },
     },
-    "packages/testing": {
+    "testing/testing": {
       "name": "@impz/testing",
       "version": "9.0.0-rc.1",
       "dependencies": {
@@ -608,35 +608,35 @@
 
     "@humanwhocodes/retry": ["@humanwhocodes/retry@0.4.3", "", {}, "sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ=="],
 
-    "@impz/agent-protocol": ["@impz/agent-protocol@workspace:packages/agent-protocol"],
+    "@impz/agent-protocol": ["@impz/agent-protocol@workspace:libs/agent-protocol"],
 
-    "@impz/api": ["@impz/api@workspace:packages/api"],
+    "@impz/api": ["@impz/api@workspace:libs/api"],
 
-    "@impz/cli": ["@impz/cli@workspace:packages/cli"],
+    "@impz/cli": ["@impz/cli@workspace:apps/cli"],
 
-    "@impz/client": ["@impz/client@workspace:packages/client"],
+    "@impz/client": ["@impz/client@workspace:adapters/client"],
 
-    "@impz/daemon": ["@impz/daemon@workspace:packages/daemon"],
+    "@impz/daemon": ["@impz/daemon@workspace:services/daemon"],
 
-    "@impz/dashboard": ["@impz/dashboard@workspace:packages/dashboard"],
+    "@impz/dashboard": ["@impz/dashboard@workspace:apps/dashboard"],
 
-    "@impz/durable": ["@impz/durable@workspace:packages/durable"],
+    "@impz/durable": ["@impz/durable@workspace:libs/durable"],
 
-    "@impz/e2e-harness": ["@impz/e2e-harness@workspace:packages/e2e-harness"],
+    "@impz/e2e-harness": ["@impz/e2e-harness@workspace:testing/e2e-harness"],
 
-    "@impz/local-tar": ["@impz/local-tar@workspace:packages/local-tar"],
+    "@impz/local-tar": ["@impz/local-tar@workspace:adapters/local-tar"],
 
-    "@impz/mcp": ["@impz/mcp@workspace:packages/mcp"],
+    "@impz/mcp": ["@impz/mcp@workspace:libs/mcp"],
 
-    "@impz/process-bun": ["@impz/process-bun@workspace:packages/process-bun"],
+    "@impz/process-bun": ["@impz/process-bun@workspace:adapters/process-bun"],
 
-    "@impz/pulumi": ["@impz/pulumi@workspace:packages/pulumi"],
+    "@impz/pulumi": ["@impz/pulumi@workspace:apps/pulumi"],
 
     "@impz/scripts": ["@impz/scripts@workspace:scripts"],
 
-    "@impz/shared": ["@impz/shared@workspace:packages/shared"],
+    "@impz/shared": ["@impz/shared@workspace:libs/shared"],
 
-    "@impz/testing": ["@impz/testing@workspace:packages/testing"],
+    "@impz/testing": ["@impz/testing@workspace:testing/testing"],
 
     "@inquirer/ansi": ["@inquirer/ansi@2.1.2", "", {}, "sha512-gs91nc/KlpNAEWKdSrxZ+Sqwv/IxWMXvGkORdr0gmAz1eDre1o9Y7RCusRMS78TvUyNGiy+nPjQpIsMk2FDZfg=="],
 

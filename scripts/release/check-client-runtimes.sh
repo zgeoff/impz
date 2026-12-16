@@ -1,8 +1,8 @@
 #!/bin/bash
 # Smoke a packed @impz/client (scripts/release/pack-client.sh) as its users run
 # it: under Node, under Bun, and as a compiled Bun binary copied to an empty
-# directory. Each runs packages/client/smoke/smoke.ts against run-stub-impd.ts
-# from packages/daemon/src/test-utils/surface, impd's own app with a fake agent, which
+# directory. Each runs adapters/client/smoke/smoke.ts against run-stub-impd.ts
+# from services/daemon/src/test-utils/surface, impd's own app with a fake agent, which
 # runs from the workspace.
 #
 #   scripts/release/check-client-runtimes.sh build/npm/impz-client-X.Y.Z.tgz
@@ -11,7 +11,7 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 tarball=$(realpath "$1")
 version=$(tar -xOzf "$tarball" package/package.json | jq -r .version)
-smoke=$root/packages/client/smoke/smoke.ts
+smoke=$root/adapters/client/smoke/smoke.ts
 work=$(mktemp -d)
 impd_pid=
 
@@ -24,7 +24,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-bun "$root/packages/daemon/src/test-utils/surface/run-stub-impd.ts" > "$work/impd.json" &
+bun "$root/services/daemon/src/test-utils/surface/run-stub-impd.ts" > "$work/impd.json" &
 impd_pid=$!
 
 for _ in $(seq 100); do

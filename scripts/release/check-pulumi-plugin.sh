@@ -10,7 +10,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-version=${1:-$(jq -r .version "$root/packages/pulumi/package.json")}
+version=${1:-$(jq -r .version "$root/apps/pulumi/package.json")}
 dist=${2:-$root/dist}
 
 work=$(mktemp -d)
