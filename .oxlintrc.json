@@ -764,9 +764,7 @@
               "@impz/daemon",
               "@impz/client",
               "@impz/local-tar",
-              "@impz/process-bun",
-              "@impz/testing",
-              "@impz/e2e-harness"
+              "@impz/process-bun"
             ],
             "from": ["libs"],
             // mcp's tools call impd through @impz/client; the next entry holds mcp to the rest of
@@ -783,9 +781,7 @@
               "@impz/pulumi",
               "@impz/daemon",
               "@impz/local-tar",
-              "@impz/process-bun",
-              "@impz/testing",
-              "@impz/e2e-harness"
+              "@impz/process-bun"
             ],
             "from": ["mcp"],
             "allow": ["tests"],
@@ -800,9 +796,7 @@
               "@impz/daemon",
               "@impz/client",
               "@impz/local-tar",
-              "@impz/process-bun",
-              "@impz/testing",
-              "@impz/e2e-harness"
+              "@impz/process-bun"
             ],
             "from": ["adapters"],
             "allow": ["tests"],
@@ -811,7 +805,10 @@
           {
             "name": "testing-from-tests",
             "modules": ["@impz/testing", "@impz/e2e-harness"],
-            "from": ["packages"],
+            "from": ["packages", "repo-scripts"],
+            // a bench and bun verify's local target drive impd on its stand-ins or a dev
+            // instance, as a test does
+            "ignore": ["scripts/bench/**", "scripts/verify/**"],
             "allow": ["tests"],
             "reason": "only tests import a testing/ package: @impz/testing runs impd on its stand-ins, and @impz/e2e-harness drives a dev instance"
           },
