@@ -142,12 +142,12 @@ func TestLookupUserInLeavesOutAGroupLineWithAMalformedID(t *testing.T) {
 }
 
 func TestLookupUserInTakesAHighIDFromTheAccountFiles(t *testing.T) {
-	fsys := useAccounts(t, "high:x:3000000000:3000000000::/:/bin/sh\n", "")
+	fsys := useAccounts(t, "high:x:2000000000:2000000000::/:/bin/sh\n", "")
 
 	cred, _, err := LookupUserIn(fsys, "high")
 
 	assert.NilError(t, err)
-	assert.DeepEqual(t, cred, &syscall.Credential{Uid: 3000000000, Gid: 3000000000, Groups: []uint32{3000000000}})
+	assert.DeepEqual(t, cred, &syscall.Credential{Uid: 2000000000, Gid: 2000000000, Groups: []uint32{2000000000}})
 }
 
 func TestLookupUserInRefusesANumericSpecOutsideTheKernelsRange(t *testing.T) {
