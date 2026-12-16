@@ -1,7 +1,27 @@
 import { getErrorMessage } from '@impz/shared';
 import { buildExitError } from '../../platform/process/build-exit-error';
+import type { SpawnProcess } from '../../platform/process/types';
 
 export type NftRunner = (script: string) => Promise<void>;
+
+interface NftSpawnOptions {
+  readonly stdin: Uint8Array;
+  readonly stdout: 'ignore';
+  readonly stderr: 'pipe';
+  readonly env: Record<string, string | undefined>;
+}
+
+// what the runner needs of nft: its stderr, and its exit
+interface NftProcess {
+  readonly stderr: ReadableStream<Uint8Array>;
+  readonly exited: Promise<number>;
+}
+
+// Bun's spawn, or a stand-in that returns only what the runner needs
+/* @internal */
+export type SpawnNftStandIn = (argv: string[], options: NftSpawnOptions) => NftProcess;
+
+export type SpawnNft = SpawnProcess | SpawnNftStandIn;
 
 interface QueuedScript {
   readonly script: string;
@@ -9,7 +29,7 @@ interface QueuedScript {
   readonly reject: (error: unknown) => void;
 }
 
-export function createNftWriter(run: NftRunner = runNft): (script: string) => Promise<void> {
+export function createNftWriter(run: NftRunner): (script: string) => Promise<void> {
   const queue: QueuedScript[] = [];
   const state = { running: false };
 
@@ -58,10 +78,9 @@ export function createNftWriter(run: NftRunner = runNft): (script: string) => Pr
   };
 }
 
-/* @internal */
-export function createNftRunner(nftBin = 'nft'): NftRunner {
+export function createNftRunner(spawn: SpawnNft, nftBin = 'nft'): NftRunner {
   return async (script) => {
-    const child = Bun.spawn([nftBin, '-f', '-'], {
+    const child = spawn([nftBin, '-f', '-'], {
       stdin: new TextEncoder().encode(script),
       stdout: 'ignore',
       stderr: 'pipe',
@@ -78,8 +97,6 @@ export function createNftRunner(nftBin = 'nft'): NftRunner {
     }
   };
 }
-
-export const runNft: NftRunner = createNftRunner();
 
 export function formatNftError(error: unknown): string {
   const message = getErrorMessage(error);

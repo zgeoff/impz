@@ -136,7 +136,7 @@ export function createImpdImps(
   const identity = {
     ...(
       deps.readIdentity ??
-      ((files, prefix) => readHostIdentity(config.firecrackerBin, files, prefix))
+      ((files, prefix) => readHostIdentity(deps.spawnSync, config.firecrackerBin, files, prefix))
     )(deps.systemFiles, parts.ipv6?.prefix.text ?? null),
     subnet: config.guestNetns === null ? formatSubnet(config.subnet) : null,
   };
@@ -220,7 +220,7 @@ export function createImpdImps(
   const registry =
     config.artifactRegistry === null
       ? undefined
-      : createRegistryRepository({ repository: config.artifactRegistry });
+      : createRegistryRepository({ spawn: deps.spawn, repository: config.artifactRegistry });
 
   const peerRepositories = createPeerRepositoryLink();
 

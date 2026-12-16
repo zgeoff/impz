@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildImpPaths } from '../storage/build-imp-paths';
-import { collectOutdatedParts, readVmIdentity, writeVmIdentity } from './vm-identity';
+import {
+  collectOutdatedParts,
+  readHostIdentity,
+  readVmIdentity,
+  writeVmIdentity,
+} from './vm-identity';
+import type { SpawnVersionProbeStandIn } from './vm-identity';
 
 test('it finds nothing outdated in a VM booted as the host boots now', () => {
   const host = buildMockHostIdentity();
@@ -81,4 +87,40 @@ test('#readVmIdentity reads back the architecture a VM was booted on', async () 
   });
 
   expect(readVmIdentity(ctx.paths)?.arch).toBe('arm64');
+});
+
+test('#readHostIdentity asks the firecracker binary for its versions through the spawn it is given', () => {
+  const calls: string[][] = [];
+
+  // a firecracker that prints a version
+  const spawnSync: SpawnVersionProbeStandIn = (argv) => {
+    calls.push(argv);
+
+    return { stdout: Buffer.from('Firecracker v1.2.3\n') };
+  };
+
+  const host = buildMockHostIdentity();
+
+  const identity = readHostIdentity(spawnSync, '/opt/firecracker', {
+    arch: host.arch,
+    kernelPath: '/data/system/vmlinux',
+    systemDrivePath: '/data/system/drive',
+    info: {
+      guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
+      systemDrive: { sha256: 'b'.repeat(64) },
+    },
+  });
+
+  expect({
+    calls,
+    firecrackerVersion: identity.firecrackerVersion,
+    snapshotVersion: identity.snapshotVersion,
+  }).toStrictEqual({
+    calls: [
+      ['/opt/firecracker', '--version'],
+      ['/opt/firecracker', '--snapshot-version'],
+    ],
+    firecrackerVersion: 'v1.2.3',
+    snapshotVersion: 'v1.2.3',
+  });
 });

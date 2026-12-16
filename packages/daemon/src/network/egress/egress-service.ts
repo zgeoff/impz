@@ -31,6 +31,8 @@ import { checkPeerAccept } from './check-peer-accept';
 import { createDnsForward } from './create-dns-forward';
 import type { DnsForward } from './create-dns-forward';
 import { createExactResolver } from './create-exact-resolver';
+import { createNftWriter, formatNftError } from './create-nft-writer';
+import type { NftRunner } from './create-nft-writer';
 import { createQueryHandler, startResolverServer } from './create-query-handler';
 import type { LeaseQueryHandler, QueryVerdict, ResolverServer } from './create-query-handler';
 import { createEgressSets } from './egress-sets';
@@ -41,8 +43,6 @@ import { makeChangeNetworks } from './make-change-networks';
 import type { NetworkChange } from './make-change-networks';
 import { makeSetPolicy } from './make-set-policy';
 import { resolveNetworkName } from './resolve-network-name';
-import { createNftWriter, formatNftError, runNft } from './run-nft';
-import type { NftRunner } from './run-nft';
 
 const MIN_TTL_S = 300;
 const MAX_TTL_S = 86_400;
@@ -66,7 +66,7 @@ export interface EgressDeps {
 
   readonly testRegistry?: RegistryAddress | null;
 
-  readonly runNft?: NftRunner;
+  readonly runNft: NftRunner;
   readonly flushConnections: (guestIp: string) => Promise<void>;
   readonly flushPair: (first: string, second: string) => Promise<void>;
   readonly readForwardRules: () => Promise<string>;
@@ -135,7 +135,7 @@ interface HostRanges {
 export function createEgressService(deps: EgressDeps): EgressService {
   const now = deps.now;
   const repeat = deps.repeat ?? startInterval;
-  const write = createNftWriter(deps.runNft ?? runNft);
+  const write = createNftWriter(deps.runNft);
   const flushConnections = deps.flushConnections;
   const flushPair = deps.flushPair;
   const readForwardRules = deps.readForwardRules;

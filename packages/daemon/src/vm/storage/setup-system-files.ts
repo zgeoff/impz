@@ -9,6 +9,7 @@ import { parseKernelArch } from './parse-kernel-arch';
 import { readDriveArch } from './read-drive-arch';
 import { deriveFileSha256, readKernelInfo } from './system-file-info';
 import type { SystemFileInfo } from './system-file-info';
+import type { SpawnUnsquashfs } from './types';
 
 export interface SystemFiles {
   // the architecture of the kernel and the drive, which impd has checked against the host's
@@ -19,6 +20,7 @@ export interface SystemFiles {
 }
 
 export async function setupSystemFiles(
+  spawn: SpawnUnsquashfs,
   config: Pick<
     VmConfig,
     'dataDir' | 'guestArch' | 'kernelPath' | 'kernelSource' | 'systemDriveSource'
@@ -51,7 +53,7 @@ export async function setupSystemFiles(
     throw new Error(`${config.systemDriveSource} does not exist`);
   }
 
-  const driveArch = await readDriveArch(config.systemDriveSource);
+  const driveArch = await readDriveArch(spawn, config.systemDriveSource);
 
   requireGuestArch(`system drive ${config.systemDriveSource}`, driveArch, config.guestArch);
 

@@ -19,6 +19,7 @@ import type { BrokerService } from '../network/broker/broker-service';
 import type { SecretFiles } from '../network/broker/secrets/secret-files';
 import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
 import { createUpstreamResolver } from '../network/create-upstream-resolver';
+import { createNftRunner } from '../network/egress/create-nft-writer';
 import { createEgressService } from '../network/egress/egress-service';
 import type { EgressService } from '../network/egress/egress-service';
 import {
@@ -26,7 +27,6 @@ import {
   runForwardRulesList,
   runPairFlush,
 } from '../network/egress/run-forward-rules-list';
-import { runNft } from '../network/egress/run-nft';
 import { createSendWithCA } from '../platform/http/send-with-ca';
 import { runChecked } from '../platform/process/run-checked';
 import { resolveTestRegistry } from '../resolve-test-registry';
@@ -67,6 +67,7 @@ export async function createImpdFirewall(
     parts.leaseView.network?.findLease(by) ?? null;
 
   const runIp = (argv: readonly string[]): Promise<string> => runChecked(argv, {}, deps.runCommand);
+  const runNft = deps.egress?.runNft ?? createNftRunner(deps.spawn);
 
   const ipv6 = await (
     deps.resolveIpv6 ??
@@ -75,7 +76,7 @@ export async function createImpdFirewall(
         readDefaultRoute: () => readIpv6DefaultRoute(deps.runCommand),
         readUlaPrefix: () => readOrCreateUlaPrefix(join(config.dataDir, 'net', 'ipv6-ula')),
         checkHostRules: () => checkHostRules6(deps.runCommand),
-        runNft: deps.egress?.runNft ?? runNft,
+        runNft,
       }))
   )();
 
@@ -133,6 +134,7 @@ export async function createImpdFirewall(
     attribution,
     ...deps.egress,
     now: deps.egress?.now ?? deps.clock.now,
+    runNft,
     flushConnections:
       deps.egress?.flushConnections ?? ((guestIp) => runConntrackFlush(guestIp, deps.runCommand)),
     flushPair:

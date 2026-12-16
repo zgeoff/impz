@@ -1,3 +1,5 @@
+import type { SpawnProcess } from '../../platform/process/types';
+
 // A key that a migrated artifact carries names files where today's layout keeps them: an image's
 // digest, `<impId>/<checkpointId>`, `<impId>/sleep`, or `templates/<key>`. A staging key is
 // `<impId>/new-<operationId>` or `templates/new-<buildId>`. A new key is its ID.
@@ -30,3 +32,24 @@ export interface DeltaRecord {
   readonly length: number;
   readonly kind: 'data' | 'zero';
 }
+
+interface UnsquashfsSpawnOptions {
+  readonly stdout: 'pipe';
+  readonly stderr: 'ignore';
+  readonly env: Record<string, string | undefined>;
+}
+
+// what reading the agent's header needs of unsquashfs: its output, and a way to stop it
+interface UnsquashfsProcess {
+  readonly stdout: AsyncIterable<Uint8Array>;
+  readonly kill: () => void;
+}
+
+// Bun's spawn, or a stand-in that returns only what the header read needs
+/* @internal */
+export type SpawnUnsquashfsStandIn = (
+  argv: string[],
+  options: UnsquashfsSpawnOptions,
+) => UnsquashfsProcess;
+
+export type SpawnUnsquashfs = SpawnProcess | SpawnUnsquashfsStandIn;

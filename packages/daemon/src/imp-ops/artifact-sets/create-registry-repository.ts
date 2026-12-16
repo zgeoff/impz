@@ -1,3 +1,4 @@
+import type { SpawnProcess } from '../../platform/process/types';
 import { ArtifactSetError } from './artifact-set-error';
 import { buildIndexText } from './build-index-text';
 import { OciIndexSchema } from './oci-index-schema';
@@ -6,7 +7,31 @@ import type { ArtifactRepository, BlobDescriptor } from './types';
 // the exit code of oci-fetch for a blob or an index that the registry lacks
 const EXIT_MISSING = 3;
 
+// what the repository needs of oci-fetch: its output, its exit, and a way to stop it
+interface RegistryChild {
+  readonly stdout: ReadableStream<Uint8Array>;
+  readonly stderr: ReadableStream<Uint8Array>;
+  readonly exited: Promise<number>;
+  readonly kill: () => void;
+}
+
+interface RegistrySpawnOptions {
+  readonly stdin: ReadableStream<Uint8Array> | 'ignore';
+  readonly stdout: 'pipe';
+  readonly stderr: 'pipe';
+  readonly env: Record<string, string | undefined>;
+  readonly signal: AbortSignal;
+}
+
+// Bun's spawn, or a stand-in that returns only what the repository needs
+/* @internal */
+export type SpawnRegistryStandIn = (argv: string[], options: RegistrySpawnOptions) => RegistryChild;
+
+type SpawnRegistry = SpawnProcess | SpawnRegistryStandIn;
+
 interface RegistryRepositoryDeps {
+  readonly spawn: SpawnRegistry;
+
   // the repository from impd's `IMP_ARTIFACT_REGISTRY` setting, and nothing a caller names
   readonly repository: string;
 
@@ -34,7 +59,7 @@ export function createRegistryRepository(
     stdin: ReadableStream<Uint8Array> | 'ignore',
     signal: AbortSignal,
   ) =>
-    Bun.spawn([bin, command, deps.repository, ...args], {
+    deps.spawn([bin, command, deps.repository, ...args], {
       stdin,
       stdout: 'pipe',
       stderr: 'pipe',
@@ -157,9 +182,7 @@ export function createRegistryRepository(
   };
 }
 
-type Child = ReturnType<typeof Bun.spawn<'ignore' | ReadableStream<Uint8Array>, 'pipe', 'pipe'>>;
-
-async function finish(child: Child): Promise<Finished> {
+async function finish(child: RegistryChild): Promise<Finished> {
   const stderr = new Response(child.stderr).text();
 
   const exitCode = await child.exited;

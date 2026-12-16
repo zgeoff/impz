@@ -54,6 +54,7 @@ export function createStubRegistry() {
   return {
     createRepository: (stall?: Readonly<Stall>): ArtifactRepository =>
       createRegistryRepository({
+        spawn: Bun.spawn,
         repository: 'registry.example/impz/artifacts',
         bin,
         env: {

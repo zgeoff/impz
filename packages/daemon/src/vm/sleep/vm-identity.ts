@@ -3,6 +3,7 @@ import { release } from 'node:os';
 import { FallbackSchema, GuestArchSchema } from '@impz/api';
 import type { OutdatedPart } from '@impz/api';
 import * as z from 'zod';
+import type { SpawnProcessSync } from '../../platform/process/types';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import type { SystemFiles } from '../storage/setup-system-files';
@@ -43,7 +44,21 @@ export type HostIdentity = Omit<
 > &
   CpuIdentity;
 
+interface VersionProbeOptions {
+  readonly stdout: 'pipe';
+  readonly stderr: 'ignore';
+}
+
+// Bun's spawnSync, or a stand-in that returns only the output the probe reads
+export type SpawnVersionProbeStandIn = (
+  argv: string[],
+  options: VersionProbeOptions,
+) => { readonly stdout: Buffer };
+
+export type SpawnVersionProbe = SpawnProcessSync | SpawnVersionProbeStandIn;
+
 export function readHostIdentity(
+  spawnSync: SpawnVersionProbe,
   firecrackerBin: string,
   systemFiles: Readonly<SystemFiles>,
   ipv6Prefix: string | null = null,
@@ -52,8 +67,8 @@ export function readHostIdentity(
     ...readCpuIdentity(),
     arch: systemFiles.arch,
     ipv6Prefix,
-    firecrackerVersion: readVersionOutput(firecrackerBin, '--version'),
-    snapshotVersion: readVersionOutput(firecrackerBin, '--snapshot-version'),
+    firecrackerVersion: readVersionOutput(spawnSync, firecrackerBin, '--version'),
+    snapshotVersion: readVersionOutput(spawnSync, firecrackerBin, '--snapshot-version'),
     hostKernel: release(),
     guestKernel: systemFiles.info.guestKernel.sha256,
     systemDrive: systemFiles.info.systemDrive.sha256,
@@ -102,9 +117,9 @@ export function collectOutdatedParts(
 
 export const UNKNOWN_VERSION = 'unknown';
 
-function readVersionOutput(bin: string, flag: string): string {
+function readVersionOutput(spawnSync: SpawnVersionProbe, bin: string, flag: string): string {
   try {
-    const result = Bun.spawnSync([bin, flag], { stdout: 'pipe', stderr: 'ignore' });
+    const result = spawnSync([bin, flag], { stdout: 'pipe', stderr: 'ignore' });
     const match = /v\d+\.\d+\.\d+/u.exec(result.stdout.toString());
 
     return match?.[0] ?? UNKNOWN_VERSION;

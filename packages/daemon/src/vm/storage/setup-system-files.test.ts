@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { updateEnv } from '@zgeoff/testing';
 import { loadConfig } from '../../config';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockELFHeader } from '../../test-utils/vm/build-mock-elf-header';
 import { createSquashfsDrive } from '../../test-utils/vm/create-squashfs-drive';
 import { createStubUnsquashfs } from '../../test-utils/vm/create-stub-unsquashfs';
@@ -38,6 +39,7 @@ test('it installs the system drive under its sha256', async () => {
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
   const files = await setupSystemFiles(
+    Bun.spawn,
     loadConfig({
       IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
       IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
@@ -69,11 +71,11 @@ test('it installs a changed system drive at its own path and keeps the one befor
   writeFileSync(join(ctx.directoryPath, 'vmlinux'), 'Linux version 6.1.188 (imp@imp)\0');
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
-  const first = await setupSystemFiles(config);
+  const first = await setupSystemFiles(Bun.spawn, config);
 
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive b');
 
-  const second = await setupSystemFiles(config);
+  const second = await setupSystemFiles(Bun.spawn, config);
 
   expect(second.systemDrivePath).toBe(
     join(
@@ -101,11 +103,11 @@ test('it leaves an installed system drive in place when its source is unchanged'
   writeFileSync(join(ctx.directoryPath, 'vmlinux'), 'Linux version 6.1.188 (imp@imp)\0');
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
-  const first = await setupSystemFiles(config);
+  const first = await setupSystemFiles(Bun.spawn, config);
 
   const installed = statSync(first.systemDrivePath).ino;
 
-  const again = await setupSystemFiles(config);
+  const again = await setupSystemFiles(Bun.spawn, config);
 
   expect(again.systemDrivePath).toBe(first.systemDrivePath);
   expect(statSync(again.systemDrivePath).ino).toBe(installed);
@@ -118,6 +120,7 @@ test('it reports the hashes it installed by, for system.info', async () => {
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
   const files = await setupSystemFiles(
+    Bun.spawn,
     loadConfig({
       IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
       IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
@@ -141,6 +144,7 @@ test('it copies the configured kernel into the data dir', async () => {
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
   const files = await setupSystemFiles(
+    Bun.spawn,
     loadConfig({
       IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
       IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
@@ -166,6 +170,7 @@ test('it replaces a kernel in the data dir that differs from the configured one'
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
   const files = await setupSystemFiles(
+    Bun.spawn,
     loadConfig({
       IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
       IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
@@ -192,6 +197,7 @@ test('it leaves a kernel in the data dir alone when it matches the configured on
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
   const files = await setupSystemFiles(
+    Bun.spawn,
     loadConfig({
       IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
       IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
@@ -215,6 +221,7 @@ test('it boots from the kernel in the data dir when no kernel is configured', as
   writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
 
   const files = await setupSystemFiles(
+    Bun.spawn,
     loadConfig({
       IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
       IMP_SYSTEM_DRIVE: join(ctx.directoryPath, 'drive.squashfs'),
@@ -235,10 +242,9 @@ test('it refuses a configured kernel that does not exist', async () => {
     IMP_SYSTEM_DRIVE: join(ctx.directoryPath, 'drive.squashfs'),
   });
 
-  expect(setupSystemFiles(config)).rejects.toThrowWithMessage(
-    Error,
-    `${join(ctx.directoryPath, 'vmlinux')} does not exist`,
-  );
+  const failure = await setupSystemFiles(Bun.spawn, config).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(new Error(`${join(ctx.directoryPath, 'vmlinux')} does not exist`));
 });
 
 test('it refuses a missing kernel in the data dir when no kernel is configured', async () => {
@@ -251,9 +257,12 @@ test('it refuses a missing kernel in the data dir when no kernel is configured',
     IMP_SYSTEM_DRIVE: join(ctx.directoryPath, 'drive.squashfs'),
   });
 
-  expect(setupSystemFiles(config)).rejects.toThrowWithMessage(
-    Error,
-    `${join(ctx.directoryPath, 'data', 'system', 'vmlinux')} does not exist and no source is configured`,
+  const failure = await setupSystemFiles(Bun.spawn, config).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(
+    new Error(
+      `${join(ctx.directoryPath, 'data', 'system', 'vmlinux')} does not exist and no source is configured`,
+    ),
   );
 });
 
@@ -267,9 +276,10 @@ test('it refuses a system drive that does not exist', async () => {
     IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
   });
 
-  expect(setupSystemFiles(config)).rejects.toThrowWithMessage(
-    Error,
-    `${join(ctx.directoryPath, 'system', 'imp-system.squashfs')} does not exist`,
+  const failure = await setupSystemFiles(Bun.spawn, config).catch((error_: unknown) => error_);
+
+  expect(failure).toStrictEqual(
+    new Error(`${join(ctx.directoryPath, 'system', 'imp-system.squashfs')} does not exist`),
   );
 });
 
@@ -281,6 +291,7 @@ test('it installs the drive placed in the data dir when no drive is configured, 
   writeFileSync(join(ctx.directoryPath, 'system', 'imp-system.squashfs'), 'hand-placed drive');
 
   const files = await setupSystemFiles(
+    Bun.spawn,
     loadConfig({ IMP_DATA_DIR: ctx.directoryPath, IMP_KERNEL: join(ctx.directoryPath, 'vmlinux') }),
   );
 
@@ -303,8 +314,12 @@ test('it refuses a kernel built for another architecture than the host, naming b
     guestArch: 'arm64',
   } as const;
 
-  expect(setupSystemFiles(config)).rejects.toThrowWithMessage(
-    Error,
+  const failure = await setupSystemFiles(Bun.spawn, config).catch((error_: unknown) => error_);
+
+  expect(failure).toBeInstanceOf(ImpdError);
+
+  expect(failure).toHaveProperty(
+    'message',
     `kernel ${join(ctx.directoryPath, 'vmlinux')} is for x86_64, and this host boots arm64 guests`,
   );
 });
@@ -324,8 +339,14 @@ test('it refuses a system drive built for another architecture than the host, na
     IMP_SYSTEM_DRIVE: join(ctx.directoryPath, 'drive.squashfs'),
   });
 
-  expect(setupSystemFiles({ ...config, guestArch: 'x86_64' })).rejects.toThrowWithMessage(
-    Error,
+  const failure = await setupSystemFiles(Bun.spawn, { ...config, guestArch: 'x86_64' }).catch(
+    (error_: unknown) => error_,
+  );
+
+  expect(failure).toBeInstanceOf(ImpdError);
+
+  expect(failure).toHaveProperty(
+    'message',
     `system drive ${join(ctx.directoryPath, 'drive.squashfs')} is for arm64, and this host boots x86_64 guests`,
   );
 });
@@ -345,7 +366,7 @@ test('it installs a kernel and a drive built for the host architecture, and repo
     IMP_SYSTEM_DRIVE: join(ctx.directoryPath, 'drive.squashfs'),
   });
 
-  const files = await setupSystemFiles({ ...config, guestArch: 'x86_64' });
+  const files = await setupSystemFiles(Bun.spawn, { ...config, guestArch: 'x86_64' });
 
   expect(files.arch).toBe('x86_64');
 });
@@ -367,9 +388,14 @@ test.skipIf(!probeSquashfsTools())(
       IMP_SYSTEM_DRIVE: drive,
     });
 
-    expect(setupSystemFiles({ ...config, guestArch: 'x86_64' })).rejects.toThrowWithMessage(
-      Error,
-      `system drive ${drive} is for arm64, and this host boots x86_64 guests`,
+    const failure = await setupSystemFiles(Bun.spawn, { ...config, guestArch: 'x86_64' }).catch(
+      (error_: unknown) => error_,
+    );
+
+    expect(failure).toStrictEqual(
+      new ImpdError('BAD_REQUEST', {
+        message: `system drive ${drive} is for arm64, and this host boots x86_64 guests`,
+      }),
     );
   },
 );
@@ -387,5 +413,12 @@ test('it refuses to start when the architecture of the system drive cannot be re
     IMP_SYSTEM_DRIVE: join(ctx.directoryPath, 'drive.squashfs'),
   });
 
-  expect(setupSystemFiles(config)).rejects.toThrow('cannot read the architecture of system drive');
+  const failure = await setupSystemFiles(Bun.spawn, config).catch((error_: unknown) => error_);
+
+  expect(failure).toBeInstanceOf(Error);
+
+  expect(failure).toHaveProperty(
+    'message',
+    expect.stringContaining('cannot read the architecture of system drive'),
+  );
 });
