@@ -1,0 +1,292 @@
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CommandRunner } from '../../../platform/process/command-runner';
+import { cloneMemoryFile } from '../clone-memory-file';
+import { LEGACY_SLEEP_FILES } from '../constants';
+import { countTreeBytes } from '../count-tree-bytes';
+import { parseStorageKey } from '../parse-storage-key';
+import { readPartFileState } from '../read-part-file-state';
+import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
+import type { StorageBackend } from '../storage-backend';
+import type { ZfsKeys } from './create-zfs-keys';
+import { listCheckpointSnapshots } from './zfs-commands';
+import type { ZfsCommands, ZfsEntry } from './zfs-commands';
+
+interface ZfsArtifactContext {
+  readonly zfs: ZfsCommands;
+  readonly run: CommandRunner;
+  readonly keys: ZfsKeys;
+  readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
+  readonly listAll: () => Promise<ZfsEntry[]>;
+  readonly setupMount: (name: string, directory: string) => Promise<void>;
+  readonly removeMount: (directory: string) => Promise<void>;
+  readonly removeMountDir: (directory: string) => void;
+
+  // unmounts every dataset under this one, wherever it is mounted
+  readonly removeMountsUnder: (name: string) => Promise<void>;
+  readonly removeDataset: (name: string) => Promise<void>;
+  readonly startReclaim: () => void;
+  readonly buildDiskName: (impId: string) => string;
+
+  // the dataset that holds one child dataset per new artifact
+  readonly artifactsDataset: string;
+  readonly writeToDisk: (paths: readonly string[]) => void;
+}
+
+type ZfsArtifacts = Pick<
+  StorageBackend,
+  | 'writeArtifactTree'
+  | 'captureArtifactDisk'
+  | 'renameArtifact'
+  | 'openStage'
+  | 'cloneMemory'
+  | 'openPart'
+  | 'readPartState'
+  | 'removeArtifact'
+  | 'readArtifactKeys'
+>;
+
+// A removal marks `@base` for deferred destroy: an imp's disk cloned from it keeps the snapshot,
+// and the reclaim destroys the dataset once the last clone is gone. A migrated checkpoint is a
+// snapshot of an imp's disk, and its removal marks that snapshot.
+export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
+  const keys = ctx.keys;
+
+  const removeDatasetOf = async (name: string, directory: string): Promise<void> => {
+    const entries = await ctx.listAll();
+
+    if (!entries.some((entry) => entry.name === name)) {
+      return;
+    }
+
+    await ctx.removeMount(directory);
+
+    ctx.removeMountDir(directory);
+
+    // A stream's staging holds the received dataset as its child. Nothing clones from staging, so
+    // it goes whole, where a retired child would keep an unmarked `@base` that no reclaim removes.
+    if (entries.some((entry) => entry.name.startsWith(`${name}/`))) {
+      await ctx.removeMountsUnder(name);
+      await ctx.zfs.destroyRecursive(name);
+
+      return;
+    }
+
+    if (entries.some((entry) => entry.name === `${name}@base` && !entry.deferDestroy)) {
+      await ctx.zfs.destroyDeferred(`${name}@base`);
+    }
+
+    await ctx.removeDataset(name);
+  };
+
+  const removeStaged = async (key: string): Promise<void> => {
+    await removeDatasetOf(keys.buildArtifactName(key), keys.buildArtifactDir(key));
+  };
+
+  const writeArtifactTree: StorageBackend['writeArtifactTree'] = async (key, write) => {
+    await ctx.runSerial(async () => {
+      await removeStaged(key);
+
+      await ctx.zfs.create(keys.buildArtifactName(key));
+      await ctx.setupMount(keys.buildArtifactName(key), keys.buildArtifactDir(key));
+    });
+
+    await write(keys.buildArtifactDir(key));
+
+    return countTreeBytes(keys.buildArtifactDir(key));
+  };
+
+  // The staged folder lives where the jail can write: in the imp's memory folder for a sleep, and in
+  // the templates folder for a template build. The new artifact is a dataset of its own, so the
+  // files cross by a block clone when the module can make one, and by a copy when it can't.
+  const commitStage = async (from: string, to: string): Promise<void> => {
+    const stage = keys.resolveKeyDirectory(from);
+
+    if (!existsSync(stage)) {
+      return;
+    }
+
+    await writeArtifactTree(to, async (directory) => {
+      for (const part of ['vmstate', 'mem'] as const) {
+        await cloneMemoryFile(join(stage, part), join(directory, part), ctx.run);
+      }
+
+      // The row that names the artifact follows, so the copies must reach the disk first.
+      ctx.writeToDisk([join(directory, 'vmstate'), join(directory, 'mem'), directory]);
+    });
+
+    rmSync(stage, { recursive: true, force: true });
+  };
+
+  return {
+    writeArtifactTree,
+
+    openStage: (key) =>
+      new Promise((resolve) => {
+        const directory = keys.resolveKeyDirectory(key);
+
+        mkdirSync(directory, { recursive: true });
+        resolve(directory);
+      }),
+
+    // The caller holds the guest's freeze, so the capture takes the snapshot lane only and never
+    // waits on a restore or a removal.
+    captureArtifactDisk: async (key, impId) => {
+      const name = keys.buildArtifactName(key);
+      const snapshot = `${ctx.buildDiskName(impId)}@fork-${Bun.randomUUIDv7()}`;
+
+      await ctx.runSnapshot(async () => {
+        await ctx.zfs.snapshot(snapshot);
+
+        try {
+          await ctx.zfs.clone(snapshot, name);
+        } finally {
+          // ZFS keeps a snapshot marked for deferred destroy while its clone needs it.
+          await ctx.zfs.destroyDeferred(snapshot);
+        }
+
+        await ctx.setupMount(name, keys.buildArtifactDir(key));
+      });
+
+      return countTreeBytes(keys.buildArtifactDir(key));
+    },
+
+    renameArtifact: async (from, to) => {
+      const fromKind = parseStorageKey(from).kind;
+
+      if (fromKind === 'sleep-stage' || fromKind === 'template-stage') {
+        await commitStage(from, to);
+
+        return;
+      }
+
+      await ctx.runSerial(async () => {
+        const entries = await ctx.listAll();
+
+        const names = new Set(entries.map((entry) => entry.name));
+
+        if (!names.has(keys.buildArtifactName(from))) {
+          if (names.has(keys.buildArtifactName(to))) {
+            return;
+          }
+
+          throw new Error(`zfs: no artifact ${from} to rename`);
+        }
+
+        await ctx.removeMount(keys.buildArtifactDir(from));
+
+        ctx.removeMountDir(keys.buildArtifactDir(from));
+
+        await ctx.zfs.rename(keys.buildArtifactName(from), keys.buildArtifactName(to));
+        await ctx.setupMount(keys.buildArtifactName(to), keys.buildArtifactDir(to));
+      });
+    },
+
+    cloneMemory: (from, to) =>
+      cloneMemoryFile(
+        resolveArtifactPartPath(keys.resolveKeyDirectory(from), 'mem'),
+        resolveArtifactPartPath(keys.resolveKeyDirectory(to), 'mem'),
+        ctx.run,
+      ),
+
+    // the dataset is mounted at the key's folder, so a read needs neither lock
+    openPart: (key, part) =>
+      new Promise((resolve) => {
+        resolve(resolveArtifactPartPath(keys.resolveKeyDirectory(key), part));
+      }),
+
+    readPartState: async (key, part) => {
+      try {
+        const parsed = parseStorageKey(key);
+
+        // A migrated checkpoint is a snapshot with no folder, and the disk it holds is intact
+        // while its snapshot is listed.
+        if (parsed.kind === 'legacy-checkpoint') {
+          const entries = await ctx.listAll();
+
+          return listCheckpointSnapshots(entries, parsed.checkpointId).length === 1
+            ? 'present'
+            : 'missing';
+        }
+
+        return await readPartFileState(
+          resolveArtifactPartPath(keys.resolveKeyDirectory(key), part),
+        );
+      } catch {
+        return 'missing';
+      }
+    },
+
+    removeArtifact: async (key) => {
+      const parsed = parseStorageKey(key);
+
+      if (parsed.kind === 'legacy-sleep') {
+        const directory = keys.resolveKeyDirectory(key);
+
+        for (const name of LEGACY_SLEEP_FILES) {
+          rmSync(join(directory, name), { force: true });
+        }
+
+        return;
+      }
+
+      if (parsed.kind === 'sleep-stage' || parsed.kind === 'template-stage') {
+        rmSync(keys.resolveKeyDirectory(key), { recursive: true, force: true });
+
+        return;
+      }
+
+      if (parsed.kind === 'legacy-template') {
+        rmSync(keys.resolveKeyDirectory(key), { recursive: true, force: true });
+
+        return;
+      }
+
+      if (parsed.kind === 'legacy-checkpoint') {
+        await ctx.runSerial(async () => {
+          const entries = await ctx.listAll();
+
+          const snapshots = listCheckpointSnapshots(entries, parsed.checkpointId);
+
+          if (snapshots.length > 1) {
+            throw new Error(
+              `zfs: ${String(snapshots.length)} snapshots are named ${parsed.checkpointId}`,
+            );
+          }
+
+          const [snapshot] = snapshots;
+
+          if (snapshot !== undefined && !snapshot.deferDestroy) {
+            await ctx.zfs.destroyDeferred(snapshot.name);
+          }
+        });
+      } else if (parsed.kind === 'legacy-image') {
+        await ctx.runSerial(() =>
+          removeDatasetOf(keys.buildImageName(parsed.digest), keys.buildImageDir(parsed.digest)),
+        );
+      } else {
+        await ctx.runSerial(() => removeStaged(key));
+      }
+
+      ctx.startReclaim();
+    },
+
+    readArtifactKeys: async (prefix) => {
+      const entries = await ctx.listAll();
+
+      const parent = `${ctx.artifactsDataset}/`;
+
+      return entries.flatMap((entry) => {
+        const key = entry.name.slice(parent.length);
+
+        return entry.type === 'filesystem' &&
+          entry.name.startsWith(parent) &&
+          !key.includes('/') &&
+          key.startsWith(prefix)
+          ? [key]
+          : [];
+      });
+    },
+  };
+}

@@ -1,0 +1,150 @@
+import { lookup } from 'node:dns/promises';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { Config } from '../config';
+import { createGuestAttribution } from '../host-net/attribution/create-guest-attribution';
+import type { GuestNetwork } from '../host-net/leases/types';
+import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from '../host-net/net/ipv6-plan';
+import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
+import { createReachPolicy } from '../host-net/net/reach-policy';
+import {
+  readConnectedPrefixes,
+  readIpv6DefaultRoute,
+  readRouteDevice,
+  readUplinks,
+} from '../host-net/net/read-uplinks';
+import type { BuilderTestRegistry } from '../imps/images/builders/create-builders';
+import { createBroker } from '../network/broker/broker-service';
+import type { BrokerService } from '../network/broker/broker-service';
+import type { SecretFiles } from '../network/broker/secrets/secret-files';
+import { resolvePublicUpstream } from '../network/broker/tls/resolve-public-upstream';
+import { createUpstreamResolver } from '../network/create-upstream-resolver';
+import { createNftRunner } from '../network/egress/create-nft-writer';
+import { createEgressService } from '../network/egress/egress-service';
+import type { EgressService } from '../network/egress/egress-service';
+import {
+  runConntrackFlush,
+  runForwardRulesList,
+  runPairFlush,
+} from '../network/egress/run-forward-rules-list';
+import { createSendWithCA } from '../platform/http/send-with-ca';
+import { runChecked } from '../platform/process/run-checked';
+import { resolveTestRegistry } from '../resolve-test-registry';
+import type { ImpdDeps } from './impd-deps';
+import type { ImpdStopParts } from './stop-impd';
+
+// The guest network, which the firewall's services read leases from; null until impd has built it.
+export interface LeaseView {
+  network: Pick<GuestNetwork, 'findLease'> | null;
+}
+
+interface FirewallParts {
+  readonly secretFiles: SecretFiles;
+  readonly plan: Pick<ImpdStopParts, 'broker' | 'egress'>;
+  readonly leaseView: Readonly<LeaseView>;
+}
+
+export interface ImpdFirewall {
+  readonly ipv6: Ipv6Plan | null;
+  readonly broker: BrokerService;
+  readonly egress: EgressService;
+  readonly testRegistry: BuilderTestRegistry | null;
+}
+
+export async function createImpdFirewall(
+  config: Config,
+  deps: Readonly<ImpdDeps>,
+  parts: Readonly<FirewallParts>,
+): Promise<ImpdFirewall> {
+  const secretFiles = parts.secretFiles;
+  const plan = parts.plan;
+
+  // the broker and the resolver admit a source only through its open lease, with namespaces on or
+  // off
+  const attribution = createGuestAttribution(() => parts.leaseView.network);
+
+  const findLease: GuestNetwork['findLease'] = (by) =>
+    parts.leaseView.network?.findLease(by) ?? null;
+
+  const runIp = (argv: readonly string[]): Promise<string> => runChecked(argv, {}, deps.runCommand);
+  const runNft = deps.egress?.runNft ?? createNftRunner(deps.spawn);
+
+  const ipv6 = await (
+    deps.resolveIpv6 ??
+    (() =>
+      resolveIpv6Plan(config.ipv6, {
+        readDefaultRoute: () => readIpv6DefaultRoute(deps.runCommand),
+        readUlaPrefix: () => readOrCreateUlaPrefix(join(config.dataDir, 'net', 'ipv6-ula')),
+        checkHostRules: () => checkHostRules6(deps.runCommand),
+        runNft,
+      }))
+  )();
+
+  const reach = createReachPolicy({
+    subnet: config.subnet,
+    deny: config.egressDeny,
+    ipv6,
+    now: deps.clock.now,
+    readConnected4: () => readConnectedPrefixes('ipv4', runIp),
+    readConnected6: () => readConnectedPrefixes('ipv6', runIp),
+    readUplinks: () => readUplinks(runIp),
+    ...deps.reach,
+  });
+
+  const broker = await createBroker({
+    config,
+    db: deps.db,
+    reach,
+    resolveUpstream:
+      config.brokerTestUpstreams === null
+        ? resolvePublicUpstream
+        : createUpstreamResolver(config.brokerTestUpstreams),
+    secretFiles,
+    timer: deps.tickerTimer,
+    attribution,
+    findLease,
+    ...deps.broker,
+
+    // after the spread, so an override that passes `now: undefined` can't erase the clock
+    sendWithCA: createSendWithCA(deps.fetch),
+    readRouteDevice: (address) => readRouteDevice(address, runIp),
+    now: deps.broker?.now ?? deps.clock.now,
+  });
+
+  plan.broker = broker;
+
+  const testRegistry = await resolveTestRegistry(config.build.testRegistry, {
+    readAddress: async (name) => {
+      const resolved = await lookup(name, { family: 4 });
+
+      return resolved.address;
+    },
+    readCA: (path) => readFile(path, 'utf8'),
+    ...deps.testRegistry,
+  });
+
+  const egress = createEgressService({
+    config,
+    db: deps.db,
+    ipv6,
+    reach,
+    testRegistry,
+    isGranted: broker.isGranted,
+    closeTunnels: broker.closeTunnels,
+    attribution,
+    ...deps.egress,
+    now: deps.egress?.now ?? deps.clock.now,
+    runNft,
+    flushConnections:
+      deps.egress?.flushConnections ?? ((guestIp) => runConntrackFlush(guestIp, deps.runCommand)),
+    flushPair:
+      deps.egress?.flushPair ?? ((first, second) => runPairFlush(first, second, deps.runCommand)),
+    readForwardRules: deps.egress?.readForwardRules ?? (() => runForwardRulesList(deps.runCommand)),
+  });
+
+  plan.egress = egress;
+
+  await egress.start();
+
+  return { ipv6, broker, egress, testRegistry };
+}

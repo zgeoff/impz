@@ -1,0 +1,1624 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Imp } from '@impz/api';
+import { runCommand } from '@impz/process-bun';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
+import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-record';
+import { createImage } from '../../platform/db/create-image';
+import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { writeTokenRecord } from '../../platform/db/list-token-records';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
+import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageContent } from '../../test-utils/platform/seed-image-content';
+import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
+import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
+import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
+import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
+import { createCheckpointService, isValidCheckpointLabel } from './checkpoint-service';
+
+interface SetupOptions {
+  readonly storage: 'xfs' | 'zfs';
+  readonly env?: Readonly<Record<string, string>>;
+}
+
+async function setupTest(options: SetupOptions) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'checkpoint-service-'));
+
+  stack.defer(() => rm(dataDir, { recursive: true, force: true }));
+
+  const events: string[] = [];
+  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
+
+  const storages = {
+    xfs: () =>
+      createXfsBackend({
+        run: runCommand,
+        now: Date.now,
+        dataDir,
+        cloneFile: (source, target) => {
+          events.push(`clone ${source.slice(dataDir.length)}`);
+
+          return copyFile(source, target);
+        },
+      }),
+
+    zfs: () =>
+      createZfsBackend({
+        dataDir,
+        root: 'tank/imp',
+        run: zfs.run,
+        streams: zfs.streams,
+        readMounts: zfs.readMounts,
+        readModuleVersion: () => '2.4.4',
+      }),
+  };
+
+  const freezer = {
+    freeze: () => {
+      events.push('freeze');
+
+      return Promise.resolve();
+    },
+    thaw: () => {
+      events.push('thaw');
+
+      return Promise.resolve();
+    },
+  };
+
+  const gate = buildQueryGate('base');
+
+  const harness = await startTestImpd(stack, {
+    dataDir,
+    wrapDatabase: gate.wrap,
+    createStorage: storages[options.storage],
+    ...(options.env !== undefined && { env: options.env }),
+    boundaries: { freezer },
+  });
+
+  return Object.assign(harness, { events, gate, zfs });
+}
+
+test.each([
+  ['cp-abc', false],
+  ['clean', true],
+])('it judges the label %s valid: %p', (label, isValid) => {
+  expect(isValidCheckpointLabel(label)).toBe(isValid);
+});
+
+test('it freezes a running imp around the clone and records the checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const seen = ctx.events.length;
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+  );
+
+  const disk = await ctx.storage.openPart(checkpoint.id, 'disk');
+  const listed = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
+
+  expect(ctx.events.slice(seen)).toStrictEqual([
+    'freeze',
+    `clone /imps/${imp.id}/disk.ext4`,
+    'thaw',
+  ]);
+
+  expect(checkpoint).toMatchObject({ label: 'clean' });
+  expect(readFileSync(disk, 'utf8')).toBe('rootfs');
+  expect(listed).toStrictEqual([checkpoint]);
+});
+
+test('it clones a stopped imp without freezing it', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  const seen = ctx.events.length;
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    undefined,
+  );
+
+  expect(ctx.events.slice(seen)).toStrictEqual([`clone /imps/${imp.id}/disk.ext4`]);
+  expect(checkpoint.label).toBeUndefined();
+});
+
+test('it thaws and leaves no checkpoint when the clone fails', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+  rmSync(paths.disk);
+
+  const seen = ctx.events.length;
+
+  expect(
+    ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, undefined),
+  ).rejects.toThrow(/ENOENT/u);
+
+  const rows = await listCheckpoints(ctx.db, imp.id);
+
+  expect(ctx.events.slice(seen)).toStrictEqual([
+    'freeze',
+    `clone /imps/${imp.id}/disk.ext4`,
+    'thaw',
+  ]);
+
+  expect(rows).toStrictEqual([]);
+  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual([]);
+});
+
+test('it keeps the checkpoint, and logs why, when the thaw after the clone fails', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, {
+    boundaries: {
+      freezer: {
+        freeze: () => Promise.resolve(),
+        thaw: () => Promise.reject(new Error('the agent closed the connection')),
+      },
+    },
+  });
+
+  await harness.createTestImage('ubuntu');
+  await harness.impd.imps.createImp({ name: 'dev' });
+
+  const lines = captureImpdLogs();
+
+  const checkpoint = await harness.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+  );
+
+  expect(checkpoint).toMatchObject({ label: 'clean' });
+
+  expect(lines).toContain(
+    'WARNING impd.imps imp=dev thaw failed (the agent thaws on its own): the agent closed the connection',
+  );
+});
+
+test('it rejects a label another checkpoint of the imp holds', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  expect(
+    ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean'),
+  ).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { kind: 'checkpoint', name: 'clean' },
+  });
+});
+
+test('it rejects a label shaped like a checkpoint id', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  expect(
+    ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'cp-abc'),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'a label must not start with cp-',
+  });
+});
+
+test('it restores a running imp: kill, swap the disk, drop the snapshot, boot', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+  writeFileSync(paths.disk, 'a=1');
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  writeFileSync(paths.disk, 'a=2');
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(join(paths.snapshotDir, 'memory'), 'old');
+
+  const restored = await ctx.impd.checkpoints.restoreCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'v1',
+  );
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(restored.state).toBe('running');
+  expect(ctx.fake.stops).toStrictEqual([{ pid: 1001, graceful: false }]);
+  expect(readFileSync(paths.disk, 'utf8')).toBe('a=1');
+  expect(existsSync(paths.snapshotDir)).toBe(false);
+  expect(existsSync(`${paths.disk}.new`)).toBe(false);
+  expect(getStubPid(ctx.fake, record ?? { vmId: null })).toBe(1002);
+});
+
+test('it restores a stopped imp and leaves it stopped', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    undefined,
+  );
+
+  const disk = buildImpPaths(ctx.dataDir, imp.id).disk;
+
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  writeFileSync(disk, 'changed');
+
+  const restored = await ctx.impd.checkpoints.restoreCheckpoint(
+    { kind: 'name', name: 'dev' },
+    checkpoint.id,
+  );
+
+  expect(restored.state).toBe('stopped');
+  expect(readFileSync(disk, 'utf8')).toBe('rootfs');
+});
+
+test('it forks a checkpoint into a new slot with its source’s shape', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const source = await ctx.impd.imps.createImp({
+    name: 'dev',
+    image: 'base',
+    vcpus: 3,
+    memoryMib: 1024,
+  });
+
+  const sourceDisk = buildImpPaths(ctx.dataDir, source.id).disk;
+
+  writeFileSync(sourceDisk, 'a=1');
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  writeFileSync(sourceDisk, 'a=2');
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'old',
+    checkpoint: 'v1',
+  });
+
+  expect(forked).toMatchObject({
+    imp: { name: 'old', state: 'running', vcpus: 3, memoryMib: 1024, slot: 1 },
+    sourceId: source.id,
+  });
+
+  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('a=1');
+});
+
+test('it forks the live disk, frozen, into a new imp with no checkpoints', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const source = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  writeFileSync(buildImpPaths(ctx.dataDir, source.id).disk, 'a=2');
+
+  const seen = ctx.events.length;
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'now',
+  });
+
+  const forkCheckpoints = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'now' });
+
+  expect(ctx.events.slice(seen, seen + 3)).toStrictEqual([
+    'freeze',
+    `clone /imps/${source.id}/disk.ext4`,
+    'thaw',
+  ]);
+
+  expect(forked).toMatchObject({ imp: { name: 'now', state: 'running', image: 'base', slot: 1 } });
+  expect(readFileSync(buildImpPaths(ctx.dataDir, forked.imp.id).disk, 'utf8')).toBe('a=2');
+  expect(forkCheckpoints).toStrictEqual([]);
+});
+
+test('it makes the caller the owner of a fork, with its source’s labels', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({
+    name: 'dev',
+    image: 'base',
+    owner: { iss: 'host:h1', sub: 'token:first' },
+    labels: { tier: 'web' },
+  });
+
+  const caller = { iss: 'host:h1', sub: 'token:second' };
+
+  await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'now',
+    owner: caller,
+  });
+
+  const imp = await readImpByName(ctx.db, 'now');
+
+  expect(imp).toMatchObject({
+    owner: caller,
+    project: null,
+    labels: { tier: 'web' },
+  });
+});
+
+test('it gives a fork its source’s image digest after the image row takes a new digest', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  const image = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'base', digest: 'sha256:base' }),
+  );
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await seedImageContent(ctx, image.id, {
+    ref: image.ref,
+    digest: 'sha256:readded',
+    sizeBytes: image.sizeBytes,
+  });
+
+  await ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'now' });
+
+  const fork = await readImpByName(ctx.db, 'now');
+
+  expect(fork?.imageDigest).toBe('sha256:base');
+});
+
+test('it boots a fork of the live disk with an identity reset and leaves its source as it was', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const sourceBefore = await readImpByName(ctx.db, 'dev');
+
+  const before = ctx.fake.boots.length;
+
+  await ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'now' });
+
+  const sourceAfter = await readImpByName(ctx.db, 'dev');
+
+  expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'now', isIdentityReset: true }]);
+  expect(sourceAfter).toStrictEqual(sourceBefore);
+});
+
+test('it boots a fork of a checkpoint with an identity reset and leaves its source as it was', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  const sourceBefore = await readImpByName(ctx.db, 'dev');
+
+  const before = ctx.fake.boots.length;
+
+  await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'old',
+    checkpoint: 'v1',
+  });
+
+  const sourceAfter = await readImpByName(ctx.db, 'dev');
+
+  expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'old', isIdentityReset: true }]);
+  expect(sourceAfter).toStrictEqual(sourceBefore);
+});
+
+test('it keeps a fork’s identity reset pending until a boot reports it done', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.fake.setIdentityReset('failed');
+
+  await ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'now' });
+
+  const fork = await readImpByName(ctx.db, 'now');
+
+  expect(fork?.isIdentityResetPending).toBeTrue();
+});
+
+test('it keeps a fork of an imp created with backup off out of backups too', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'chat', image: 'base', isBackedUp: false });
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'chat' },
+    name: 'copy',
+  });
+
+  const fork = await readImpByName(ctx.db, 'copy');
+
+  expect(forked.imp.backup).toBe(false);
+  expect(fork?.isBackedUp).toBe(false);
+});
+
+test('it creates no imp when the fork’s checkpoint is unknown', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  expect(
+    ctx.impd.checkpoints.forkImp({
+      source: { kind: 'name', name: 'dev' },
+      name: 'copy',
+      checkpoint: 'nope',
+    }),
+  ).rejects.toMatchObject({ code: 'NOT_FOUND', data: { kind: 'checkpoint', name: 'nope' } });
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  expect(copy).toBeUndefined();
+});
+
+test('it creates no imp when the fork’s source is unknown', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  expect(
+    ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'gone' }, name: 'copy' }),
+  ).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'gone' },
+  });
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  expect(copy).toBeUndefined();
+});
+
+test('it deletes a checkpoint by its label and keeps the others', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const first = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  const second = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two');
+
+  const storedBefore = readStoredArtifactKeys(ctx.dataDir);
+
+  await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+  const remaining = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
+
+  expect(storedBefore).toIncludeSameMembers([first.id, second.id]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([second.id]);
+  expect(remaining).toStrictEqual([second]);
+});
+
+test('it keeps a checkpoint that a restored zfs disk was cloned from until the imp is destroyed', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${imp.id}'`);
+
+  await ctx.storage.createImpDisk(imp.id, { kind: 'empty' });
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'one',
+  );
+
+  await ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+  const whileAlive = await ctx.db
+    .selectFrom('artifacts')
+    .select(['id', 'state'])
+    .where('id', '=', checkpoint.id)
+    .execute();
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const afterDestroy = await ctx.db
+    .selectFrom('artifact_holders')
+    .select('holder')
+    .where('artifact_id', '=', checkpoint.id)
+    .execute();
+
+  expect(whileAlive).toStrictEqual([{ id: checkpoint.id, state: 'ready' }]);
+  expect(afterDestroy).toStrictEqual([]);
+});
+
+test('it removes the files of a checkpoint that an xfs restore copied from', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  await ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
+});
+
+test('it answers NOT_FOUND to a restore from a deleted checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+  expect(
+    ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'one'),
+  ).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+});
+
+test('it drops the holder and the label of an imp’s checkpoints with the imp', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'one',
+  );
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const kept = await ctx.db
+    .selectFrom('artifact_holders')
+    .select('holder')
+    .where('artifact_id', '=', checkpoint.id)
+    .execute();
+
+  const labels = await ctx.db
+    .selectFrom('artifact_tags')
+    .select('name')
+    .where('artifact_id', '=', checkpoint.id)
+    .execute();
+
+  expect(existsSync(buildImpPaths(ctx.dataDir, imp.id).directory)).toBe(false);
+  expect({ kept, labels }).toStrictEqual({ kept: [], labels: [] });
+});
+
+test('it rejects a listing of an imp that does not exist', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  expect(
+    ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'gone' }),
+  ).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'gone' },
+  });
+});
+
+test('it rejects a restore of an imp still being created', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'v1' }));
+
+  expect(
+    ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1'),
+  ).rejects.toMatchObject({
+    code: 'INVALID_STATE',
+  });
+});
+
+test('it rejects a fork of the live disk of an imp still being created', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  expect(
+    ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'copy' }),
+  ).rejects.toMatchObject({
+    code: 'INVALID_STATE',
+  });
+
+  const copy = await readImpByName(ctx.db, 'copy');
+
+  expect(copy).toBeUndefined();
+});
+
+test('it leaves a sleeping imp asleep with its memory when a restore’s clone fails', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'v1',
+  );
+
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  const checkpointDisk = await ctx.storage.openPart(checkpoint.id, 'disk');
+
+  rmSync(checkpointDisk);
+
+  const restore = ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(record?.state).toBe('sleeping');
+
+  const sleptMeta = await readSleepMeta(ctx.db, imp.id);
+
+  expect(sleptMeta).not.toBeNull();
+  expect(existsSync(`${paths.disk}.new`)).toBe(false);
+});
+
+test('it leaves a running imp running on its own disk when a restore’s clone fails', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'v1',
+  );
+
+  writeFileSync(paths.disk, 'changed');
+
+  const checkpointDisk = await ctx.storage.openPart(checkpoint.id, 'disk');
+
+  rmSync(checkpointDisk);
+
+  expect(
+    ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1'),
+  ).rejects.toMatchObject({
+    code: 'ENOENT',
+  });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(record).toMatchObject({ state: 'running' });
+  expect(getStubPid(ctx.fake, record ?? { vmId: null })).toBe(1001);
+  expect(ctx.fake.stops).toStrictEqual([]);
+  expect(readFileSync(paths.disk, 'utf8')).toBe('changed');
+});
+
+test('it leaves the imp stopped on its old disk when a restore’s swap fails after the kill', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  writeFileSync(paths.disk, 'changed');
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(join(paths.snapshotDir, 'memory'), 'old');
+
+  const kill = ctx.fake.hold('stop');
+  const restore = ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  await kill.reached;
+
+  rmSync(`${paths.disk}.new`);
+
+  kill.release();
+
+  expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(ctx.fake.stops).toStrictEqual([{ pid: 1001, graceful: false }]);
+  expect(record).toMatchObject({ state: 'stopped', vmId: null });
+  expect(existsSync(paths.snapshotDir)).toBe(false);
+  expect(readFileSync(paths.disk, 'utf8')).toBe('changed');
+});
+
+test('it refuses a fork whose source is destroyed before the disk copy and leaves nothing', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.gate.arm();
+
+  const fork = ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  await ctx.gate.reached;
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  ctx.gate.release();
+
+  expect(fork).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: 'imp dev changed during the fork; the fork was not made',
+  });
+
+  const imps = await ctx.impd.imps.listImps();
+
+  expect(imps).toStrictEqual([]);
+  expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
+});
+
+test('it logs a refused fork that its cleanup cannot remove', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.gate.arm();
+
+  const fork = ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  await ctx.gate.reached;
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  await runSql(
+    ctx.db,
+    `CREATE TRIGGER keep_forks BEFORE DELETE ON imps WHEN OLD.name = 'copy'
+    BEGIN SELECT RAISE(ABORT, 'fork rows kept'); END`,
+  );
+
+  const lines = captureImpdLogs();
+
+  ctx.gate.release();
+
+  expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
+  expect(lines).toContain('WARNING impd.imps imp=copy a refused fork left the imp: fork rows kept');
+});
+
+test('it refuses a fork whose source is made again under its name before the disk copy', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.gate.arm();
+
+  const fork = ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  await ctx.gate.reached;
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const remade = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.gate.release();
+
+  expect(fork).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: 'imp dev changed during the fork; the fork was not made',
+  });
+
+  const imps = await ctx.impd.imps.listImps();
+
+  expect(imps).toMatchObject([{ id: remade.id, name: 'dev' }]);
+  expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([remade.id]);
+});
+
+test('it leaves an imp that took a refused fork’s name before the fork’s cleanup', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  const image = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'base', digest: 'sha256:base' }),
+  );
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const queued: {
+    row?: ImpRecord | undefined;
+    removed?: Promise<void>;
+    taker?: Promise<Imp>;
+  } = {};
+
+  const checkpoints = createCheckpointService({
+    config: ctx.config,
+    db: ctx.db,
+    images: ctx.impd.images,
+    artifacts: ctx.artifacts,
+    readRetention: () => () => Promise.resolve(),
+
+    // once the fork's row is written, and before its disk is, another call removes the row and
+    // queues a create of an imp by the fork's name
+    imps: {
+      ...ctx.impd.imps,
+      createImp: (input) =>
+        ctx.impd.imps.createImp({
+          ...input,
+          prepareDisk: async (forkId) => {
+            queued.row = await readImpById(ctx.db, forkId);
+
+            queued.removed = ctx.impd.imps.destroyImpId(forkId);
+
+            queued.taker = ctx.impd.imps.lockImpId(forkId, () =>
+              ctx.impd.imps.createImp({ name: 'copy', image: image.name }),
+            );
+
+            await input.prepareDisk?.(forkId);
+          },
+        }),
+    },
+    storage: ctx.storage,
+    diskBudget: ctx.impd.diskBudget,
+
+    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
+  });
+
+  ctx.gate.arm();
+
+  const fork = checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'copy' });
+
+  await ctx.gate.reached;
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  ctx.gate.release();
+
+  expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  invariant(queued.row);
+  invariant(queued.removed);
+  invariant(queued.taker);
+
+  await queued.removed;
+
+  const taker = await queued.taker;
+  const copy = await readImpByName(ctx.db, 'copy');
+  const imps = await ctx.impd.imps.listImps();
+
+  expect(queued.row.name).toBe('copy');
+  expect(taker.id).not.toBe(queued.row.id);
+  expect(copy?.id).toBe(taker.id);
+  expect(imps.map((imp) => imp.name).toSorted()).toStrictEqual(['copy', 'dev']);
+});
+
+test('it keeps the imp’s id through a restore of a running imp', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
+
+  const restored = await ctx.impd.checkpoints.restoreCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'v1',
+  );
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(restored.id).toBe(imp.id);
+  expect(record?.id).toBe(imp.id);
+});
+
+test('it gives a fork an id of its own, and leaves the source its id', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const source = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const forked = await ctx.impd.checkpoints.forkImp({
+    source: { kind: 'name', name: 'dev' },
+    name: 'copy',
+  });
+
+  const record = await readImpByName(ctx.db, 'dev');
+
+  expect(forked.imp.id).not.toBe(source.id);
+  expect(forked.imp.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+  expect(record?.id).toBe(source.id);
+});
+
+test('it refuses the checkpoint one past the count budget and leaves the others', async () => {
+  const ctx = await setupTest({ storage: 'xfs', env: { IMP_CHECKPOINT_MAX_COUNT: '2' } });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two');
+
+  const refused = ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'three');
+  const seen = ctx.events.length;
+
+  expect(refused).rejects.toMatchObject({
+    code: 'CHECKPOINT_BUDGET_EXCEEDED',
+    data: { budget: 'count', limit: 2, used: 2, requested: 1 },
+  });
+
+  await refused.catch(() => {});
+
+  expect(ctx.events.slice(seen)).toStrictEqual([]);
+
+  const kept = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
+
+  expect(kept).toHaveLength(2);
+});
+
+test('it admits one of two concurrent checkpoints at a count budget of one and captures once', async () => {
+  const ctx = await setupTest({ storage: 'xfs', env: { IMP_CHECKPOINT_MAX_COUNT: '1' } });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const seen = ctx.events.length;
+
+  const settled = await Promise.allSettled([
+    ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one'),
+    ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two'),
+  ]);
+
+  const listed = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
+
+  expect(settled.map((result) => result.status).toSorted()).toStrictEqual([
+    'fulfilled',
+    'rejected',
+  ]);
+
+  expect(settled).toContainEqual(
+    expect.objectContaining({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'CHECKPOINT_BUDGET_EXCEEDED',
+        data: { budget: 'count', limit: 1, used: 1, requested: 1 },
+      }),
+    }),
+  );
+
+  expect(ctx.events.slice(seen).filter((event) => event.startsWith('clone '))).toHaveLength(1);
+  expect(listed).toHaveLength(1);
+});
+
+test('it refuses the checkpoint whose disk passes the bytes budget before it captures', async () => {
+  const ctx = await setupTest({ storage: 'xfs', env: { IMP_CHECKPOINT_MAX_BYTES: '100' } });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await runSql(ctx.db, 'update imps set disk_bytes = 60 where id = ?', [imp.id]);
+
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
+
+  const refused = ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two');
+  const seen = ctx.events.length;
+
+  expect(refused).rejects.toMatchObject({
+    code: 'CHECKPOINT_BUDGET_EXCEEDED',
+    data: { budget: 'bytes', limit: 100, used: 60, requested: 60 },
+  });
+
+  await refused.catch(() => {});
+
+  expect(ctx.events.slice(seen)).toStrictEqual([]);
+});
+
+test('it takes any number of checkpoints when both budgets are 0', async () => {
+  const ctx = await setupTest({
+    storage: 'xfs',
+    env: { IMP_CHECKPOINT_MAX_COUNT: '0', IMP_CHECKPOINT_MAX_BYTES: '0' },
+  });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  for (const label of ['one', 'two', 'three']) {
+    await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, label);
+  }
+
+  const listed = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
+
+  expect(listed).toHaveLength(3);
+});
+
+test('it lists a checkpoint as pinned with its digest only after a pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+  );
+
+  const before = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+
+  const after = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(before).toStrictEqual([{ ...checkpoint, pinned: false, digest: expect.toBeNil() }]);
+  expect(after).toStrictEqual([{ ...checkpoint, pinned: true, digest: expect.toBeNil() }]);
+});
+
+test.each([
+  { name: 'a scoped caller drops only its own pin', isScoped: true, pinnedAfter: true },
+  { name: 'an unscoped caller drops every pin', isScoped: false, pinnedAfter: false },
+])('it unpins a checkpoint: $name', async (row) => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:other');
+
+  await ctx.impd.checkpoints.unpinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', {
+    subject: 'token:ci',
+    isScoped: row.isScoped,
+  });
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.pinned)).toStrictEqual([row.pinnedAfter]);
+});
+
+test('it leaves a checkpoint unpinned once each scoped caller has dropped its own pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:other');
+
+  await ctx.impd.checkpoints.unpinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', {
+    subject: 'token:ci',
+    isScoped: true,
+  });
+
+  await ctx.impd.checkpoints.unpinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', {
+    subject: 'token:other',
+    isScoped: true,
+  });
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.pinned)).toStrictEqual([false]);
+});
+
+test('it keeps a pinned checkpoint of a new key through a destroy and drops it on unpinKept', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const pinned = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'pinned',
+  );
+
+  const loose = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'loose');
+  const pinnedFiles = await ctx.storage.openPart(pinned.id, 'disk');
+  const looseFiles = await ctx.storage.openPart(loose.id, 'disk');
+
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
+
+  const isPinnedKept = existsSync(pinnedFiles);
+
+  await ctx.impd.checkpoints.unpinKeptCheckpoint(pinned.id);
+
+  const after = await ctx.impd.checkpoints.listKeptCheckpoints();
+
+  expect(kept).toStrictEqual([
+    expect.objectContaining({ id: pinned.id, pinned: true, digest: null, originImpId: imp.id }),
+  ]);
+
+  expect(isPinnedKept).toBeTrue();
+  expect(after).toStrictEqual([]);
+  expect(existsSync(pinnedFiles)).toBeFalse();
+  expect(existsSync(looseFiles)).toBeFalse();
+});
+
+test('it keeps a pinned checkpoint of the legacy layout through a destroy and drops it on unpinKept', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  seedLegacyCheckpointFiles(ctx.storage, imp.id, 'cp-pinned');
+  seedLegacyCheckpointFiles(ctx.storage, imp.id, 'cp-loose');
+
+  await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-pinned', impId: imp.id, label: 'pinned', sizeBytes: 6 }),
+  );
+
+  await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-loose', impId: imp.id, label: 'loose', sizeBytes: 6 }),
+  );
+
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
+  const pinnedFiles = await ctx.storage.openPart(`${imp.id}/cp-pinned`, 'disk');
+  const looseFiles = await ctx.storage.openPart(`${imp.id}/cp-loose`, 'disk');
+
+  const keptBytes = readFileSync(pinnedFiles, 'utf8');
+
+  await ctx.impd.checkpoints.unpinKeptCheckpoint('cp-pinned');
+
+  expect(kept).toStrictEqual([
+    expect.objectContaining({ id: 'cp-pinned', pinned: true, originImpId: imp.id }),
+  ]);
+
+  expect(keptBytes).toBe('rootfs');
+  expect(existsSync(looseFiles)).toBeFalse();
+  expect(existsSync(pinnedFiles)).toBeFalse();
+});
+
+test('it keeps the files of a pinned legacy checkpoint that its imp let go through a destroy', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  seedLegacyCheckpointFiles(ctx.storage, imp.id, 'cp-pinned');
+
+  await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-pinned', impId: imp.id, label: 'pinned', sizeBytes: 6 }),
+  );
+
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
+  await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'pinned');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
+  const pinnedFiles = await ctx.storage.openPart(`${imp.id}/cp-pinned`, 'disk');
+
+  expect(kept).toStrictEqual([
+    expect.objectContaining({ id: 'cp-pinned', pinned: true, originImpId: imp.id }),
+  ]);
+
+  expect(readFileSync(pinnedFiles, 'utf8')).toBe('rootfs');
+});
+
+test('it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${imp.id}'`);
+
+  await ctx.storage.createImpDisk(imp.id, { kind: 'empty' });
+
+  const pinned = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'pinned',
+  );
+
+  const loose = await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'loose');
+
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const whileKept = ctx.zfs.listDatasets();
+
+  await ctx.impd.checkpoints.unpinKeptCheckpoint(pinned.id);
+
+  const afterUnpin = ctx.zfs.listDatasets();
+
+  expect(whileKept).toContain(`tank/imp/artifacts/${pinned.id}`);
+  expect(afterUnpin).not.toContain(`tank/imp/artifacts/${pinned.id}`);
+  expect(afterUnpin).not.toContain(`tank/imp/artifacts/${loose.id}`);
+  expect(afterUnpin.filter((name) => name.startsWith('tank/imp/retired/'))).toStrictEqual([]);
+});
+
+test('it refuses to unpin a kept checkpoint that no pin keeps', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  expect(ctx.impd.checkpoints.unpinKeptCheckpoint('cp-none')).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
+});
+
+test('#pinCheckpoint refuses a caller whose token row is gone, and pins nothing', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const pinning = ctx.impd.checkpoints.pinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    'token:ci',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([pinning]);
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.pinned)).toStrictEqual([false]);
+});
+
+test('#pinCheckpoint reads the caller first in the transaction that writes the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.checkpoints.pinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    'token:ci',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#unpinCheckpoint refuses a caller whose token row is gone, and keeps the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const unpinning = ctx.impd.checkpoints.unpinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    { subject: 'token:ci', isScoped: false },
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([unpinning]);
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.pinned)).toStrictEqual([true]);
+});
+
+test('#unpinCheckpoint reads the caller first in the transaction that removes the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.checkpoints.unpinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    { subject: 'token:ci', isScoped: false },
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#removeCheckpoint refuses a caller whose guard fails, and keeps the checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const removing = ctx.impd.checkpoints.removeCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([removing]);
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.label)).toStrictEqual(['clean']);
+});
+
+test('#removeCheckpoint reads the caller first in the transaction that removes the checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.checkpoints.removeCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#unpinKeptCheckpoint refuses a caller whose guard fails, and keeps the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const pinned = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'pinned',
+  );
+
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const unpinning = ctx.impd.checkpoints.unpinKeptCheckpoint(pinned.id, () =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([unpinning]);
+
+  const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
+
+  expect(kept.map((detail) => detail.id)).toStrictEqual([pinned.id]);
+});

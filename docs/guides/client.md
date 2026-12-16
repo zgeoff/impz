@@ -12,7 +12,7 @@ need its output after the session ends or the imp cold boots. The examples use a
   `impz host use <host>` or pass `--host <host>` for a single command. Run `impz --help` to find
   other commands.
 - For TypeScript, install `@impz/client` and create the client named `imp` as shown in the
-  [package README](../../packages/client/README.md). Call `await imp.checkServer()` to verify the
+  [package README](../../adapters/client/README.md). Call `await imp.checkServer()` to verify the
   connection and check API compatibility. If `compatible` is false, use a matching client release.
   If impd returns HTTP 401, check the host and token. Use `readErrorStatus(error)` to read the
   status from a client error.
@@ -62,12 +62,11 @@ that accepts a memory fork can still refuse it if the host has memory forks disa
 ### JSON output
 
 When your script needs data from impz, use a `--json` mode from the
-[CLI output schema](../../packages/cli/json-output-schema.json), such as `impz info --json`. Within
-a major release, rely on the schema for field names and types. Expect all required fields. Ignore
+[CLI output schema](../../apps/cli/json-output-schema.json), such as `impz info --json`. Within a
+major release, rely on the schema for field names and types. Expect all required fields. Ignore
 extra fields from newer servers. Modes outside the schema can change in any release. Expect a
 different output format from `impz ls --all --json`. If only some hosts respond successfully, expect
-exit status 3. See the
-[release rules for breaking changes](../runbooks/releasing.md#breaking-changes).
+exit status 3.
 
 ## Stream a command
 

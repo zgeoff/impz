@@ -25,10 +25,17 @@
       "overridePackageName": "ubuntu"
     },
     {
-      "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes. Digest updates of 22.04 still come.",
+      "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes.",
       "matchFileNames": ["host/Dockerfile"],
       "matchDepNames": ["ubuntu"],
       "allowedVersions": "/^22\\.04$/"
+    },
+    {
+      "description": "Leave the kernel-builder stage's Ubuntu digest to a person. The stage installs from the dated UBUNTU_SNAPSHOT, and apt never downgrades, so an image with newer packages than the snapshot fails the install on libc6. Bump the digest and the snapshot together.",
+      "matchFileNames": ["host/Dockerfile"],
+      "matchDepNames": ["ubuntu"],
+      "matchUpdateTypes": ["digest"],
+      "enabled": false
     },
     {
       "description": "Every Go module here holds tool directives, and the go get -t ./... that Renovate runs loads none of their packages, so it leaves their module sums out of go.sum. go mod tidy adds them.",

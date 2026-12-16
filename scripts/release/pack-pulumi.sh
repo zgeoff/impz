@@ -16,7 +16,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-package=$root/packages/pulumi
+package=$root/apps/pulumi
 out=${IMP_NPM_DIR:-$root/build/npm}
 mkdir -p "$out"
 # the script prints the tarball path, so it is absolute whatever IMP_NPM_DIR was
@@ -71,7 +71,7 @@ jq --slurpfile workspace "$root/package.json" --slurpfile sdk "$package/sdk/pack
     version,
     description,
     license,
-    repository: { type: "git", url: "git+https://github.com/zgeoff/impz.git", directory: "packages/pulumi" },
+    repository: { type: "git", url: "git+https://github.com/zgeoff/impz.git", directory: "apps/pulumi" },
     type,
     exports: { ".": { types: "./sdk/index.d.ts", default: "./sdk/index.js" } },
     files: ["sdk", "README.md", "LICENSE"],

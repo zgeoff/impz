@@ -9,10 +9,9 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 1. Install the workspace dependencies with `bun install`. The install also sets up Lefthook.
 2. In the shell where you run the dev tools and tests, set a distinct `IMP_DEV_NAME`,
    `IMP_DEV_PORT_OFFSET` and `IMP_DEV_DATA` for the checkout.
-3. On an x86-64 Linux dev host with Docker, Buildx and KVM,
-   [build the guest kernel](./kernel.md#build) or set `IMP_KERNEL` to an existing build. Run
-   `scripts/dev/dev.sh up`. Expect a container with the checkout's host image and an API on the port
-   that matches your offset.
+3. On an x86-64 Linux dev host with Docker, Buildx and KVM, build the guest kernel with
+   `kernel/build.sh` or set `IMP_KERNEL` to an existing build. Run `scripts/dev/dev.sh up`. Expect a
+   container with the checkout's host image and an API on the port that matches your offset.
 4. Run `scripts/dev/dev.sh down` before removing the worktree. You can bring the instance back with
    its data and image. After you remove the worktree, run `scripts/dev/dev.sh prune` from a
    remaining checkout to clear unused Docker images for removed worktrees and dangling images from
@@ -69,12 +68,12 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 ## Dashboard tests
 
 1. Start the [worktree dev instance](#worktrees). Run `bun run build:dashboard` from the root.
-   Expect the build in `packages/dashboard/dist`. Open `/ui/` on the instance. See
+   Expect the build in `apps/dashboard/dist`. Open `/ui/` on the instance. See
    [dashboard login](../guides/install.md#open-the-dashboard) and
    [caller identity](../architecture/access/authorization.md#caller-identity).
-2. For live UI edits, run `bun run --cwd packages/dashboard dev` with the same
-   `IMP_DEV_PORT_OFFSET`. Open `http://localhost:5173/ui/`. Vite forwards API, auth and exec
-   requests to dev impd and preserves the browser's Host header for the origin check.
+2. For live UI edits, run `bun run --cwd apps/dashboard dev` with the same `IMP_DEV_PORT_OFFSET`.
+   Open `http://localhost:5173/ui/`. Vite forwards API, auth and exec requests to dev impd and
+   preserves the browser's Host header for the origin check.
 3. Run `bun run test:dashboard` separately from the root unit tests because the dashboard tests
    register a DOM. Expect the component tests to exercise the app through impd with stand-in host
    dependencies.
@@ -83,13 +82,13 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    and pass its token through the environment.
 
    ```sh
-   bun run --cwd packages/dashboard e2e:install
-   IMP_TOKEN="$(scripts/dev/dev.sh token)" bun run --cwd packages/dashboard e2e
+   bun run --cwd apps/dashboard e2e:install
+   IMP_TOKEN="$(scripts/dev/dev.sh token)" bun run --cwd apps/dashboard e2e
    ```
 
    Expect Chromium to log in, create an imp and use its console. Chromium then puts the imp to
    sleep, destroys it and logs out. The test skips without `IMP_TOKEN`. Look in
-   `packages/dashboard/.test-results` for failure traces and screenshots.
+   `apps/dashboard/.test-results` for failure traces and screenshots.
 
 ## End-to-end tests
 
@@ -106,7 +105,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    `scripts/test-e2e.sh --only checkpoints,sleep` to rerun specific suites or
    `scripts/test-e2e.sh --group 2` to reproduce a CI group. Run `scripts/test-e2e.sh` for the
    acceptance tests with timing limits enforced. For suite order, fixtures and journey filenames,
-   see [the suite definitions](../../packages/e2e-harness/src/suites.ts).
+   see [the suite definitions](../../testing/e2e-harness/src/suites.ts).
 3. Prepare the host and fixtures for the suites you run.
 
    - For Headscale, follow the [end-to-end tailnet runbook](./e2e-tailnet.md). For per-imp names,
@@ -128,7 +127,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    journey on an instance with its fixtures in place, use the e2e Bun config.
 
    ```sh
-   bun test --config=packages/daemon/e2e/bunfig.toml ./packages/daemon/e2e/journey-sleep-memory.test.ts
+   bun test --config=services/daemon/e2e/bunfig.toml ./services/daemon/e2e/journey-sleep-memory.test.ts
    ```
 
 ## Check the Dockerfile parser
@@ -161,8 +160,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 1. Open a PR and check `pr / checks` and `breaking-change / breaking-change` before squash merging.
    Open any failed job in the [pull request workflow](../../.github/workflows/pr.yml) to find its
    command and prerequisites. The `bun` job runs the unit suite under a memory cap, then tests and
-   builds the dashboard. For a breaking change, follow the
-   [release runbook](./releasing.md#breaking-changes).
+   builds the dashboard.
 2. For a VM check on a branch, dispatch the [main workflow](../../.github/workflows/main.yml) and
    include `host-image` for the shared guest and host image inputs.
 
@@ -189,16 +187,14 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    service and socket. Follow the workflow's root setup with `CI=true`. Expect the script to verify
    retained state and test a fresh Podman instance.
 6. For bootstrap changes, run `scripts/test-bootstrap.sh --stub --zfs` as in the bootstrap job. See
-   [the install guide](../guides/install.md#test-it). For release failures, see
-   [releasing](./releasing.md).
+   [the install guide](../guides/install.md#test-it).
 
 ### Check the arm64 guest and reproducible builds
 
-1. Follow [the arm64 kernel build](./kernel.md#build-the-arm64-kernel) and
-   [guest smoke boot](./kernel.md#boot-the-arm64-guest) to build and boot locally. For the CI build,
-   inspect `arm64-guest` in the main workflow. Expect the native build and arm64 base image check to
-   pass before QEMU boots twice with the same user disk. Check the job summary for the shutdown
-   method and the console for a panic or a user disk mount failure.
+1. Run `kernel/build-arm64-guest.sh` and `kernel/smoke-boot-arm64.sh` to build and boot locally. For
+   the CI build, inspect `arm64-guest` in the main workflow. Expect the native build and arm64 base
+   image check to pass before QEMU boots twice with the same user disk. Check the job summary for
+   the shutdown method and the console for a panic or a user disk mount failure.
 2. Run `gh workflow run reproducible.yml --ref <branch>` to check both architectures. Expect
    matching hashes for each architecture's guest kernel and system drive across two cold builds and
    a cached build with an unrelated source edit.

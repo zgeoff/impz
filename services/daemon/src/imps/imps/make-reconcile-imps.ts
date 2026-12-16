@@ -1,0 +1,293 @@
+import { getErrorMessage } from '@impz/shared';
+import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
+import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { updateImpState } from '../../platform/db/update-imp-state';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { sendPing } from '../../vm/agent-client/send-agent-request';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { readBootedVmIds } from '../../vm/runtime/read-booted-vm-ids';
+import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
+import { readOpenForks } from '../../vm/runtime/read-open-forks';
+import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
+import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
+import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
+import { checkAdoptedMergeFlag } from './check-merge-flag';
+import { createVmReconciler } from './create-vm-reconciler';
+import { dialImpAgent } from './dial-imp-agent';
+import { findImpHandle } from './find-imp-handle';
+import type {
+  ImpClock,
+  ImpDisk,
+  ImpGuest,
+  ImpHost,
+  ImpMemory,
+  ImpNetwork,
+  ImpVms,
+} from './imp-context';
+import type { ImpLock, LockedImp } from './imp-lock';
+import type { ImpVmOps } from './imp-vm-ops';
+import { startCounting } from './read-running-imp-usage';
+import { removeFailedFork } from './remove-failed-fork';
+import { resumeSlotLeases } from './resume-slot-leases';
+
+interface ReconcileParts {
+  readonly context: ImpHost &
+    ImpClock &
+    ImpVms &
+    ImpMemory &
+    ImpGuest &
+    ImpNetwork &
+    Pick<ImpDisk, 'sleepMemory'>;
+  readonly lock: ImpLock;
+  readonly ops: ImpVmOps;
+}
+
+export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
+  const context = parts.context;
+  const lock = parts.lock;
+  const ops = parts.ops;
+  const reconciler = createVmReconciler(context, ops);
+
+  const setAdoptedMemoryLimit = async (imp: LockedImp, handle: VmHandle): Promise<void> => {
+    if (imp.maxMemoryMib <= imp.memoryMib || context.vms.hotplug === null) {
+      return;
+    }
+
+    const pluggedMib = await context.vms.hotplug.readGuestMemory(handle).then(
+      (memory) => Math.max(memory.pluggedMib, memory.requestedMib),
+      () => imp.maxMemoryMib - imp.memoryMib,
+    );
+
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
+  };
+
+  return async () => {
+    const flag = context.kernelOops.readFlag();
+
+    if (flag === 'set') {
+      getImpdLogger('imps').info(
+        'the kernel oopsed since the host booted (taint flag D); the host needs a reboot',
+      );
+    }
+
+    if (flag === 'unknown') {
+      getImpdLogger('imps').warning(
+        'cannot read the kernel taint flag; imps a kernel oops held stay held',
+      );
+    }
+
+    // with namespaces on, impd resumed the leases before any operation
+    if (context.config.guestNetns === null) {
+      await resumeSlotLeases(context);
+    }
+
+    const imps = await listImps(context.db);
+
+    const bootId = context.kernelOops.readCurrentBootId();
+
+    await removeStaleOopsHolds(
+      context,
+      imps.filter(
+        (imp) =>
+          flag === 'clear' ||
+          (bootId !== null && imp.oopsBootId !== null && imp.oopsBootId !== bootId),
+      ),
+    );
+
+    const impIds = new Set(imps.map((imp) => imp.id));
+
+    // recovery has run every open operation as far as it goes, so these VMs belong to operations
+    // that an undo has not finished
+    const heldByOperations = await readHeldVmIds(context.db);
+    const bootedByOperations = await readBootedVmIds(context.db);
+    const openWakes = await readOpenWakes(context.db);
+
+    const wakesByOperations = new Set(openWakes.map((wake) => wake.vmId));
+
+    const openSleeps = await readOpenSleeps(context.db);
+
+    const sleepsByOperations = new Set(openSleeps.map((sleep) => sleep.vmId));
+
+    // a fork's imp is a `creating` row that its operation still owns
+    const openForks = await readOpenForks(context.db);
+
+    const forksByOperations = new Set(openForks.map((fork) => fork.forkId));
+    const forkSourceVms = new Set(openForks.map((fork) => fork.vmId));
+
+    const pendingForkIds = await readMemoryForkPendingIds(context.db);
+
+    // The jail sweep kills every process of the uid, so the cgroups are empty
+    // for their rmdir.
+    const adopted = await context.vms.adoptVms();
+
+    for (const vm of adopted) {
+      context.adoptedHandles.set(vm.impId, vm.handle);
+    }
+
+    for (const impId of context.cgroups.removeOrphans(impIds)) {
+      getImpdLogger('cgroup').info('removed the cgroup of imp {impId}: no imp has that id', {
+        impId,
+      });
+    }
+
+    await Promise.all(
+      imps.map((listed) =>
+        lock.withImpId(
+          listed.id,
+          async (found) => {
+            if (found === undefined) {
+              return;
+            }
+
+            const adoptedVm = adopted.find((vm) => vm.impId === found.id);
+
+            const imp = await reconciler.reconcileImp(found, adoptedVm, {
+              held: heldByOperations,
+              booted: bootedByOperations,
+              wakes: wakesByOperations,
+              sleeps: sleepsByOperations,
+              forks: forkSourceVms,
+            });
+
+            const handle = findImpHandle(imp);
+
+            // A loaded guest may answer late, and killing it would lose its memory.
+            if (imp.state === 'running') {
+              const agentAnswered = handle === null ? false : await context.vms.probeAgent(handle);
+              const ready = agentAnswered;
+              const note = ready ? '' : ' (the agent does not answer yet)';
+
+              const jailed =
+                imp.vmId !== null && imp.jailUid !== null && context.config.jailerBin !== null
+                  ? 'jailed '
+                  : '';
+
+              getImpdLogger('imps')
+                .with({ imp: imp.name })
+                .info('re-adopted {jailed}firecracker VM {vmId}{note}', {
+                  jailed,
+                  vmId: imp.vmId ?? 'unknown',
+                  note,
+                });
+
+              if (handle !== null) {
+                await setAdoptedMemoryLimit(imp, handle);
+
+                if (adoptedVm?.handle.vmId === handle.vmId) {
+                  adoptedVm.adoptCgroup(imp);
+                }
+
+                await startCounting(context, imp, handle);
+                await checkAdoptedMergeFlag(context, imp, handle);
+              }
+
+              if (ready) {
+                await writeAdoptedBoot(context, imp);
+              }
+
+              await ops.updateState(imp, {
+                reason: 'adopted',
+                state: 'running',
+                vmId: imp.vmId,
+              });
+
+              return;
+            }
+
+            if (imp.state !== 'creating' || forksByOperations.has(imp.id)) {
+              return;
+            }
+
+            // a fork that ended, or died before its operation queued, with no memory for its imp
+            // leaves nothing of it
+            if (pendingForkIds.has(imp.id)) {
+              await removeFailedFork(context, imp);
+
+              return;
+            }
+
+            const error = 'impd stopped while the imp was being created';
+
+            try {
+              const isAlive = handle === null ? false : await context.vms.probeVm(handle);
+
+              if (handle !== null && isAlive) {
+                await context.vms.stopVm(handle, { isGraceful: false });
+              }
+            } catch (stopError) {
+              getImpdLogger('imps')
+                .with({ imp: imp.name })
+                .warning('could not stop: {error}', { error: getErrorMessage(stopError) });
+
+              await ops.updateState(imp, { reason: 'failed', state: 'error', error });
+
+              return;
+            }
+
+            await ops.updateState(imp, {
+              reason: 'failed',
+              state: 'error',
+              vmId: null,
+              error,
+            });
+          },
+          { isMove: true },
+        ),
+      ),
+    );
+
+    // The rows hold the VM IDs that the pass above wrote, and the open operations hold the VMs they
+    // launched, undo included. No template build, template restore or adopted wake is live yet.
+    const rows = await listImps(context.db);
+
+    const held = new Set([
+      ...rows.flatMap((row) => (row.vmId === null ? [] : [row.vmId])),
+      ...heldByOperations,
+    ]);
+
+    await reconciler.killUnknownVms(held, adopted);
+
+    // every row an older impd wrote now holds a VM ID or no VM, so a later start needs no pid
+    await removeLegacyVmPids(context.db);
+
+    // a container restart took the taps of the imps that run; a namespace's devices came back
+    // before the operations resumed
+    if (context.config.guestNetns === null) {
+      await context.guestNetwork.ensureSlots();
+    }
+  };
+}
+
+async function removeStaleOopsHolds(context: ImpHost, imps: readonly ImpRecord[]): Promise<void> {
+  for (const imp of imps.filter((listed) => listed.hasOopsHold)) {
+    await updateImpState(context.db, imp.id, {
+      reason: 'repaired',
+      state: imp.state,
+      error: null,
+      hasOopsHold: false,
+      oopsBootId: null,
+    });
+
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .info('the host rebooted since a kernel oops held its disk');
+  }
+}
+
+async function writeAdoptedBoot(
+  context: ImpHost & Pick<ImpClock, 'now'> & ImpVms,
+  imp: ImpRecord,
+): Promise<void> {
+  try {
+    const ping = await sendPing(dialImpAgent(context.vms, imp));
+
+    if (ping.bootId !== undefined) {
+      await writeUnknownBoot(context.db, imp.id, ping.bootId, new Date(context.now()));
+    }
+  } catch (error) {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('could not read its boot id: {error}', { error: getErrorMessage(error) });
+  }
+}

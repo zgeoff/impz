@@ -102,7 +102,7 @@ async function reserveHugePages(args: readonly string[]): Promise<void> {
 }
 
 // The registry suite's registry listens under this name on the gateway of its own Docker network
-// (packages/e2e-harness/src/registry-plan.ts, port offset 0), which both this host's engine and
+// (testing/e2e-harness/src/registry-plan.ts, port offset 0), which both this host's engine and
 // impd's builders reach.
 async function nameE2ERegistry(): Promise<void> {
   await $`sudo tee -a /etc/hosts < ${new Response('10.200.0.1 imp-e2e-registry.test\n')}`;

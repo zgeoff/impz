@@ -208,7 +208,7 @@ directory for both files. To choose among saved hosts or run across them, see
 
 1. Edit `/etc/imp/imp-host.env` on the server. Write one `KEY=value` per line and keep the file at
    mode `0600`. Use the [env template](../../deploy/imp-host.env.example) for deployment settings
-   and the [daemon config](../../packages/daemon/src/config.ts) for impd defaults. On NixOS, use
+   and the [daemon config](../../services/daemon/src/config.ts) for impd defaults. On NixOS, use
    [the module's settings](./nixos.md#the-env-file).
 2. Run `systemctl restart imp-host` to apply the env file. Then run `podman exec imp-host impz info`
    to verify the connection. If impd fails to start, check the journal for the rejected setting. If

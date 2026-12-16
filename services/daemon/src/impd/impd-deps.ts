@@ -1,0 +1,134 @@
+import type { OperationIdSource } from '@impz/durable';
+import type { Clock } from '@zgeoff/std';
+import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
+import type { NetnsDevices } from '../host-net/net/netns-devices';
+import type { ReachBoundaries } from '../host-net/net/reach-policy';
+import type { TailscaleStatus } from '../host-net/net/tailscale-status';
+import type { TapDevices } from '../host-net/net/tap-devices';
+import type { TailnetPeer } from '../identity/auth/create-tailnet-identities';
+import type { Repeat } from '../imps/images/build/run-image-op';
+import type { ImageServiceDeps } from '../imps/images/image-service';
+import type { DiskFreezer } from '../imps/imps/create-consistent-disk';
+import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
+import type { BrokerDeps } from '../network/broker/broker-service';
+import type { EgressDeps } from '../network/egress/egress-service';
+import type { ImpDatabase } from '../platform/db/open-database';
+import type {
+  CommandRunner,
+  StreamRunner,
+  StreamedRunner,
+} from '../platform/process/command-runner';
+import type { StartTimer } from '../platform/process/start-timer';
+import type { TickerTimer } from '../platform/process/ticker';
+import type { SpawnProcess, SpawnProcessSync } from '../platform/process/types';
+import type { TestRegistryBoundaries } from '../resolve-test-registry';
+import type { AppDeps } from '../surface/create-app';
+import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
+import type { VmRunner } from '../vm/backends/firecracker/vm-runner';
+import type { HostResources } from '../vm/host/host-resources';
+import type { HostIdentity } from '../vm/sleep/vm-identity';
+import type { SystemFiles } from '../vm/storage/setup-system-files';
+import type { StorageBackend } from '../vm/storage/storage-backend';
+import type { ImpdMoveBoundaries } from './create-impd-moves';
+
+type BrokerBoundaries = Partial<
+  Pick<
+    BrokerDeps,
+    'installBundle' | 'fetch' | 'oauthFetch' | 'now' | 'resolveTunnelTarget' | 'dialTunnel'
+  >
+>;
+
+type EgressBoundaries = Partial<
+  Pick<
+    EgressDeps,
+    | 'runNft'
+    | 'flushConnections'
+    | 'flushPair'
+    | 'readForwardRules'
+    | 'forward'
+    | 'resolveExact'
+    | 'now'
+    | 'repeat'
+  >
+>;
+
+export type ImpBoundaries = Partial<
+  Pick<
+    ImpServiceDeps,
+    | 'probeUffdDevice'
+    | 'probeTransparentHugePages'
+    | 'growFilesystem'
+    | 'sleep'
+    | 'sleepTiming'
+    | 'execStartTimer'
+    | 'openTap'
+    | 'kernelOops'
+    | 'readNetBytes'
+  >
+>;
+
+export interface ImpdDeps {
+  readonly db: ImpDatabase;
+  readonly rootToken: string;
+  readonly storage: StorageBackend;
+  readonly systemFiles: SystemFiles;
+  readonly logRpcFailure?: AppDeps['logRpcFailure'];
+  readonly clock: Clock;
+
+  // where the operation runner takes the ID of a new operation
+  readonly operationIds: OperationIdSource;
+
+  // Bun's fetch, which takes the `tls` and `unix` options that impd's HTTP calls pass
+  readonly fetch: typeof fetch;
+  readonly readDiskSpace?: StorageBackend['readUsage'];
+  readonly resolveIpv6?: () => Promise<Ipv6Plan | null>;
+  readonly readTailscale?: () => Promise<TailscaleStatus>;
+  readonly whois?: (address: string) => Promise<TailnetPeer | null>;
+  readonly cgroups?: CpuCgroups;
+
+  // the host readings that a test replaces; the Linux readers answer for the rest
+  readonly host?: Partial<HostResources>;
+  readonly readIdentity?: (
+    systemFiles: Readonly<SystemFiles>,
+    ipv6Prefix: string | null,
+  ) => HostIdentity;
+  readonly vms?: VmRunner;
+
+  // the subprocess powers, which start-impd takes from @impz/process-bun
+  readonly runCommand: CommandRunner;
+  readonly runStreamed: StreamedRunner;
+  readonly createStreamRunner: () => StreamRunner;
+
+  // Bun's spawn functions, which start impd's long-lived processes and its one-off probes
+  readonly spawn: SpawnProcess;
+  readonly spawnSync: SpawnProcessSync;
+  readonly taps?: TapDevices;
+
+  // the devices of a guest's namespace, when IMP_GUEST_NETNS is true
+  readonly netns?: NetnsDevices;
+  readonly broker?: BrokerBoundaries;
+  readonly egress?: EgressBoundaries;
+  readonly reach?: Partial<ReachBoundaries>;
+  readonly testRegistry?: Partial<TestRegistryBoundaries>;
+  readonly imps?: ImpBoundaries;
+  readonly images?: Pick<ImageServiceDeps, 'builderImagePullMs' | 'seedRef'>;
+  readonly moves?: ImpdMoveBoundaries;
+  readonly agent?: Partial<Pick<ImpService, 'openExec' | 'openAttach' | 'openBuilderExec'>>;
+  readonly freezer?: DiskFreezer;
+  readonly keepaliveMs?: number;
+  readonly keepaliveRepeat?: Repeat;
+
+  // why mke2fs -d cannot read a tar, or null; impd refuses to start on a failure
+  readonly readMke2fsTarFailure?: () => Promise<string | null>;
+  readonly tickerTimer?: TickerTimer;
+  readonly buildUploadTimer?: StartTimer;
+  readonly reconcilerTimer?: StartTimer;
+  readonly proxyPorts?: { readonly proxy: number; readonly slot: (slot: number) => number };
+
+  // Elysia's own default is 30 s
+  readonly apiIdleTimeoutS?: number;
+  readonly apiHostname?: string;
+}
+
+export type ImpdBoundaries = Omit<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'> &
+  Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>>;

@@ -38,7 +38,7 @@ how the broker forwards requests and what the signed header covers in
 
    Reject the request if verification returns `null`. For an accepted request, key your state by
    `imp.issuer` and `imp.id`. If you write a verifier in another language, follow the checks in
-   `packages/client/src/identity/`. Include the key retirement check. Reject requests with multiple
+   `adapters/client/src/identity/`. Include the key retirement check. Reject requests with multiple
    identity headers.
 
 4. Add the service credential with `--identity`, then grant it to the imp. For a static secret with

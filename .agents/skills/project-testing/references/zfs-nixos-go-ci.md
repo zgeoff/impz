@@ -12,7 +12,7 @@ root-only test needs, push the branch and read the result of the check in [CI](#
 ## ZFS
 
 - Test the ZFS backend against the in-memory `zfs` fake,
-  [`buildStubZfs`](../../../../packages/daemon/src/test-utils/vm/build-stub-zfs.ts), first. The fake
+  [`buildStubZfs`](../../../../services/daemon/src/test-utils/vm/build-stub-zfs.ts), first. The fake
   models datasets, snapshots, clones, promote, deferred destroy and legacy mounts. To stop the
   backend halfway through an operation, hold a command with `blockBefore`, fail one with `failOnce`,
   or crash the backend with `crashBefore`, then start it again with `restart`.
@@ -20,13 +20,13 @@ root-only test needs, push the branch and read the result of the check in [CI](#
   also refuses to unmount a folder that is not itself a mount, as util-linux does.
 - Write a real-pool test only for behaviour that the kernel module decides, such as space accounting
   or a real mount. Put it beside the backend's other tests in
-  [`packages/daemon/src/vm/storage/zfs/`](../../../../packages/daemon/src/vm/storage/zfs/).
+  [`services/daemon/src/vm/storage/zfs/`](../../../../services/daemon/src/vm/storage/zfs/).
 - Mark the test `test.skipIf(readZfsTestPool() === null)`.
-  [`readZfsTestPool`](../../../../packages/daemon/src/test-utils/vm/read-zfs-test-pool.ts) reads the
+  [`readZfsTestPool`](../../../../services/daemon/src/test-utils/vm/read-zfs-test-pool.ts) reads the
   parent dataset from `IMP_TEST_ZFS_ROOT` and the parent folder from `IMP_TEST_ZFS_DIR`, and returns
   null until both are set.
 - Make the test's dataset with
-  [`createZfsTestDataset`](../../../../packages/daemon/src/test-utils/vm/create-zfs-test-dataset.ts),
+  [`createZfsTestDataset`](../../../../services/daemon/src/test-utils/vm/create-zfs-test-dataset.ts),
   passing it the non-null result of `readZfsTestPool()`. It makes a child dataset, mounts it in a
   new folder under the parent folder, refuses a dataset that already exists, and removes only what
   it made.
@@ -39,10 +39,10 @@ root-only test needs, push the branch and read the result of the check in [CI](#
 
 Each `.sh` runs the TypeScript entry of the same name,
 [`test-zfs.ts`](../../../../scripts/test-zfs.ts) or
-[`zfs-host-test.ts`](../../../../packages/e2e-harness/src/zfs-host-test.ts). Only these scripts read
+[`zfs-host-test.ts`](../../../../testing/e2e-harness/src/zfs-host-test.ts). Only these scripts read
 the settings below. The root preload deletes them from a unit test's own environment, so in a test
 of a script, pass them in the env you hand the script, as
-[`zfs-host-test.test.ts`](../../../../packages/e2e-harness/src/zfs-host-test.test.ts) does with the
+[`zfs-host-test.test.ts`](../../../../testing/e2e-harness/src/zfs-host-test.test.ts) does with the
 fake module version. Mind the order of the words: `IMP_ZFS_TEST_DIR` is the scripts' work folder,
 and `IMP_TEST_ZFS_DIR` is a test's parent folder.
 
@@ -63,8 +63,8 @@ ZFS suites and the named VM suites.
 
 - When you change either script's cleanup, extend its tests,
   [`test-zfs.test.ts`](../../../../scripts/test-zfs.test.ts) or
-  [`zfs-host-test.test.ts`](../../../../packages/e2e-harness/src/zfs-host-test.test.ts), which run
-  it against stub binaries.
+  [`zfs-host-test.test.ts`](../../../../testing/e2e-harness/src/zfs-host-test.test.ts), which run it
+  against stub binaries.
 - In a test that stubs `bun`, run the entry with `process.execPath`, because the `.sh` wrapper would
   find the stub on `PATH`.
 - Point `IMP_ROOT` at a folder of stub scripts to test `zfs-host-test.ts`. The script then runs them
@@ -122,11 +122,11 @@ Find the check that runs a test this host cannot:
   any VM test.
 - Open the failed matrix job's log, not the summary.
 - When you change the end-to-end groups in `main.yml`, change
-  [`suites.test.ts`](../../../../packages/e2e-harness/src/suites.test.ts) too. It fails when the
+  [`suites.test.ts`](../../../../testing/e2e-harness/src/suites.test.ts) too. It fails when the
   groups in the two files differ.
 - When you add or slow a ZFS-lane suite, update its `seconds` in
-  [`suites.ts`](../../../../packages/e2e-harness/src/suites.ts), counting the build of any image
-  only it needs. CI splits the lane into shards, longest first, by that figure.
+  [`suites.ts`](../../../../testing/e2e-harness/src/suites.ts), counting the build of any image only
+  it needs. CI splits the lane into shards, longest first, by that figure.
 - Expect a `zfs` job to also run, on the ZFS backend, the VM suites that its matrix row lists in
   `suites`, which the job passes as `IMP_ZFS_E2E_SUITES`. Those suites' journey files keep the `e2e`
   limit.

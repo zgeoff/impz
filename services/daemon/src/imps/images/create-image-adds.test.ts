@@ -1,0 +1,2151 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { existsSync, symlinkSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { runCommand, runStreamed } from '@impz/process-bun';
+import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
+import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { updateEnv, waitFor } from '@zgeoff/testing';
+import { loadConfig } from '../../config';
+import { createImage, readImageByName } from '../../platform/db/create-image';
+import { listImps } from '../../platform/db/list-imps';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { runChecked } from '../../platform/process/run-checked';
+import { startRealTimer } from '../../platform/process/start-real-timer';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
+import { createBuilderImage } from '../../test-utils/imps/create-builder-image';
+import { createFilesTar } from '../../test-utils/imps/create-files-tar';
+import { createStubDockerCli } from '../../test-utils/imps/create-stub-docker-cli';
+import { createStubImageMkfs } from '../../test-utils/imps/create-stub-image-mkfs';
+import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import type { StubAnswer } from '../../test-utils/vm/build-stub-guest';
+import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
+import { BUILDER_IMAGE, createBuilders } from './builders/create-builders';
+import { createImageService } from './image-service';
+import { createTarStarter } from './rootfs/create-tar-starter';
+
+async function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'image-adds-'));
+
+  stack.defer(() => rm(dataDir, { recursive: true, force: true }));
+
+  const docker = createStubDockerCli({ directory: dataDir });
+  const ociFetch = createStubOciFetch({ directory: dataDir });
+
+  // the host's pool of 2 MiB pages, empty until a test sizes it
+  const hugePool = { totalMib: 0, freeMib: 0 };
+
+  updateEnv('PATH', docker.path);
+
+  const harness = await startTestImpd(stack, {
+    dataDir,
+    env: readImpEnv(),
+    readHugePagePool: () => ({ ...hugePool }),
+
+    cloneDisk: async (source, target) => {
+      await runChecked(['cp', '--sparse=always', source, target], {}, runCommand);
+    },
+  });
+
+  return Object.assign(harness, {
+    stack,
+    docker,
+    ociFetch,
+    hugePool,
+    lines: captureImpdLogs(),
+  });
+}
+
+test('it adds an image through a builder for one platform, with no host engine call', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const resolved: string[] = [];
+
+  const image = await images.addImage('busybox', 'box', {
+    onResolved: (reference) => {
+      resolved.push(reference);
+    },
+  });
+
+  const imps = await listImps(ctx.db);
+
+  const stored = readStoredArtifactKeys(ctx.dataDir);
+
+  expect(image).toStrictEqual({
+    id: expect.toBeString(),
+    name: 'box',
+    ref: 'busybox',
+    digest: `sha256:${'b'.repeat(64)}`,
+    receivedDigest: null,
+    source: 'oci',
+    sourceImp: null,
+    sourceImpID: null,
+    sizeBytes: expect.toBeNumber(),
+    createdAt: expect.toBeValidDate(),
+    arch: config.guestArch,
+    isPinned: false,
+    storageKey: expect.stringMatching(/^img-/u),
+  });
+
+  expect(resolved).toStrictEqual([`busybox@sha256:${'b'.repeat(64)}`]);
+
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
+  expect(ctx.docker.readCalls()).toStrictEqual([]);
+  expect(stored).toStrictEqual([image.storageKey]);
+  expect(imps).toStrictEqual([]);
+
+  expect(builder.guest.runs.map((run) => run.argv.slice(1).join(' '))).toIncludeAllMembers([
+    'pull --quiet --platform linux/amd64 busybox:latest',
+    'tag busybox:latest imp-build:latest',
+  ]);
+
+  expect(ctx.lines).toContainEqual(
+    expect.toStartWith(
+      `INFO impd.image image add box: busybox:latest for linux/amd64 (busybox@sha256:${'b'.repeat(64)}), digest ${image.digest}; pull=`,
+    ),
+  );
+});
+
+test('it makes a new image of a name that is added again with the same digest', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const first = await images.addImage('busybox', 'box');
+  const second = await images.addImage('busybox', 'box');
+  const current = await readImageByName(ctx.db, 'box');
+
+  expect(second.digest).toBe(first.digest);
+  expect(second.id).not.toBe(first.id);
+  expect(current?.id).toBe(second.id);
+});
+
+test('it logs the pull and image times of an add on its clock', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+  const times = buildStubAnswerQueue([1000, 1300, 1600, 1900]);
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+    clock: { now: times.next },
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+
+  expect(ctx.lines).toContain(
+    `INFO impd.image image add box: busybox:latest for linux/amd64 (busybox@sha256:${'b'.repeat(64)}), digest ${image.digest}; pull=300ms image=600ms`,
+  );
+});
+
+test('it adds an image through a builder, with no host engine call, under a leftover IMP_BUILD_ISOLATION=host', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+    IMP_BUILD_ISOLATION: 'host',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
+  expect(ctx.docker.readCalls()).toStrictEqual([]);
+
+  expect(builder.guest.runs.map((run) => run.argv.slice(1).join(' '))).toContain(
+    'pull --quiet --platform linux/amd64 busybox:latest',
+  );
+});
+
+test('it records the digest of the platform manifest an index names for the builders platform', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: {
+      stdout: JSON.stringify({
+        schemaVersion: 2,
+        manifests: [
+          { digest: `sha256:${'a'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+          { digest: `sha256:${'e'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64' } },
+        ],
+      }),
+    },
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+
+  expect(image.digest).toBe(`sha256:${'a'.repeat(64)}`);
+});
+
+test('it keeps the hash of the export when the builder cannot read the manifest', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: { stderr: 'unauthorized' },
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+
+  expect(image.digest).toStartWith('imp-build-');
+});
+
+test('it returns a failed pull in the builder as the client error', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => ({ code: 1, stderr: 'Error response from daemon: manifest unknown' }),
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage('busybox:nope', 'box')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message:
+      'the pull of busybox:nope in the builder failed: Error response from daemon: manifest unknown',
+  });
+});
+
+test("it returns a registry's refusal of a pull in the builder as the client error", async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => ({
+      code: 1,
+      stderr:
+        'Error response from daemon: pull access denied for private.test/x, repository does not exist or may require docker login: denied: requested access to the resource is denied',
+    }),
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage('private.test/x:1', 'box')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining('requested access to the resource is denied'),
+  });
+});
+
+test('it leaves no builder, row or work directory after a failed pull', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => ({ code: 1, stderr: 'Error response from daemon: manifest unknown' }),
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const adding = images.addImage('busybox:nope', 'box');
+
+  await adding.catch(() => {});
+
+  expect(adding).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message:
+      'the pull of busybox:nope in the builder failed: Error response from daemon: manifest unknown',
+  });
+
+  const imps = await listImps(ctx.db);
+  const box = await readImageByName(ctx.db, 'box');
+
+  const stored = readStoredArtifactKeys(ctx.dataDir);
+
+  expect(imps).toStrictEqual([]);
+  expect(box).toBe(undefined);
+  expect(stored).toStrictEqual([]);
+  expect(ctx.docker.readCalls()).toStrictEqual([]);
+});
+
+test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+    IMP_BUILD_IMAGE_MAX_MIB: '1',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { big: 'x'.repeat(2 * 1024 ** 2) })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining('IMP_BUILD_IMAGE_MAX_MIB'),
+  });
+});
+
+test('it leaves no builder, row or work directory after an export over the limit', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+    IMP_BUILD_IMAGE_MAX_MIB: '1',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { big: 'x'.repeat(2 * 1024 ** 2) })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const adding = images.addImage('busybox:1.37', 'box');
+
+  await adding.catch(() => {});
+
+  expect(adding).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining('IMP_BUILD_IMAGE_MAX_MIB'),
+  });
+
+  const imps = await listImps(ctx.db);
+  const box = await readImageByName(ctx.db, 'box');
+
+  const stored = readStoredArtifactKeys(ctx.dataDir);
+
+  expect(imps).toStrictEqual([]);
+  expect(box).toBe(undefined);
+  expect(stored).toStrictEqual([]);
+});
+
+test("it changes no host file through an added image's image.json link", async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const canary = join(ctx.dataDir, 'canary');
+  const tree = join(ctx.dataDir, 'linked-tree');
+
+  await writeFile(canary, "the host's\n");
+  await mkdir(join(tree, 'etc', 'imp'), { recursive: true });
+
+  symlinkSync(canary, join(tree, 'etc', 'imp', 'image.json'));
+
+  const builder = buildStubImageBuilder({
+    exported: [Bun.spawnSync(['tar', '-C', tree, '-c', '.']).stdout],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  await images.addImage('busybox:1.37', 'box');
+
+  const content = await readFile(canary, 'utf8');
+
+  expect(content).toBe("the host's\n");
+});
+
+test('it ends the pull in the builder, and the builder, when the client goes', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const pulling = Promise.withResolvers<null>();
+  const never = Promise.withResolvers<StubAnswer>();
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () => {
+      pulling.resolve(null);
+
+      return never.promise;
+    },
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const client = new AbortController();
+
+  const adding = images.addImage('busybox:1.37', 'box', { signal: client.signal });
+
+  await pulling.promise;
+
+  client.abort(new Error('the client went'));
+
+  expect(adding).rejects.toThrowWithMessage(Error, 'the client went');
+
+  const imps = await listImps(ctx.db);
+  const box = await readImageByName(ctx.db, 'box');
+
+  expect(builder.guest.runs.find((run) => run.argv[1] === 'pull')?.closed).toBe(true);
+  expect(imps).toStrictEqual([]);
+  expect(box).toBe(undefined);
+});
+
+test.each([
+  [
+    '203.0.113.5:5000/x:1',
+    'image 203.0.113.5:5000/x:1: registry 203.0.113.5:5000 is an IP address',
+  ],
+  ['localhost:5000/x:1', "image localhost:5000/x:1: registry localhost:5000 is the host's own"],
+  ['registry.localhost/x:1', "registry registry.localhost is the host's own"],
+
+  ['[2001:db8::1]:5000/x:1', 'invalid image reference'],
+])('it refuses %s before any builder boots', async (ref, problem) => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage(ref, 'box')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.stringContaining(problem),
+  });
+
+  const imps = await listImps(ctx.db);
+
+  expect(builder.guest.runs).toStrictEqual([]);
+  expect(imps).toStrictEqual([]);
+  expect(ctx.docker.readCalls()).toStrictEqual([]);
+});
+
+test('it fails the add of a builder the governor refuses, with no host engine call', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '32768',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage('busybox:1.37', 'box')).rejects.toThrowWithMessage(
+    Error,
+    /is larger than the whole RAM budget \(16384 MiB\)/v,
+  );
+
+  const box = await readImageByName(ctx.db, 'box');
+
+  expect(builder.guest.runs).toStrictEqual([]);
+  expect(box).toBe(undefined);
+  expect(ctx.docker.readCalls()).toStrictEqual([]);
+});
+
+test('it boots an elastic builder on transparent huge pages, not the pool, when the free huge page pool is smaller than the build', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 4096, freeMib: 256 });
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_MAX_MEMORY_MIB: '1024',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
+
+  expect(
+    ctx.fake.bootPlans.map((plan) => ({
+      memoryMib: plan.memoryMib,
+      maxMemoryMib: plan.maxMemoryMib,
+      hugePages: plan.hugePages,
+    })),
+  ).toStrictEqual([{ memoryMib: 512, maxMemoryMib: 1024, hugePages: 'Transparent' }]);
+});
+
+test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMORY_MIB, and fails the add the free pool cannot hold', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 4096, freeMib: 256 });
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage('busybox', 'box')).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude('not enough 2 MiB pages'),
+  });
+
+  expect(builder.guest.runs).toStrictEqual([]);
+  expect(ctx.fake.bootPlans).toBeEmpty();
+});
+
+test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept for priority imps', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '2048');
+  updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+  updateEnv('IMP_PRIORITY_RAM_MIB', '512');
+  updateEnv('IMP_PRIORITY_IMPS', 'chat-*');
+
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
+  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
+  await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'chat-notes');
+
+  expect(image).toStrictEqual({
+    id: expect.toBeString(),
+    name: 'chat-notes',
+    ref: 'busybox',
+    digest: `sha256:${'b'.repeat(64)}`,
+    receivedDigest: null,
+    source: 'oci',
+    sourceImp: null,
+    sourceImpID: null,
+    sizeBytes: expect.toBeNumber(),
+    createdAt: expect.toBeValidDate(),
+    arch: config.guestArch,
+    isPinned: false,
+    storageKey: expect.stringMatching(/^img-/u),
+  });
+});
+
+test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORITY_IMPS when only the kept RAM is left', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '2048');
+  updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+  updateEnv('IMP_PRIORITY_RAM_MIB', '512');
+  updateEnv('IMP_PRIORITY_IMPS', 'chat-*');
+
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
+  await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
+  await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage('busybox', 'box')).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give the builder image', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringContaining(`impd cannot add its builder image ${config.build.image}`),
+  });
+});
+
+test('it asks the registry only for the builder image config when it cannot give it', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const adding = images.addImage('busybox:1.37', 'box');
+
+  await adding.catch(() => {});
+
+  expect(adding).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
+  const imps = await listImps(ctx.db);
+
+  expect(ctx.ociFetch.readCalls()).toStrictEqual([`config ${config.build.image}`]);
+  expect(builder.guest.runs).toStrictEqual([]);
+  expect(imps).toStrictEqual([]);
+});
+
+test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: BUILDER_IMAGE, ref: 'ghcr.io/zgeoff/imp-base:0.1.0' }),
+  );
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  await images.ensureBuilderImage();
+  await images.ensureBuilderImage();
+
+  const row = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(row?.ref).toStrictEqual(config.build.image);
+  expect(row?.digest).toStrictEqual(`sha256:${'f'.repeat(64)}`);
+
+  expect(ctx.ociFetch.readCalls()).toStrictEqual([
+    `config ${config.build.image}`,
+    `export ${config.build.image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
+  ]);
+});
+
+test('it seeds the default image at first start through a builder', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  await images.addDefaultImage();
+
+  const seeded = await readImageByName(ctx.db, 'ubuntu');
+
+  const image = config.build.image;
+
+  expect(seeded?.ref).toBe('ubuntu:24.04');
+
+  expect(ctx.ociFetch.readCalls()).toStrictEqual([
+    `config ${image}`,
+    `export ${image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
+  ]);
+});
+
+test('it seeds the default image at the next start once the builder image has landed', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  await images.addDefaultImage();
+
+  const seeded = await readImageByName(ctx.db, 'ubuntu');
+
+  expect(seeded?.ref).toBe('ubuntu:24.04');
+  expect(ctx.ociFetch.readCalls()).toStrictEqual([]);
+});
+
+test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_IMAGE', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [{ ref: config.build.image, digest: `sha256:${'f'.repeat(64)}`, fetch: 'hang' }],
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+  const pullLimits: AbortController[] = [];
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+    builderImagePullMs: 300,
+    startPullLimit: () => {
+      const limit = new AbortController();
+
+      pullLimits.push(limit);
+
+      return limit.signal;
+    },
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = config.build.image;
+  const ensuring = images.ensureBuilderImage();
+
+  await waitFor(() => {
+    expect(ctx.ociFetch.readCalls()).toContain(`config ${image}`);
+  });
+
+  for (const limit of pullLimits) {
+    limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+  }
+
+  expect(ensuring).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: `impd cannot add its builder image ${image} (IMP_BUILD_IMAGE) from its registry, so no image add or build can run: the fetch did not finish in 0.3 s`,
+  });
+});
+
+test('it exports nothing when the config fetch of the builder image hangs', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [{ ref: config.build.image, digest: `sha256:${'f'.repeat(64)}`, fetch: 'hang' }],
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+  const pullLimits: AbortController[] = [];
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+    builderImagePullMs: 300,
+    startPullLimit: () => {
+      const limit = new AbortController();
+
+      pullLimits.push(limit);
+
+      return limit.signal;
+    },
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const ensuring = images.ensureBuilderImage();
+
+  await waitFor(() => {
+    expect(ctx.ociFetch.readCalls()).toContain(`config ${config.build.image}`);
+  });
+
+  for (const limit of pullLimits) {
+    limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+  }
+
+  await ensuring.catch(() => {});
+
+  expect(ensuring).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  expect(ctx.ociFetch.readCalls()).toStrictEqual([`config ${config.build.image}`]);
+});
+
+test('it fetches the builder image again on the add after a fetch that failed', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [{ ref: config.build.image, digest: `sha256:${'f'.repeat(64)}`, fetch: 'hang' }],
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+  const pullLimits: AbortController[] = [];
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+    builderImagePullMs: 300,
+    startPullLimit: () => {
+      const limit = new AbortController();
+
+      pullLimits.push(limit);
+
+      return limit.signal;
+    },
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const failing = images.ensureBuilderImage();
+
+  await waitFor(() => {
+    expect(ctx.ociFetch.readCalls()).toContain(`config ${config.build.image}`);
+  });
+
+  for (const limit of pullLimits) {
+    limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+  }
+
+  const [first] = await Promise.allSettled([failing]);
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  await images.ensureBuilderImage();
+
+  const row = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  const fetches = ctx.ociFetch.readCalls().filter((call) => call.startsWith('config '));
+
+  expect(first).toMatchObject({
+    status: 'rejected',
+    reason: { code: 'SERVICE_UNAVAILABLE' },
+  });
+
+  expect(row?.ref).toStrictEqual(config.build.image);
+  expect(fetches).toHaveLength(2);
+});
+
+test('it stops the wait of a caller that goes, and the fetch it shared goes on for the others', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const client = new AbortController();
+
+  const leaving = images.ensureBuilderImage(client.signal);
+  const staying = images.ensureBuilderImage();
+
+  client.abort(new Error('the client went'));
+
+  expect(leaving).rejects.toThrowWithMessage(Error, 'the client went');
+
+  await staying;
+
+  const row = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  const fetches = ctx.ociFetch.readCalls().filter((call) => call.startsWith('config '));
+
+  expect(row?.ref).toStrictEqual(config.build.image);
+  expect(fetches).toHaveLength(1);
+});
+
+test('it names the error of a step after the fetch that fails past the limit, not the fetch', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  const mkfs = createStubImageMkfs(ctx.dataDir);
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+  const pullLimits: AbortController[] = [];
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+    builderImagePullMs: 300,
+    startPullLimit: () => {
+      const limit = new AbortController();
+
+      pullLimits.push(limit);
+
+      return limit.signal;
+    },
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const ensuring = images.ensureBuilderImage();
+
+  await mkfs.waitForStart();
+
+  for (const limit of pullLimits) {
+    limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+  }
+
+  mkfs.fail('no space left on device');
+
+  expect(ensuring).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringMatching(/^(?!.*the fetch did not finish).*no space left on device/sv),
+  });
+});
+
+test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'f'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  const mkfs = createStubImageMkfs(ctx.dataDir);
+  const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
+  const pullLimits: AbortController[] = [];
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+    builderImagePullMs: 300,
+    startPullLimit: () => {
+      const limit = new AbortController();
+
+      pullLimits.push(limit);
+
+      return limit.signal;
+    },
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const ensuring = images.ensureBuilderImage();
+
+  await mkfs.waitForStart();
+
+  for (const limit of pullLimits) {
+    limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
+  }
+
+  mkfs.release();
+
+  await expect(ensuring).toResolve();
+
+  const row = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(row?.ref).toBe(config.build.image);
+});
+
+test('it finishes the add, and leaves no hold or builder, when the client leaves while mkfs.ext4 runs', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
+
+  const mkfs = createStubImageMkfs(ctx.dataDir);
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const client = new AbortController();
+
+  const adding = images.addImage('busybox:1.37', 'box', { signal: client.signal });
+
+  await mkfs.waitForStart();
+
+  client.abort(new Error('the client went'));
+  mkfs.release();
+
+  await adding;
+
+  const box = await readImageByName(ctx.db, 'box');
+  const status = await ctx.impd.diskBudget.readStatus();
+  const imps = await listImps(ctx.db);
+
+  expect(box?.name).toBe('box');
+  expect(status.pendingBytes).toBe(0);
+  expect(imps).toStrictEqual([]);
+});
+
+test('it leaves no new row and no rootfs when a template takes the name during an add', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
+
+  const exporting = Promise.withResolvers<null>();
+  const aliased = Promise.withResolvers<null>();
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onExport: async () => {
+      exporting.resolve(null);
+
+      await aliased.promise;
+    },
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const adding = images.addImage('busybox:1.37', 'box');
+
+  await exporting.promise;
+  await createImage(ctx.db, buildMockNewImage({ name: 'box', source: 'imp', sourceImp: 'dev' }));
+
+  aliased.resolve(null);
+
+  expect(adding).rejects.toThrowWithMessage(
+    Error,
+    'image box is a template; make it again from an imp, or pick another name',
+  );
+
+  const box = await readImageByName(ctx.db, 'box');
+  const status = await ctx.impd.diskBudget.readStatus();
+
+  const stored = readStoredArtifactKeys(ctx.dataDir);
+
+  expect(box?.source).toBe('imp');
+  expect(stored).toStrictEqual([]);
+  expect(status.pendingBytes).toBe(0);
+});
+
+test('it leaves no new row and no rootfs when an alias takes the name during an add', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
+
+  const exporting = Promise.withResolvers<null>();
+  const aliased = Promise.withResolvers<null>();
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onExport: async () => {
+      exporting.resolve(null);
+
+      await aliased.promise;
+    },
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const adding = images.addImage('busybox:1.37', 'box');
+
+  await exporting.promise;
+  await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
+
+  await images.updateImageAlias('box', 'base-1');
+
+  aliased.resolve(null);
+
+  await Promise.allSettled([adding]);
+
+  expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const box = await readImageByName(ctx.db, 'box');
+  const status = await ctx.impd.diskBudget.readStatus();
+
+  const stored = readStoredArtifactKeys(ctx.dataDir);
+
+  expect(box).toBeUndefined();
+  expect(stored).toStrictEqual([]);
+  expect(status.pendingBytes).toBe(0);
+});
+
+test('#addImage refuses a caller whose guard fails once a builder is ready, and pulls and writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const adding = images.addImage('busybox', 'box', {
+    guard: () => Promise.reject(buildCredentialGoneError()),
+  });
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
+
+  expect([pulls, await readImageByName(ctx.db, 'box')]).toStrictEqual([[], undefined]);
+});
+
+test('#addImage runs its one check after the platform probe and before the pull, and a refusal pulls nothing', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const seen: string[][] = [];
+
+  const adding = images.addImage('busybox', 'box', {
+    guard: () => {
+      seen.push(builder.guest.runs.map((run) => run.argv.slice(0, 2).join(' ')));
+
+      return Promise.reject(buildCredentialGoneError());
+    },
+  });
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
+
+  expect({
+    checks: seen.length,
+    isProbed: seen.flat().includes('docker version'),
+    pulls,
+    image: await readImageByName(ctx.db, 'box'),
+  }).toStrictEqual({ checks: 1, isProbed: true, pulls: [], image: undefined });
+});

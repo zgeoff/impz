@@ -46,57 +46,57 @@
         "verify/remove-kvm-instance.ts!",
         // the zfs harness that scripts/test-zfs.sh runs
         "test-zfs.ts!",
+        // the bench scripts that bench.yml and the dev container run
+        "bench/*.ts",
         "**/*.test.ts"
       ],
       "project": ["**/*.ts!", "!src/test-utils/**!"]
     },
-    "packages/*": {
+    "{apps,services,libs,adapters,testing}/*": {
       "project": ["src/**/*.ts!", "!src/test-utils/**!"]
     },
-    "packages/daemon": {
+    "services/daemon": {
       // impd, which host/Dockerfile compiles, the scripts a test runs in a
-      // child Bun, render:db-schema's dump, and the bench scripts that
-      // bench.yml and the dev container run
+      // child Bun, and render:db-schema's dump
       "entry": [
         // a pattern ending in ! is production code for knip --production
         "src/main.ts!",
         "e2e/*.test.ts",
         "src/test-utils/*/run-*.ts",
-        "src/platform/db/dump-schema.ts",
-        "bench/*.ts"
+        "src/platform/db/dump-schema.ts"
       ],
-      "project": ["src/**/*.ts!", "!src/test-utils/**!", "e2e/**/*.ts", "bench/**/*.ts"],
+      "project": ["src/**/*.ts!", "!src/test-utils/**!", "e2e/**/*.ts"],
       // kysely-codegen writes every table, used or not
       "ignoreIssues": {
         "src/platform/db/db.ts": ["types"]
       }
     },
-    "packages/agent-protocol": {
+    "libs/agent-protocol": {
       "project": ["src/**/*.ts!", "!src/test-utils/**!"],
       // protoc-gen-es writes every message, used or not
       "ignoreIssues": {
         "src/gen/**": ["exports", "types"]
       }
     },
-    "packages/dashboard": {
+    "apps/dashboard": {
       "entry": ["augment-bun-test.ts", "e2e/*.e2e.ts"],
       "project": ["src/**/*.{ts,tsx}!", "!src/test-utils/**!", "e2e/**/*.ts"]
     },
-    "packages/e2e-harness": {
+    "testing/e2e-harness": {
       "project": ["src/**/*.ts"]
     },
-    "packages/testing": {
+    "testing/testing": {
       // the package smoke, which scripts/release/check-testing-package.sh runs installed
       "entry": ["smoke/*.ts"],
       "project": ["src/**/*.ts!", "smoke/*.ts"]
     },
-    "packages/client": {
+    "adapters/client": {
       // the package smoke (scripts/release/check-client-runtimes.sh), and
       // the scripts a test runs in a child Bun
       "entry": ["smoke/*.ts"],
       "project": ["src/**/*.ts!", "!src/test-utils/**!", "smoke/*.ts"]
     },
-    "packages/pulumi": {
+    "apps/pulumi": {
       // the plugin's main, the generators that bun run gen runs, and the engine test
       "entry": [
         "src/main.ts!",

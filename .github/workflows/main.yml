@@ -45,12 +45,12 @@ jobs:
     permissions:
       contents: read
       actions: read # reads past runs to find the base
-    uses: zgeoff/tools/.github/workflows/pick-tests.yml@0738ee80c66c173c50395b1f885c557af6567078 # main
+    uses: zgeoff/tools/.github/workflows/pick-tests.yml@60a09dfb3756ef50b743af17604911bb165e1d2c # main
     with:
       only: ${{ inputs.tests }}
 
   checks:
-    uses: zgeoff/tools/.github/workflows/checks.yml@0738ee80c66c173c50395b1f885c557af6567078 # main
+    uses: zgeoff/tools/.github/workflows/checks.yml@60a09dfb3756ef50b743af17604911bb165e1d2c # main
 
   bun:
     needs: [pick-tests, checks]
@@ -331,7 +331,7 @@ jobs:
           retention-days: 14
 
   # Boots real microVMs: the fast end-to-end set in its four groups
-  # (FAST_GROUPS in packages/e2e-harness/src/suites.ts, scripts/test-e2e.sh --group N),
+  # (FAST_GROUPS in testing/e2e-harness/src/suites.ts, scripts/test-e2e.sh --group N),
   # each against a dev instance on its own runner's KVM.
   e2e:
     name: e2e (group ${{ matrix.group }})
@@ -472,7 +472,7 @@ jobs:
           # the dashboard suite's Playwright traces and screenshots
           path: |
             .cache/e2e/
-            packages/dashboard/.test-results/
+            apps/dashboard/.test-results/
           if-no-files-found: ignore
           retention-days: 14
 
@@ -745,7 +745,7 @@ jobs:
         run: scripts/test-bootstrap.sh --stub --zfs
 
   # The arm64 guest, built natively on an arm64 runner: the kernel, the agent, busybox and the
-  # system drive (docs/runbooks/kernel.md#boot-the-arm64-guest). Then the base image's checks in
+  # system drive. Then the base image's checks in
   # Docker, the user disk built from it, and two boots of the Image under QEMU's virt machine with no
   # acceleration, the second from the disk that the first used. Each boot probes
   # /dev/vhost-vsock and writes the result to the job summary. The build step
@@ -910,7 +910,6 @@ jobs:
         run: bun run --silent ci:check-pulumi-package
 
       # a package is on once the owner has published it by hand and set its variable
-      # (docs/runbooks/releasing.md)
       - name: List the packages for npm
         id: pack
         env:
@@ -1342,7 +1341,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: zgeoff/tools/.github/workflows/release-please.yml@0738ee80c66c173c50395b1f885c557af6567078 # main
+    uses: zgeoff/tools/.github/workflows/release-please.yml@60a09dfb3756ef50b743af17604911bb165e1d2c # main
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
       # a person merges the release PR, so one release can hold several breaking changes
@@ -1373,7 +1372,7 @@ jobs:
       contents: write
       id-token: write
       attestations: write
-    uses: zgeoff/tools/.github/workflows/release-assets.yml@0738ee80c66c173c50395b1f885c557af6567078 # main
+    uses: zgeoff/tools/.github/workflows/release-assets.yml@60a09dfb3756ef50b743af17604911bb165e1d2c # main
     with:
       artifact: release-assets-${{ github.sha }}
       sums-sha256: ${{ needs.release-assets.outputs.sums-sha256 }}
@@ -1401,7 +1400,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: zgeoff/tools/.github/workflows/npm-publish.yml@0738ee80c66c173c50395b1f885c557af6567078 # main
+    uses: zgeoff/tools/.github/workflows/npm-publish.yml@60a09dfb3756ef50b743af17604911bb165e1d2c # main
     with:
       artifact: npm-tarballs-${{ github.sha }}
       packed: ${{ needs.release-build.outputs.packed }}
@@ -1511,8 +1510,8 @@ jobs:
           push-to-registry: true
 
   # Points the Homebrew formula at the release's binaries. The tap is a second repository, so this
-  # needs the release App installed on it and the Actions variable HOMEBREW_TAP naming it
-  # (docs/runbooks/releasing.md); without either, the job is skipped. Only the newest release moves
+  # needs the release App installed on it and the Actions variable HOMEBREW_TAP naming it;
+  # without either, the job is skipped. Only the newest release moves
   # the formula.
   tap:
     needs: [attach, images]

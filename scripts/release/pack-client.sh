@@ -11,7 +11,7 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-package=$root/packages/client
+package=$root/adapters/client
 stage=$root/build/npm/imp-client
 
 (cd "$package" && bun run build >&2)

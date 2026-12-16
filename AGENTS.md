@@ -51,23 +51,29 @@ one package imports another as TypeScript source, with no build step.
 
 ```text
 agent/             the guest agent, in Go: imp-agent under cmd/
-packages/
+adapters/          the packages that reach one outside system
+  client/          the typed client for impd's API, published as @impz/client
+  local-tar/       local files as a tar, for impz cp and image build contexts
+  process-bun/     the subprocess adapter for impd: runs a command, a streamed command and piped
+                   streams with Bun.spawn
+apps/              the programs a person or an agent runs
+  cli/             impz, the command-line client
+  dashboard/       the web dashboard that impd serves at /ui/
+  pulumi/          the Pulumi provider that a pulumi up runs
+libs/              pure code, with no I/O of its own
   agent-protocol/  impd's side of the guest agent's vsock protocol: frames, messages, error codes
   api/             the oRPC contract, schemas and exec stream framing of the control API
-  cli/             impz, the command-line client
-  client/          the typed client for impd
-  daemon/          impd, the host daemon; e2e/ holds its end-to-end suites and their fixtures,
-                   and bench/ the scripts that the bench workflow, bench.yml, runs
-  dashboard/       the web dashboard that impd serves at /ui/
   durable/         the durable work library for any program on SQLite: an event log, operations
                    that resume or undo their steps after a restart, and reconcilers
-  e2e-harness/     the end-to-end and bootstrap harnesses that scripts/test-e2e.sh and
-                   scripts/test-bootstrap.sh run, the ZFS lane runner that
-                   scripts/zfs-host-test.sh starts, and the helpers the suites import
-  local-tar/       local files as a tar, for impz cp and image build contexts
   mcp/             the MCP server: imps, exec, files and checkpoints as tools
   shared/          pure helpers that know nothing about imp, and in src/test-utils/ the test
                    preload and the utils every package's tests share
+services/
+  daemon/          impd, the host daemon; e2e/ holds its end-to-end suites and their fixtures
+testing/           the packages that only tests import
+  e2e-harness/     the end-to-end and bootstrap harnesses that scripts/test-e2e.sh and
+                   scripts/test-bootstrap.sh run, the ZFS lane runner that
+                   scripts/zfs-host-test.sh starts, and the helpers the suites import
   testing/         @impz/testing: impd on its own stand-ins (test versions of its host
                    boundaries), published for other repos' tests
 proto/             the agent protocol; bun run gen:proto generates the Go, TypeScript and
@@ -80,7 +86,8 @@ images/            the guest images that ship with imp
 kernel/            the guest kernel build
 deploy/            the systemd units, bootstrap and the NixOS module
 scripts/           @impz/scripts, a private workspace package: the ci, dev, release and
-                   render scripts, and in src/test-utils/ their test helpers
+                   render scripts, bench/ the scripts that the bench workflow, bench.yml, runs,
+                   and in src/test-utils/ their test helpers
 patches/           bun patches for third-party packages
 docs/
   architecture/    how imp is built
@@ -110,15 +117,25 @@ invented name.
 - Put a test helper that another package needs in the `src/test-utils/` of the package whose code it
   starts, builds or fakes. Import it through that package's `./test-utils` export, such as
   `@impz/daemon/test-utils`. Put a helper that knows nothing about imp in
-  `packages/shared/src/test-utils/`.
-- impd's code in `packages/daemon/src/` sits in one folder per layer, and the `daemon-layer-*`
-  entries of `zgeoff/import-zones` give the order. In a layer, import only from that layer and the
-  layers below it. The composition root sits above every layer: `main.ts` at the top of `src/`, and
-  `create-impd.ts` with its siblings in `src/impd/`. They build impd from the layers.
-- The vm layer's folders, in `packages/daemon/src/vm/`, follow the same rule among themselves: the
+  `libs/shared/src/test-utils/`.
+- Two packages depart from the standard folders. `libs/mcp` imports `@impz/client` from `adapters/`
+  because its tools call impd through the client. `@impz/testing` is published, yet sits in
+  `testing/` because only tests import it, in this repo and in others.
+- impd's code in `services/daemon/src/` sits in one folder per layer. Take the order of the layers
+  from the `daemon-layer-*` entries of `zgeoff/import-zones`. In a layer, import only from that
+  layer and the layers below it. The composition root sits above every layer: `main.ts` and
+  `start-impd.ts` at the top of `src/`, and `create-impd.ts` with its siblings in `src/impd/`. They
+  build impd from the layers. Read the system clock and `fetch` only in `main.ts` and the
+  `start-*.ts` files, which is where `start-impd.ts` creates impd's real outside dependencies, and
+  pass them down. `start-impd.ts` also takes the command runners from `@impz/process-bun`, and
+  passes them down: no other daemon file imports that package but a test. It passes `Bun.spawn` and
+  `Bun.spawnSync` down too, to the code that starts a long-lived process or a one-off probe.
+  `zgeoff/no-unported-call` fails a read of the clock, a call of `fetch`, or a call of `Bun.spawn`
+  or `Bun.spawnSync` anywhere else in `apps/` and `services/`.
+- The vm layer's folders, in `services/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.
-- The broker's folders in `packages/daemon/src/network/broker/` follow the same rule: the
+- The broker's folders in `services/daemon/src/network/broker/` follow the same rule: the
   `daemon-broker-folder-*` entries give their order, and `broker-service.ts` sits above them all.
 - The agent's packages in `agent/internal/` sit in one folder per layer, and the `layer-*` depguard
   rules in [`agent/.golangci.yml`](agent/.golangci.yml) give the order and deny each upward import.

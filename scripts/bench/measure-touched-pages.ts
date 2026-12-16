@@ -1,0 +1,42 @@
+// A mincore(2) diff writes each 2 MiB page a woken guest holds, read or
+// written; this sets that beside the 4 KiB pages whose bytes changed, which a
+// dirty-page diff would write. docs/runbooks/development.md#the-bench-job runs it.
+import { tmpdir } from 'node:os';
+import { parseTouchedPagesArgs } from '@impz/daemon/test-utils/bench/parse-touched-pages-args';
+import { runTouchedPages } from '@impz/daemon/test-utils/bench/run-touched-pages';
+import { instance, runCommand, runInContainer } from '@impz/e2e-harness/instance';
+import { createInstanceClient, readImpEnv } from '@impz/e2e-harness/run-imp';
+import { systemClock } from '@zgeoff/std';
+import { withDevLock } from '../lib/with-dev-lock';
+import { writeStderr } from '../lib/write-stderr';
+import { writeStdoutLine } from '../lib/write-stdout-line';
+import { benchPaths } from './bench-paths';
+
+const options = parseTouchedPagesArgs(process.argv.slice(2));
+
+if (typeof options === 'string') {
+  writeStderr(`${options}\n`);
+
+  process.exit(2);
+}
+
+// IMP_HOST names a saved host and wins over IMP_URL, so an empty one keeps
+// every command on the dev instance
+const IMPZ_ENV = { IMP_HOST: '', ...(await readImpEnv(instance)) };
+
+const measured = await runTouchedPages(
+  {
+    withDevLock: (run) => withDevLock(tmpdir(), instance.container, run),
+    client: await createInstanceClient(instance),
+    runImpz: (args) => runCommand([benchPaths.impz, ...args], { env: IMPZ_ENV }),
+    runInContainer: (argv) => runInContainer(argv, instance),
+    now: systemClock.now,
+    sleep: systemClock.sleep,
+    onStderr: (text) => {
+      writeStderr(`${text}\n`);
+    },
+  },
+  options,
+);
+
+writeStdoutLine(JSON.stringify(measured, null, 2));

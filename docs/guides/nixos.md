@@ -198,9 +198,9 @@ ranges can still pass.
 
 ## The Pulumi plugin
 
-If you run [the impz Pulumi provider](../../packages/pulumi/README.md) on x86-64 NixOS, build the
-plugin with impz's flake. The published Linux binary expects a loader at
-`/lib64/ld-linux-x86-64.so.2`. The Nix build points it at the loader in the Nix store.
+If you run [the impz Pulumi provider](../../apps/pulumi/README.md) on x86-64 NixOS, build the plugin
+with impz's flake. The published Linux binary expects a loader at `/lib64/ld-linux-x86-64.so.2`. The
+Nix build points it at the loader in the Nix store.
 
 1. Replace `<version>` with the version of `@impz/pulumi` in your program. Leave off the leading
    `v`. Run the command and copy the release archive's `hash` from the JSON output.

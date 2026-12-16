@@ -1,10 +1,6 @@
 import { $ } from 'bun';
 
-const generatedPaths = [
-  'agent/internal/proto',
-  'packages/agent-protocol/src/gen',
-  'docs/reference',
-];
+const generatedPaths = ['agent/internal/proto', 'libs/agent-protocol/src/gen', 'docs/reference'];
 
 async function main(): Promise<void> {
   await $`bun run gen:proto`;

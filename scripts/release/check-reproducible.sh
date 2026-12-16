@@ -15,7 +15,7 @@
 #   2. with a fresh builder of its own (no layer cache, no Go cache mount),
 #      minutes later, with half the build jobs
 #   3. with the default builder's cache, from a copy of the tree with an
-#      edit under packages/, which no system-files stage reads
+#      edit under services/, which no system-files stage reads
 # Two cold kernel builds: expect 5 to 20 minutes.
 set -euo pipefail
 
@@ -61,7 +61,7 @@ copy="$work/tree"
 mkdir "$copy"
 (cd "$root" && git ls-files -z --cached --others --exclude-standard |
   tar --null -T - -cf -) | tar -xf - -C "$copy"
-echo "// check-reproducible $(date +%s%N)" >> "$copy/packages/daemon/src/main.ts"
+echo "// check-reproducible $(date +%s%N)" >> "$copy/services/daemon/src/main.ts"
 build packages-changed "$copy"
 
 status=0

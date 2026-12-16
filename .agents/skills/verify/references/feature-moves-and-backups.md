@@ -44,4 +44,4 @@ bun verify terminal screen
 
 ## Gotchas
 
-- The e2e suites under `packages/daemon/e2e/` cover moves and backups between real hosts.
+- The e2e suites under `services/daemon/e2e/` cover moves and backups between real hosts.

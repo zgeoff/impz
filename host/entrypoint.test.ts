@@ -89,7 +89,7 @@ test('it runs the repo impd source under bun when IMP_DAEMON is unset', () => {
   expect(result.exitCode).toBe(1);
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    'bun /src/packages/daemon/src/main.ts --network-env\n',
+    'bun /src/services/daemon/src/main.ts --network-env\n',
   );
 });
 

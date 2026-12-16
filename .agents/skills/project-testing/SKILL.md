@@ -23,15 +23,15 @@ metadata:
 
 ## Facts
 
-| Fact       | Where                                                                                                                                                                                                       |
-| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lanes      | [`rig.config.ts`](../../../rig.config.ts): each lane's suffix, time limit and start hook; [`packages/daemon/e2e/`](../../../packages/daemon/e2e/) holds the e2e and zfs journeys                            |
-| Test utils | [`packages/shared/src/test-utils/`](../../../packages/shared/src/test-utils/) for a util that knows nothing about imp, then the `src/test-utils/` folder of the package whose code the util starts or fakes |
+| Fact       | Where                                                                                                                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lanes      | [`rig.config.ts`](../../../rig.config.ts): each lane's suffix, time limit and start hook; [`services/daemon/e2e/`](../../../services/daemon/e2e/) holds the e2e and zfs journeys                    |
+| Test utils | [`libs/shared/src/test-utils/`](../../../libs/shared/src/test-utils/) for a util that knows nothing about imp, then the `src/test-utils/` folder of the package whose code the util starts or fakes |
 
 ## Departures
 
 - Never run journeys with `rig e2e` or `rig zfs`, as the testing skill's "Where each test runs"
-  section would. A journey is one test file under `packages/daemon/e2e/`, and it drives a dev
+  section would. A journey is one test file under `services/daemon/e2e/`, and it drives a dev
   instance: a running impd and its VMs. rig starts no dev instance. Run a suite through
   [`test-e2e.sh`](../../../scripts/test-e2e.sh) or
   [`zfs-host-test.sh`](../../../scripts/zfs-host-test.sh). `test-e2e.sh` brings up this checkout's
@@ -72,7 +72,7 @@ job, because it builds the host image that job boots.
 | Docker build lane       | `bun run test:docker`                                                                  | Docker with buildx                                              | `lanes`  |
 | Small filesystem lane   | `IMP_TEST_SMALL_FS=<dir> bun run test:small-fs`                                        | a 4 GiB loop-mounted XFS at `<dir>`; a tiny tmpfs fails         | `lanes`  |
 | VM end to end lane      | `scripts/test-e2e.sh [--only <suites> \| --group <1-4>] [--clean \| --reuse] [--keep]` | KVM, Docker; `--help` lists the suites and their needs          | `e2e`    |
-| One end-to-end journey  | `bun test --config=packages/daemon/e2e/bunfig.toml ./packages/daemon/e2e/<file>`       | the dev instance a `test-e2e.sh --only <suite>` run left up     | none     |
+| One end-to-end journey  | `bun test --config=services/daemon/e2e/bunfig.toml ./services/daemon/e2e/<file>`       | the dev instance a `test-e2e.sh --only <suite>` run left up     | none     |
 | NixOS module evaluation | `nix build -L --no-link .#checks.x86_64-linux.eval`                                    | Nix with flakes                                                 | `eval`   |
 | NixOS VMs               | `nix build -L --no-link .#checks.x86_64-linux.vm`                                      | Nix with the `kvm` and `nixos-test` system features             | `nix-vm` |
 | ZFS on a real pool      | `sudo env "PATH=$PATH" scripts/test-zfs.sh`                                            | root, the zfs module, `zpool`                                   | `zfs`    |
@@ -87,8 +87,8 @@ job, because it builds the host image that job boots.
   `@impz/daemon` and `@impz/testing` dev dependencies of `@impz/client` and `@impz/mcp`, so neither
   published build depends on impd.
 - Put a test of the end-to-end or bootstrap harness in
-  [`packages/e2e-harness/`](../../../packages/e2e-harness/). Such a test runs in the unit run, with
-  no KVM. Keep [`packages/daemon/e2e/`](../../../packages/daemon/e2e/) for the journeys and their
+  [`testing/e2e-harness/`](../../../testing/e2e-harness/). Such a test runs in the unit run, with no
+  KVM. Keep [`services/daemon/e2e/`](../../../services/daemon/e2e/) for the journeys and their
   fixtures.
 - Name a journey file by the rule at the top of the [End to end reference](./references/e2e.md).
 - Test a guest's disk contents in a journey. A test impd runs no guest, and its imp disks start
@@ -103,7 +103,7 @@ job, because it builds the host image that job boots.
   `IMP_TEST_ZFS_DIR` are set, and the small-filesystem tests to skip until `IMP_TEST_SMALL_FS` is.
   [`test-zfs.sh`](../../../scripts/test-zfs.sh) sets the two ZFS variables for its pool.
 - Skip a host networking test with `test.skipIf(!probeUnshare([...]))`, from
-  [`probe-unshare.ts`](../../../packages/daemon/src/test-utils/host-net/probe-unshare.ts). The test
+  [`probe-unshare.ts`](../../../services/daemon/src/test-utils/host-net/probe-unshare.ts). The test
   then skips where it can't make a network namespace, such as without root.
   `IMP_HOST_TESTS=required`, which CI sets, turns that skip into a failure.
 - When you add a lane, declare it in `rig.config.ts` with its limit, its suffix when it differs from
@@ -115,9 +115,9 @@ job, because it builds the host image that job boots.
 ## The root preload
 
 - Set an `IMP_*` variable, which impd reads as a setting, with `updateEnv` from `@zgeoff/testing`
-  before `setupTest()`. The [root preload](../../../packages/shared/src/test-utils/preload.ts)
-  deletes each `IMP_*` variable the shell passed, except the four that run a lane's tests or turn
-  their skip into a failure:
+  before `setupTest()`. The [root preload](../../../libs/shared/src/test-utils/preload.ts) deletes
+  each `IMP_*` variable the shell passed, except the four that run a lane's tests or turn their skip
+  into a failure:
   - `IMP_HOST_TESTS`;
   - `IMP_TEST_SMALL_FS`;
   - `IMP_TEST_ZFS_ROOT` and `IMP_TEST_ZFS_DIR`.
@@ -126,7 +126,7 @@ job, because it builds the host image that job boots.
   requests through a proxy, clear `NO_PROXY` in that child's environment, or pass curl
   `--noproxy ''`.
 - When state leaks from one test into the next, add its reset to the `afterEach` in the
-  [root preload](../../../packages/shared/src/test-utils/preload.ts).
+  [root preload](../../../libs/shared/src/test-utils/preload.ts).
 - Repeat a failing order with the `--seed=<n>` that the run prints. The root `bunfig.toml` runs
   files and tests in random order.
 
@@ -141,10 +141,10 @@ job, because it builds the host image that job boots.
   Read why for each in [Kinds of stand-in](./references/stand-ins.md#kinds-of-stand-in).
 
 - Look for a stand-in in [Stand-ins](./references/stand-ins.md) before you write one.
-- Boot a real impd with
-  [`startTestImpd`](../../../packages/testing/src/stand-in/start-test-impd.ts), which runs
-  production's startup through `createImpd` on the stand-ins. Leave its `defaultDiskBytes` at 0: its
-  stand-in storage copies each disk in full, and a 32 GiB disk takes minutes.
+- Boot a real impd with [`startTestImpd`](../../../testing/testing/src/stand-in/start-test-impd.ts),
+  which runs production's startup through `createImpd` on the stand-ins. Leave its
+  `defaultDiskBytes` at 0: its stand-in storage copies each disk in full, and a 32 GiB disk takes
+  minutes.
 - Pass the stub clock of `startTestImpd` directly to each component that keeps a clock of its own.
   Find those components, and where the clock comes from, in
   [Booting impd](./references/stand-ins.md#booting-impd).
@@ -156,13 +156,13 @@ job, because it builds the host image that job boots.
   which sits on disk. `tmpdir()` is a tmpfs on some hosts, and a tmpfs has no extents for FIEMAP to
   map. Make it with `mkdtemp`, and remove it in `onTestFinished`.
 - Run git through the helpers in `@impz/e2e-harness/create-git-free-env`
-  ([`create-git-free-env.ts`](../../../packages/e2e-harness/src/create-git-free-env.ts)). A git hook
+  ([`create-git-free-env.ts`](../../../testing/e2e-harness/src/create-git-free-env.ts)). A git hook
   leaks `GIT_DIR`, and a child git then works on this checkout, whatever path you pass to `-C`.
 
 ## End to end
 
 - Never run two suites at once on one dev instance. A suite is an entry in
-  [`suites.ts`](../../../packages/e2e-harness/src/suites.ts) that lists journey files. The harness
+  [`suites.ts`](../../../testing/e2e-harness/src/suites.ts) that lists journey files. The harness
   resets the instance after each journey, so the other suite loses its imps. Give each suite its own
   instance, with its own `IMP_DEV_NAME` and `IMP_DEV_PORT_OFFSET`.
 - Follow the steps in [Writing a journey](./references/e2e.md#writing-a-journey).
