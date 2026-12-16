@@ -1314,7 +1314,7 @@ test('it refuses a test upstream whose certificate the file’s CA did not sign'
 
   await ctx.createTestImage('base');
 
-  const otherCa = await loadOrCreateBrokerCa(join(ctx.dataDir, 'other-ca'));
+  const otherCa = await loadOrCreateBrokerCa(join(ctx.dataDir, 'other-ca'), Date.now);
 
   await writeFile(
     ctx.upstreamsFile,

@@ -7,6 +7,7 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, delay, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { removeSecret } from '../../../platform/db/create-checked-grant';
@@ -63,6 +64,7 @@ test('it sends the refresh token and the client id as a form', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -105,6 +107,7 @@ test('it sends a JSON body for the json format', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -143,6 +146,7 @@ test('it sends the token request to the test upstream that stands in for the tok
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: () => ({ origin: 'https://upstream.test:9443', ca: ['TEST CA'] }),
@@ -175,6 +179,7 @@ test('it refreshes over TLS from a test upstream that the test CA signed', async
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: () => ({ origin: upstream.origin, ca: [upstream.caPem] }),
@@ -193,7 +198,7 @@ test('it treats a test upstream whose certificate the test CA did not sign as a 
     respond: () => Response.json({ access_token: 'fake-access-1', expires_in: 3600 }),
   });
 
-  const other = await loadOrCreateBrokerCa(join(ctx.dataDir, 'other-ca'));
+  const other = await loadOrCreateBrokerCa(join(ctx.dataDir, 'other-ca'), Date.now);
 
   const valueFile = buildValueFile('codex');
 
@@ -208,6 +213,7 @@ test('it treats a test upstream whose certificate the test CA did not sign as a 
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: () => ({ origin: upstream.origin, ca: [other.certPem] }),
@@ -717,6 +723,7 @@ test('it records a 200 with no token as a transient error that changes nothing e
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -925,6 +932,7 @@ test('it logs a tick that cannot list the secrets', async () => {
   await ctx.db.schema.dropTable('secrets').execute();
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -945,6 +953,7 @@ test('it schedules its first refresh pass at once when it starts', async () => {
   const timer = buildStubTickerTimer();
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -980,6 +989,7 @@ test('it refreshes a pending secret when its timer fires', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1003,6 +1013,7 @@ test('it schedules the next refresh pass a minute after a pass ends', async () =
   const timer = buildStubTickerTimer();
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1423,6 +1434,7 @@ test('it leaves a pending secret pending on a network error', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1464,6 +1476,7 @@ test('it treats a redirect as transient and keeps the live tokens', async () => 
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1500,6 +1513,7 @@ test('it treats an answer that is not JSON as an invalid response and keeps the 
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1540,6 +1554,7 @@ test.each([['has space'], ['bad\r\nx-evil: 1']])(
     });
 
     const refresher = createOAuthRefresher({
+      now: Date.now,
       db: ctx.db,
       files: ctx.files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1580,6 +1595,7 @@ test('it treats a call that outlasts the timeout as transient', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1624,6 +1640,7 @@ test.each([
     });
 
     const refresher = createOAuthRefresher({
+      now: Date.now,
       db: ctx.db,
       files: ctx.files,
       resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1710,6 +1727,7 @@ test('it answers an unforced refresh of a secret that needs a new sign-in withou
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1751,6 +1769,7 @@ test('it signs a secret that needs a new sign-in in again on a forced refresh wi
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1791,6 +1810,7 @@ test('it logs nothing when a secret that already needs a new sign-in is refused 
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1834,6 +1854,7 @@ test('it answers a forced refresh while one runs with that one, sending one requ
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1894,6 +1915,7 @@ test('it drops a result when the secret was deleted during the call', async () =
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -1959,6 +1981,7 @@ test('it keeps a result it could not write and sends its rotated token on the ne
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2016,6 +2039,7 @@ test('it answers a refresh whose earlier result still cannot be written without 
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2074,6 +2098,7 @@ test('it writes on a tick a result an earlier write failed on, though the secret
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2127,6 +2152,7 @@ test('it writes on stop a result an earlier write failed on', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2181,6 +2207,7 @@ test('it never writes an unsaved result for a secret deleted after the tick list
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: gate.wrap(ctx.db),
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2240,6 +2267,7 @@ test('it answers stop only after the refresh under way has ended', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2286,6 +2314,7 @@ test('it answers a refresh after stop as transient without a call', async () => 
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2315,6 +2344,7 @@ test('it reports a secret whose value file is missing as unreadable without a ca
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2336,6 +2366,7 @@ test('it reports a secret that does not exist as gone', async () => {
   const ctx = await setupTest();
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2361,6 +2392,7 @@ test('it reports a secret of another kind as gone', async () => {
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2803,6 +2835,7 @@ test('it answers a rejection for a secret that does not exist as no new token', 
   const ctx = await setupTest();
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2834,6 +2867,7 @@ test('it refuses a refresh whose credential went during the secret read, and sen
   });
 
   const refresher = createOAuthRefresher({
+    now: Date.now,
     db: ctx.db,
     files: ctx.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
@@ -2852,4 +2886,53 @@ test('it refuses a refresh whose credential went during the secret read, and sen
   await Promise.allSettled([refreshing]);
 
   expect(endpoint.requests).toStrictEqual([]);
+});
+
+test('it refreshes on a tick once the clock passes the time its token expires', async () => {
+  const ctx = await setupTest();
+
+  const startedAt = Date.parse('2030-01-01T00:00:00Z');
+  const clock = createFakeClock({ startMs: startedAt });
+  const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
+
+  network.use(endpoint.handler);
+  endpoint.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
+
+  const valueFile = buildValueFile('codex');
+
+  ctx.files.write(
+    valueFile,
+    formatOAuthState(
+      buildMockOAuthStateFile({
+        refreshToken: 'fake-refresh-0',
+        refreshedAt: startedAt,
+        expiresAt: startedAt + 240 * 3_600_000,
+      }),
+    ),
+  );
+
+  await seedSecret(ctx, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
+
+  const refresher = createOAuthRefresher({
+    db: ctx.db,
+    files: ctx.files,
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+    now: clock.now,
+  });
+
+  await refresher.tick();
+
+  const sentBeforeExpiry = endpoint.requests.length;
+
+  clock.advance(241 * 3_600_000);
+
+  await refresher.tick();
+
+  expect([sentBeforeExpiry, endpoint.requests.length]).toStrictEqual([0, 1]);
 });

@@ -37,6 +37,7 @@ export interface BrokerFrontDeps {
   readonly resolveTunnelTarget: (host: string, mode: EgressMode) => Promise<string>;
 
   readonly recordAudit: (entry: NewAuditEntry, lease: AuditedLease) => void;
+  readonly now: () => number;
 
   readonly dialTunnel?: (address: string, port: number) => Socket;
 
@@ -263,7 +264,7 @@ async function runConnection(
         impId: peer.id,
         impName: peer.name,
         secretName: null,
-        at: new Date(),
+        at: new Date(deps.now()),
         method: refusal.method,
         host: refusal.host?.slice(0, MAX_AUDIT_HOST) ?? null,
         path: null,

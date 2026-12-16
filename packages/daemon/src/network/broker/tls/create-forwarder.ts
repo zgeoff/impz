@@ -38,6 +38,7 @@ export interface ForwardDeps {
   readonly findCredential: AdmitDeps['findCredential'];
   readonly resolveUpstream: ResolveUpstream;
   readonly recordAudit: (entry: NewAuditEntry) => void;
+  readonly now: () => number;
   readonly fetch?: UpstreamFetch;
 
   // null: impd has no issuer, so the rule gets no token
@@ -75,7 +76,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
           impId: deps.impId,
           impName: deps.impName,
           secretName: sent.secretName,
-          at: new Date(),
+          at: new Date(deps.now()),
           method: request.method,
           host: deps.host,
           path: auditPath,

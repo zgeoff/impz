@@ -222,7 +222,7 @@ interface ResolverServerLimits {
 export const DEFAULT_TCP_LIMITS: ResolverServerLimits = { idleS: 10, maxPerSlot: 16 };
 
 export interface ResolverServerOptions {
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly limits?: ResolverServerLimits;
 
   readonly reportError?: (...args: readonly unknown[]) => void;
@@ -303,7 +303,7 @@ export async function startResolverServer(
 
   // an unhandled error would end impd, so every socket error and failed
   // reply is logged, rate-limited, and the resolver carries on
-  const reportError = options.reportError ?? createSocketErrorReport(options.now ?? Date.now);
+  const reportError = options.reportError ?? createSocketErrorReport(options.now);
 
   // A source with no open lease, or whose drain runs, gets no query read. The host's own loopback
   // is no guest: a drain's marker comes from it.

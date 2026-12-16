@@ -1,4 +1,5 @@
-import { expect, mock, onTestFinished, setSystemTime, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { buildMockCredential } from '../../../test-utils/network/build-mock-credential';
@@ -7,6 +8,7 @@ import { planUpgrade } from './plan-upgrade';
 test('it adds the real credential to the upgrade and leaves the handshake to the upstream client', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -47,6 +49,7 @@ test('it adds the real credential to the upgrade and leaves the handshake to the
 test('it skips a name in the Connection header that can name no header', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -77,6 +80,7 @@ test('it skips a name in the Connection header that can name no header', async (
 test('it offers the upstream the guest’s subprotocols in order', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -102,6 +106,7 @@ test('it offers the upstream the guest’s subprotocols in order', async () => {
 test('it sends the upgrade to the rule’s upstream', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.internal',
@@ -124,6 +129,7 @@ test('it sends the upgrade to the rule’s upstream', async () => {
 test('it sends the upgrade to a test upstream with its CA', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -145,6 +151,7 @@ test('it sends the upgrade to a test upstream with its CA', async () => {
 test('it drops the method-override headers from an upgrade under a filtered grant', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -179,6 +186,7 @@ test('it refuses an upgrade with no grant with 403 and a refused audit row', asy
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -217,6 +225,7 @@ test('it refuses an upgrade with no grant with 403 and a refused audit row', asy
 test('it refuses an upgrade outside the grant’s filter with 403', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -247,6 +256,7 @@ test('it refuses an upgrade that is not a GET with 400 before it reads the grant
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -289,6 +299,7 @@ test('it refuses an upgrade with a Host header for another name with 421', async
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -312,6 +323,7 @@ test('it records a 101 row with no bytes when the connection opens', async () =>
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -350,6 +362,7 @@ test('it records a second 101 row with the bytes each way when the connection cl
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -393,6 +406,7 @@ test('it records the close of a connection once', async () => {
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -415,16 +429,12 @@ test('it records the close of a connection once', async () => {
 });
 
 test('it times the close row from the open row, so the open row’s time is the close row’s time minus its duration', async () => {
-  onTestFinished(() => {
-    setSystemTime();
-  });
-
   const recordAudit = mock<(entry: NewAuditEntry) => void>();
-
-  setSystemTime(new Date('2026-03-01T10:00:00.000Z'));
+  const clock = createFakeClock({ startMs: Date.parse('2026-03-01T10:00:00.000Z') });
 
   const plan = await planUpgrade(
     {
+      now: clock.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -438,12 +448,10 @@ test('it times the close row from the open row, so the open row’s time is the 
   );
 
   invariant(plan.kind === 'open');
-  setSystemTime(new Date('2026-03-01T10:00:03.000Z'));
 
+  clock.advance(3000);
   plan.audit.recordOpen();
-
-  setSystemTime(new Date('2026-03-01T10:01:03.000Z'));
-
+  clock.advance(60_000);
   plan.audit.recordClose();
 
   expect(recordAudit.mock.calls.map((call) => [call[0].at, call[0].durationMs])).toStrictEqual([
@@ -457,6 +465,7 @@ test('it records one row with the upstream’s status when the upstream does not
 
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -493,6 +502,7 @@ test('it records one row with the upstream’s status when the upstream does not
 test('it adds the token to the handshake and drops the guest’s copy', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -522,6 +532,7 @@ test('it adds the token to the handshake and drops the guest’s copy', async ()
 test('it drops the guest’s copy and adds no token for a rule without identity', async () => {
   const plan = await planUpgrade(
     {
+      now: Date.now,
       impId: 'imp-1',
       impName: 'dev',
       host: 'realtime.example.com',
@@ -543,4 +554,33 @@ test('it drops the guest’s copy and adds no token for a rule without identity'
   invariant(plan.kind === 'open');
 
   expect([...plan.headers].filter(([name]) => name.includes('identity'))).toStrictEqual([]);
+});
+
+test('it times an upgrade’s open row from the time the clock gave when the request came in', async () => {
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 5, 1, 12) });
+  const recordAudit = mock<(entry: NewAuditEntry) => void>();
+
+  const plan = await planUpgrade(
+    {
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'realtime.example.com',
+      findCredential: () => Promise.resolve(buildMockCredential({ secretName: 'rt' })),
+      resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+      recordAudit,
+      now: clock.now,
+    },
+    new Request('https://realtime.example.com/socket', {
+      headers: { host: 'realtime.example.com', connection: 'Upgrade', upgrade: 'websocket' },
+    }),
+  );
+
+  invariant(plan.kind === 'open');
+
+  clock.advance(3000);
+  plan.audit.recordOpen();
+
+  expect(recordAudit.mock.calls.map(([entry]) => [entry.at, entry.durationMs])).toStrictEqual([
+    [new Date(Date.UTC(2030, 5, 1, 12) + 3000), 3000],
+  ]);
 });

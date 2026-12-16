@@ -239,7 +239,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     files,
     resolveUpstream,
     ...(deps.oauthFetch !== undefined && { fetch: deps.oauthFetch }),
-    ...(deps.now !== undefined && { now: deps.now }),
+    now,
     timer: deps.timer,
   });
 

@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { connect } from 'node:net';
 import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import * as dnsPacket from 'dns-packet';
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
@@ -736,7 +737,7 @@ test('#startResolverServer answers over UDP, through an upstream whose truncated
     ports.take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     handle,
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -785,7 +786,7 @@ test('#startResolverServer answers a TCP query that comes in two writes', async 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -838,7 +839,7 @@ test('#startResolverServer answers each of several TCP queries that share one wr
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -890,7 +891,7 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 60, maxPerSlot: 2 } },
+    { now: Date.now, limits: { idleS: 60, maxPerSlot: 2 } },
   );
 
   onTestFinished(() => {
@@ -943,7 +944,7 @@ test('#startResolverServer serves a TCP client of the next lease of a slot while
     claimFreePorts(1).take(),
     egress.attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 60, maxPerSlot: 1 } },
+    { now: Date.now, limits: { idleS: 60, maxPerSlot: 1 } },
   );
 
   onTestFinished(() => {
@@ -1007,7 +1008,7 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -1066,7 +1067,7 @@ test('#startResolverServer closes a TCP client idle past idleS', async () => {
     ports.take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 1, maxPerSlot: 2 } },
+    { now: Date.now, limits: { idleS: 1, maxPerSlot: 2 } },
   );
 
   onTestFinished(() => {
@@ -1077,7 +1078,7 @@ test('#startResolverServer closes a TCP client idle past idleS', async () => {
     ports.take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    { limits: { idleS: 60, maxPerSlot: 2 } },
+    { now: Date.now, limits: { idleS: 60, maxPerSlot: 2 } },
   );
 
   onTestFinished(() => {
@@ -1148,6 +1149,7 @@ test('#startResolverServer stays up when a guest goes before its reply, and logs
       return message;
     },
     {
+      now: Date.now,
       reportError: (...args) => {
         errors.push(args.at(-1));
 
@@ -1285,6 +1287,98 @@ test('#startResolverServer logs a reply that the kernel refuses after a guest we
   });
 });
 
+test('#startResolverServer holds a refused reply until the clock it was given has gone a minute on', async () => {
+  const ports = claimFreePorts(1);
+  const logs = captureImpdLogs();
+  const clock = createFakeClock({ startMs: Date.UTC(2026, 0, 1) });
+  const readsMs: number[] = [];
+  const reached: string[] = [];
+
+  const gates = new Map<string, PromiseWithResolvers<void>>();
+
+  for (const name of ['a.example', 'b.example', 'c.example']) {
+    gates.set(name, Promise.withResolvers<void>());
+  }
+
+  const server = await startResolverServer(
+    ports.take(),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    async (_source, message) => {
+      const name = dnsPacket.decode(Buffer.from(message)).questions?.[0]?.name ?? '';
+
+      reached.push(name);
+
+      await gates.get(name)?.promise;
+
+      return message;
+    },
+    {
+      now: () => {
+        const nowMs = clock.now();
+
+        readsMs.push(nowMs);
+
+        return nowMs;
+      },
+    },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const refuseReplyTo = async (name: string): Promise<void> => {
+    const gone = await Bun.udpSocket({ hostname: '127.0.0.2' });
+
+    onTestFinished(() => {
+      gone.close();
+    });
+
+    gone.send(buildMockDnsQuery({ name, type: 'A' }), server.port, '127.0.0.1');
+
+    // the handler holds the reply until the guest has gone
+    await waitFor(() => {
+      expect(reached).toContain(name);
+    });
+
+    gone.close();
+    gates.get(name)?.resolve();
+  };
+
+  await refuseReplyTo('a.example');
+
+  await waitFor(() => {
+    expect(readsMs).toHaveLength(1);
+  });
+
+  clock.advance(59_999);
+
+  await refuseReplyTo('b.example');
+
+  await waitFor(() => {
+    expect(readsMs).toHaveLength(2);
+  });
+
+  clock.advance(1);
+
+  await refuseReplyTo('c.example');
+
+  await waitFor(() => {
+    expect(readsMs).toHaveLength(3);
+  });
+
+  expect(readsMs).toStrictEqual([
+    Date.UTC(2026, 0, 1),
+    Date.UTC(2026, 0, 1, 0, 0, 59, 999),
+    Date.UTC(2026, 0, 1, 0, 1),
+  ]);
+
+  expect(logs).toStrictEqual([
+    'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv',
+    'WARNING impd.egress resolver socket: ECONNREFUSED: connection refused, recv (1 more since the last)',
+  ]);
+});
+
 test('#startResolverServer reports a TCP query whose handler fails, and answers the next one', async () => {
   const ports = claimFreePorts(1);
   const errors: unknown[] = [];
@@ -1302,6 +1396,7 @@ test('#startResolverServer reports a TCP query whose handler fails, and answers 
       return Promise.resolve(message);
     },
     {
+      now: Date.now,
       reportError: (...args) => {
         errors.push(args.at(-1));
       },
@@ -1370,8 +1465,8 @@ test.each([
 
 test('#createSocketErrorReport logs a refused reply once a minute at most, with a count of the rest', () => {
   const logs = captureImpdLogs();
-  const clock = { now: 0 };
-  const report = createSocketErrorReport(() => clock.now);
+  const clock = createFakeClock();
+  const report = createSocketErrorReport(clock.now);
 
   const refused = Object.assign(new Error('ECONNREFUSED: connection refused, send'), {
     code: 'ECONNREFUSED',
@@ -1381,7 +1476,7 @@ test('#createSocketErrorReport logs a refused reply once a minute at most, with 
   report(refused);
   report(refused);
 
-  clock.now = 60_000;
+  clock.advance(60_000);
 
   report(refused);
 
@@ -1393,8 +1488,8 @@ test('#createSocketErrorReport logs a refused reply once a minute at most, with 
 
 test('#createSocketErrorReport logs another socket error once a minute at most, with a count of the rest', () => {
   const logs = captureImpdLogs();
-  const clock = { now: 0 };
-  const report = createSocketErrorReport(() => clock.now);
+  const clock = createFakeClock();
+  const report = createSocketErrorReport(clock.now);
 
   const other = Object.assign(new Error('ENOBUFS: no buffer space available, send'), {
     code: 'ENOBUFS',
@@ -1402,12 +1497,12 @@ test('#createSocketErrorReport logs another socket error once a minute at most, 
 
   report(other);
 
-  clock.now = 30_000;
+  clock.advance(30_000);
 
   report(other);
   report(other);
 
-  clock.now = 60_000;
+  clock.advance(30_000);
 
   report(other);
 
@@ -1445,7 +1540,7 @@ test('#startResolverServer drainSource drops the reply of a query that was in fl
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     answerQuery,
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -1514,7 +1609,7 @@ test('#startResolverServer reads no query of a guest whose lease is not open', a
     claimFreePorts(1).take(),
     guests.attribution,
     answerQuery,
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {
@@ -1564,6 +1659,7 @@ test('#startResolverServer drainSource fails when a query of the address is stil
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     answerQuery,
     {
+      now: Date.now,
       startTimer: (fire) => {
         void entered.promise.then(fire);
 
@@ -1600,7 +1696,7 @@ test('#startResolverServer drainSource cuts the open TCP connection of the addre
     claimFreePorts(1).take(),
     createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
-    {},
+    { now: Date.now },
   );
 
   onTestFinished(() => {

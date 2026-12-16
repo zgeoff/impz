@@ -4,6 +4,7 @@ import { rmSync, statSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createFakeClock } from '@zgeoff/testing/clock';
 import { loadOrCreateBrokerCa } from './broker-ca';
 
 async function setupTest() {
@@ -16,8 +17,8 @@ async function setupTest() {
 
 test('it keeps the same CA across starts on one directory', async () => {
   const ctx = await setupTest();
-  const first = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
-  const again = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const first = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
+  const again = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   expect(again.certPem).toBe(first.certPem);
 });
@@ -25,7 +26,7 @@ test('it keeps the same CA across starts on one directory', async () => {
 test('it makes the CA directory owner-only', async () => {
   const ctx = await setupTest();
 
-  await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   expect(statSync(join(ctx.directoryPath, 'ca')).mode & 0o777).toBe(0o700);
 });
@@ -33,21 +34,21 @@ test('it makes the CA directory owner-only', async () => {
 test('it writes the CA key owner-only', async () => {
   const ctx = await setupTest();
 
-  await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   expect(statSync(join(ctx.directoryPath, 'ca', 'ca.key')).mode & 0o777).toBe(0o600);
 });
 
 test('it makes a certificate authority', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   expect(new X509Certificate(authority.certPem).ca).toBeTrue();
 });
 
 test('it signs the CA certificate with its own key', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   const ca = new X509Certificate(authority.certPem);
 
@@ -56,29 +57,29 @@ test('it signs the CA certificate with its own key', async () => {
 
 test('it makes a new CA when only its certificate is left', async () => {
   const ctx = await setupTest();
-  const first = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const first = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   rmSync(join(ctx.directoryPath, 'ca', 'ca.key'));
 
-  const again = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const again = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   expect(again.certPem).not.toBe(first.certPem);
 });
 
 test('it makes a new CA when only its key is left', async () => {
   const ctx = await setupTest();
-  const first = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const first = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   rmSync(join(ctx.directoryPath, 'ca', 'ca.pem'));
 
-  const again = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const again = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
 
   expect(again.certPem).not.toBe(first.certPem);
 });
 
 test('it names only its host in a leaf', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
   const leaf = await authority.issueLeaf('api.github.com');
 
   expect(new X509Certificate(leaf.certPem).subjectAltName).toBe('DNS:api.github.com');
@@ -86,7 +87,7 @@ test('it names only its host in a leaf', async () => {
 
 test('it issues a leaf that is no certificate authority', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
   const leaf = await authority.issueLeaf('api.github.com');
 
   expect(new X509Certificate(leaf.certPem).ca).toBeFalse();
@@ -94,7 +95,7 @@ test('it issues a leaf that is no certificate authority', async () => {
 
 test('it issues a leaf under the CA', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
   const leaf = await authority.issueLeaf('api.github.com');
 
   expect(
@@ -104,7 +105,7 @@ test('it issues a leaf under the CA', async () => {
 
 test('it signs a leaf with the CA key', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
   const leaf = await authority.issueLeaf('api.github.com');
 
   const ca = new X509Certificate(authority.certPem);
@@ -114,7 +115,7 @@ test('it signs a leaf with the CA key', async () => {
 
 test('it issues a leaf that matches its own host', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
   const leaf = await authority.issueLeaf('api.github.com');
 
   expect(new X509Certificate(leaf.certPem).checkHost('api.github.com')).toBe('api.github.com');
@@ -122,7 +123,7 @@ test('it issues a leaf that matches its own host', async () => {
 
 test('it issues a leaf that does not match another host', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
   const leaf = await authority.issueLeaf('api.github.com');
 
   expect(new X509Certificate(leaf.certPem).checkHost('github.com')).toBeUndefined();
@@ -165,6 +166,20 @@ test('it starts a leaf one day before the clock it is given', async () => {
   );
 });
 
+test('it starts a new CA one day before the time the clock gives', async () => {
+  const ctx = await setupTest();
+
+  const clock = createFakeClock({ startMs: Date.UTC(2030, 0, 1) });
+
+  clock.advance(3_600_000);
+
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), clock.now);
+
+  expect(new Date(new X509Certificate(authority.certPem).validFrom)).toStrictEqual(
+    new Date(Date.UTC(2029, 11, 31, 1)),
+  );
+});
+
 test('it holds a fresh leaf not due', async () => {
   const ctx = await setupTest();
 
@@ -202,7 +217,7 @@ test('it holds a leaf with 30 days left not due', async () => {
 // basicConstraints with keyCertSign on the CA (Python 3.13 asks the same)
 test('it issues a leaf that openssl verifies in strict mode', async () => {
   const ctx = await setupTest();
-  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'));
+  const authority = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'ca'), Date.now);
   const leaf = await authority.issueLeaf('api.github.com');
 
   await Bun.write(join(ctx.directoryPath, 'leaf.pem'), leaf.certPem);

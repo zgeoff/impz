@@ -54,7 +54,7 @@ interface OAuthRefresherDeps {
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
   readonly resolveUpstream: ResolveUpstream;
   readonly fetch?: OAuthFetch;
-  readonly now?: () => number;
+  readonly now: () => number;
   readonly timeoutMs?: number;
   readonly timer?: TickerTimer | undefined;
 }
@@ -64,7 +64,7 @@ const BACKOFF_CAP_MS = 30 * 60_000;
 const REJECTION_FLOOR_MS = 5 * 60_000;
 
 export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
-  const now = deps.now ?? Date.now;
+  const now = deps.now;
 
   const target: PostTarget = {
     send: deps.fetch ?? sendWithCA,

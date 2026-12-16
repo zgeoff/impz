@@ -18,7 +18,7 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  const ca = await loadOrCreateBrokerCa(join(directory, 'ca'));
+  const ca = await loadOrCreateBrokerCa(join(directory, 'ca'), Date.now);
 
   return { directoryPath: directory, ca, stack };
 }
