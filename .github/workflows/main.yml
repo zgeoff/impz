@@ -910,7 +910,6 @@ jobs:
         run: bun run --silent ci:check-pulumi-package
 
       # a package is on once the owner has published it by hand and set its variable
-      # (docs/runbooks/releasing.md)
       - name: List the packages for npm
         id: pack
         env:
@@ -1511,8 +1510,8 @@ jobs:
           push-to-registry: true
 
   # Points the Homebrew formula at the release's binaries. The tap is a second repository, so this
-  # needs the release App installed on it and the Actions variable HOMEBREW_TAP naming it
-  # (docs/runbooks/releasing.md); without either, the job is skipped. Only the newest release moves
+  # needs the release App installed on it and the Actions variable HOMEBREW_TAP naming it;
+  # without either, the job is skipped. Only the newest release moves
   # the formula.
   tap:
     needs: [attach, images]

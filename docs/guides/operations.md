@@ -23,8 +23,7 @@ to replace the container.
 ## Upgrade
 
 1. Take a [database copy](#database-copy-and-restore). Check that the CLI and other clients support
-   the target release before switching the host. Run the host commands as root. See
-   [breaking changes](../runbooks/releasing.md#breaking-changes).
+   the target release before switching the host. Run the host commands as root.
 2. On the host, pull the target image and extract its deployment files into an empty directory. Keep
    the extracted files beside the upgrade script. If you pin the host image, set `IMP_HOST_IMAGE` in
    `/etc/imp/imp-host.env` to the intended image before running the script. Keep unit overrides in a

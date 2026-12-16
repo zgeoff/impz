@@ -161,8 +161,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 1. Open a PR and check `pr / checks` and `breaking-change / breaking-change` before squash merging.
    Open any failed job in the [pull request workflow](../../.github/workflows/pr.yml) to find its
    command and prerequisites. The `bun` job runs the unit suite under a memory cap, then tests and
-   builds the dashboard. For a breaking change, follow the
-   [release runbook](./releasing.md#breaking-changes).
+   builds the dashboard.
 2. For a VM check on a branch, dispatch the [main workflow](../../.github/workflows/main.yml) and
    include `host-image` for the shared guest and host image inputs.
 
@@ -189,8 +188,7 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
    service and socket. Follow the workflow's root setup with `CI=true`. Expect the script to verify
    retained state and test a fresh Podman instance.
 6. For bootstrap changes, run `scripts/test-bootstrap.sh --stub --zfs` as in the bootstrap job. See
-   [the install guide](../guides/install.md#test-it). For release failures, see
-   [releasing](./releasing.md).
+   [the install guide](../guides/install.md#test-it).
 
 ### Check the arm64 guest and reproducible builds
 

@@ -88,4 +88,3 @@
 - [Set up a worktree, run checks and benchmarks, or reproduce a CI failure](./runbooks/development.md).
 - [Set up the end-to-end test tailnet, check isolation or replace its OAuth client](./runbooks/e2e-tailnet.md).
 - [Build and check the guest kernel or smoke-test an arm64 guest](./runbooks/kernel.md).
-- [Ship a release, recover from failed release jobs and verify the Pulumi release](./runbooks/releasing.md).
