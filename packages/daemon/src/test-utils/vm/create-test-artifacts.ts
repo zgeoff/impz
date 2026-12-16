@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { createOperationRunner } from '@impz/durable';
 import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -124,6 +125,7 @@ export async function createTestArtifacts(
     });
 
     const runner = createOperationRunner({
+      ids: buildTimeSortedIds(),
       withTransaction: stackOptions.withTransaction ?? ((run) => db.transaction().execute(run)),
       definitions: [operation.definition, ...(stackOptions.definitions ?? [])],
       changes: db.log.changes,

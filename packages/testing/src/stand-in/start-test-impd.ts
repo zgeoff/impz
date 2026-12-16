@@ -467,6 +467,7 @@ export async function startTestImpd(
       },
       logRpcFailure: printRpcFailure,
       clock: impdClock,
+      operationIds: extra.operationIds ?? { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
 
       // the global fetch, which the test's HTTP stand-ins answer, unless the test passes its own
       fetch: extra.fetch ?? fetch,

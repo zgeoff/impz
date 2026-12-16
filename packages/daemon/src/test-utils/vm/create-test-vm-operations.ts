@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { onTestFinished } from 'bun:test';
 import { createChangeSignal, createOperationRunner, readOperation } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -66,6 +67,7 @@ export function createTestVmOperations(): TestVmOperations {
     },
     createRunner: (definitions) =>
       createOperationRunner({
+        ids: buildTimeSortedIds(),
         withTransaction: runInTransaction,
         definitions,
         changes: createChangeSignal(),

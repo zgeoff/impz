@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { waitFor } from '@zgeoff/testing';
 import { sql } from 'kysely';
 import type { Transaction } from 'kysely';
@@ -36,6 +37,7 @@ async function setupTest() {
     warnings,
     createRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) =>
       createOperationRunner({
+        ids: buildTimeSortedIds(),
         withTransaction,
         definitions,
         changes,
@@ -57,6 +59,7 @@ async function setupTest() {
       };
 
       const runner = createOperationRunner({
+        ids: buildTimeSortedIds(),
         withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> =>
           database.db.transaction().execute(async (trx) => {
             const before = await sql`select total_changes() as changes`.execute(trx);
@@ -731,14 +734,19 @@ test('it ends a queued operation cancelled without running a step', async () => 
   const runner = ctx.createRunner([shelf]);
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   await runner.cancel(queued.operationId);
@@ -808,14 +816,19 @@ test('it ends an operation of a kind the runner doesn’t define failed', async 
   const runner = ctx.createRunner([shelf]);
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, paint, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      paint,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   await runner.run(queued.operationId);
@@ -844,14 +857,19 @@ test('it runs an operation once when two callers run it at the same time', async
   const runner = ctx.createRunner([shelf]);
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   await Promise.all([runner.run(queued.operationId), runner.run(queued.operationId)]);
@@ -996,6 +1014,7 @@ test('it leaves the step queued and retries it when the transaction that starts 
   });
 
   const runner = createOperationRunner({
+    ids: buildTimeSortedIds(),
     withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> => {
       if (fault.armed) {
         fault.armed = false;
@@ -1419,14 +1438,19 @@ test('it changes nothing when the definition lost the first step the operation w
   );
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, queuedAs, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      queuedAs,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   const runner = ctx.createRunner([current]);
@@ -1461,14 +1485,19 @@ test('it changes nothing when the definition lost the second step the operation 
   );
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, queuedAs, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      queuedAs,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   const runner = ctx.createRunner([current]);

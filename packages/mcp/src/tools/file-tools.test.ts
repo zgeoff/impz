@@ -18,7 +18,7 @@ async function setupTest() {
   const db = harness.db;
   const dataDir = harness.dataDir;
   const url = harness.url;
-  const mcp = createMcpServer({ version: '1.2.3', killGraceMs: 50 });
+  const mcp = createMcpServer({ version: '1.2.3', clock: harness.clock, killGraceMs: 50 });
 
   stack.defer(() => mcp.close());
 

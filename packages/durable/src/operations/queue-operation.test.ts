@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readEventsAfter } from '../events/read-events-after';
 import { buildRecordingOperation } from '../test-utils/build-recording-operation';
 import { buildRecordingStep } from '../test-utils/build-recording-step';
@@ -26,14 +27,19 @@ test('it stores a queued operation with a queued row for each step', async () =>
   );
 
   const queued = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: 'shelf-1',
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: 'shelf-1',
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   const operation = await ctx.readOperation(queued.operationId);
@@ -57,14 +63,19 @@ test('it writes nothing when the caller’s transaction rolls back', async () =>
   const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
 
   const write = ctx.db.transaction().execute(async (trx) => {
-    await queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-      now: 1_800_000_000_000,
-    });
+    await queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    );
 
     throw new Error('the domain write failed');
   });
@@ -87,25 +98,35 @@ test('it matches a retry key whatever the order of the params’ keys', async ()
   const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
 
   const first = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak', widthCm: 80 },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak', widthCm: 80 },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   const second = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { widthCm: 80, label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { widthCm: 80, label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   expect(second).toStrictEqual({ kind: 'existing', operationId: first.operationId });
@@ -118,25 +139,35 @@ test('it refuses the key of an operation of another kind as a conflict', async (
   const paint = buildRecordingOperation('shelf.paint', [buildRecordingStep({ name: 'coat' })], []);
 
   const first = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   const second = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, paint, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      paint,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   expect(second).toStrictEqual({ kind: 'conflict', operationId: first.operationId });
@@ -148,26 +179,74 @@ test('it refuses the key of an operation on another target as a conflict', async
   const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
 
   const first = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: 'shelf-1',
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: 'shelf-1',
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   const second = await ctx.db.transaction().execute((trx) =>
-    queueOperation(trx, shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: 'shelf-2',
-      parentId: null,
-      retryKey: 'key-1',
-      now: 1_800_000_000_000,
-    }),
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: 'shelf-2',
+        parentId: null,
+        retryKey: 'key-1',
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
   );
 
   expect(second).toStrictEqual({ kind: 'conflict', operationId: first.operationId });
+});
+
+test('it stores an operation under the ID the ID source gives for the queue time', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
+  const asked: number[] = [];
+
+  const ids = {
+    next: (nowMs: number) => {
+      asked.push(nowMs);
+
+      return 'shelf-op-1';
+    },
+  };
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: 'shelf-1',
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      ids,
+    ),
+  );
+
+  const operation = await ctx.readOperation('shelf-op-1');
+
+  expect(queued).toStrictEqual({ kind: 'queued', operationId: 'shelf-op-1' });
+  expect(asked).toStrictEqual([1_800_000_000_000]);
+  expect(operation?.id).toBe('shelf-op-1');
+  expect(operation?.steps[0]?.name).toBe('cut');
 });

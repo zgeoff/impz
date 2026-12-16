@@ -31,7 +31,7 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
   const dataDir = harness.dataDir;
   const impd = harness.impd;
   const url = harness.url;
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: harness.clock });
 
   stack.defer(() => mcp.close());
 
@@ -62,6 +62,7 @@ async function setupTest(env: Readonly<Record<string, string>> = {}) {
     callFork,
     db,
     dataDir,
+    clock: harness.clock,
     fake: harness.fake,
     stack,
     url,
@@ -801,7 +802,7 @@ test('it reports beside the fork each grant it did not get', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock });
 
   ctx.stack.defer(() => mcp.close());
 
@@ -859,7 +860,7 @@ test('it omits an empty grant report beside a fork that got every grant', async 
 
   await ctx.createTestImage('ubuntu');
 
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock });
 
   ctx.stack.defer(() => mcp.close());
 
@@ -909,7 +910,7 @@ test('it reports beside the fork why it got none of the grants', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock });
 
   ctx.stack.defer(() => mcp.close());
 
@@ -958,7 +959,7 @@ test('it reports uncertainty of a fork from an impd that sends none', async () =
 
   await ctx.createTestImage('ubuntu');
 
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock });
 
   ctx.stack.defer(() => mcp.close());
 
@@ -1009,7 +1010,7 @@ test('it returns a single concise fork confirmation', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: ctx.clock });
 
   ctx.stack.defer(() => mcp.close());
 

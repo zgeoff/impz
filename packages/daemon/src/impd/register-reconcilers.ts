@@ -2,6 +2,7 @@ import { createOperationRunner, createReconcilerRunner } from '@impz/durable';
 import type {
   JsonValue,
   OperationDefinition,
+  OperationIdSource,
   OperationRunner,
   ReconcilerDefinition,
   ReconcilerRunner,
@@ -23,6 +24,7 @@ interface OperationDeps {
 
 interface OperationRunnerDeps extends OperationDeps {
   readonly storageGate: Pick<StorageGate, 'join'>;
+  readonly ids: OperationIdSource;
   readonly definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[];
 }
 
@@ -44,6 +46,7 @@ export function createImpdOperations(deps: OperationRunnerDeps): OperationRunner
     definitions: deps.definitions,
     changes: deps.db.log.changes,
     now: deps.now,
+    ids: deps.ids,
     log: getImpdLogger('events'),
   });
 }

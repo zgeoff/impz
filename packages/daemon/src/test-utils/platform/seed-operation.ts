@@ -1,5 +1,6 @@
 import { createOperationRunner, defineOperation, queueOperation } from '@impz/durable';
 import type { JsonValue } from '@impz/durable';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 
@@ -49,12 +50,15 @@ export async function seedOperation(
   if (seed.state === 'queued') {
     const queued = await db
       .transaction()
-      .execute((trx) => queueOperation(trx, definition, { ...input, now: seed.nowMs }));
+      .execute((trx) =>
+        queueOperation(trx, definition, { ...input, now: seed.nowMs }, buildTimeSortedIds()),
+      );
 
     return queued.operationId;
   }
 
   const runner = createOperationRunner<ImpTransaction>({
+    ids: buildTimeSortedIds(),
     withTransaction: (run) => db.transaction().execute(run),
     definitions: [definition],
     changes: db.log.changes,

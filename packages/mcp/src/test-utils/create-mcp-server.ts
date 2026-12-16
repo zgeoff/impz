@@ -1,6 +1,6 @@
 import { deserializeMessage, isJSONRPCRequest } from '@modelcontextprotocol/server';
 import type { McpServer, RequestId, Transport } from '@modelcontextprotocol/server';
-import { runAfter } from '../after';
+import { buildClockAfter } from '../after';
 import { createCallRegistry } from '../create-call-registry';
 import { createCallerAuth } from '../create-caller-auth';
 import type { McpCaller } from '../create-caller-auth';
@@ -18,7 +18,7 @@ interface TestMcpServer {
 }
 
 export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpServer {
-  const commands = createCommandStore(options.after ?? runAfter);
+  const commands = createCommandStore(options.after ?? buildClockAfter(options.clock));
   const calls = createCallRegistry();
   const state: { server: McpServer | null } = { server: null };
 

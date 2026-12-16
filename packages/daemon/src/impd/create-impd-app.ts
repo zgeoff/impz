@@ -68,6 +68,7 @@ export function createImpdApp(
         now,
       }),
     rootToken: deps.rootToken,
+    clock: deps.clock,
     tokens: parts.access.tokens,
     revocations: parts.access.revocations,
     oauth: parts.access.oauth,

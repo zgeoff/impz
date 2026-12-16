@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { buildRecordingOperation } from '../test-utils/build-recording-operation';
 import { buildRecordingStep } from '../test-utils/build-recording-step';
 import { createTestDurableDatabase } from '../test-utils/create-test-durable-database';
@@ -25,14 +26,19 @@ async function setupTest() {
       database.db.transaction().execute(async (trx) => {
         const definition = kind === 'shelf' ? shelf : stool;
 
-        const outcome = await queueOperation(trx, definition, {
-          params: { label: 'oak' },
-          principal: 'owner',
-          targetId,
-          parentId: null,
-          retryKey: null,
-          now: 1_800_000_000_000,
-        });
+        const outcome = await queueOperation(
+          trx,
+          definition,
+          {
+            params: { label: 'oak' },
+            principal: 'owner',
+            targetId,
+            parentId: null,
+            retryKey: null,
+            now: 1_800_000_000_000,
+          },
+          buildTimeSortedIds(),
+        );
 
         if (outcome.kind !== 'queued') {
           throw new Error('the operation was not queued');

@@ -15,7 +15,7 @@ async function setupTest() {
   });
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
-  const mcp = createMcpServer({ version: '1.2.3' });
+  const mcp = createMcpServer({ version: '1.2.3', clock: harness.clock });
 
   stack.defer(() => mcp.close());
 

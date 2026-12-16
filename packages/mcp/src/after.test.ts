@@ -1,62 +1,48 @@
-import { expect, onTestFinished, test } from 'bun:test';
-import { runAfter } from './after';
+import { expect, test } from 'bun:test';
+import { createFakeClock } from '@zgeoff/testing/clock';
+import { buildClockAfter } from './after';
 
-test('it fires after the delay', async () => {
-  const fired = Promise.withResolvers<number>();
-  const started = performance.now();
+test('it fires once the clock has moved the delay', () => {
+  const clock = createFakeClock();
+  const fired: string[] = [];
 
-  const cancel = runAfter(20, () => {
-    fired.resolve(performance.now() - started);
+  buildClockAfter(clock)(20, () => {
+    fired.push('late');
   });
 
-  onTestFinished(cancel);
+  clock.advance(19);
 
-  const elapsedMs = await fired.promise;
+  expect(fired).toStrictEqual([]);
 
-  expect(elapsedMs).toBeGreaterThanOrEqual(19);
+  clock.advance(1);
+
+  expect(fired).toStrictEqual(['late']);
 });
 
-test('it fires only once', async () => {
-  const firedAtMs: number[] = [];
-  const started = performance.now();
+test('it fires only once', () => {
+  const clock = createFakeClock();
+  const fired: string[] = [];
 
-  const cancel = runAfter(5, () => {
-    firedAtMs.push(performance.now() - started);
+  buildClockAfter(clock)(5, () => {
+    fired.push('late');
   });
 
-  onTestFinished(cancel);
+  clock.advance(50);
 
-  const later = Promise.withResolvers<void>();
-
-  const cancelLater = runAfter(20, () => {
-    later.resolve();
-  });
-
-  onTestFinished(cancelLater);
-
-  await later.promise;
-
-  expect(firedAtMs).toHaveLength(1);
+  expect(fired).toStrictEqual(['late']);
 });
 
-test('it never fires once cancelled', async () => {
-  const calls: string[] = [];
+test('it never fires once cancelled', () => {
+  const clock = createFakeClock();
+  const fired: string[] = [];
 
-  const cancel = runAfter(1, () => {
-    calls.push('cancelled');
+  const cancel = buildClockAfter(clock)(5, () => {
+    fired.push('late');
   });
 
   cancel();
 
-  const later = Promise.withResolvers<void>();
+  clock.advance(50);
 
-  const cancelLater = runAfter(5, () => {
-    later.resolve();
-  });
-
-  onTestFinished(cancelLater);
-
-  await later.promise;
-
-  expect(calls).toStrictEqual([]);
+  expect(fired).toStrictEqual([]);
 });

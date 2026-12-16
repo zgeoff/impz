@@ -1,9 +1,8 @@
+import type { Clock } from '@zgeoff/std';
+
 export type After = (durationMs: number, fire: () => void) => () => void;
 
-export function runAfter(durationMs: number, fire: () => void): () => void {
-  const timer = setTimeout(fire, durationMs);
-
-  return () => {
-    clearTimeout(timer);
-  };
+// Fires once, on the clock.
+export function buildClockAfter(clock: Pick<Clock, 'schedule'>): After {
+  return (durationMs, fire) => clock.schedule(fire, durationMs);
 }

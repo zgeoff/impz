@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { once } from 'node:events';
 import { setImmediate } from 'node:timers/promises';
+import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -48,6 +49,7 @@ async function setupTest() {
         reconcilers,
         withTransaction,
         startOperation: createOperationRunner({
+          ids: buildTimeSortedIds(),
           withTransaction,
           definitions,
           changes: createChangeSignal(),

@@ -4,6 +4,7 @@ import type { JsonValue } from '../json-value';
 import { toCanonicalJson } from '../to-canonical-json';
 import type { OperationDefinition } from './define-operation';
 import { pickRetryOutcome } from './pick-retry-outcome';
+import type { OperationIdSource } from './types';
 
 export interface OperationInput<TParams extends JsonValue> {
   readonly params: TParams;
@@ -22,6 +23,7 @@ export async function queueOperation<TParams extends JsonValue, TTrx>(
   trx: DurableTransaction,
   definition: OperationDefinition<TParams, TTrx>,
   input: OperationInput<TParams> & { readonly now: number },
+  ids: OperationIdSource,
 ): Promise<QueueOutcome> {
   const params = toCanonicalJson(input.params);
 
@@ -63,7 +65,7 @@ export async function queueOperation<TParams extends JsonValue, TTrx>(
       .execute();
   }
 
-  const operationId = await insertOperation(trx, definition, { ...input, params });
+  const operationId = await insertOperation(trx, definition, { ...input, params }, ids);
 
   return { kind: 'queued', operationId };
 }
@@ -75,8 +77,9 @@ async function insertOperation<TParams extends JsonValue, TTrx>(
     readonly params: string;
     readonly now: number;
   },
+  ids: OperationIdSource,
 ): Promise<string> {
-  const id = Bun.randomUUIDv7('hex', input.now);
+  const id = ids.next(input.now);
 
   await trx
     .insertInto('operations')
