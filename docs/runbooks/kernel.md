@@ -57,8 +57,7 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
   uses 4 KiB pages.
 - Build in a `linux/arm64` container. On an arm64 host it runs natively; on any other host it is
   emulated and far slower. CI builds it natively on `ubuntu-24.04-arm`, and the release attaches
-  that build as an asset (see
-  [Releasing](./releasing.md#what-a-release-publishes-for-each-architecture)).
+  that build as an asset.
 - Build the arm64 system drive, and check that the kernel and drive rebuild to the same bytes:
 
   ```sh

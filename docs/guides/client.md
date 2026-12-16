@@ -66,8 +66,7 @@ When your script needs data from impz, use a `--json` mode from the
 a major release, rely on the schema for field names and types. Expect all required fields. Ignore
 extra fields from newer servers. Modes outside the schema can change in any release. Expect a
 different output format from `impz ls --all --json`. If only some hosts respond successfully, expect
-exit status 3. See the
-[release rules for breaking changes](../runbooks/releasing.md#breaking-changes).
+exit status 3.
 
 ## Stream a command
 
