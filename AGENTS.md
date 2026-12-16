@@ -56,8 +56,7 @@ packages/
   api/             the oRPC contract, schemas and exec stream framing of the control API
   cli/             impz, the command-line client
   client/          the typed client for impd
-  daemon/          impd, the host daemon; e2e/ holds its end-to-end suites and their fixtures,
-                   and bench/ the scripts that the bench workflow, bench.yml, runs
+  daemon/          impd, the host daemon; e2e/ holds its end-to-end suites and their fixtures
   dashboard/       the web dashboard that impd serves at /ui/
   durable/         the durable work library for any program on SQLite: an event log, operations
                    that resume or undo their steps after a restart, and reconcilers
@@ -82,7 +81,8 @@ images/            the guest images that ship with imp
 kernel/            the guest kernel build
 deploy/            the systemd units, bootstrap and the NixOS module
 scripts/           @impz/scripts, a private workspace package: the ci, dev, release and
-                   render scripts, and in src/test-utils/ their test helpers
+                   render scripts, bench/ the scripts that the bench workflow, bench.yml, runs,
+                   and in src/test-utils/ their test helpers
 patches/           bun patches for third-party packages
 docs/
   architecture/    how imp is built

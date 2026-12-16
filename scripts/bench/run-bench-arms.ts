@@ -1,19 +1,17 @@
 // docs/runbooks/development.md#the-bench-job runs this comparison.
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { resolve } from 'node:path';
+import { parseBenchArmsArgs } from '@impz/daemon/test-utils/bench/parse-bench-arms-args';
+import { runBenchArm } from '@impz/daemon/test-utils/bench/run-bench-arm';
+import type { BenchArmDeps } from '@impz/daemon/test-utils/bench/run-bench-arm';
+import { runBenchComparison } from '@impz/daemon/test-utils/bench/run-bench-comparison';
 import { runCommand } from '@impz/e2e-harness/instance';
-import { withDevLock } from '@impz/scripts/lib/with-dev-lock';
-import { writeStderr } from '@impz/scripts/lib/write-stderr';
-import { writeStdoutLine } from '@impz/scripts/lib/write-stdout-line';
-import { writeText } from '@impz/scripts/lib/write-text';
 import { systemClock } from '@zgeoff/std';
-import { parseBenchArmsArgs } from '../src/test-utils/bench/parse-bench-arms-args';
-import { runBenchArm } from '../src/test-utils/bench/run-bench-arm';
-import type { BenchArmDeps } from '../src/test-utils/bench/run-bench-arm';
-import { runBenchComparison } from '../src/test-utils/bench/run-bench-comparison';
-
-const IMPZ = resolve(import.meta.dir, '..', '..', '..', 'scripts', 'impz');
+import { withDevLock } from '../lib/with-dev-lock';
+import { writeStderr } from '../lib/write-stderr';
+import { writeStdoutLine } from '../lib/write-stdout-line';
+import { writeText } from '../lib/write-text';
+import { benchPaths } from './bench-paths';
 
 const ARM_DEPS: BenchArmDeps = {
   withDevLock: (name, run) => withDevLock(tmpdir(), name, run),
@@ -37,7 +35,12 @@ const summary = process.env['GITHUB_STEP_SUMMARY'];
 const code = await runBenchComparison(
   {
     runArm: (plan) =>
-      runBenchArm(ARM_DEPS, { ...plan, impz: IMPZ, env: process.env, cwd: process.cwd() }),
+      runBenchArm(ARM_DEPS, {
+        ...plan,
+        impz: benchPaths.impz,
+        env: process.env,
+        cwd: process.cwd(),
+      }),
     makeDirectory: (path) => {
       mkdirSync(path, { recursive: true });
     },

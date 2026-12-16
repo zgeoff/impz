@@ -25,6 +25,6 @@ test('it exits 2 and prints its usage when no arm is given', () => {
     exitCode: 2,
     stdout: '',
     stderr:
-      'usage: bun packages/daemon/bench/run-bench-arms.ts --out <dir> [--rounds <n>] --arm <name>=<checkout>... [-- <impz bench args>]\n',
+      'usage: bun scripts/bench/run-bench-arms.ts --out <dir> [--rounds <n>] --arm <name>=<checkout>... [-- <impz bench args>]\n',
   });
 });

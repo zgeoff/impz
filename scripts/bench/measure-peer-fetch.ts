@@ -1,6 +1,6 @@
 // Times one fetch of a set of random bytes between two test impds, each in a process of its own,
 // over the sender's API server, and prints the time and the peak memory of each as JSON. Run it as
-// `bun packages/daemon/bench/measure-peer-fetch.ts --data-dir <folder on a real disk> --bytes <n>`.
+// `bun scripts/bench/measure-peer-fetch.ts --data-dir <folder on a real disk> --bytes <n>`.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { PEER_BENCH_MESSAGES } from './peer-bench-messages';
