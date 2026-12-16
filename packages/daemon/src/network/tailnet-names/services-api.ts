@@ -51,6 +51,7 @@ interface ServicesApiOptions {
   readonly readCredential: () => OAuthCredential;
   readonly apiUrl?: string;
   readonly now: () => number;
+  readonly fetch: typeof fetch;
 }
 
 export function createServicesApi(options: ServicesApiOptions): ServicesApi {
@@ -65,7 +66,7 @@ export function createServicesApi(options: ServicesApiOptions): ServicesApi {
 
     const credential = options.readCredential();
 
-    const response = await fetch(`${base}/oauth/token`, {
+    const response = await options.fetch(`${base}/oauth/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
@@ -97,7 +98,7 @@ export function createServicesApi(options: ServicesApiOptions): ServicesApi {
   const sendRequest = async (method: string, path: string, body?: unknown): Promise<unknown> => {
     const bearer = await resolveToken();
 
-    const response = await fetch(`${base}${path}`, {
+    const response = await options.fetch(`${base}${path}`, {
       method,
       headers: {
         authorization: `Bearer ${bearer}`,

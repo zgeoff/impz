@@ -30,6 +30,7 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
   const tokenPath = join(ctx.directoryPath, 'dns-api-token');
 
   const service = wireHttpsService({
+    fetch,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',
@@ -84,6 +85,7 @@ test('it points the public record of an imp in a project at its host label, and 
   });
 
   const service = wireHttpsService({
+    fetch,
     config: {
       domain: 'imp.test',
       apiHost: 'imp.test',

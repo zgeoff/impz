@@ -26,6 +26,7 @@ interface BuildTailnetNamesOptions {
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
   readonly now: () => number;
+  readonly fetch: typeof fetch;
 
   readonly runCommand?: CommandRunner | undefined;
 }
@@ -40,6 +41,7 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
     api: createServicesApi({
       readCredential: () => readOAuthCredential(names.oauthFile),
       now: options.now,
+      fetch: options.fetch,
     }),
     serve: createServiceServe((argv, runOptions) =>
       runChecked(argv, runOptions, options.runCommand ?? runCommand),

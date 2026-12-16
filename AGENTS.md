@@ -115,9 +115,10 @@ invented name.
   from the `daemon-layer-*` entries of `zgeoff/import-zones`. In a layer, import only from that
   layer and the layers below it. The composition root sits above every layer: `main.ts` and
   `start-impd.ts` at the top of `src/`, and `create-impd.ts` with its siblings in `src/impd/`. They
-  build impd from the layers. Create impd's real outside dependencies, such as the system clock,
-  only in `start-impd.ts`, and pass them down: the architecture lint fails a clock read in any file
-  but `src/main.ts` and `src/start-*.ts`.
+  build impd from the layers. Read the system clock and `fetch` only in `main.ts` and the
+  `start-*.ts` files, which is where `start-impd.ts` creates impd's real outside dependencies, and
+  pass them down. The architecture lint skips `packages/` until the final move, so check by hand
+  that no other file reads the clock or calls `fetch`.
 - The vm layer's folders, in `packages/daemon/src/vm/`, follow the same rule among themselves: the
   `daemon-vm-folder-*` entries give their order, so no import cycle runs between two vm folders.
   Give a new vm folder a place in that order.

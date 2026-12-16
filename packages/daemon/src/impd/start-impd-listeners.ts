@@ -134,6 +134,7 @@ export async function startImpdListeners(
       readTailscale: config.tailscaleEnabled ? parts.readTailscale : null,
       dnsToken: parts.dnsToken,
       clock: deps.clock,
+      fetch: deps.fetch,
     });
 
     parts.publicRecords.attach(service);

@@ -68,6 +68,9 @@ export interface ImpdDeps {
   readonly systemFiles: SystemFiles;
   readonly logRpcFailure?: AppDeps['logRpcFailure'];
   readonly clock: Clock;
+
+  // Bun's fetch, which takes the `tls` and `unix` options that impd's HTTP calls pass
+  readonly fetch: typeof fetch;
   readonly readDiskSpace?: StorageBackend['readUsage'];
   readonly resolveIpv6?: () => Promise<Ipv6Plan | null>;
   readonly readTailscale?: () => Promise<TailscaleStatus>;

@@ -165,6 +165,7 @@ export function createImpdImps(
         readFile: readFileSync,
         groups,
         clock: deps.clock,
+        fetch: deps.fetch,
       },
     );
 

@@ -3,7 +3,6 @@ import { getErrorMessage } from '@impz/shared';
 import { listSecrets, readSecret } from '../../../platform/db/create-checked-grant';
 import type { SecretRecord } from '../../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import { sendWithCA } from '../../../platform/http/send-with-ca';
 import { buildBackoffMs } from '../../../platform/process/build-backoff-ms';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
@@ -53,7 +52,7 @@ interface OAuthRefresherDeps {
   readonly db: ImpDatabase;
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
   readonly resolveUpstream: ResolveUpstream;
-  readonly fetch?: OAuthFetch;
+  readonly fetch: OAuthFetch;
   readonly now: () => number;
   readonly timeoutMs?: number;
   readonly timer?: TickerTimer | undefined;
@@ -67,7 +66,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const now = deps.now;
 
   const target: PostTarget = {
-    send: deps.fetch ?? sendWithCA,
+    send: deps.fetch,
     resolveUpstream: deps.resolveUpstream,
     timeoutMs: deps.timeoutMs ?? 30_000,
   };

@@ -65,6 +65,7 @@ async function setupTest() {
     config: { prefix: '', oauthFile: join(harness.dataDir, 'unused-oauth.json') },
     db: harness.db,
     api: createServicesApi({
+      fetch,
       readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
       now: createFakeClock().now,
     }),

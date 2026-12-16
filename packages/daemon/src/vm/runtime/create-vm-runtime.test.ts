@@ -266,7 +266,9 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
 
   // the runtime over the runner that the real code builds, with the jails and options a test gives
   const createRuntime = (jails: Jails, runnerOptions: Partial<VmRunnerOptions>) =>
-    createRuntimeFor(createVmRunner(jails, { readFile: readFileSync, groups, ...runnerOptions }));
+    createRuntimeFor(
+      createVmRunner(jails, { readFile: readFileSync, groups, ...runnerOptions, fetch }),
+    );
 
   const createImpDir = (impId: string) => {
     const paths = findPaths(impId);
@@ -1404,7 +1406,7 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
   });
 
   const runner = ctx.createRuntime(buildStubJails({ argv }).jails, {
-    createClient: (_, timeouts) => createFirecrackerClient(apiSocket, timeouts),
+    createClient: (_, timeouts) => createFirecrackerClient(fetch, apiSocket, timeouts),
   });
 
   const starting = runner.bootVm(

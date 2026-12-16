@@ -17,6 +17,7 @@ import { writeTokenRecord } from '../../../platform/db/list-token-records';
 import { requireLiveCredential } from '../../../platform/db/require-live-credential';
 import type { LiveGuard } from '../../../platform/db/types';
 import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
+import { createSendWithCA } from '../../../platform/http/send-with-ca';
 import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
@@ -1036,6 +1037,7 @@ test('it refreshes a pending secret when the broker starts', async () => {
   tokens.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
 
   const started = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
@@ -1440,6 +1442,7 @@ test('it keeps aside a new file whose row never came, on the next start', async 
   await writeFile(join(ctx.dataDir, 'secrets', '.api.half-written'), 'v');
 
   const restarted = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
@@ -1470,6 +1473,7 @@ test('it removes the old file of a committed replace, on the next start', async 
   await upsertSecret(ctx.db, { name: 'api', kind: 'static', rules, valueFile: next }, false);
 
   const restarted = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
@@ -1547,6 +1551,7 @@ test('it removes on the next start the old file a replace could not, not keeping
   await writeFile(oldFile, 'v1');
 
   const restarted = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork().deps,
     config: ctx.config,
@@ -1889,6 +1894,7 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      fetch: createSendWithCA(fetch),
       now: Date.now,
       db: ctx.db,
       files,
@@ -1934,6 +1940,7 @@ test('it answers a test mint that GitHub failed with a 5xx without a status', as
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      fetch: createSendWithCA(fetch),
       now: Date.now,
       db: ctx.db,
       files,
@@ -1970,6 +1977,7 @@ test('it drops the cached tokens of a github-app secret when it is replaced and 
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      fetch: createSendWithCA(fetch),
       now: Date.now,
       db: ctx.db,
       files,
@@ -2009,6 +2017,7 @@ test('it records the outcome of a refresh of a github-app secret', async () => {
     db: ctx.db,
     files,
     refresher: createOAuthRefresher({
+      fetch: createSendWithCA(fetch),
       now: Date.now,
       db: ctx.db,
       files,

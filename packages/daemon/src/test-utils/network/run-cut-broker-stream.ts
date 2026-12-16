@@ -1,4 +1,5 @@
 import { createForwarder } from '../../network/broker/tls/create-forwarder';
+import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { buildMockCredential } from './build-mock-credential';
 import { startStubCutStream } from './start-stub-cut-stream';
@@ -11,6 +12,7 @@ const upstream = startStubCutStream(stack, 'data: first\n\n');
 
 const forward = createForwarder({
   now: Date.now,
+  fetch: createSendWithCA(fetch),
   impId: 'imp-1',
   impName: 'web',
   host: 'api.example.com',

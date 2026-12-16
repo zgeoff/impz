@@ -23,6 +23,7 @@ import {
   listRefusedRequests,
   writeAuditEntry,
 } from '../../platform/db/write-audit-entry';
+import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
@@ -829,6 +830,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
   await ctx.client.secrets.refresh({ name: 'app' });
 
   const restarted = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
@@ -891,6 +893,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
   });
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     config: ctx.config,
@@ -927,6 +930,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
   invariant(imp);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
@@ -1980,6 +1984,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2033,6 +2038,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2088,6 +2094,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2135,6 +2142,7 @@ test('it refuses a request on a granted host once the lease of its connection ha
   guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2212,6 +2220,7 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
   const nowMs = Date.now();
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     ...guests.deps,
     config: ctx.config,
     db: ctx.db,
@@ -2285,6 +2294,7 @@ test('it gives a different imp on a reused slot a plain tunnel, not the credenti
   guests.replaceLease(0, other.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2341,6 +2351,7 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
   guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2415,6 +2426,7 @@ test('it leaves no refusal count for a lease whose request is refused while the 
   const lease = guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2499,6 +2511,7 @@ test('it drops the refusal count of a lease that refused a request when the leas
   const lease = guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2576,6 +2589,7 @@ test('it counts no refusal for a lease that retired while its request was under 
   const lease = guests.replaceLease(0, dev.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2655,6 +2669,7 @@ test('it drops the refusal count of a lease that is no longer open when it appli
   const lease = guests.replaceLease(0, imp.id);
 
   const broker = await createBroker({
+    sendWithCA: createSendWithCA(fetch),
     now: Date.now,
     ...guests.deps,
     config: ctx.config,
@@ -2727,6 +2742,7 @@ test.each([
     guests.replaceLease(0, dev.id);
 
     const broker = await createBroker({
+      sendWithCA: createSendWithCA(fetch),
       now: Date.now,
       ...guests.deps,
       config: ctx.config,

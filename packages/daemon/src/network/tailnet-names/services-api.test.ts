@@ -3,6 +3,7 @@ import { network } from '@impz/shared/test-utils/network';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
+import { buildStubFetch, requestUrl } from '../../test-utils/network/build-stub-fetch';
 import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
 import { createServicesApi } from './services-api';
 
@@ -12,6 +13,7 @@ test('it asks for a token by client credentials, with the services scope only', 
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -32,6 +34,7 @@ test('it sends the token it was given as a bearer token', async () => {
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -53,6 +56,7 @@ test('it keeps one token for calls before its last minute', async () => {
   const clock = { now: 0 };
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: () => clock.now,
   });
@@ -74,6 +78,7 @@ test('it asks for a new token once the old one has expired', async () => {
   const clock = createFakeClock();
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: clock.now,
   });
@@ -95,6 +100,7 @@ test('it asks for a new token in the old one’s last minute', async () => {
   const clock = { now: 0 };
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: () => clock.now,
   });
@@ -114,6 +120,7 @@ test('it rejects with the token endpoint’s status and message when the client 
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'rotated-away' }),
     now: createFakeClock().now,
   });
@@ -138,6 +145,7 @@ test('it lists the tailnet’s services', async () => {
   });
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -165,6 +173,7 @@ test('it lists no services when the API answers a null list', async () => {
   );
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -180,6 +189,7 @@ test('it stores the service it writes', async () => {
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -209,6 +219,7 @@ test('it sends a write to the encoded service path', async () => {
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -229,6 +240,7 @@ test('it reads a service by name', async () => {
   await stub.services.create({ name: 'svc:box', comment: 'imp host abc', tags: ['tag:imp-svc'] });
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -249,6 +261,7 @@ test('it reads a service the API does not have as null', async () => {
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -269,6 +282,7 @@ test('it rejects a read the API fails with anything but 404', () => {
   );
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -288,6 +302,7 @@ test('it deletes a service by name', async () => {
   await stub.services.create({ name: 'svc:box' });
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -303,6 +318,7 @@ test('it counts a delete of a service that is already gone as done', async () =>
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -321,6 +337,7 @@ test('it rejects a delete the API fails with anything but 404', () => {
   );
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -338,6 +355,7 @@ test('it rejects a call whose token the API refuses with a 401', async () => {
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -359,6 +377,7 @@ test('it asks for a new token on the call after a 401', async () => {
   network.use(...stub.handlers);
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -392,6 +411,7 @@ test('it keeps the client secret and the token out of an API error', async () =>
   );
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({
       clientId: 'kExample',
       clientSecret: 'tskey-client-kExample-SECRETVALUE',
@@ -430,6 +450,7 @@ test('it puts the start of a body that is not Tailscale’s JSON into the error'
   );
 
   const api = createServicesApi({
+    fetch,
     readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
     now: createFakeClock().now,
   });
@@ -438,4 +459,26 @@ test('it puts the start of a body that is not Tailscale’s JSON into the error'
     Error,
     `Tailscale GET /tailnet/-/services: 502 <html>${'x'.repeat(194)}`,
   );
+});
+
+test('it sends its token request and its calls through the fetch it is given', async () => {
+  const send = buildStubFetch((input) =>
+    requestUrl(input).endsWith('/oauth/token')
+      ? Response.json({ access_token: 'tskey-stub', expires_in: 3600 })
+      : Response.json({ vipServices: [] }),
+  );
+
+  const api = createServicesApi({
+    fetch: send,
+    apiUrl: 'https://tailscale.test',
+    readCredential: () => ({ clientId: 'kExample', clientSecret: 'secret' }),
+    now: createFakeClock().now,
+  });
+
+  await api.listServices();
+
+  expect(send.mock.calls.map(([input, init]) => [requestUrl(input), init?.method])).toStrictEqual([
+    ['https://tailscale.test/oauth/token', 'POST'],
+    ['https://tailscale.test/tailnet/-/services', 'GET'],
+  ]);
 });
