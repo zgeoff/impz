@@ -45,7 +45,6 @@ import { EXTENT_FLAGS } from '@impz/daemon/host/vm/storage/read-extents';
 import type { readExtents } from '@impz/daemon/host/vm/storage/read-extents';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
 import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
-import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
@@ -468,7 +467,7 @@ export async function startTestImpd(
       },
       logRpcFailure: printRpcFailure,
       clock: impdClock,
-      operationIds: extra.operationIds ?? buildTimeSortedIds(),
+      operationIds: extra.operationIds ?? { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
 
       // the global fetch, which the test's HTTP stand-ins answer, unless the test passes its own
       fetch: extra.fetch ?? fetch,
