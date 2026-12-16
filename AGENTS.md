@@ -118,9 +118,9 @@ invented name.
   starts, builds or fakes. Import it through that package's `./test-utils` export, such as
   `@impz/daemon/test-utils`. Put a helper that knows nothing about imp in
   `libs/shared/src/test-utils/`.
-- Two packages depart from the standard folders. `libs/mcp` imports `@impz/client` from `adapters/`,
-  because its tools call impd through the client. `@impz/testing` sits in `testing/` though it is
-  published, because only tests import it, in this repo and in others.
+- Two packages depart from the standard folders. `libs/mcp` imports `@impz/client` from `adapters/`
+  because its tools call impd through the client. `@impz/testing` is published, yet sits in
+  `testing/` because only tests import it, in this repo and in others.
 - impd's code in `services/daemon/src/` sits in one folder per layer. Take the order of the layers
   from the `daemon-layer-*` entries of `zgeoff/import-zones`. In a layer, import only from that
   layer and the layers below it. The composition root sits above every layer: `main.ts` and
