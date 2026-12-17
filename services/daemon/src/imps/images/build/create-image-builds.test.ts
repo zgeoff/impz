@@ -488,10 +488,13 @@ test('it refuses with DISK_FULL an export that outgrows the free disk', async ()
 test('it stops the export at the step the free disk refuses', async () => {
   const ctx = await setupTest();
 
-  ctx.usage.availableBytes = 600 * 1024 ** 2;
+  ctx.usage.availableBytes = 300 * 1024 ** 2;
 
+  // tar reaches the second file's header only after the first step is held and some of the export
+  // has streamed, so the refusal comes partway through the export
   const builder = buildStubImageBuilder({
-    exported: spawnSparseFilesTar(ctx.directoryPath, { big: 200 * 1024 ** 2 }).stdout,
+    exported: spawnSparseFilesTar(ctx.directoryPath, { small: 1024 ** 2, big: 80 * 1024 ** 2 })
+      .stdout,
     repoDigest: `sha256:${'a'.repeat(64)}`,
   });
 
@@ -527,10 +530,7 @@ test('it stops the export at the step the free disk refuses', async () => {
   await building.catch(() => {});
 
   expect(building).rejects.toMatchObject({ code: 'DISK_FULL' });
-
-  // a 512 MiB step comes first only when tar lists the file's size after the
-  // export has sent enough to need it
-  expect(ctx.grows.at(-1)).toBe(768 * 1024 ** 2);
+  expect(ctx.grows).toStrictEqual([256 * 1024 ** 2, 512 * 1024 ** 2]);
   expect(builder.guest.runs.at(-1)?.closed).toBe(true);
 });
 

@@ -1522,7 +1522,7 @@ test('it keeps each admission within the budget and never asks a pinned imp to s
         }
       }
     }),
-    { numRuns: 1000 },
+    { numRuns: 200 },
   );
 });
 

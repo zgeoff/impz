@@ -201,29 +201,36 @@ test('#checkFiles lists the oldest 50 bad artifacts and counts them all', async 
   }).toStrictEqual({ count: total, listed: 50, first: 'img-000', last: 'img-049' });
 });
 
-test('#checkFiles checks 1,000 artifacts in under 100 ms on a backend that answers at once', async () => {
+test('#checkFiles stats the disks of several artifacts at once', async () => {
   const ctx = await setupTest();
 
-  for (let index = 0; index < 1000; index += 1) {
-    await createImage(
-      ctx.db,
-      buildMockNewImage({ name: `img-${String(index)}`, digest: `sha256:${String(index)}` }),
-    );
+  const stats = { open: 0, mostOpen: 0 };
+
+  for (const name of ['img-a', 'img-b', 'img-c']) {
+    await createImage(ctx.db, buildMockNewImage({ name, digest: `sha256:${name}` }));
   }
 
   const stack = ctx.createStack({
-    storage: { ...ctx.storage, readPartState: () => Promise.resolve('present') },
-  });
+    storage: {
+      ...ctx.storage,
+      readPartState: async () => {
+        stats.open += 1;
+        stats.mostOpen = Math.max(stats.mostOpen, stats.open);
 
-  const startedAtMs = performance.now();
+        await Promise.resolve();
+
+        stats.open -= 1;
+
+        return 'present';
+      },
+    },
+  });
 
   const files = await stack.artifacts.checkFiles();
 
-  const elapsedMs = performance.now() - startedAtMs;
-
-  expect({ files, isFast: elapsedMs < 100 }).toStrictEqual({
+  expect({ files, isOverlapped: stats.mostOpen > 1 }).toStrictEqual({
     files: { bad: [], badCount: 0 },
-    isFast: true,
+    isOverlapped: true,
   });
 });
 
