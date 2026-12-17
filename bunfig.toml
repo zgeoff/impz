@@ -23,6 +23,7 @@ minimumReleaseAgeExcludes = [
   "@zgeoff/bun-test-extended",
   "@zgeoff/bun-test-react",
   "@zgeoff/chex",
+  "@zgeoff/commitlint-config",
   "@zgeoff/diet",
   "@zgeoff/format-codemod",
   "@zgeoff/gunshi-schema",
