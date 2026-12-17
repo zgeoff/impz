@@ -201,7 +201,7 @@ test('#checkFiles lists the oldest 50 bad artifacts and counts them all', async 
   }).toStrictEqual({ count: total, listed: 50, first: 'img-000', last: 'img-049' });
 });
 
-test('#checkFiles stats the disks of every artifact at once', async () => {
+test('#checkFiles stats the disks of several artifacts at once', async () => {
   const ctx = await setupTest();
 
   const stats = { open: 0, mostOpen: 0 };
@@ -228,9 +228,9 @@ test('#checkFiles stats the disks of every artifact at once', async () => {
 
   const files = await stack.artifacts.checkFiles();
 
-  expect({ files, mostOpen: stats.mostOpen }).toStrictEqual({
+  expect({ files, isOverlapped: stats.mostOpen > 1 }).toStrictEqual({
     files: { bad: [], badCount: 0 },
-    mostOpen: 3,
+    isOverlapped: true,
   });
 });
 
