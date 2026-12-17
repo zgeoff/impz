@@ -383,6 +383,113 @@ test('it moves a stopped imp over a set to a trusted host', async () => {
   expect(tickets).toStrictEqual([]);
 });
 
+test('it finishes a move over a set when the sender drops the connection of its first blob read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const dropped = { count: 0 };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'blob' && dropped.count === 0) {
+      dropped.count += 1;
+
+      throw Object.assign(new TypeError('ECONNRESET: The socket connection was closed'), {
+        code: 'ECONNRESET',
+      });
+    }
+
+    return forward();
+  });
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await ctx.targetApp.client.imps.get({ name: 'dev' });
+  const tickets = await listMoveTickets(ctx.target.db);
+
+  expect({ phase: sent.phase, movedID: moved.id, dropped: dropped.count, tickets }).toStrictEqual({
+    phase: 'committed',
+    movedID: created.id,
+    dropped: 1,
+    tickets: [],
+  });
+});
+
+test('it finishes a move over a set when the sender drops the connection of its index read after the claim', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const dropped = { count: 0 };
+
+  ctx.setOnCall(async (call, forward) => {
+    const [ticket] = call === 'index' ? await listMoveTickets(ctx.target.db) : [];
+
+    if (typeof ticket?.stream_used_at === 'number' && dropped.count === 0) {
+      dropped.count += 1;
+
+      throw Object.assign(new TypeError('ECONNRESET: The socket connection was closed'), {
+        code: 'ECONNRESET',
+      });
+    }
+
+    return forward();
+  });
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await ctx.targetApp.client.imps.get({ name: 'dev' });
+
+  expect({ phase: sent.phase, movedID: moved.id, dropped: dropped.count }).toStrictEqual({
+    phase: 'committed',
+    movedID: created.id,
+    dropped: 1,
+  });
+});
+
+test('it gives up a move over a set when the sender drops its blob reads past its first-read deadline', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const clock = { isPastDeadline: false };
+
+  ctx.setOnCall((call, forward) => {
+    if (call !== 'blob') {
+      return forward();
+    }
+
+    if (!clock.isPastDeadline) {
+      clock.isPastDeadline = true;
+
+      ctx.source.advance(30 * 60 * 1000 + 1);
+      ctx.target.advance(30 * 60 * 1000 + 1);
+    }
+
+    throw Object.assign(new TypeError('ECONNRESET: The socket connection was closed'), {
+      code: 'ECONNRESET',
+    });
+  });
+
+  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
+    () => 'sent',
+    () => 'refused',
+  );
+
+  const kept = await readImpById(ctx.source.db, created.id);
+  const targetImp = await readImpByName(ctx.target.db, 'dev');
+
+  expect({ answer, moveState: kept?.moveState, targetImp }).toStrictEqual({
+    answer: 'refused',
+    moveState: null,
+    targetImp: undefined,
+  });
+});
+
 test('it moves a running imp with its project and labels, and runs it on the target only', async () => {
   const ctx = await setupTest();
 
