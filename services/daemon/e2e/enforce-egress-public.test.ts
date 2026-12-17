@@ -189,8 +189,10 @@ test('it lets a public imp fetch from the internet, and removes a private addres
 
   // sslip.io answers with the address the name spells, here in 10/8, and impd removes it from the
   // public imp's answer
-  const openAddresses = await waitForNslookupAnswer(open, '10-250-77-1.sslip.io', '8.8.8.8');
-  const publicAddresses = await waitForNslookupAnswer(pub, '10-250-77-1.sslip.io', '8.8.8.8');
+  const [openAddresses, publicAddresses] = await Promise.all([
+    waitForNslookupAnswer(open, '10-250-77-1.sslip.io', '8.8.8.8'),
+    waitForNslookupAnswer(pub, '10-250-77-1.sslip.io', '8.8.8.8'),
+  ]);
 
   expect(fetched).toStartWith('exit 0\n');
 

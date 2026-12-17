@@ -3,7 +3,7 @@ import { runShellInImp } from './run-imp';
 import { waitFor } from './wait-for';
 
 // A public resolver sometimes drops a query from a CI runner, so the imp asks again until a server
-// answers; the addresses it answered with, none included
+// answers; the IPv4 addresses it answered with, none included
 export function waitForNslookupAnswer(
   imp: string,
   host: string,
@@ -12,7 +12,8 @@ export function waitForNslookupAnswer(
   return waitFor(
     `${imp} to get an answer for ${host} from ${server}`,
     async () => {
-      const output = await runShellInImp(imp, `nslookup ${host} ${server} || true`);
+      // one query, for the A record, so a lost IPv4 reply can't hide behind an empty IPv6 one
+      const output = await runShellInImp(imp, `nslookup -type=a ${host} ${server} || true`);
 
       const addresses = parseNslookupAddresses(output);
 
