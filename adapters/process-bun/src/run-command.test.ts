@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
 import { runCommand } from './run-command';
 
 test('it captures the exit code, stdout and stderr of a command', async () => {
@@ -19,6 +19,22 @@ test('it runs the command with only the env it is given', async () => {
   });
 
   expect(result).toStrictEqual({ exitCode: 0, stdout: 'set:unset\n', stderr: '' });
+});
+
+test('it returns what a command wrote once it exits, though a child it left holds its stdout open', async () => {
+  const result = await runCommand(['sh', '-c', 'sleep 30 & echo "$!"']);
+
+  const leftPID = Number(result.stdout.trim());
+
+  onTestFinished(() => {
+    process.kill(leftPID);
+  });
+
+  expect(result).toStrictEqual({
+    exitCode: 0,
+    stdout: expect.stringMatching(/^\d+\n$/v),
+    stderr: '',
+  });
 });
 
 test('it stops a command when the signal aborts', () => {
