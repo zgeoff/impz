@@ -1,74 +1,82 @@
 import { expect, test } from 'bun:test';
-import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { runSql } from '../../test-utils/platform/run-sql';
-import { readFetchedSetHeld, releaseFetchedSet } from './release-fetched-set';
+import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
+import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { readFetchedSetHeld, readIsCopyHeld, releaseFetchedSet } from './release-fetched-set';
 
 async function setupTest() {
-  const database = await createTestDatabase();
+  const ctx = await createTestArtifacts();
 
-  const holdArtifact = async (id: string, holder: string) => {
-    await runSql(
-      database.db,
-      `INSERT INTO artifacts (id, kind, storage_key, state, parts, size_bytes, created_at, last_used_at)
-       VALUES (?, 'image', ?, 'ready', '["disk"]', 1, 1, 1)`,
-      [id, `key-${id}`],
-    );
+  await ctx.seed.impDisk('imp-a', 'disk');
 
-    await runSql(database.db, 'INSERT INTO artifact_holders (artifact_id, holder) VALUES (?, ?)', [
-      id,
+  const holdArtifact = async (holder: `set:move-receive/${string}`) => {
+    const created = await ctx.artifacts.createArtifact({
+      kind: 'image',
+      origin: null,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
       holder,
-    ]);
+    });
+
+    return ctx.requireCreated(created).id;
   };
 
-  return { db: database.db, holdArtifact };
+  return { ...ctx, holdArtifact };
 }
 
 test('#readFetchedSetHeld gives the artifacts that the ticket holds, and none of another ticket', async () => {
   const ctx = await setupTest();
+  const one = await ctx.holdArtifact('set:move-receive/ticket-a');
+  const two = await ctx.holdArtifact('set:move-receive/ticket-a');
 
-  await ctx.holdArtifact('art-one', 'set:move-receive/ticket-a');
-  await ctx.holdArtifact('art-two', 'set:move-receive/ticket-a');
-  await ctx.holdArtifact('art-other', 'set:move-receive/ticket-b');
+  await ctx.holdArtifact('set:move-receive/ticket-b');
 
   const held = await readFetchedSetHeld(ctx.db, 'ticket-a');
 
-  expect([...held].toSorted()).toStrictEqual(['art-one', 'art-two']);
+  expect([...held].toSorted()).toStrictEqual([one, two].toSorted());
 });
 
 test('#readFetchedSetHeld gives nothing for a ticket that holds no artifact', async () => {
   const ctx = await setupTest();
 
-  await ctx.holdArtifact('art-other', 'set:move-receive/ticket-b');
+  await ctx.holdArtifact('set:move-receive/ticket-b');
 
   const held = await readFetchedSetHeld(ctx.db, 'ticket-a');
 
   expect(held).toStrictEqual([]);
 });
 
-test('#releaseFetchedSet releases each artifact that the ticket holds, under its holder', async () => {
+test('#releaseFetchedSet drops the ticket holds on its artifacts and leaves another ticket its own', async () => {
+  const ctx = await setupTest();
+  const mine = await ctx.holdArtifact('set:move-receive/ticket-a');
+  const other = await ctx.holdArtifact('set:move-receive/ticket-b');
+
+  await releaseFetchedSet({ db: ctx.db, artifacts: ctx.artifacts }, 'ticket-a');
+
+  expect({
+    mine: await readArtifactHolders(ctx.db, mine),
+    other: await readArtifactHolders(ctx.db, other),
+  }).toStrictEqual({ mine: [], other: ['set:move-receive/ticket-b'] });
+});
+
+test('#readIsCopyHeld says no for a ticket that holds no artifact, and yes for one that does', async () => {
   const ctx = await setupTest();
 
-  await ctx.holdArtifact('art-one', 'set:move-receive/ticket-a');
-  await ctx.holdArtifact('art-two', 'set:move-receive/ticket-a');
+  await ctx.holdArtifact('set:move-receive/ticket-b');
 
-  const released: unknown[] = [];
+  const before = await readIsCopyHeld(ctx.db, 'ticket-a');
 
-  await releaseFetchedSet(
-    {
-      db: ctx.db,
-      artifacts: {
-        releaseArtifact: (id, options) => {
-          released.push([id, options]);
+  await ctx.holdArtifact('set:move-receive/ticket-a');
 
-          return Promise.resolve();
-        },
-      },
-    },
-    'ticket-a',
-  );
+  const after = await readIsCopyHeld(ctx.db, 'ticket-a');
 
-  expect(released.toSorted()).toStrictEqual([
-    ['art-one', { holder: 'set:move-receive/ticket-a' }],
-    ['art-two', { holder: 'set:move-receive/ticket-a' }],
-  ]);
+  expect({ before, after }).toStrictEqual({ before: false, after: true });
+});
+
+test('#readIsCopyHeld says yes when the read fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.db.destroy();
+
+  const isHeld = await readIsCopyHeld(ctx.db, 'ticket-a');
+
+  expect(isHeld).toBe(true);
 });

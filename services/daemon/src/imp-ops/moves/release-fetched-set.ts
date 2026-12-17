@@ -15,6 +15,14 @@ export async function readFetchedSetHeld(
   return held.map((row) => row.artifact_id);
 }
 
+// Whether a move's fetch may hold a copy. A read that fails says yes, so the room stays and the
+// abort still goes out.
+export async function readIsCopyHeld(db: ImpDatabase, ticketId: string): Promise<boolean> {
+  const held = await readFetchedSetHeld(db, ticketId).catch(() => null);
+
+  return held?.length !== 0;
+}
+
 // Drops the holds that a move's fetch took on each artifact it fetched, so retention may take any
 // artifact that no imp holds
 export async function releaseFetchedSet(
