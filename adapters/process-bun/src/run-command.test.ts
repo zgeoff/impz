@@ -1,4 +1,7 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runCommand } from './run-command';
 
 test('it captures the exit code, stdout and stderr of a command', async () => {
@@ -19,6 +22,28 @@ test('it runs the command with only the env it is given', async () => {
   });
 
   expect(result).toStrictEqual({ exitCode: 0, stdout: 'set:unset\n', stderr: '' });
+});
+
+test('it returns what a command wrote once it exits, though a child it left holds its stdout open', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'run-command-'));
+
+  const pidPath = join(directory, 'left.pid');
+
+  onTestFinished(async () => {
+    const pidText = await readFile(pidPath, 'utf8').catch(() => '');
+
+    const leftPID = Number(pidText);
+
+    await rm(directory, { recursive: true, force: true });
+
+    if (leftPID > 0) {
+      process.kill(leftPID);
+    }
+  });
+
+  const result = runCommand(['sh', '-c', 'sleep 30 & echo "$!" > "$1"; echo wrote', 'sh', pidPath]);
+
+  expect(result).resolves.toStrictEqual({ exitCode: 0, stdout: 'wrote\n', stderr: '' });
 });
 
 test('it stops a command when the signal aborts', () => {
