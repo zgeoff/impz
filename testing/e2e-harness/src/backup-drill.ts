@@ -144,8 +144,12 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
     '-ip.bind=127.0.0.1',
     '-s3.port=9000',
     '-admin.ui=false',
+    '-admin.port.legacy=0',
     '-webdav=false',
     '-mq.broker=false',
+    '-vector=false',
+    '-s3.port.iceberg=0',
+    '-s3.port.lance=0',
   ]);
 
   await waitFor('the S3 server to answer', async () => {
@@ -156,9 +160,10 @@ async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
     }
   });
 
+  // a scheduled backup's restic can make the bucket first, and the server then answers 409
   const made = await runS3(secrets, 'PUT', '');
 
-  if (made.exitCode !== 0) {
+  if (made.exitCode !== 0 && !made.stdout.includes('<Code>BucketAlreadyOwnedByYou</Code>')) {
     throw new Error(`the bucket: ${made.stdout}${made.stderr}`);
   }
 }
