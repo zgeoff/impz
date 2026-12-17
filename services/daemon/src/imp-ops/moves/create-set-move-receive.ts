@@ -50,6 +50,7 @@ import { runSetMoveReplay } from './run-set-move-replay';
 import { runThroughSenderOutage } from './run-through-sender-outage';
 import { toReplayHoldKey } from './to-replay-hold-key';
 import type { SetMoveReceiveParts } from './types';
+import { undoSetMoveFetch } from './undo-set-move-fetch';
 import { writeSetWarm } from './write-set-warm';
 
 const SET_POLL_FIRST_MS = 250;
@@ -336,27 +337,17 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
             };
           }),
 
-        undo: async (ctx) => {
-          const mayHaveAccepted = await readMayHaveAccepted(deps.db, ctx.operationId);
-
-          if (!mayHaveAccepted) {
-            const row = await readMoveTicket(deps.db, ctx.params.ticketId);
-
-            // the copy stays held until the sender answers that the move is aborted
-            if (row !== undefined) {
-              const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
-
-              await abortAndWait(deps.readParts(), row, progress, ctx.signal);
-            }
-          }
-
-          readRoomHolds().release(ctx.params.ticketId);
-          readRoomHolds().release(toReplayHoldKey(ctx.params.ticketId));
-
-          if (!mayHaveAccepted) {
-            await releaseFetchedSet(deps, ctx.params.ticketId);
-          }
-        },
+        undo: (ctx) =>
+          undoSetMoveFetch(
+            {
+              db: deps.db,
+              artifacts: deps.artifacts,
+              holds: readRoomHolds(),
+              abortAndWait: (row, progress) =>
+                abortAndWait(deps.readParts(), row, progress, ctx.signal),
+            },
+            { operationId: ctx.operationId, ticketId: ctx.params.ticketId },
+          ),
       },
 
       // A header that fails a check fails the step; the fetch's undo then aborts before it drops

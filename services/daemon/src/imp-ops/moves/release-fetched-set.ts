@@ -10,15 +10,34 @@ export async function releaseFetchedSet(
   }>,
   ticketId: string,
 ): Promise<void> {
-  const holder = `set:move-receive/${ticketId}` as const;
+  const holder = toFetchHolder(ticketId);
 
-  const held = await deps.db
+  const held = await readFetchedSetHeld(deps.db, ticketId);
+
+  for (const artifactId of held) {
+    await deps.artifacts.releaseArtifact(artifactId, { holder });
+  }
+}
+
+// Whether a move's fetch may hold a copy. A read that fails says yes, so the room stays and the
+// abort still goes out.
+export async function readIsCopyHeld(db: ImpDatabase, ticketId: string): Promise<boolean> {
+  const held = await readFetchedSetHeld(db, ticketId).catch(() => null);
+
+  return held?.length !== 0;
+}
+
+function toFetchHolder(ticketId: string): `set:move-receive/${string}` {
+  return `set:move-receive/${ticketId}`;
+}
+
+// none until the fetch has stored an artifact
+async function readFetchedSetHeld(db: ImpDatabase, ticketId: string): Promise<readonly string[]> {
+  const held = await db
     .selectFrom('artifact_holders')
     .select('artifact_id')
-    .where('holder', '=', holder)
+    .where('holder', '=', toFetchHolder(ticketId))
     .execute();
 
-  for (const row of held) {
-    await deps.artifacts.releaseArtifact(row.artifact_id, { holder });
-  }
+  return held.map((row) => row.artifact_id);
 }

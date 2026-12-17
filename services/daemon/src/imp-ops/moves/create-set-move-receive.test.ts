@@ -48,6 +48,7 @@ import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-githu
 import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { buildKillerChain } from '../../test-utils/platform/build-killer-chain';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { buildTransactionFailure } from '../../test-utils/platform/build-transaction-failure';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImpMoveTicket } from '../../test-utils/platform/seed-imp-move-ticket';
@@ -726,6 +727,150 @@ test('it keeps the fetched copy of a refused set while the abort reply is lost',
 
   expect(seen.heldAtRetry).toBeGreaterThan(0);
   expect(kept?.moveState).toBeNull();
+});
+
+test('it frees the room of a fetch that stored nothing while the sender does not answer the abort', async () => {
+  const ctx = await setupTest();
+
+  const seen = { isAbortLost: true, aborts: 0 };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'blob') {
+      return Promise.reject(new Error('the blob read failed'));
+    }
+
+    if (call === 'abort' && seen.isAbortLost) {
+      seen.aborts += 1;
+
+      return Promise.resolve(new Response('lost', { status: 502 }));
+    }
+
+    return forward();
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const sending = ctx.sendMove('dev');
+
+  await waitFor(async () => {
+    const room = await ctx.target.diskBudget.readStatus();
+
+    expect({ aborts: seen.aborts > 0, pendingBytes: room.pendingBytes }).toStrictEqual({
+      aborts: true,
+      pendingBytes: 0,
+    });
+  });
+
+  const holds = await ctx.countFetchHolds();
+
+  seen.isAbortLost = false;
+
+  await sending;
+
+  await ctx.waitForAborted(created.id);
+
+  expect(holds).toBe(0);
+});
+
+test('it keeps the room of a fetch whose copy it cannot read while the sender does not answer the abort', async () => {
+  const failure = buildTransactionFailure();
+
+  const ctx = await setupTest({ target: { wrapDatabase: failure.wrap } });
+
+  const seen = { isAbortLost: true, aborts: 0 };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'blob') {
+      failure.armRead('artifact_holders');
+
+      return Promise.reject(new Error('the blob read failed'));
+    }
+
+    if (call === 'abort' && seen.isAbortLost) {
+      seen.aborts += 1;
+
+      return Promise.resolve(new Response('lost', { status: 502 }));
+    }
+
+    return forward();
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  const sending = ctx.sendMove('dev');
+
+  await waitFor(() => {
+    expect(seen.aborts).toBeGreaterThan(0);
+  });
+
+  const room = await ctx.target.diskBudget.readStatus();
+
+  seen.isAbortLost = false;
+
+  await sending;
+
+  await ctx.waitForAborted(created.id);
+
+  expect(room.pendingBytes).toBeGreaterThan(0);
+});
+
+test('it keeps the room of a fetched copy until the sender answers the abort', async () => {
+  const ctx = await setupTest();
+
+  const seen = { isAbortLost: true, aborts: 0 };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'abort' && seen.isAbortLost) {
+      seen.aborts += 1;
+
+      return Promise.resolve(new Response('lost', { status: 502 }));
+    }
+
+    return forward();
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
+
+  ctx.updateOpenedTicket({ name: 'renamed' });
+
+  const sending = ctx.sendMove('dev');
+
+  await waitFor(() => {
+    expect(seen.aborts).toBeGreaterThan(0);
+  });
+
+  const room = await ctx.target.diskBudget.readStatus();
+  const holds = await ctx.countFetchHolds();
+  const [ticket] = await listMoveTickets(ctx.target.db);
+
+  invariant(ticket !== undefined, 'the receiver holds no ticket');
+
+  seen.isAbortLost = false;
+
+  await sending;
+
+  await ctx.waitForAborted(created.id);
+
+  const after = await ctx.target.diskBudget.readStatus();
+
+  expect({ pendingBytes: room.pendingBytes, isCopyKept: holds > 0 }).toStrictEqual({
+    pendingBytes: ticket.bytes,
+    isCopyKept: true,
+  });
+
+  expect(after.pendingBytes).toBe(0);
 });
 
 test.each(['index', 'blob'])(
@@ -1529,6 +1674,8 @@ test('it keeps the fetched copy until the sender answers an abort that a restart
 
   // the ticket names another imp than the set's header, as a change between the checks would
   const [ticket] = await listMoveTickets(ctx.target.db);
+
+  invariant(ticket !== undefined, 'the receiver holds no ticket');
 
   await updateMoveTicket(ctx.target.db, ticket?.id ?? '', { name: 'other' });
 
@@ -3168,6 +3315,8 @@ test('it reports the ticket and the sender of the staged imp in the status of it
 
   const status = await ctx.targetApp.client.moves.status({ name: 'dev' });
   const [ticket] = await listMoveTickets(ctx.target.db);
+
+  invariant(ticket !== undefined, 'the receiver holds no ticket');
 
   expect({ state: status.state, receive: status.receive, set: status.set }).toStrictEqual({
     state: 'receiving',
