@@ -38,9 +38,8 @@ export async function runCommand(
   return { exitCode, stdout, stderr };
 }
 
-// A pipe can stay open after its command exits, when a child the command left holds it, or when an
-// abort lands as the command exits on its own, so a read that outlasts the exit by this long ends
-// with what it has read.
+// A pipe can stay open after its command exits: a child the command left holds it, or an abort
+// lands as the command exits on its own and Bun never ends the read
 const PIPE_GRACE_MS = 1000;
 
 async function readPipe(
@@ -50,17 +49,21 @@ async function readPipe(
   const reader = stream.getReader();
   const read = readAll(reader);
 
-  await Promise.race([read, exited]);
+  const first = await Promise.race([read, exited]);
+
+  if (typeof first === 'string') {
+    return first;
+  }
 
   const grace = setTimeout(() => {
-    void reader.cancel();
+    void cancelRead(reader);
   }, PIPE_GRACE_MS);
 
-  const text = await read;
-
-  clearTimeout(grace);
-
-  return text;
+  try {
+    return await read;
+  } finally {
+    clearTimeout(grace);
+  }
 }
 
 async function readAll(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<string> {
@@ -73,4 +76,12 @@ async function readAll(reader: ReadableStreamDefaultReader<Uint8Array>): Promise
   }
 
   return text + decoder.decode();
+}
+
+async function cancelRead(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
+  try {
+    await reader.cancel();
+  } catch {
+    // the pending read rejects with the same error and carries it to the caller
+  }
 }
