@@ -15,7 +15,7 @@ import { runImp } from './run-imp';
 import { waitFor } from './wait-for';
 import { writeMetric } from './write-metric';
 
-const MINIO_IMAGE =
+export const MINIO_IMAGE =
   'cgr.dev/chainguard/minio@sha256:0f95aa412a12351a95bb43c3b54b66440eb0aa022bb3f3458942678a489e915b';
 
 const BUCKET = 'imp-e2e';

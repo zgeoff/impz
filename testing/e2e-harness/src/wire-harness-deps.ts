@@ -34,7 +34,7 @@ import { runSuite, stopSuiteGroup } from './run-suite';
 import { startHeadscale, stopHeadscale } from './start-headscale';
 import { startPebble, stopPebble } from './start-pebble';
 import type { FixtureImage } from './suites';
-import { SUITES } from './suites';
+import { SUITES, collectHostImages } from './suites';
 import { startTailscaleTailnet, stopTailscaleTailnet } from './tailscale-tailnet';
 import { removeImpsWithPrefix } from './wait-for-exec';
 import { writeResults } from './write-results';
@@ -58,6 +58,10 @@ export function wireHarnessDeps(cwd: string): HarnessDeps {
 
       if (run.args.suites.includes('https')) {
         await startPebble();
+      }
+
+      for (const image of collectHostImages(run.args.suites)) {
+        await runChecked(['docker', 'pull', '--quiet', image]);
       }
 
       return startInstance(target, run);

@@ -16,6 +16,7 @@ import {
 import { startStubPrivateService } from '@impz/e2e-harness/start-stub-private-service';
 import { LISTED_HOST_ADDRESS, getSuitePrefix } from '@impz/e2e-harness/suites';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { waitForNslookupAnswer } from '@impz/e2e-harness/wait-for-nslookup-answer';
 import { waitForTailnetIp } from '@impz/e2e-harness/wait-for-tailnet-ip';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 
@@ -186,13 +187,17 @@ test('it lets a public imp fetch from the internet, and removes a private addres
     `(${buildReachScript('http://example.com/', 5)}) 2>&1; echo "exit $?"; nslookup example.com 2>&1 || true`,
   );
 
-  // sslip.io answers with the address the name spells, here in 10/8: the open
-  // imp gets it from the public resolver, and impd removes it from the public
-  // imp's answer.
-  const openAnswer = await runShellInImp(open, 'nslookup 10-250-77-1.sslip.io 8.8.8.8 || true');
-  const publicAnswer = await runShellInImp(pub, 'nslookup 10-250-77-1.sslip.io 8.8.8.8 || true');
+  // sslip.io answers with the address the name spells, here in 10/8, and impd removes it from the
+  // public imp's answer
+  const [openAddresses, publicAddresses] = await Promise.all([
+    waitForNslookupAnswer(open, '10-250-77-1.sslip.io', '8.8.8.8'),
+    waitForNslookupAnswer(pub, '10-250-77-1.sslip.io', '8.8.8.8'),
+  ]);
 
   expect(fetched).toStartWith('exit 0\n');
-  expect(openAnswer).toContain('10.250.77.1');
-  expect(publicAnswer).not.toContain('10.250.77.1');
+
+  expect({ open: openAddresses, public: publicAddresses }).toStrictEqual({
+    open: ['10.250.77.1'],
+    public: [],
+  });
 });

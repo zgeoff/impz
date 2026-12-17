@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { readBackupSuiteSettings } from './backup-drill';
+import { MINIO_IMAGE, readBackupSuiteSettings } from './backup-drill';
 import { buildHugePageSettings, checkHostHasHugePagePool } from './build-huge-page-settings';
 import { config } from './config';
 import { REPO_ROOT, SUITES_DIR } from './instance';
@@ -25,6 +25,10 @@ export interface Suite {
 
   readonly prefix: string;
   readonly images: readonly FixtureImage[];
+
+  // the Docker images a journey starts on the runner, pulled before the first journey so a cold
+  // pull never runs inside a test's time limit
+  readonly hostImages?: readonly string[];
 
   readonly journeys?: readonly string[];
 
@@ -303,6 +307,7 @@ export const SUITES: readonly Suite[] = [
     name: 'backups',
     prefix: 'e2e-bk-',
     images: ['e2e-tiny'],
+    hostImages: [MINIO_IMAGE],
     settings: readBackupSuiteSettings,
     seconds: 120,
   },
@@ -310,6 +315,7 @@ export const SUITES: readonly Suite[] = [
     name: 'backups-repo',
     prefix: 'e2e-bkr-',
     images: ['e2e-tiny'],
+    hostImages: [MINIO_IMAGE],
     settings: readBackupSuiteSettings,
     seconds: 98,
   },
@@ -350,6 +356,14 @@ export const HOST_TESTS_GROUP = 2;
 
 export function listJourneys(suite: Readonly<Suite>): readonly string[] {
   return suite.journeys ?? [suite.name];
+}
+
+export function collectHostImages(names: readonly string[]): readonly string[] {
+  const images = SUITES.filter((suite) => names.includes(suite.name)).flatMap(
+    (suite) => suite.hostImages ?? [],
+  );
+
+  return [...new Set(images)];
 }
 
 export function getSuitePrefix(name: string): string {
