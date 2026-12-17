@@ -765,7 +765,7 @@ test('it gives up a builder exec when its agent sends no start within 30 s', asy
   expect(opening).rejects.toThrow(/sent no exec start within 30000 ms$/u);
 });
 
-test('it lets a builder exec wait 9 s for its agent to answer the connection and fails a plain exec at 2 s', async () => {
+test('it lets a builder exec and a plain exec each wait 9 s for its agent to answer the connection', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -796,23 +796,17 @@ test('it lets a builder exec wait 9 s for its agent to answer the connection and
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
   }
 
-  const [builderResult, plainResult] = await settled;
+  const results = await settled;
+  const builderStream = await builder;
+  const plainStream = await plain;
 
-  expect(plainResult).toStrictEqual({
-    status: 'rejected',
-    reason: expect.objectContaining({
-      code: 'BAD_GATEWAY',
-      message: expect.stringMatching(
-        /^dev: the agent connection for exec failed: agent connection timed out after 2000 ms \(the dial was at the awaiting-ok stage after \d+ ms\)$/u,
-      ),
-    }),
-  });
+  builderStream.close();
+  plainStream.close();
 
-  expect(builderResult.status).toBe('fulfilled');
-
-  const stream = await builder;
-
-  stream.close();
+  expect(results).toStrictEqual([
+    { status: 'fulfilled', value: expect.objectContaining({ pid: 9 }) },
+    { status: 'fulfilled', value: expect.objectContaining({ pid: 9 }) },
+  ]);
 });
 
 test('it names the imp, the op and the stage when a builder exec waits 10 s for its agent in vain', async () => {

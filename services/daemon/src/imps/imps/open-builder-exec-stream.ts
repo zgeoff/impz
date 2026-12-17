@@ -8,9 +8,6 @@ import { withConnectFailure } from './with-connect-failure';
 // start; an exec with no start is never resent, since it could run twice
 const BUILDER_EXEC_START_TIMEOUT_MS = 30_000;
 
-// as long as the Firecracker dial waits for its OK, so neither gives up before the other
-const BUILDER_EXEC_CONNECT_TIMEOUT_MS = 10_000;
-
 export function openBuilderExecStream(
   dial: AgentDial,
   imp: string,
@@ -21,7 +18,6 @@ export function openBuilderExecStream(
     openExecStream(dial, request, {
       startTimeoutMs: BUILDER_EXEC_START_TIMEOUT_MS,
       startTimer,
-      connectTimeoutMs: BUILDER_EXEC_CONNECT_TIMEOUT_MS,
     }),
   );
 }
