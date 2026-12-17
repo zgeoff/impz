@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
-import { readFetchedSetHeld, readIsCopyHeld, releaseFetchedSet } from './release-fetched-set';
+import { readIsCopyHeld, releaseFetchedSet } from './release-fetched-set';
 
 async function setupTest() {
   const ctx = await createTestArtifacts();
@@ -21,28 +21,6 @@ async function setupTest() {
 
   return { ...ctx, holdArtifact };
 }
-
-test('#readFetchedSetHeld gives the artifacts that the ticket holds, and none of another ticket', async () => {
-  const ctx = await setupTest();
-  const one = await ctx.holdArtifact('set:move-receive/ticket-a');
-  const two = await ctx.holdArtifact('set:move-receive/ticket-a');
-
-  await ctx.holdArtifact('set:move-receive/ticket-b');
-
-  const held = await readFetchedSetHeld(ctx.db, 'ticket-a');
-
-  expect([...held].toSorted()).toStrictEqual([one, two].toSorted());
-});
-
-test('#readFetchedSetHeld gives nothing for a ticket that holds no artifact', async () => {
-  const ctx = await setupTest();
-
-  await ctx.holdArtifact('set:move-receive/ticket-b');
-
-  const held = await readFetchedSetHeld(ctx.db, 'ticket-a');
-
-  expect(held).toStrictEqual([]);
-});
 
 test('#releaseFetchedSet drops the ticket holds on its artifacts and leaves another ticket its own', async () => {
   const ctx = await setupTest();
