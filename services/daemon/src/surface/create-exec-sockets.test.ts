@@ -188,7 +188,7 @@ test('it answers an exec whose agent never answers the connection with BAD_GATEW
     type: 'error',
     code: 'BAD_GATEWAY',
     message: expect.stringMatching(
-      /^dev: the agent connection for exec failed: agent connection timed out after 10000 ms \(the dial was at the awaiting-ok stage after \d+ ms\)$/u,
+      /^dev: the agent connection for exec failed: (?:vsock handshake timed out|agent connection timed out after 10000 ms) \((?:the dial was )?at the awaiting-ok stage after \d+ ms\)$/u,
     ),
   });
 

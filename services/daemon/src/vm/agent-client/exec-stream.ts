@@ -77,8 +77,7 @@ export interface ExecStream {
 
 const EXEC_START_TIMEOUT_MS = 10_000;
 
-// as long as the Firecracker dial waits for its OK, so a loaded host's late OK still starts the
-// exec; a request goes out only once connected, so the wait never runs a command twice
+// as long as the Firecracker dial waits for its OK, so a loaded host's late OK still starts the exec
 const EXEC_CONNECT_TIMEOUT_MS = 10_000;
 
 // How long an exec waits for each step of its start. A step left out keeps its usual limit.

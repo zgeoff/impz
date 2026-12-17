@@ -796,14 +796,17 @@ test('it lets a builder exec and a plain exec each wait 9 s for its agent to ans
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
   }
 
-  const [builderResult, plainResult] = await settled;
+  const results = await settled;
   const builderStream = await builder;
   const plainStream = await plain;
 
   builderStream.close();
   plainStream.close();
 
-  expect([builderResult.status, plainResult.status]).toStrictEqual(['fulfilled', 'fulfilled']);
+  expect(results).toStrictEqual([
+    { status: 'fulfilled', value: expect.objectContaining({ pid: 9 }) },
+    { status: 'fulfilled', value: expect.objectContaining({ pid: 9 }) },
+  ]);
 });
 
 test('it names the imp, the op and the stage when a builder exec waits 10 s for its agent in vain', async () => {
