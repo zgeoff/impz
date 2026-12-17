@@ -46,15 +46,17 @@ test('#readFetchedSetHeld gives nothing for a ticket that holds no artifact', as
 
 test('#releaseFetchedSet drops the ticket holds on its artifacts and leaves another ticket its own', async () => {
   const ctx = await setupTest();
-  const mine = await ctx.holdArtifact('set:move-receive/ticket-a');
+  const first = await ctx.holdArtifact('set:move-receive/ticket-a');
+  const second = await ctx.holdArtifact('set:move-receive/ticket-a');
   const other = await ctx.holdArtifact('set:move-receive/ticket-b');
 
   await releaseFetchedSet({ db: ctx.db, artifacts: ctx.artifacts }, 'ticket-a');
 
   expect({
-    mine: await readArtifactHolders(ctx.db, mine),
+    first: await readArtifactHolders(ctx.db, first),
+    second: await readArtifactHolders(ctx.db, second),
     other: await readArtifactHolders(ctx.db, other),
-  }).toStrictEqual({ mine: [], other: ['set:move-receive/ticket-b'] });
+  }).toStrictEqual({ first: [], second: [], other: ['set:move-receive/ticket-b'] });
 });
 
 test('#readIsCopyHeld says no for a ticket that holds no artifact, and yes for one that does', async () => {

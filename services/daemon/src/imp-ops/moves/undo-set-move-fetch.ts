@@ -5,12 +5,10 @@ import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { RoomHolds } from './create-room-holds';
 import { readMayHaveAccepted, readMoveReceiveProgress } from './move-receive-progress';
 import type { MoveReceiveProgress } from './move-receive-progress';
+import { pickFetchUndo } from './pick-fetch-undo';
 import { readIsCopyHeld, releaseFetchedSet } from './release-fetched-set';
 import { releaseMoveRoom } from './release-move-room';
 
-// Undoes the fetch of a move's receive. Before the `accept`, it asks the sender to abort and waits
-// for the answer. A held copy and its room stay through that wait; with no copy, the room goes
-// first, as the wait never ends for a sender that stays down.
 export async function undoSetMoveFetch(
   deps: Readonly<{
     db: ImpDatabase;
@@ -22,23 +20,25 @@ export async function undoSetMoveFetch(
 ): Promise<void> {
   const mayHaveAccepted = await readMayHaveAccepted(deps.db, ids.operationId);
 
-  if (!mayHaveAccepted) {
-    const row = await readMoveTicket(deps.db, ids.ticketId);
+  const row = mayHaveAccepted ? undefined : await readMoveTicket(deps.db, ids.ticketId);
 
-    if (!(await readIsCopyHeld(deps.db, ids.ticketId))) {
-      releaseMoveRoom(deps.holds, ids.ticketId);
-    }
+  const isCopyHeld = await readIsCopyHeld(deps.db, ids.ticketId);
 
-    if (row !== undefined) {
-      const progress = await readMoveReceiveProgress(deps.db, ids.operationId);
+  const undo = pickFetchUndo({ mayHaveAccepted, isCopyHeld, hasTicket: row !== undefined });
 
-      await deps.abortAndWait(row, progress);
-    }
+  if (undo.isRoomFreedFirst) {
+    releaseMoveRoom(deps.holds, ids.ticketId);
+  }
+
+  if (undo.isAbortAsked && row !== undefined) {
+    const progress = await readMoveReceiveProgress(deps.db, ids.operationId);
+
+    await deps.abortAndWait(row, progress);
   }
 
   releaseMoveRoom(deps.holds, ids.ticketId);
 
-  if (!mayHaveAccepted) {
+  if (undo.isCopyReleased) {
     await releaseFetchedSet(deps, ids.ticketId);
   }
 }
