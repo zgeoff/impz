@@ -34,7 +34,7 @@ import { runSuite, stopSuiteGroup } from './run-suite';
 import { startHeadscale, stopHeadscale } from './start-headscale';
 import { startPebble, stopPebble } from './start-pebble';
 import type { FixtureImage } from './suites';
-import { SUITES } from './suites';
+import { SUITES, collectHostImages } from './suites';
 import { startTailscaleTailnet, stopTailscaleTailnet } from './tailscale-tailnet';
 import { removeImpsWithPrefix } from './wait-for-exec';
 import { writeResults } from './write-results';
@@ -169,6 +169,10 @@ async function startInstance(base: DevInstance, run: Readonly<HarnessRun>): Prom
   );
 
   await createMissingImages([...images], target);
+
+  for (const image of collectHostImages(run.args.suites)) {
+    await runChecked(['docker', 'pull', '--quiet', image]);
+  }
 
   return target;
 }

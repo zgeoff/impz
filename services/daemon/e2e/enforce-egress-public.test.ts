@@ -15,6 +15,7 @@ import {
 } from '@impz/e2e-harness/start-lan-netns';
 import { startStubPrivateService } from '@impz/e2e-harness/start-stub-private-service';
 import { LISTED_HOST_ADDRESS, getSuitePrefix } from '@impz/e2e-harness/suites';
+import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { waitForTailnetIp } from '@impz/e2e-harness/wait-for-tailnet-ip';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
@@ -186,10 +187,21 @@ test('it lets a public imp fetch from the internet, and removes a private addres
     `(${buildReachScript('http://example.com/', 5)}) 2>&1; echo "exit $?"; nslookup example.com 2>&1 || true`,
   );
 
-  // sslip.io answers with the address the name spells, here in 10/8: the open
-  // imp gets it from the public resolver, and impd removes it from the public
-  // imp's answer.
-  const openAnswer = await runShellInImp(open, 'nslookup 10-250-77-1.sslip.io 8.8.8.8 || true');
+  // sslip.io answers with the address the name spells, here in 10/8, and impd removes it from the
+  // public imp's answer; the public resolver sometimes drops a query from a CI runner, so the open
+  // imp asks again until the name resolves
+  const openAnswer = await waitFor(
+    'the open imp to resolve the sslip.io name',
+    async () => {
+      const answer = await runShellInImp(open, 'nslookup 10-250-77-1.sslip.io 8.8.8.8 || true');
+
+      expect(answer).toContain('10.250.77.1');
+
+      return answer;
+    },
+    { intervalMs: 2000, timeoutMs: 30_000 },
+  );
+
   const publicAnswer = await runShellInImp(pub, 'nslookup 10-250-77-1.sslip.io 8.8.8.8 || true');
 
   expect(fetched).toStartWith('exit 0\n');

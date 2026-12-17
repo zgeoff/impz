@@ -13,6 +13,7 @@ import {
   buildJourneyArgv,
   buildJourneyEnv,
   buildKsmSettings,
+  collectHostImages,
   getSuitePrefix,
   listJourneys,
   listZfsSuites,
@@ -20,6 +21,16 @@ import {
   readSuiteSettings,
 } from './suites';
 import { findYamlValue } from './test-utils/find-yaml-value';
+
+test('#collectHostImages lists each Docker image the named suites start, once', () => {
+  expect(collectHostImages(['lifecycle', 'backups', 'backups-repo'])).toStrictEqual([
+    expect.stringMatching(/^cgr\.dev\/chainguard\/minio@sha256:/v),
+  ]);
+});
+
+test('#collectHostImages lists none for suites that start no Docker image', () => {
+  expect(collectHostImages(['lifecycle'])).toStrictEqual([]);
+});
 
 test('#buildJourneyArgv runs a journey file by a ./ path, which bun test does not read as a name filter', () => {
   expect(buildJourneyArgv('/usr/bin/bun', 'proxy-forwards')).toStrictEqual([
