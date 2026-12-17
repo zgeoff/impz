@@ -39,7 +39,6 @@ import {
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
 import { parseSetHeader } from './parse-set-header';
-import { readSetFromSender } from './read-set-from-sender';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
 import { removeStagedImp } from './remove-staged-imp';
@@ -48,6 +47,7 @@ import { requireOfferedHistory } from './require-offered-history';
 import { requireSetHeader } from './require-set-header';
 import { resolveMoveFetchRequest } from './resolve-move-fetch-request';
 import { runSetMoveReplay } from './run-set-move-replay';
+import { runThroughSenderOutage } from './run-through-sender-outage';
 import { toReplayHoldKey } from './to-replay-hold-key';
 import type { SetMoveReceiveParts } from './types';
 import { writeSetWarm } from './write-set-warm';
@@ -305,11 +305,8 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             await ctx.writeUndo({});
 
-            const indexDigest = await requireOfferedHistory(
-              { db: deps.db, parts },
-              row,
-              target,
-              ctx.signal,
+            const indexDigest = await runThroughSenderOutage({ parts }, row, ctx.signal, () =>
+              requireOfferedHistory({ db: deps.db, parts }, row, target, ctx.signal),
             );
 
             // The disk's room holds from here to the imp's creation, which clones the staged disk.
@@ -326,7 +323,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
 
             const request = resolveMoveFetchRequest(row, target, indexDigest);
 
-            const fetched = await readSetFromSender({ ...deps, parts }, row, request, ctx.signal);
+            const fetched = await runThroughSenderOutage({ parts }, row, ctx.signal, () =>
+              deps.sets.fetchSet(request),
+            );
 
             return {
               result: {

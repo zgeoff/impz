@@ -19,13 +19,21 @@ test('#isPeerOutage counts a reset connection behind a wrapping error as an outa
   expect(isPeerOutage(new Error('the read failed', { cause: reset }))).toBeTrue();
 });
 
-test.each([
-  ['a missing blob', new ArtifactSetError('BLOB_MISSING', 'the peer has no blob')],
-  ['a corrupt blob', new ArtifactSetError('BLOB_CORRUPT', 'the digest differs')],
-  ['an unsigned answer', new Error('the answer carries no signature')],
-  ['an abort', new DOMException('aborted', 'AbortError')],
-  ['an unknown socket code', Object.assign(new Error('EACCES'), { code: 'EACCES' })],
-  ['a value that is not an error', 'ECONNRESET'],
-])('#isPeerOutage counts %s as no outage', (_label, error) => {
+test('#isPeerOutage counts an error that is its own cause as no outage', () => {
+  const error = new Error('failed');
+
+  error.cause = error;
+
   expect(isPeerOutage(error)).toBeFalse();
+});
+
+test.each([
+  ['a missing blob', () => new ArtifactSetError('BLOB_MISSING', 'the peer has no blob')],
+  ['a corrupt blob', () => new ArtifactSetError('BLOB_CORRUPT', 'the digest differs')],
+  ['an unsigned answer', () => new Error('the answer carries no signature')],
+  ['an abort', () => new DOMException('aborted', 'AbortError')],
+  ['an unknown socket code', () => Object.assign(new Error('EACCES'), { code: 'EACCES' })],
+  ['a value that is not an error', () => 'ECONNRESET'],
+])('#isPeerOutage counts %s as no outage', (_label, buildError) => {
+  expect(isPeerOutage(buildError())).toBeFalse();
 });

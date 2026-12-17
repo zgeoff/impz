@@ -406,6 +406,41 @@ test('it finishes a move over a set when the sender drops the connection of its 
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
   const moved = await ctx.targetApp.client.imps.get({ name: 'dev' });
+  const tickets = await listMoveTickets(ctx.target.db);
+
+  expect({ phase: sent.phase, movedID: moved.id, dropped: dropped.count, tickets }).toStrictEqual({
+    phase: 'committed',
+    movedID: created.id,
+    dropped: 1,
+    tickets: [],
+  });
+});
+
+test('it finishes a move over a set when the sender drops the connection of its index read after the claim', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const dropped = { count: 0 };
+
+  ctx.setOnCall(async (call, forward) => {
+    const [ticket] = call === 'index' ? await listMoveTickets(ctx.target.db) : [];
+
+    if (typeof ticket?.stream_used_at === 'number' && dropped.count === 0) {
+      dropped.count += 1;
+
+      throw Object.assign(new TypeError('ECONNRESET: The socket connection was closed'), {
+        code: 'ECONNRESET',
+      });
+    }
+
+    return forward();
+  });
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const moved = await ctx.targetApp.client.imps.get({ name: 'dev' });
 
   expect({ phase: sent.phase, movedID: moved.id, dropped: dropped.count }).toStrictEqual({
     phase: 'committed',
