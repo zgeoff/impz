@@ -1,3 +1,5 @@
+import type { ReadableStreamDefaultReader } from 'node:stream/web';
+
 export interface CommandResult {
   readonly exitCode: number;
   readonly stdout: string;
