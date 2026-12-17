@@ -43,13 +43,13 @@ function setupTest() {
 
         return Promise.resolve();
       },
-      startMinio: () => {
-        steps.push('start minio');
+      startS3Server: () => {
+        steps.push('start s3 server');
 
         return Promise.resolve();
       },
-      stopMinio: () => {
-        steps.push('stop minio');
+      stopS3Server: () => {
+        steps.push('stop s3 server');
 
         return Promise.resolve();
       },
@@ -78,7 +78,7 @@ test('#createBackupDrill writes each span of a backup test to its metric once th
 
   await drill.reboot({ IMP_BACKUP_INTERVAL_S: '60' });
 
-  await drill.startMinio({
+  await drill.startS3Server({
     directory: '/repo/.cache/e2e/backups-b2',
     envFile: '/repo/.cache/e2e/backups-b2/restic.env',
     passwordInContainer: '/src/.cache/e2e/backups-b2/restic-password',
@@ -91,13 +91,13 @@ test('#createBackupDrill writes each span of a backup test to its metric once th
 
   expect(ctx.writeMetric).toHaveBeenCalledExactlyOnceWith('backupTrialSpansMs', {
     rebootMs: 600,
-    minioMs: 100,
+    s3ServerMs: 100,
     runsMs: 500,
     rebootBackMs: 700,
   });
 });
 
-test('#createBackupDrill clears the backup state before a reboot over the suite’s settings, and reboots back onto them before MinIO stops', async () => {
+test('#createBackupDrill clears the backup state before a reboot over the suite’s settings, and reboots back onto them before the S3 server stops', async () => {
   const ctx = setupTest();
 
   const drill = createBackupDrill(ctx.stack, 'backupTrialSpansMs', {
@@ -108,7 +108,7 @@ test('#createBackupDrill clears the backup state before a reboot over the suite�
 
   await drill.reboot({ IMP_BACKUP_INTERVAL_S: '5' });
 
-  await drill.startMinio({
+  await drill.startS3Server({
     directory: '/repo/.cache/e2e/backups-c3',
     envFile: '/repo/.cache/e2e/backups-c3/restic.env',
     passwordInContainer: '/src/.cache/e2e/backups-c3/restic-password',
@@ -121,14 +121,14 @@ test('#createBackupDrill clears the backup state before a reboot over the suite�
   expect(ctx.steps).toStrictEqual([
     'remove state',
     'reboot onto {"IMP_BACKUP_INTERVAL_S":"5","IMP_BACKUP_MEMORY_MIB":"256"}',
-    'start minio',
+    'start s3 server',
     'reboot onto {"IMP_BACKUP_INTERVAL_S":"3600","IMP_BACKUP_MEMORY_MIB":"256"}',
-    'stop minio',
-    'metric backupTrialSpansMs {"rebootMs":0,"minioMs":0,"runsMs":0,"rebootBackMs":0}',
+    'stop s3 server',
+    'metric backupTrialSpansMs {"rebootMs":0,"s3ServerMs":0,"runsMs":0,"rebootBackMs":0}',
   ]);
 });
 
-test('#createBackupDrill marks a run as just done for a test on the suite’s settings, and stops MinIO with no reboot', async () => {
+test('#createBackupDrill marks a run as just done for a test on the suite’s settings, and stops the S3 server with no reboot', async () => {
   const ctx = setupTest();
 
   const drill = createBackupDrill(ctx.stack, 'backupTrialSpansMs', {
@@ -139,7 +139,7 @@ test('#createBackupDrill marks a run as just done for a test on the suite’s se
 
   await drill.resetState();
 
-  await drill.startMinio({
+  await drill.startS3Server({
     directory: '/repo/.cache/e2e/backups-d4',
     envFile: '/repo/.cache/e2e/backups-d4/restic.env',
     passwordInContainer: '/src/.cache/e2e/backups-d4/restic-password',
@@ -151,9 +151,9 @@ test('#createBackupDrill marks a run as just done for a test on the suite’s se
 
   expect(ctx.steps).toStrictEqual([
     'write state {"lastRunAt":"2026-03-14T09:26:53.000Z"}',
-    'start minio',
-    'stop minio',
-    'metric backupTrialSpansMs {"rebootMs":0,"minioMs":0,"runsMs":0,"rebootBackMs":0}',
+    'start s3 server',
+    'stop s3 server',
+    'metric backupTrialSpansMs {"rebootMs":0,"s3ServerMs":0,"runsMs":0,"rebootBackMs":0}',
   ]);
 });
 
@@ -175,11 +175,11 @@ test('#createBackupDrill reboots a lone journey’s instance onto the suite’s 
     'reboot onto {"IMP_BACKUP_INTERVAL_S":"3600","IMP_BACKUP_MEMORY_MIB":"256"}',
     'write state {"lastRunAt":"2026-05-02T17:04:11.000Z"}',
     'reboot onto {}',
-    'metric backupTrialSpansMs {"rebootMs":0,"minioMs":0,"runsMs":0,"rebootBackMs":0}',
+    'metric backupTrialSpansMs {"rebootMs":0,"s3ServerMs":0,"runsMs":0,"rebootBackMs":0}',
   ]);
 });
 
-test('#createBackupDrill neither reboots back nor stops MinIO for a test that reached neither', async () => {
+test('#createBackupDrill neither reboots back nor stops the S3 server for a test that reached neither', async () => {
   const ctx = setupTest();
 
   createBackupDrill(ctx.stack, 'backupTrialSpansMs', {
@@ -191,7 +191,7 @@ test('#createBackupDrill neither reboots back nor stops MinIO for a test that re
   await ctx.stack.disposeAsync();
 
   expect(ctx.steps).toStrictEqual([
-    'metric backupTrialSpansMs {"rebootMs":0,"minioMs":0,"runsMs":0,"rebootBackMs":0}',
+    'metric backupTrialSpansMs {"rebootMs":0,"s3ServerMs":0,"runsMs":0,"rebootBackMs":0}',
   ]);
 });
 
