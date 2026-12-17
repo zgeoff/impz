@@ -34,11 +34,11 @@ test('it returns what a command wrote once it exits, though a child it left hold
 
     const leftPID = Number(pidText);
 
+    await rm(directory, { recursive: true, force: true });
+
     if (leftPID > 0) {
       process.kill(leftPID);
     }
-
-    await rm(directory, { recursive: true, force: true });
   });
 
   const result = runCommand(['sh', '-c', 'sleep 30 & echo "$!" > "$1"; echo wrote', 'sh', pidPath]);
