@@ -180,7 +180,7 @@ test('it answers an exec whose agent never answers the connection with BAD_GATEW
 
   await vsock.connected;
 
-  jest.advanceTimersByTime(2000);
+  jest.advanceTimersByTime(10_000);
 
   const reply = await trying;
 
@@ -188,13 +188,13 @@ test('it answers an exec whose agent never answers the connection with BAD_GATEW
     type: 'error',
     code: 'BAD_GATEWAY',
     message: expect.stringMatching(
-      /^dev: the agent connection for exec failed: agent connection timed out after 2000 ms \(the dial was at the awaiting-ok stage after \d+ ms\)$/u,
+      /^dev: the agent connection for exec failed: agent connection timed out after 10000 ms \(the dial was at the awaiting-ok stage after \d+ ms\)$/u,
     ),
   });
 
   expect(
     logs.filter((line) => line.includes('the agent connection for exec failed')),
   ).toStrictEqual([
-    'WARNING impd.imps imp=dev the agent connection for exec failed at the awaiting-ok stage after 2000 ms',
+    'WARNING impd.imps imp=dev the agent connection for exec failed at the awaiting-ok stage after 10000 ms',
   ]);
 });

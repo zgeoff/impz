@@ -838,7 +838,7 @@ test('#openExecStream rejects when its dial is still silent after the connect bu
   expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 20 });
 });
 
-test('#openExecStream gives a connection 2000 ms when no budget is given', () => {
+test('#openExecStream gives a connection 10 s when no budget is given', () => {
   const dial: AgentDial = { connect: () => new Promise(() => {}) };
 
   jest.useFakeTimers();
@@ -849,7 +849,7 @@ test('#openExecStream gives a connection 2000 ms when no budget is given', () =>
 
   const opening = openExecStream(dial, { argv: ['true'], tty: false });
 
-  jest.advanceTimersByTime(2000);
+  jest.advanceTimersByTime(10_000);
 
-  expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 2000 });
+  expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 10_000 });
 });
