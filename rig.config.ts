@@ -6,6 +6,7 @@ export default defineRig({
   // the dashboard's component tests need a DOM, so test:dashboard runs them from its own package
   ignore: ['apps/dashboard/**'],
   lanes: {
+    unit: { testMemory: '30M' },
     e2e: { limit: '60s' },
     zfs: { limit: '60s' },
     headscale: { limit: '15s', start: 'services/daemon/src/test-utils/prepare-docker-lane.ts' },
