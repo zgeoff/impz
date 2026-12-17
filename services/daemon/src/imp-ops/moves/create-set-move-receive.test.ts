@@ -728,6 +728,97 @@ test('it keeps the fetched copy of a refused set while the abort reply is lost',
   expect(kept?.moveState).toBeNull();
 });
 
+test('it frees the room of a fetch that stored nothing while the sender does not answer the abort', async () => {
+  const ctx = await setupTest();
+
+  const seen = { isAbortLost: true, aborts: 0 };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'blob') {
+      return Promise.reject(new Error('the blob read failed'));
+    }
+
+    if (call === 'abort' && seen.isAbortLost) {
+      seen.aborts += 1;
+
+      return Promise.resolve(new Response('lost', { status: 502 }));
+    }
+
+    return forward();
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = ctx.sendMove('dev');
+
+  await waitFor(async () => {
+    const room = await ctx.target.diskBudget.readStatus();
+
+    expect({ aborts: seen.aborts > 0, pendingBytes: room.pendingBytes }).toStrictEqual({
+      aborts: true,
+      pendingBytes: 0,
+    });
+  });
+
+  const holds = await ctx.countFetchHolds();
+
+  seen.isAbortLost = false;
+
+  await sending;
+
+  await ctx.waitForAborted(created.id);
+
+  expect(holds).toBe(0);
+});
+
+test('it keeps the room of a fetched copy until the sender answers the abort', async () => {
+  const ctx = await setupTest();
+
+  const seen = { isAbortLost: true, aborts: 0 };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'abort' && seen.isAbortLost) {
+      seen.aborts += 1;
+
+      return Promise.resolve(new Response('lost', { status: 502 }));
+    }
+
+    return forward();
+  });
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  ctx.updateOpenedTicket({ name: 'renamed' });
+
+  const sending = ctx.sendMove('dev');
+
+  await waitFor(() => {
+    expect(seen.aborts).toBeGreaterThan(0);
+  });
+
+  const room = await ctx.target.diskBudget.readStatus();
+  const holds = await ctx.countFetchHolds();
+
+  seen.isAbortLost = false;
+
+  await sending;
+
+  await ctx.waitForAborted(created.id);
+
+  const after = await ctx.target.diskBudget.readStatus();
+
+  expect({ isRoomKept: room.pendingBytes > 0, isCopyKept: holds > 0 }).toStrictEqual({
+    isRoomKept: true,
+    isCopyKept: true,
+  });
+
+  expect(after.pendingBytes).toBe(0);
+});
+
 test.each(['index', 'blob'])(
   'it finishes the move when impd restarts at its first read of %s',
   async (parkedCall) => {
