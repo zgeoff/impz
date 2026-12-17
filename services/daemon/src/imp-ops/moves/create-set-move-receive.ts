@@ -39,6 +39,7 @@ import {
 } from './move-receive-progress';
 import type { MoveReceiveParams, MoveReceiveProgress } from './move-receive-progress';
 import { parseSetHeader } from './parse-set-header';
+import { readSetFromSender } from './read-set-from-sender';
 import { releaseFetchedSet } from './release-fetched-set';
 import { removeReplayDisk } from './remove-replay-disk';
 import { removeStagedImp } from './remove-staged-imp';
@@ -323,9 +324,9 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
               format: row.format,
             });
 
-            const fetched = await deps.sets.fetchSet(
-              resolveMoveFetchRequest(row, target, indexDigest),
-            );
+            const request = resolveMoveFetchRequest(row, target, indexDigest);
+
+            const fetched = await readSetFromSender({ ...deps, parts }, row, request, ctx.signal);
 
             return {
               result: {
