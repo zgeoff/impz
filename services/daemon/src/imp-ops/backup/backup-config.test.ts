@@ -7,19 +7,19 @@ test('#loadBackupConfig turns backups off without a repository', () => {
 });
 
 test('#loadBackupConfig rejects a repository without a password file', () => {
-  expect(() => loadBackupConfig({ IMP_BACKUP_REPOSITORY: 's3:http://minio/imp' })).toThrow(
-    'IMP_BACKUP_REPOSITORY needs IMP_BACKUP_PASSWORD_FILE',
-  );
+  expect(() =>
+    loadBackupConfig({ IMP_BACKUP_REPOSITORY: 's3:http://backups.example/imp' }),
+  ).toThrow('IMP_BACKUP_REPOSITORY needs IMP_BACKUP_PASSWORD_FILE');
 });
 
 test('#loadBackupConfig takes the defaults for a repository with a password file', () => {
   expect(
     loadBackupConfig({
-      IMP_BACKUP_REPOSITORY: 's3:http://minio/imp',
+      IMP_BACKUP_REPOSITORY: 's3:http://backups.example/imp',
       IMP_BACKUP_PASSWORD_FILE: '/etc/imp/restic-password',
     }),
   ).toStrictEqual({
-    repository: 's3:http://minio/imp',
+    repository: 's3:http://backups.example/imp',
     passwordFile: '/etc/imp/restic-password',
     intervalS: 21_600,
     keep: { hourly: 24, daily: 7, weekly: 4 },

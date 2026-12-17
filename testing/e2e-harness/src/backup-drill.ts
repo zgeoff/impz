@@ -15,8 +15,8 @@ import { runImp } from './run-imp';
 import { waitFor } from './wait-for';
 import { writeMetric } from './write-metric';
 
-export const MINIO_IMAGE =
-  'cgr.dev/chainguard/minio@sha256:0f95aa412a12351a95bb43c3b54b66440eb0aa022bb3f3458942678a489e915b';
+export const SEAWEEDFS_IMAGE =
+  'mirror.gcr.io/chrislusf/seaweedfs:4.58@sha256:f26673b1a6c7545d8b68f70513ebe07b71d2c5d1173357039e5b679bcb5ea168';
 
 const BUCKET = 'imp-e2e';
 const BACKUP_REPOSITORY = `s3:http://127.0.0.1:9000/${BUCKET}`;
@@ -72,7 +72,7 @@ const BackupStatusSchema = z.object({
 });
 
 // One set per dev instance, kept across runs: impd reads the keys at its start, so the backups
-// suites' settings hold them, and each test starts MinIO afresh with the same keys.
+// suites' settings hold them, and each test starts the S3 server afresh with the same keys.
 export function readBackupSecrets(target: Readonly<DevInstance> = instance): BackupSecrets {
   const directory = join(REPO_ROOT, '.cache', 'e2e', `backups-${target.container}`);
   const envFile = join(directory, 'restic.env');
@@ -114,40 +114,42 @@ export function readBackupSuiteSettings(
   return buildBackupEnv(readBackupSecrets(target), 3600);
 }
 
-function readMinioName(): string {
-  return `${instance.container}-minio`;
+function readS3ServerName(): string {
+  return `${instance.container}-s3`;
 }
 
-async function startMinio(secrets: Readonly<BackupSecrets>): Promise<void> {
-  await runCommand(['docker', 'rm', '-f', readMinioName()]);
+// SeaweedFS's all-in-one server shares impd's network, on loopback ports impd leaves free: S3 on
+// 9000, and its master, volume and filer servers on their defaults
+async function startS3Server(secrets: Readonly<BackupSecrets>): Promise<void> {
+  await runCommand(['docker', 'rm', '-f', readS3ServerName()]);
 
   await runChecked([
     'docker',
     'run',
     '-d',
     '--name',
-    readMinioName(),
+    readS3ServerName(),
     '--network',
     `container:${instance.container}`,
     '--tmpfs',
-    '/data:size=2g,uid=65532',
+    '/data:size=2g',
     '-e',
-    `MINIO_ROOT_USER=${secrets.accessKey}`,
+    `AWS_ACCESS_KEY_ID=${secrets.accessKey}`,
     '-e',
-    `MINIO_ROOT_PASSWORD=${secrets.secretKey}`,
-    MINIO_IMAGE,
-    'server',
-    '/data',
-    '--address',
-    '127.0.0.1:9000',
+    `AWS_SECRET_ACCESS_KEY=${secrets.secretKey}`,
+    SEAWEEDFS_IMAGE,
+    'mini',
+    '-dir=/data',
+    '-ip=127.0.0.1',
+    '-ip.bind=127.0.0.1',
+    '-s3.port=9000',
+    '-admin.ui=false',
+    '-webdav=false',
+    '-mq.broker=false',
   ]);
 
-  await waitFor('MinIO to answer', async () => {
-    const result = await runInContainer([
-      'curl',
-      '-sf',
-      'http://127.0.0.1:9000/minio/health/ready',
-    ]);
+  await waitFor('the S3 server to answer', async () => {
+    const result = await runInContainer(['curl', '-sf', 'http://127.0.0.1:9000/healthz']);
 
     if (result.exitCode !== 0) {
       throw new Error(result.stderr);
@@ -161,8 +163,8 @@ async function startMinio(secrets: Readonly<BackupSecrets>): Promise<void> {
   }
 }
 
-async function stopMinio(): Promise<void> {
-  await runCommand(['docker', 'rm', '-f', readMinioName()]);
+async function stopS3Server(): Promise<void> {
+  await runCommand(['docker', 'rm', '-f', readS3ServerName()]);
 }
 
 export function runS3(
@@ -224,7 +226,7 @@ type BackupRun = z.infer<typeof BackupRunSchema>;
 export interface BackupDrill {
   readonly resetState: () => Promise<void>;
   readonly reboot: (overrides: Readonly<Record<string, string>>) => Promise<void>;
-  readonly startMinio: (secrets: Readonly<BackupSecrets>) => Promise<void>;
+  readonly startS3Server: (secrets: Readonly<BackupSecrets>) => Promise<void>;
   readonly runBackup: () => Promise<BackupRun>;
 }
 
@@ -238,8 +240,8 @@ interface BackupDrillDeps {
   readonly removeState: () => Promise<void>;
   readonly writeState: (state: Readonly<{ lastRunAt: Date }>) => Promise<void>;
   readonly reboot: (env: Readonly<Record<string, string>>) => Promise<void>;
-  readonly startMinio: (secrets: Readonly<BackupSecrets>) => Promise<void>;
-  readonly stopMinio: () => Promise<void>;
+  readonly startS3Server: (secrets: Readonly<BackupSecrets>) => Promise<void>;
+  readonly stopS3Server: () => Promise<void>;
   readonly runBackup: () => Promise<BackupRun>;
   readonly writeMetric: (key: string, value: unknown) => void;
   readonly now: () => number;
@@ -284,8 +286,8 @@ export function wireBackupDrill(stack: AsyncDisposableStack, metric: string): Ba
       }
     },
     reboot: (env) => runDevScript('reboot', instance, env),
-    startMinio,
-    stopMinio,
+    startS3Server,
+    stopS3Server,
     runBackup,
     writeMetric,
     now: Date.now,
@@ -297,8 +299,8 @@ export function createBackupDrill(
   metric: string,
   deps: Readonly<BackupDrillDeps>,
 ): BackupDrill {
-  const spans = { rebootMs: 0, minioMs: 0, runsMs: 0, rebootBackMs: 0 };
-  const reached = { isRebooted: false, isMinioUp: false };
+  const spans = { rebootMs: 0, s3ServerMs: 0, runsMs: 0, rebootBackMs: 0 };
+  const reached = { isRebooted: false, isS3ServerUp: false };
 
   // The settings a reboot goes back to: the suite's, or a lone journey's own.
   const home: { env: Readonly<Record<string, string>> | null } = { env: null };
@@ -330,13 +332,13 @@ export function createBackupDrill(
   });
 
   stack.defer(async () => {
-    if (reached.isMinioUp) {
-      await deps.stopMinio();
+    if (reached.isS3ServerUp) {
+      await deps.stopS3Server();
     }
   });
 
-  // Before MinIO stops: impd's shutdown waits for a scheduled run, which
-  // retries for seconds against a MinIO that is gone.
+  // Before the S3 server stops: impd's shutdown waits for a scheduled run, which
+  // retries for seconds against a server that is gone.
   stack.defer(async () => {
     if (!reached.isRebooted) {
       return;
@@ -350,7 +352,7 @@ export function createBackupDrill(
   });
 
   return {
-    // impd sets up the repository at each run, so a fresh MinIO is an empty one with no reboot.
+    // impd sets up the repository at each run, so a fresh S3 server is an empty one with no reboot.
     // A run marked just done keeps scheduled runs off, and drops an earlier test's prune and
     // check. A lone journey's instance reboots onto the suite's settings first, and back after.
     resetState: async () => {
@@ -367,14 +369,14 @@ export function createBackupDrill(
       await readHomeEnv();
       await rebootOnto({ ...deps.suiteEnv, ...overrides });
     },
-    startMinio: async (secrets) => {
-      const minioStarted = deps.now();
+    startS3Server: async (secrets) => {
+      const s3ServerStarted = deps.now();
 
-      reached.isMinioUp = true;
+      reached.isS3ServerUp = true;
 
-      await deps.startMinio(secrets);
+      await deps.startS3Server(secrets);
 
-      spans.minioMs += deps.now() - minioStarted;
+      spans.s3ServerMs += deps.now() - s3ServerStarted;
     },
     runBackup: async () => {
       const started = deps.now();

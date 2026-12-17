@@ -51,7 +51,7 @@ test('it lists no file of an imp created with backup off in the snapshot, and re
   const chat = `${ctx.prefix}off-chat`;
 
   await drill.resetState();
-  await drill.startMinio(ctx.secrets);
+  await drill.startS3Server(ctx.secrets);
 
   await runImp('new', kept, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
 
@@ -112,7 +112,7 @@ test('it restores past a stale lock in the repository, and fails the check loudl
   const unlocked = `${ctx.prefix}lock-kept`;
 
   await drill.resetState();
-  await drill.startMinio(ctx.secrets);
+  await drill.startS3Server(ctx.secrets);
 
   await runImp('new', idle, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
 
@@ -198,7 +198,7 @@ test('it brings back a named token, its secret’s name and the grant from a bac
   const token = `${ctx.prefix}agent`;
 
   await drill.reboot({ IMP_BACKUP_DATABASE: 'true' });
-  await drill.startMinio(ctx.secrets);
+  await drill.startS3Server(ctx.secrets);
 
   await runImp('new', name, '--image', resolveImageName('e2e-tiny'), '--memory', '256');
 

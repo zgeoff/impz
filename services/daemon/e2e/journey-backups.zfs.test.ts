@@ -49,7 +49,7 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
   const copy = `${ctx.prefix}copy`;
 
   await drill.resetState();
-  await drill.startMinio(ctx.secrets);
+  await drill.startS3Server(ctx.secrets);
 
   await runImp('new', source, '--image', image, '--memory', '256');
 
@@ -135,7 +135,7 @@ test('it restores a point that survived the scheduled forget and prune, and find
   const survivor = `${ctx.prefix}prune-kept`;
 
   // impd's scheduled run, and the prune after it, come every 5 s. Each fails
-  // until MinIO answers, so the imp exists before it does: every point a
+  // until the S3 server answers, so the imp exists before it does: every point a
   // prune follows holds the imp.
   await drill.reboot({ IMP_BACKUP_INTERVAL_S: '5' });
 
@@ -147,7 +147,7 @@ test('it restores a point that survived the scheduled forget and prune, and find
   await writeGuestFile(idle, '/root/f', 'idle');
   await runImp('stop', idle);
 
-  await drill.startMinio(ctx.secrets);
+  await drill.startS3Server(ctx.secrets);
   await drill.runBackup();
 
   const before = await readBackupStatus();
@@ -215,7 +215,7 @@ test('it refuses to restore every imp of a point while one exists, and restores 
   );
 
   await drill.resetState();
-  await drill.startMinio(ctx.secrets);
+  await drill.startS3Server(ctx.secrets);
 
   await runImp('new', running, '--image', image, '--memory', '256');
 
