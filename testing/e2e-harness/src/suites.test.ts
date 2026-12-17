@@ -22,6 +22,15 @@ import {
 } from './suites';
 import { findYamlValue } from './test-utils/find-yaml-value';
 
+test.each(['backups', 'backups-repo'])(
+  '#collectHostImages lists MinIO for the %s suite',
+  (name) => {
+    expect(collectHostImages([name])).toStrictEqual([
+      expect.stringMatching(/^cgr\.dev\/chainguard\/minio@sha256:/v),
+    ]);
+  },
+);
+
 test('#collectHostImages lists each Docker image the named suites start, once', () => {
   expect(collectHostImages(['lifecycle', 'backups', 'backups-repo'])).toStrictEqual([
     expect.stringMatching(/^cgr\.dev\/chainguard\/minio@sha256:/v),

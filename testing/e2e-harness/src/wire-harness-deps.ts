@@ -60,6 +60,10 @@ export function wireHarnessDeps(cwd: string): HarnessDeps {
         await startPebble();
       }
 
+      for (const image of collectHostImages(run.args.suites)) {
+        await runChecked(['docker', 'pull', '--quiet', image]);
+      }
+
       return startInstance(target, run);
     },
     recreateInstance: async (run) => {
@@ -169,10 +173,6 @@ async function startInstance(base: DevInstance, run: Readonly<HarnessRun>): Prom
   );
 
   await createMissingImages([...images], target);
-
-  for (const image of collectHostImages(run.args.suites)) {
-    await runChecked(['docker', 'pull', '--quiet', image]);
-  }
 
   return target;
 }
