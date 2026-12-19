@@ -1,10 +1,7 @@
 import { waitAbortably } from './wait-abortably';
 
 export interface StoppableWait {
-  // Resolves after the given time, and rejects with the signal's reason when the signal aborts first.
   readonly wait: (durationMs: number, signal?: AbortSignal) => Promise<void>;
-
-  // Ends each wait, and each later one, without settling it.
   readonly stop: () => void;
 }
 

@@ -179,7 +179,7 @@ export function createImpdMoves(
     db: deps.db,
     start: parts.governed.moveStart.start,
     isEnabled: config.moves.sets,
-    wait: (durationMs) => parts.wait(durationMs),
+    wait: parts.wait,
   });
 
   return {
