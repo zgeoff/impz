@@ -17,7 +17,7 @@ export const SecretStateSchema = SecretInputsSchema.extend({
 
 // State can hold the installation a github-app secret once pinned. impd finds the installation by
 // each grant's owner, so state drops the field.
-function dropInstallationID(binding: unknown): unknown {
+export function dropInstallationID(binding: unknown): unknown {
   if (!isRecord(binding) || !isRecord(binding['githubApp'])) {
     return binding;
   }
