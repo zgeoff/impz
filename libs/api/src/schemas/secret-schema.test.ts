@@ -907,6 +907,19 @@ test.each([
     { kind: 'github-app', owner: '-octo', repositories: 'all' },
   ],
   ['an owner of 40 characters', { kind: 'github-app', owner: 'a'.repeat(40), repositories: 'all' }],
+  ['an owner that ends with a hyphen', { kind: 'github-app', owner: 'octo-', repositories: 'all' }],
+  [
+    'an owner with two hyphens in a row',
+    { kind: 'github-app', owner: 'octo--org', repositories: 'all' },
+  ],
+  [
+    'an owner that ends with an underscore',
+    { kind: 'github-app', owner: 'octo_', repositories: 'all' },
+  ],
+  [
+    'an owner with two underscores',
+    { kind: 'github-app', owner: 'mona_acme_corp', repositories: 'all' },
+  ],
 ])('#GrantScopeSchema refuses %s', (_name, scope) => {
   expect(GrantScopeSchema.safeParse(scope).success).toBeFalse();
 });

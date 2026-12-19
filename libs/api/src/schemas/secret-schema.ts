@@ -290,12 +290,14 @@ const GithubRepoNameSchema = z
     'a repo name holds only letters, digits, ., _ and -; give the owner in owner, not in the name',
   );
 
-// A GitHub login, of a user or an organization. Managed users' logins hold an `_`. impd puts it in a
-// URL path, so it never holds `/`, `.` or `%`.
+// A GitHub login, of a user or an organization: single hyphens between letters and digits, and for a
+// managed user one `_` before the enterprise's short code. impd puts it in a URL path:
+// https://docs.github.com/en/enterprise-cloud@latest/admin/managing-iam/iam-configuration-reference/username-considerations-for-external-authentication
 const GithubOwnerSchema = z
   .string()
+  .max(39)
   .regex(
-    /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/u,
+    /^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$/u,
     'must be a GitHub user or organization login, such as octo-org',
   );
 

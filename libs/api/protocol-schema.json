@@ -13062,7 +13062,8 @@
               },
               "owner": {
                 "type": "string",
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$"
+                "maxLength": 39,
+                "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$"
               },
               "repositories": {
                 "anyOf": [
@@ -13219,7 +13220,8 @@
                     },
                     "owner": {
                       "type": "string",
-                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$"
+                      "maxLength": 39,
+                      "pattern": "^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*(?:_[A-Za-z0-9]+)?$"
                     },
                     "repositories": {
                       "anyOf": [
