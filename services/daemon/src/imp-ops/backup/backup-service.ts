@@ -36,6 +36,7 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { BackupTree, StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
+import { collectGrantLists } from '../imp-import/collect-grant-lists';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
 import { readDatabaseCopy } from './read-database-copy';
@@ -219,6 +220,21 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     const tree = options.tree;
 
     const digests = new Map(copy.images.map((image) => [image.id, image.digest]));
+    const githubAppSecrets = new Set(copy.apps.map((app) => app.name));
+
+    const grantLists = new Map(
+      copy.imps.map((imp) => [
+        imp.id,
+        collectGrantLists(
+          copy.grants.flatMap((grant) =>
+            grant.impId === imp.id
+              ? [{ secret: grant.secretName, filter: grant.filter, scope: grant.scope }]
+              : [],
+          ),
+          githubAppSecrets,
+        ),
+      ]),
+    );
 
     return {
       version: 1,
@@ -241,16 +257,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           dir: BACKUP_TREE.buildImpDir(imp.id),
           egressPolicy: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).mode,
           egressAllow: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).allow,
-          grants: copy.grants
-            .filter(
-              (grant) => grant.impId === imp.id && grant.filter === null && grant.scope === null,
-            )
-            .map((grant) => grant.secretName),
-          filteredGrants: copy.grants.flatMap((grant) =>
-            grant.impId === imp.id && grant.filter !== null && grant.scope === null
-              ? [{ secret: grant.secretName, filter: grant.filter }]
-              : [],
-          ),
+          grants: grantLists.get(imp.id)?.grants ?? [],
+          filteredGrants: grantLists.get(imp.id)?.filteredGrants ?? [],
           scopedGrants: copy.grants.flatMap((grant) => {
             const githubApp = copy.apps.find((app) => app.name === grant.secretName)?.githubApp;
 

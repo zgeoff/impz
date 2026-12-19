@@ -1264,6 +1264,40 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
   expect(pins).toStrictEqual([{ name: 'octo-org/widgets', id: 1000 }]);
 });
 
+test('it moves no github-app grant that has no scope, so the target’s secret of the same name and another kind never takes it', async () => {
+  const ctx = await setupTest({ isGrantsKept: true });
+
+  const app = createStubGithubAppEndpoint();
+
+  network.use(...app.handlers);
+
+  await ctx.stockImages();
+
+  const created = await ctx.createStopped('dev');
+
+  await ctx.source.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient' },
+  });
+
+  await ctx.target.broker.addSecret({ name: 'app', kind: 'npm', value: 'npm_real' });
+
+  const secret = await readSecret(ctx.source.db, 'app');
+
+  invariant(secret);
+
+  // the state the upgrade to owner-named scopes leaves: a github-app grant with no scope
+  await writeGrant(ctx.source.db, created.id, secret, { filter: undefined, scope: null });
+
+  const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
+
+  expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
+  expect(grants).toStrictEqual([]);
+});
+
 test('it leaves a scoped grant behind, and logs it, when the target’s secret is of another App', async () => {
   const logs = captureImpdLogs();
 

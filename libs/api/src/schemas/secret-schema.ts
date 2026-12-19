@@ -329,7 +329,8 @@ export const GrantSchema = z.object({
   secret: SecretNameSchema,
   filter: GrantFilterSchema.nullable(),
 
-  // null only for a secret of a kind that takes no scope
+  // null for a secret of a kind that takes no scope, and for a github-app grant from before scopes
+  // named their owner, which reaches no repo until it is granted again
   scope: GrantScopeSchema.nullable(),
 });
 

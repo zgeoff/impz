@@ -2,6 +2,7 @@ import { formatImpRef } from '@impz/api';
 import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { listSecretRows } from '../../platform/db/create-checked-grant';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -50,6 +51,11 @@ export async function readMoveHeader(
 
   const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
   const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
+  const secrets = await listSecretRows(deps.db);
+
+  const githubAppSecrets = new Set(
+    secrets.filter((secret) => secret.kind === 'github-app').map((secret) => secret.name),
+  );
 
   return {
     version: parts.version,
@@ -64,7 +70,7 @@ export async function readMoveHeader(
       diskBytes: imp.diskBytes,
       cpu: imp.cpu,
       egress: { mode: egress.mode, allow: [...egress.allow] },
-      ...collectGrantLists(grants),
+      ...collectGrantLists(grants, githubAppSecrets),
       scopedGrants: await readScopedGrants(deps.db, imp.id),
       grantsScoped: true,
       isIdentityResetPending: imp.isIdentityResetPending,

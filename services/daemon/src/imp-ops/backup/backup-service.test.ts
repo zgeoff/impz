@@ -2185,6 +2185,26 @@ test('#runBackup records a scoped grant in scopedGrants only, with its secret’
   ]);
 });
 
+test('#runBackup leaves a github-app grant with no scope out of every grant list', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+  const dev = await readImpByName(ctx.db, 'dev');
+  const app = await readSecret(ctx.db, 'app');
+
+  invariant(dev);
+  invariant(app);
+
+  // the state the upgrade to owner-named scopes leaves: a github-app grant with no scope
+  await writeGrant(ctx.db, dev.id, app, { filter: undefined, scope: null });
+
+  const run = await scoped.backups.runBackup();
+
+  const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
+  const [imp] = BackupManifestSchema.parse(JSON.parse(manifestText)).imps;
+
+  expect([imp?.grants, imp?.filteredGrants, imp?.scopedGrants]).toStrictEqual([[], [], []]);
+});
+
 test('#restoreBackup restores a scoped grant with its scope and filter', async () => {
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();
