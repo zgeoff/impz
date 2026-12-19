@@ -81,10 +81,10 @@ Match the imp's grants to the destination host's current secrets by name and app
 restrictions. In backups and moves, list scoped grants separately from grants with only a filter so
 older hosts cannot widen access. For a scoped grant, keep its pinned repository IDs and require the
 same GitHub App client ID and permissions on the destination. Skip a scope with unknown fields or
-kinds, and one that names no owner, such as a scope in a backup taken before scopes named their
-owner. Leave a GitHub App grant without a scope out of the backup or move, so a destination secret
-of the same name and another kind never takes it. If impd cannot make a grant, it reports the
-failure and keeps the restored imp.
+kinds, and one with no owner, such as a scope in a backup taken before scopes named their owner.
+Leave a GitHub App grant without a scope out of the backup or move, so a destination secret of the
+same name and another kind never takes it. If impd cannot make a grant, it reports the failure and
+keeps the restored imp.
 
 ## Repository access
 

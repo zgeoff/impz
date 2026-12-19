@@ -145,9 +145,9 @@ to it.
    ```
 
    Before it saves the secret, impd asks GitHub for the App, which checks the key and client ID. If
-   the check fails, check both before trying again. The secret names no installation, and a grant to
-   an owner the App isn't installed on succeeds. The imp's first request to GitHub then fails with a
-   refusal that names the owner.
+   the check fails, check both before trying again. The secret holds no installation ID, and a grant
+   to an owner the App isn't installed on succeeds. The imp's first request to GitHub then fails
+   with a refusal that names the owner.
 
 2. Grant the imp access to the repositories it needs. Give each repository as `<owner>/<name>`, all
    of one owner, because one token covers one installation. Use `--repos <owner>:all` only if the
@@ -206,7 +206,7 @@ to it.
    move, look in the destination's impd logs. In either case, list the destination's grants with
    `--filters`. When you restore a backup, you can recreate a grant you revoked after taking the
    backup. Check the destination secret before restoring access to a skipped grant. Impd can skip a
-   scoped GitHub App grant if the destination secret's binding differs, or if its scope names no
+   scoped GitHub App grant if the destination secret's binding differs, or if its scope has no
    owner. Grant those again with `--repos`.
 3. After restoring the host database, check revocations again because you can bring back grants you
    revoked. Check OAuth secrets for `needs_login` if the provider has already rotated a restored

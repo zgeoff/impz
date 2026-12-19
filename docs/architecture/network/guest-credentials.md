@@ -40,7 +40,7 @@ cannot get two credentials for one hostname through concurrent grants. The broke
 to requests that use the selected credential. Keep the hostname conflict check even when two filters
 cover different requests.
 
-Require an explicit repository scope for GitHub App grants. A scope names one owner, the user or
+Require an explicit repository scope for GitHub App grants. A scope has one owner, the user or
 organization that owns the repositories, and either bare repository names in that owner's account or
 all of them. One App can be installed on many accounts, and a token covers one installation, so a
 secret pins no installation and a scope covers one owner. Check that the host supports scopes before
