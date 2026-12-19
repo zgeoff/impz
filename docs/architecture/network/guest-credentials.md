@@ -40,9 +40,12 @@ cannot get two credentials for one hostname through concurrent grants. The broke
 to requests that use the selected credential. Keep the hostname conflict check even when two filters
 cover different requests.
 
-Require an explicit repository scope for GitHub App grants. Check that the host supports scopes
-before sending a scoped grant because older hosts ignore the scope. When you copy a grant to a fork,
-keep its filter, scope and pinned repository IDs.
+Require an explicit repository scope for GitHub App grants. A scope names one owner, the user or
+organization that owns the repositories, and either bare repository names in that owner's account or
+all of them. One App can be installed on many accounts, and a token covers one installation, so a
+secret pins no installation and a scope covers one owner. Check that the host supports scopes before
+sending a scoped grant because older hosts ignore the scope. When you copy a grant to a fork, keep
+its filter, scope and pinned repository IDs.
 
 ## Guest trust and lease attribution
 
@@ -87,14 +90,18 @@ imp share that identity.
 
 The broker forwards the stored access token for an OAuth secret. On a `github-app` request, the
 broker checks the filter before minting and rechecks the grant, including its scope, before using
-the token. Cache installation tokens in memory by imp, secret version and scope. Set GitHub App
-permissions in the secret's binding. Request tokens for the listed repositories, or for all
-repositories if the grant allows access to all of them. Verify the permissions and any repository
-list in GitHub's reply. When you first mint a token for the grant's scope, pin the repository IDs.
-Reject a later mint if a repository name resolves to a different ID. Drop the old scope's tokens and
-pins when the scope changes. The broker applies a grant's HTTP filter to requests and leaves the
-token's repository scope intact. If minting fails and no usable token is available, return `502`
-with a `mint-failed` refusal.
+the token. Before it mints for an owner, the broker looks up the App's installation on that owner,
+first as a user and then as an organization, and checks that GitHub's answer names the owner. It
+caches the installation ID by secret version and owner, and looks it up again after a mint answers
+`404` or `401`. When no installation covers the owner, the mint fails with a message that names the
+owner. Cache installation tokens in memory by imp, secret version and scope, owner included. Set
+GitHub App permissions in the secret's binding. Request tokens for the listed repositories, or for
+all repositories if the grant allows access to all of them. Verify the permissions and any
+repository list in GitHub's reply, by owner and name. When you first mint a token for the grant's
+scope, pin each repository's ID by owner and name. Reject a later mint if a repository resolves to a
+different ID. Drop the old scope's tokens and pins when the scope changes. The broker applies a
+grant's HTTP filter to requests and leaves the token's repository scope intact. If minting fails and
+no usable token is available, return `502` with a `mint-failed` refusal.
 
 After an HTTP `401`, impd can refresh an OAuth token or discard and replace a rejected installation
 token. Resend only bodyless requests because the first send can consume the body. Before resending

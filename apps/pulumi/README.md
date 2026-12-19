@@ -51,7 +51,7 @@ see the [Pulumi guide](../../docs/guides/pulumi.md).
 - **[Token replacement](../../docs/guides/pulumi.md#secrets-and-tokens):** Change the scope or imp
   patterns to replace a token.
 - **[Repository access](../../docs/guides/connectors.md#github-app-secrets):** Set a repository
-  scope on each grant of a GitHub App secret.
+  scope on each grant of a GitHub App secret, with the owner of its repositories.
 - **[Networks and templates](../../docs/guides/pulumi.md#networks-and-templates):** Declare
   memberships and templates for existing imps.
 - **[Images](../../docs/guides/pulumi.md#images-and-aliases):** Pull an OCI image or build one from

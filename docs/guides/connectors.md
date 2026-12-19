@@ -135,24 +135,26 @@ to it.
 
 ## GitHub App secrets
 
-1. Get the App's client ID, the installation ID and the private key. Pick the permissions the imp
-   needs. To give different imps different permissions, add a separate secret for each permission
-   set. See [GitHub App roles](../decisions/0004-github-app-roles-are-secrets.md).
+1. Get the App's client ID and private key. Pick the permissions the imp needs. To give different
+   imps different permissions, add a separate secret for each permission set. See
+   [GitHub App roles](../decisions/0004-github-app-roles-are-secrets.md).
 
    ```sh
    impz secret add repo-reader --kind github-app --client-id '<client-id>' \
-     --installation-id '<installation-id>' --permissions contents=read < app-private-key.pem
+     --permissions contents=read < app-private-key.pem
    ```
 
-   Impd tests the key and permissions by minting a token before it saves the secret. If the test
-   fails, check the key, installation and permissions before trying again.
+   Before it saves the secret, impd asks GitHub for the App, which checks the key and client ID. If
+   the check fails, check both before trying again. The secret names no installation: the first
+   grant checks that the App is installed on the grant's owner.
 
-2. Grant the imp access to the repositories it needs. Use repository names from the installation's
-   account and omit the account name. Use `--repos all` only if the imp needs the entire
-   installation.
+2. Grant the imp access to the repositories it needs. Give each repository as `<owner>/<name>`, all
+   of one owner, because one token covers one installation. Use `--repos <owner>:all` only if the
+   imp needs every repository that the App's installation on that owner covers. To reach a second
+   owner, add a second secret for the same App and grant it.
 
    ```sh
-   impz grant dev repo-reader --repos seed-catalog
+   impz grant dev repo-reader --repos fern-labs/seed-catalog
    impz grants dev --filters
    ```
 
@@ -165,10 +167,10 @@ to it.
    impz exec dev --require broker -- git ls-remote https://github.com/fern-labs/seed-catalog.git
    ```
 
-   For a repository with commits, expect its refs. When impd successfully mints a test token, it
-   verifies the installation as a whole. If the repository request fails, check the scope and the
-   installation's access to that repository. If impd fails to mint a token, look for `mint-failed`
-   in `impz audit dev --kind refused`.
+   For a repository with commits, expect its refs. If the repository request fails, check the scope
+   and the installation's access to that repository. If impd fails to mint a token, look for
+   `mint-failed` in `impz audit dev --kind refused`. When the App is not installed on the owner, the
+   refusal names the owner: install the App there, or grant a repository it covers.
 
 ## Rotate or rebind
 
@@ -202,9 +204,8 @@ to it.
    move, look in the destination's impd logs. In either case, list the destination's grants with
    `--filters`. When you restore a backup, you can recreate a grant you revoked after taking the
    backup. Check the destination secret before restoring access to a skipped grant. Impd can skip a
-   scoped GitHub App grant if the destination secret's binding differs. If you restore a backup that
-   predates repository scopes, you can restore access to the entire GitHub App installation. Check
-   the restored scope before starting work.
+   scoped GitHub App grant if the destination secret's binding differs, or if its scope names no
+   owner. Grant those again with `--repos`.
 3. After restoring the host database, check revocations again because you can bring back grants you
    revoked. Check OAuth secrets for `needs_login` if the provider has already rotated a restored
    refresh token.
