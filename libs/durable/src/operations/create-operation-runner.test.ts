@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { once } from 'node:events';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { waitFor } from '@zgeoff/testing';
 import { sql } from 'kysely';
@@ -48,6 +49,43 @@ async function setupTest() {
           },
         },
       }),
+
+    // Each transaction waits its turn at a gate, as impd's storage gate makes it wait. Closing the
+    // gate returns the function that opens it.
+    createGatedRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) => {
+      const gate = { turn: Promise.resolve() };
+
+      const runner = createOperationRunner({
+        ids: buildTimeSortedIds(),
+        withTransaction: async <T>(
+          run: (trx: Transaction<DurableTables>) => Promise<T>,
+        ): Promise<T> => {
+          await gate.turn;
+
+          return database.db.transaction().execute(run);
+        },
+        definitions,
+        changes,
+        now: () => 1_800_000_000_000,
+        log: {
+          warning: (message) => {
+            warnings.push(message);
+          },
+        },
+      });
+
+      const closeGate = (): (() => void) => {
+        const opened = Promise.withResolvers<void>();
+
+        gate.turn = opened.promise;
+
+        return () => {
+          opened.resolve();
+        };
+      };
+
+      return { runner, closeGate };
+    },
 
     // counts the transactions that write, split by whether they committed or rolled back, and
     // lists the operation and step states each write commit left behind
@@ -1511,4 +1549,286 @@ test('it changes nothing when the definition lost the second step the operation 
     state: operation?.state,
     steps: operation?.steps.map((step) => step.state),
   }).toStrictEqual({ effects: [], state: 'queued', steps: ['queued', 'queued'] });
+});
+
+test('it ends a run mid-step on stop and leaves the operation and its steps as they were', async () => {
+  const ctx = await setupTest();
+
+  const entered = Promise.withResolvers<void>();
+  const undos: string[] = [];
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: {
+        onRestart: 'rerun',
+        run: () => Promise.resolve(undefined),
+        undo: () => {
+          undos.push('measure');
+
+          return Promise.resolve();
+        },
+      },
+      cut: {
+        onRestart: 'rerun',
+        run: async (stepCtx) => {
+          const aborted = once(stepCtx.signal, 'abort');
+
+          entered.resolve();
+
+          await aborted;
+
+          throw new Error('the saw stopped');
+        },
+      },
+      assemble: { onRestart: 'rerun', run: () => Promise.resolve(undefined) },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await entered.promise;
+
+  await runner.stop();
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    undos,
+    warnings: ctx.warnings,
+    state: operation?.state,
+    ending: operation?.ending,
+    cancelRequested: operation?.cancelRequested,
+    steps: operation?.steps.map((step) => [step.state, step.undoneAt]),
+  }).toStrictEqual({
+    undos: [],
+    warnings: [],
+    state: 'running',
+    ending: null,
+    cancelRequested: false,
+    steps: [
+      ['succeeded', null],
+      ['running', null],
+      ['queued', null],
+    ],
+  });
+});
+
+test('it writes nothing for a step that succeeds after the stop', async () => {
+  const ctx = await setupTest();
+
+  const entered = Promise.withResolvers<void>();
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      cut: {
+        onRestart: 'rerun',
+        run: async (stepCtx) => {
+          const aborted = once(stepCtx.signal, 'abort');
+
+          entered.resolve();
+
+          await aborted;
+
+          return {};
+        },
+      },
+      assemble: { onRestart: 'rerun', run: () => Promise.resolve(undefined) },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await entered.promise;
+
+  await runner.stop();
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    warnings: ctx.warnings,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+  }).toStrictEqual({ warnings: [], state: 'running', steps: ['running', 'queued'] });
+});
+
+test('it writes nothing for a write that waits for its transaction until after the stop', async () => {
+  const ctx = await setupTest();
+
+  const opening = Promise.withResolvers<() => void>();
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      cut: {
+        onRestart: 'rerun',
+        run: async (stepCtx) => {
+          opening.resolve(gated.closeGate());
+
+          await stepCtx.writeUndo({ late: true });
+
+          return {};
+        },
+      },
+    },
+  });
+
+  const gated = ctx.createGatedRunner([shelf]);
+
+  const started = await gated.runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  const open = await opening.promise;
+
+  const stopping = gated.runner.stop();
+
+  open();
+
+  await stopping;
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    warnings: ctx.warnings,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => [step.state, step.undoRecord]),
+  }).toStrictEqual({ warnings: [], state: 'running', steps: [['running', null]] });
+});
+
+test('it runs no queued operation once stopped', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut' })],
+    effects,
+  );
+
+  const runner = ctx.createRunner([shelf]);
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(
+      trx,
+      shelf,
+      {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+        now: 1_800_000_000_000,
+      },
+      buildTimeSortedIds(),
+    ),
+  );
+
+  await runner.stop();
+  await runner.run(queued.operationId);
+
+  const operation = await ctx.readOperation(queued.operationId);
+
+  expect({ effects, warnings: ctx.warnings, state: operation?.state }).toStrictEqual({
+    effects: [],
+    warnings: [],
+    state: 'queued',
+  });
+});
+
+test('it queues no operation once stopped', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation('shelf.build', [buildRecordingStep({ name: 'cut' })], []);
+  const runner = ctx.createRunner([shelf]);
+
+  await runner.stop();
+
+  expect(
+    runner.start(shelf, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+    }),
+  ).rejects.toThrow('the operation runner stopped');
+});
+
+test('it resumes a stopped operation from the step it was on when the next runner recovers it', async () => {
+  const ctx = await setupTest();
+
+  const stopped = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'measure' }),
+      buildRecordingStep({ name: 'cut', run: 'wait-for-cancel' }),
+      buildRecordingStep({ name: 'assemble' }),
+    ],
+    [],
+  );
+
+  const first = ctx.createRunner([stopped]);
+
+  const started = await first.start(stopped, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitForChange(ctx.changes, {
+    read: () => ctx.readOperation(started.operationId),
+    isChanged: (operation) => operation?.currentStep === 'cut',
+    signal: AbortSignal.timeout(4000),
+  });
+
+  await first.stop();
+
+  const effects: string[] = [];
+
+  const resumed = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'measure' }),
+      buildRecordingStep({ name: 'cut' }),
+      buildRecordingStep({ name: 'assemble' }),
+    ],
+    effects,
+  );
+
+  await ctx.createRunner([resumed]).recover();
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({ effects, state: operation?.state }).toStrictEqual({
+    effects: ['cut', 'assemble'],
+    state: 'succeeded',
+  });
 });

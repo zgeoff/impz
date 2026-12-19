@@ -1,17 +1,22 @@
 import { expect, test } from 'bun:test';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { askUntilAnswered } from './ask-until-answered';
 import type { SendPeerResult } from './call-send-peer';
 
 type Reply = SendPeerResult | 'lost';
 
 function setupTest(
-  replies: readonly (Reply | 'undialable')[],
+  replies: readonly (Reply | 'undialable' | 'aborted')[],
   isLapsed = false,
   isUndoable = false,
 ) {
   const calls: string[] = [];
   const waits: number[] = [];
   const queue = [...replies];
+
+  const controller = new AbortController();
+
+  const logs = captureImpdLogs();
 
   const deps = {
     call: (call: 'accept' | 'ask' | 'abort') => {
@@ -21,6 +26,13 @@ function setupTest(
 
       if (reply === 'undialable') {
         return Promise.resolve(null);
+      }
+
+      // the run is aborted while the call is under way, and the call ends with a dropped connection
+      if (reply === 'aborted') {
+        controller.abort();
+
+        return Promise.reject(new Error('the connection dropped'));
       }
 
       if (reply === undefined || reply === 'lost') {
@@ -37,9 +49,10 @@ function setupTest(
     isLapsed: () => isLapsed,
     imp: 'dev',
     isUndoable: () => isUndoable,
+    signal: controller.signal,
   };
 
-  return { calls, waits, deps };
+  return { calls, waits, logs, deps };
 }
 
 test('it returns the outcome of the first accept', async () => {
@@ -183,4 +196,15 @@ test('it keeps waiting when the sender cannot be dialed after a call may have re
   const outcome = await askUntilAnswered(ctx.deps, 'ask');
 
   expect({ outcome, calls: ctx.calls }).toStrictEqual({ outcome: 'moved', calls: ['ask', 'ask'] });
+});
+
+test('it ends with the call’s error and logs no failure when its run is aborted during the call', async () => {
+  const ctx = setupTest(['aborted']);
+  const asking = askUntilAnswered(ctx.deps, 'accept');
+
+  expect(asking).rejects.toThrow('the connection dropped');
+
+  await Promise.allSettled([asking]);
+
+  expect({ calls: ctx.calls, logs: ctx.logs }).toStrictEqual({ calls: ['accept'], logs: [] });
 });

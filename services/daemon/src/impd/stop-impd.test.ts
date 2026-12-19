@@ -30,6 +30,7 @@ function setupTest() {
         stopAll: mock(() => Promise.resolve()),
       },
     },
+    operations: { stop: mock(() => Promise.resolve()) },
     storage: { stop: mock(() => Promise.resolve()) },
     stopTelemetry: mock(() => Promise.resolve()),
     db: { destroy: mock(() => Promise.resolve()) },
@@ -60,6 +61,7 @@ test('it stops every part in order, sleeps the imps, then closes the database', 
     { step: 'sleep', outcome: 'stopped' },
     { step: 'templates', outcome: 'stopped' },
     { step: 'memory-warms', outcome: 'stopped' },
+    { step: 'operations', outcome: 'stopped' },
     { step: 'storage', outcome: 'stopped' },
     { step: 'telemetry', outcome: 'stopped' },
     { step: 'database', outcome: 'stopped' },
@@ -85,6 +87,7 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.api.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.imps.sleepAllImps).toHaveBeenCalledOnce();
   expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledOnce();
+  expect(ctx.parts.operations.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.storage.stop).toHaveBeenCalledOnce();
   expect(ctx.parts.stopTelemetry).toHaveBeenCalledOnce();
   expect(ctx.parts.db.destroy).toHaveBeenCalledOnce();
@@ -100,7 +103,8 @@ test('it calls the stop of every part once, in order', async () => {
   expect(ctx.parts.publicMcp.stop).toHaveBeenCalledBefore(ctx.parts.api.stop);
   expect(ctx.parts.api.stop).toHaveBeenCalledBefore(ctx.parts.imps.sleepAllImps);
   expect(ctx.parts.imps.sleepAllImps).toHaveBeenCalledBefore(ctx.parts.imps.memoryWarm.stopAll);
-  expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledBefore(ctx.parts.storage.stop);
+  expect(ctx.parts.imps.memoryWarm.stopAll).toHaveBeenCalledBefore(ctx.parts.operations.stop);
+  expect(ctx.parts.operations.stop).toHaveBeenCalledBefore(ctx.parts.storage.stop);
   expect(ctx.parts.storage.stop).toHaveBeenCalledBefore(ctx.parts.stopTelemetry);
   expect(ctx.parts.stopTelemetry).toHaveBeenCalledBefore(ctx.parts.db.destroy);
 });
@@ -174,6 +178,7 @@ test('it skips the parts the config leaves off, and leaves a caller database ope
     'sleep',
     'templates',
     'memory-warms',
+    'operations',
     'storage',
   ]);
 });
@@ -217,4 +222,18 @@ test('it leaves the database open while a sleep still runs at the deadline', asy
 
   expect(steps).toPartiallyContain({ step: 'sleep', outcome: 'timed-out' });
   expect(ctx.parts.db.destroy).not.toHaveBeenCalled();
+});
+
+test('it leaves the operations running while a sleep still runs at the deadline', async () => {
+  const ctx = setupTest();
+
+  await stopImpd(
+    {
+      ...ctx.parts,
+      imps: { ...ctx.parts.imps, sleepAllImps: () => new Promise<void>(() => {}) },
+    },
+    { sleepImps: true, deadlineMs: 50 },
+  );
+
+  expect(ctx.parts.operations.stop).not.toHaveBeenCalled();
 });

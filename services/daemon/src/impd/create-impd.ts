@@ -240,6 +240,7 @@ async function startImpdParts(
   const governor = governed.governor;
 
   plan.imps = imps;
+  plan.operations = governed.operations;
   leaseView.network = imps.guestNetwork;
 
   registerLeaseDrains({

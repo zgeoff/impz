@@ -7,6 +7,7 @@ import type { DurableLog } from '../types';
 import { buildFinishedWrites } from './build-finished-writes';
 import { buildStepWrites } from './build-step-writes';
 import type { StepWrite } from './build-step-writes';
+import { createActiveRuns } from './create-active-runs';
 import type { ChangeSignal } from './create-change-signal';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
 import { moveOperation } from './move-operation';
@@ -50,11 +51,11 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
   readonly cancel: (id: string) => Promise<void>;
   readonly recover: () => Promise<void>;
   readonly runDeferred: () => Promise<void>;
-}
 
-interface ActiveRun {
-  readonly promise: Promise<void>;
-  readonly controller: AbortController;
+  // Ends every active run and returns once each has settled, leaving each operation's stored state
+  // as it stands, so the next start's recovery resumes it. A stopped runner starts no run and
+  // writes nothing.
+  readonly stop: () => Promise<void>;
 }
 
 interface NextStep<TTrx> {
@@ -72,37 +73,20 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   deps: OperationRunnerDeps<TTrx>,
 ): OperationRunner<TTrx> {
   const definitions = new Map(deps.definitions.map((definition) => [definition.kind, definition]));
-  const active = new Map<string, ActiveRun>();
+
+  const runs = createActiveRuns();
+
+  // checked again inside, because a transaction can wait for its turn past the stop
+  const withTransaction = <T>(work: (trx: TTrx) => Promise<T>): Promise<T> =>
+    runs.withRunning(() => deps.withTransaction((trx) => runs.withRunning(() => work(trx))));
 
   const commit = async (write: (trx: TTrx) => Promise<void>): Promise<void> => {
-    await deps.withTransaction(write);
+    await withTransaction(write);
 
     deps.changes.notify();
   };
 
-  const run = (id: string): Promise<void> => {
-    const current = active.get(id);
-
-    if (current !== undefined) {
-      return current.promise;
-    }
-
-    const controller = new AbortController();
-
-    const promise = runAndRelease(id, controller.signal);
-
-    active.set(id, { promise, controller });
-
-    return promise;
-  };
-
-  const runAndRelease = async (id: string, signal: AbortSignal): Promise<void> => {
-    try {
-      await runToEnd(id, signal);
-    } finally {
-      active.delete(id);
-    }
-  };
+  const run = (id: string): Promise<void> => runs.run(id, (signal) => runToEnd(id, signal));
 
   const runInBackground = async (id: string): Promise<void> => {
     try {
@@ -119,7 +103,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     const attemptedUndos = new Set<number>();
 
     for (;;) {
-      const operation = await deps.withTransaction((trx) => readOperation(trx, id));
+      const operation = await withTransaction((trx) => readOperation(trx, id));
 
       if (operation === null) {
         return;
@@ -331,9 +315,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   ): Promise<void> => {
     const next = finished.next;
 
-    const isCancelStored = await deps.withTransaction((trx) =>
-      probeCancelRequested(trx, operation.id),
-    );
+    const isCancelStored = await withTransaction((trx) => probeCancelRequested(trx, operation.id));
 
     const canMerge =
       finished.output?.write === undefined &&
@@ -476,17 +458,19 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     | { readonly kind: 'failed'; readonly error: unknown }
   > => {
     try {
-      const output = await runnable.run({
-        operationId: operation.id,
-        targetId: operation.targetId,
-        params: operation.params,
-        signal,
-        undoRecord: step.undoRecord,
-        writeUndo: (record) =>
-          commit((trx) =>
-            writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
-          ),
-      });
+      const output = await runs.withRunning(() =>
+        runnable.run({
+          operationId: operation.id,
+          targetId: operation.targetId,
+          params: operation.params,
+          signal,
+          undoRecord: step.undoRecord,
+          writeUndo: (record) =>
+            commit((trx) =>
+              writeStepUndo(trx, { operationId: operation.id, position: step.position, record }),
+            ),
+        }),
+      );
 
       return { kind: 'ran', output };
     } catch (error) {
@@ -508,17 +492,25 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     step: OperationStep,
     signal: AbortSignal,
   ): Promise<void> => {
-    invariant(runnable.undo !== null, `step ${step.name} has no undo`);
+    const undo = runnable.undo;
+
+    invariant(undo !== null, `step ${step.name} has no undo`);
 
     try {
-      await runnable.undo({
-        operationId: operation.id,
-        targetId: operation.targetId,
-        params: operation.params,
-        signal,
-        undoRecord: step.undoRecord,
-      });
+      await runs.withRunning(() =>
+        undo({
+          operationId: operation.id,
+          targetId: operation.targetId,
+          params: operation.params,
+          signal,
+          undoRecord: step.undoRecord,
+        }),
+      );
     } catch (error) {
+      if (runs.isStopped()) {
+        return;
+      }
+
       deps.log.warning('the undo of step {step} of operation {operationId} failed: {error}', {
         step: step.name,
         operationId: operation.id,
@@ -548,7 +540,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         `operation ${definition.kind} is not one of the runner's definitions`,
       );
 
-      const outcome = await deps.withTransaction((trx) =>
+      const outcome = await withTransaction((trx) =>
         queueOperation(trx, definition, { ...input, now: deps.now() }, deps.ids),
       );
 
@@ -566,10 +558,11 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         await writeCancelRequest(trx, id);
       });
 
-      active.get(id)?.controller.abort();
+      runs.abort(id);
     },
-    recover: () => recoverOperations({ ...deps, definitions }, run),
-    runDeferred: () => runDeferredOperations({ ...deps, definitions }, run),
+    recover: () => recoverOperations({ ...deps, withTransaction, definitions }, run),
+    runDeferred: () => runDeferredOperations({ ...deps, withTransaction, definitions }, run),
+    stop: runs.stop,
   };
 }
 

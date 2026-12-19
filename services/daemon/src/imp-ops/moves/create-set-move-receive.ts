@@ -122,6 +122,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
     isLapsed: () => parts.now() > progress.claimedAtMs + SENDER_TICKET_TTL_MS,
     imp: row.name,
     isUndoable: () => !options.isMarked(),
+    signal: options.signal,
   });
 
   // Waits for the sender's word that the move is aborted: a lost reply keeps the copy until the
@@ -155,17 +156,21 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
   };
 
   // Logs why a step before the outcome failed, which the sender never hears: its abort carries
-  // no reason
+  // no reason. A step that ends on its run's abort, a cancel or impd's stop, did not fail.
   const logFailure = async <T>(
     step: string,
-    ticketId: string,
+    ctx: Readonly<{ params: MoveReceiveParams; signal: AbortSignal }>,
     run: () => Promise<T>,
   ): Promise<T> => {
     try {
       return await run();
     } catch (error) {
+      if (ctx.signal.aborted) {
+        throw error;
+      }
+
       logger.warning('the move over a set {ticket} failed at its {step} step: {error}', {
-        ticket: ticketId,
+        ticket: ctx.params.ticketId,
         step,
         error: getErrorMessage(error),
       });
@@ -266,7 +271,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       claim: {
         onRestart: 'rerun',
         run: (ctx) =>
-          logFailure('claim', ctx.params.ticketId, async () => {
+          logFailure('claim', ctx, async () => {
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
             const claimedAtMs = await waitForSet(deps.readParts(), ctx.params.ticketId, ctx.signal);
 
@@ -291,7 +296,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       fetch: {
         onRestart: 'rerun',
         run: (ctx) =>
-          logFailure('fetch', ctx.params.ticketId, async () => {
+          logFailure('fetch', ctx, async () => {
             const parts = deps.readParts();
 
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
@@ -354,7 +359,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       check: {
         onRestart: 'rerun',
         run: (ctx) =>
-          logFailure('check', ctx.params.ticketId, async () => {
+          logFailure('check', ctx, async () => {
             const parts = deps.readParts();
 
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
@@ -371,7 +376,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       create: {
         onRestart: 'rerun',
         run: (ctx) =>
-          logFailure('create', ctx.params.ticketId, async () => {
+          logFailure('create', ctx, async () => {
             const parts = deps.readParts();
 
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
@@ -422,7 +427,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       replay: {
         onRestart: 'rerun',
         run: (ctx) =>
-          logFailure('replay', ctx.params.ticketId, async () => {
+          logFailure('replay', ctx, async () => {
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
             const row = await requireRow(ctx.params.ticketId);
 
@@ -455,7 +460,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
       accept: {
         onRestart: 'rerun',
         run: (ctx) =>
-          logFailure('accept', ctx.params.ticketId, async () => {
+          logFailure('accept', ctx, async () => {
             const parts = deps.readParts();
 
             const progress = await readMoveReceiveProgress(deps.db, ctx.operationId);
