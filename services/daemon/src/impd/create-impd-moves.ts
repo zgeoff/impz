@@ -17,6 +17,7 @@ import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
+import type { StoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
@@ -84,7 +85,7 @@ export function createImpdMoves(
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
-    wait: SetMoveReceiveParts['wait'];
+    wait: StoppableWait['wait'];
   }>,
   hooks: Readonly<
     Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName'> & {
@@ -178,7 +179,7 @@ export function createImpdMoves(
     db: deps.db,
     start: parts.governed.moveStart.start,
     isEnabled: config.moves.sets,
-    wait: (durationMs) => Bun.sleep(durationMs),
+    wait: (durationMs) => parts.wait(durationMs),
   });
 
   return {

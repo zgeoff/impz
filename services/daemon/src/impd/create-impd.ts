@@ -261,15 +261,15 @@ async function startImpdParts(
     broker,
   });
 
-  // the waits of the move operations, which stop with the writes so no loop wakes on a closed
-  // database
-  const operationWaits = createStoppableWait();
+  // the waits of the move operations and the send poll, which stop with the writes so no loop
+  // wakes on a closed database
+  const moveWaits = createStoppableWait();
 
   const dbWrites = {
     stop: async (): Promise<void> => {
       unsubscribeWrites();
 
-      operationWaits.stop();
+      moveWaits.stop();
 
       await writeWork.stop();
     },
@@ -429,7 +429,7 @@ async function startImpdParts(
       readIdentity: () => governed.identity,
       trust: access.trust,
       governed,
-      wait: operationWaits.wait,
+      wait: moveWaits.wait,
     },
     {
       readTailnetIp: async () => {

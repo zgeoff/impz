@@ -34,17 +34,15 @@ test('it ends a wait after its time while impd runs', async () => {
 });
 
 test('it rejects a wait whose operation aborts', async () => {
-  const ctx = setupTest();
   const waits = createStoppableWait();
 
   const controller = new AbortController();
 
-  void ctx.track('wait', waits.wait(60_000, controller.signal));
+  const waited = waits.wait(60_000, controller.signal);
+
   controller.abort(new Error('cancelled'));
 
-  await ctx.waitPast(1);
-
-  expect(ctx.settled).toStrictEqual(['wait rejected: Error: cancelled']);
+  await expect(waited).rejects.toThrow('cancelled');
 });
 
 test('it never settles a wait that impd stops, so its loop tries nothing again', async () => {
@@ -65,6 +63,18 @@ test('it never settles a wait that starts after impd stops', async () => {
 
   waits.stop();
   void ctx.track('wait', waits.wait(1, new AbortController().signal));
+
+  await ctx.waitPast(50);
+
+  expect(ctx.settled).toStrictEqual([]);
+});
+
+test('it never settles a wait with no signal, such as the poll of a request, that impd stops', async () => {
+  const ctx = setupTest();
+  const waits = createStoppableWait();
+
+  void ctx.track('wait', waits.wait(1));
+  waits.stop();
 
   await ctx.waitPast(50);
 
