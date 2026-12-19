@@ -1,5 +1,13 @@
 # Changelog
 
+## [9.0.0-rc.3](https://github.com/zgeoff/impz/compare/v9.0.0-rc.2...v9.0.0-rc.3) (2026-12-19)
+
+### Bug Fixes
+
+- **pulumi:** accept an old installation id in secret state
+  ([#1485](https://github.com/zgeoff/impz/issues/1485))
+  ([e4177ba](https://github.com/zgeoff/impz/commit/e4177ba539dfc432811177cf928fe067cb0bbbb1))
+
 ## [9.0.0-rc.2](https://github.com/zgeoff/impz/compare/v9.0.0-rc.1...v9.0.0-rc.2) (2026-12-19)
 
 ### ⚠ BREAKING CHANGES
