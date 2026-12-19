@@ -21,11 +21,11 @@ export function createStoppableWait(): StoppableWait {
       try {
         await waitAbortably(durationMs, ended);
       } catch (error) {
-        if (stopping.signal.aborted) {
-          return new Promise<never>(() => {});
+        if (!stopping.signal.aborted) {
+          throw error;
         }
 
-        throw error;
+        await new Promise<never>(() => {});
       }
     },
     stop: () => {
