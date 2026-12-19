@@ -5,7 +5,7 @@ import type { ResourceState } from '../types';
 import { buildSecretValue } from '../values';
 import type { Props } from '../values';
 import { buildCanonicalBinding, buildCanonicalSecret, isSameBinding } from './canonical-binding';
-import { SecretStateSchema } from './secret-state-schema';
+import { SecretStateSchema, dropInstallationID } from './secret-state-schema';
 
 export async function readSecret(
   client: ImpClient,
@@ -32,7 +32,7 @@ export async function readSecret(
   const binding =
     prior.binding !== undefined &&
     isSameBinding(buildCanonicalBinding(prior.binding), buildCanonicalSecret(found))
-      ? props['binding']
+      ? dropInstallationID(props['binding'])
       : buildBinding(found);
 
   // a secret that someone recreated outside Pulumi holds a value that state has lost track of, so
