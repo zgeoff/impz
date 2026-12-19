@@ -2,11 +2,12 @@
 
 ## [9.0.0-rc.4](https://github.com/zgeoff/impz/compare/v9.0.0-rc.3...v9.0.0-rc.4) (2026-12-19)
 
-
 ### Bug Fixes
 
-* **daemon:** stop the waits of move operations when impd stops ([cc296c9](https://github.com/zgeoff/impz/commit/cc296c96fc3f1d909761f5a2417f048864aae6f1))
-* **durable:** stop in-flight operations when impd stops ([194f408](https://github.com/zgeoff/impz/commit/194f408be8655be30c42dc1ce161dfec12d034f5))
+- **daemon:** stop the waits of move operations when impd stops
+  ([cc296c9](https://github.com/zgeoff/impz/commit/cc296c96fc3f1d909761f5a2417f048864aae6f1))
+- **durable:** stop in-flight operations when impd stops
+  ([194f408](https://github.com/zgeoff/impz/commit/194f408be8655be30c42dc1ce161dfec12d034f5))
 
 ## [9.0.0-rc.3](https://github.com/zgeoff/impz/compare/v9.0.0-rc.2...v9.0.0-rc.3) (2026-12-19)
 
