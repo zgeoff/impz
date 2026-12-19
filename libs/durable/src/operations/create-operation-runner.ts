@@ -458,7 +458,6 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     | { readonly kind: 'failed'; readonly error: unknown }
   > => {
     try {
-      // a stopped runner runs no effect: the step's commit then ends the run with nothing written
       const output = await runs.withRunning(() =>
         runnable.run({
           operationId: operation.id,
