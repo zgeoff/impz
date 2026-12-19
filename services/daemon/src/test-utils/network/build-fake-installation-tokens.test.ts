@@ -7,9 +7,9 @@ function setupTest() {
       name: 'app',
       generation: 'g1',
       valueFile: 'app.1',
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     },
-    scope: { kind: 'github-app', repositories: 'all' } as const,
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' } as const,
   };
 }
 

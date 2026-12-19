@@ -798,7 +798,7 @@ test('#GrantSchema holds the scope of a github-app grant', () => {
   const payload = {
     secret: 'gh',
     filter: null,
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   } as const;
 
   expect(GrantSchema.safeParse(payload).data).toStrictEqual(payload);
@@ -857,12 +857,7 @@ test.each([
     OAuthConfigInputSchema,
     { tokenUrl: 'https://example.com/token', clientId: 'abc' },
   ],
-  [
-    'a github app config',
-    GithubAppConfigSchema,
-    GithubAppConfigInputSchema,
-    { clientId: 'abc', installationId: '1' },
-  ],
+  ['a github app config', GithubAppConfigSchema, GithubAppConfigInputSchema, { clientId: 'abc' }],
   ['a grant filter', GrantFilterSchema, GrantFilterInputSchema, { methods: ['GET'] }],
 ])(
   'it refuses a key of %s that its input does not define, and keeps it in the stored one',
@@ -879,25 +874,58 @@ test('#GrantFilterInputSchema keeps the check that a filter names methods or pat
   expect(GrantFilterInputSchema.safeParse({}).success).toBe(false);
 });
 
-test('#GrantScopeSchema accepts all repos and a list of bare repo names', () => {
+test('#GrantScopeSchema accepts all repos and a list of bare repo names of a user, an organization or a managed user', () => {
   expect([
-    GrantScopeSchema.safeParse({ kind: 'github-app', repositories: 'all' }).success,
-    GrantScopeSchema.safeParse({ kind: 'github-app', repositories: ['widgets', 'a.b_c-d'] })
+    GrantScopeSchema.safeParse({ kind: 'github-app', owner: 'octo-org', repositories: 'all' })
       .success,
-  ]).toStrictEqual([true, true]);
+    GrantScopeSchema.safeParse({
+      kind: 'github-app',
+      owner: 'Octo-Org',
+      repositories: ['widgets', 'a.b_c-d'],
+    }).success,
+    GrantScopeSchema.safeParse({ kind: 'github-app', owner: 'mona_acme', repositories: 'all' })
+      .success,
+  ]).toStrictEqual([true, true, true]);
 });
 
 test.each([
-  ['an empty list', { kind: 'github-app', repositories: [] }],
-  ['a name with an owner', { kind: 'github-app', repositories: ['acme/widgets'] }],
-  ['a name of 101 characters', { kind: 'github-app', repositories: ['a'.repeat(101)] }],
+  ['an empty list', { kind: 'github-app', owner: 'octo-org', repositories: [] }],
+  [
+    'a name with an owner',
+    { kind: 'github-app', owner: 'octo-org', repositories: ['acme/widgets'] },
+  ],
+  [
+    'a name of 101 characters',
+    { kind: 'github-app', owner: 'octo-org', repositories: ['a'.repeat(101)] },
+  ],
   ['another kind', { kind: 'oauth', repositories: 'all' }],
+  ['no owner', { kind: 'github-app', repositories: ['widgets'] }],
+  ['an owner with a slash', { kind: 'github-app', owner: 'octo/org', repositories: 'all' }],
+  ['an owner with a dot', { kind: 'github-app', owner: 'octo.org', repositories: 'all' }],
+  [
+    'an owner that starts with a hyphen',
+    { kind: 'github-app', owner: '-octo', repositories: 'all' },
+  ],
+  ['an owner of 40 characters', { kind: 'github-app', owner: 'a'.repeat(40), repositories: 'all' }],
+  ['an owner that ends with a hyphen', { kind: 'github-app', owner: 'octo-', repositories: 'all' }],
+  [
+    'an owner with two hyphens in a row',
+    { kind: 'github-app', owner: 'octo--org', repositories: 'all' },
+  ],
+  [
+    'an owner that ends with an underscore',
+    { kind: 'github-app', owner: 'octo_', repositories: 'all' },
+  ],
+  [
+    'an owner with two underscores',
+    { kind: 'github-app', owner: 'mona_acme_corp', repositories: 'all' },
+  ],
 ])('#GrantScopeSchema refuses %s', (_name, scope) => {
   expect(GrantScopeSchema.safeParse(scope).success).toBeFalse();
 });
 
 test('#GrantScopeInputSchema refuses an unknown field, which GrantScopeSchema reads', () => {
-  const scope = { kind: 'github-app', repositories: 'all', extra: true };
+  const scope = { kind: 'github-app', owner: 'octo-org', repositories: 'all', extra: true };
 
   expect([
     GrantScopeInputSchema.safeParse(scope).success,
@@ -915,7 +943,6 @@ test('#SecretSchema shows a github-app secret’s mint state and permissions', (
     createdAt: new Date(0),
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'read' },
       status: 'failed',
       lastMintAt: new Date(5),

@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { runSql } from '../../../test-utils/platform/run-sql';
-import { runMigrations, runMigrationsTo } from '../run-migrations';
+import { runMigrationsTo } from '../run-migrations';
 
 test('it gives a grant of a github-app secret the whole installation and leaves other grants without a scope', async () => {
   const db = createUnmigratedDatabase();
@@ -26,7 +26,7 @@ test('it gives a grant of a github-app secret the whole installation and leaves 
      VALUES ('i1', 'gh', 'g1'), ('i1', 'tok', 'g2')`,
   );
 
-  await runMigrations(db);
+  await runMigrationsTo(db, '075_add_grant_scope');
 
   const rows = await runSql(
     db,

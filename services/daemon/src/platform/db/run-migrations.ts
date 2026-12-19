@@ -81,6 +81,7 @@ import { MIGRATION_075_ADD_GRANT_SCOPE } from './migrations/migration-075-add-gr
 import { MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS } from './migrations/migration-076-add-set-move-checkpoints';
 import { MIGRATION_077_ADD_TRUSTED_HOST_GRANTS } from './migrations/migration-077-add-trusted-host-grants';
 import { MIGRATION_078_END_STREAM_MOVES } from './migrations/migration-078-end-stream-moves';
+import { MIGRATION_079_NAME_GITHUB_APP_OWNERS } from './migrations/migration-079-name-github-app-owners';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -163,6 +164,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '076_add_set_move_checkpoints': MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS,
   '077_add_trusted_host_grants': MIGRATION_077_ADD_TRUSTED_HOST_GRANTS,
   '078_end_stream_moves': MIGRATION_078_END_STREAM_MOVES,
+  '079_name_github_app_owners': MIGRATION_079_NAME_GITHUB_APP_OWNERS,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

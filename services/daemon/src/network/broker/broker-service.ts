@@ -71,7 +71,7 @@ import { createBrokerProxy } from './proxy/create-broker-proxy';
 import { createInstallationTokens } from './secrets/create-installation-tokens';
 import { createSecretStore } from './secrets/create-secret-store';
 import { createOAuthRefresher } from './secrets/oauth-refresher';
-import type { OAuthFetch } from './secrets/post-for-answer';
+import type { OAuthFetch } from './secrets/read-answer';
 import { removeStaleSecretFiles } from './secrets/remove-stale-secret-files';
 import { PLACEHOLDER, listPlaceholderEnv } from './secrets/render-credential';
 import { rewriteGithubAppFiles } from './secrets/rewrite-github-app-files';
@@ -355,7 +355,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         scope: options?.scope,
         binding: options?.binding,
         repoPins: options?.repoPins,
-        isUnscopedRestore: options?.isUnscopedRestore,
         guard: options?.guard,
         onGranted: (written) => {
           tokens.dropSuperseded(imp.id, secretName, written);
@@ -561,13 +560,13 @@ function buildBindingChangedError(impName: string, secretName: string) {
   return buildConflictError(
     'grant',
     `${impName}/${secretName}`,
-    `secret ${secretName} has another client ID, installation ID or permission set than the one the grant was made under`,
+    `secret ${secretName} has another client ID or permission set than the one the grant was made under`,
   );
 }
 
 function buildScopeMissingError(secretName: string) {
   return new ImpdError('BAD_REQUEST', {
-    message: `secret ${secretName} is a github-app secret, so its grant needs a scope: send scope, or pass --repos to impz grant (--repos widgets,gadgets, or --repos all)`,
+    message: `secret ${secretName} is a github-app secret, so its grant needs a scope: send scope, or pass --repos to impz grant (--repos octo-org/widgets,octo-org/gadgets, or --repos octo-org:all)`,
   });
 }
 

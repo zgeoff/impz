@@ -135,12 +135,12 @@ test('it drops an imp field it does not know, as a header from a newer source ho
 test.each<[string, Record<string, unknown>, GrantScope | null]>([
   [
     'its scope as it is',
-    { kind: 'github-app', repositories: ['widgets'] },
-    { kind: 'github-app', repositories: ['widgets'] },
+    { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   ],
   [
     'a scope with a key it does not know as null',
-    { kind: 'github-app', repositories: ['widgets'], later: true },
+    { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'], later: true },
     null,
   ],
   ['a scope of a kind it does not know as null', { kind: 'gitlab', projects: ['widgets'] }, null],
@@ -163,7 +163,6 @@ test.each<[string, Record<string, unknown>, GrantScope | null]>([
           filter: null,
           scope,
           clientId: 'Iv1.fake',
-          installationId: '4242',
           permissions: { contents: 'read' },
           laterField: 1,
         },
@@ -189,7 +188,6 @@ test.each<[string, Record<string, unknown>, GrantScope | null]>([
       filter: null,
       scope: expected,
       clientId: 'Iv1.fake',
-      installationId: '4242',
       permissions: { contents: 'read' },
       repoPins: null,
     },

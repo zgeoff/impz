@@ -13,7 +13,7 @@ function setupTest() {
     generation: 'g1',
     githubApp: null,
     filter: null,
-    scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
   };
 
   return { rule };
@@ -31,7 +31,7 @@ test('it finds a scope whose repos are read in another order the same', () => {
   expect(
     isSameGrant(ctx.rule, {
       ...ctx.rule,
-      scope: { kind: 'github-app', repositories: ['Gadgets', 'widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['Gadgets', 'widgets'] },
     }),
   ).toBeTrue();
 });
@@ -41,8 +41,11 @@ test.each([
   ['generation', { generation: 'g2' }],
   ['value file', { valueFile: 'app.bbbb' }],
   ['filter', { filter: { methods: ['GET'] } }],
-  ['scope', { scope: { kind: 'github-app', repositories: ['widgets'] } }],
-  ['scope to every repo', { scope: { kind: 'github-app', repositories: 'all' } }],
+  ['scope', { scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] } }],
+  [
+    'scope to every repo',
+    { scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' } },
+  ],
 ] as const)('it finds a grant whose %s changed between reads another grant', (_name, change) => {
   const ctx = setupTest();
 

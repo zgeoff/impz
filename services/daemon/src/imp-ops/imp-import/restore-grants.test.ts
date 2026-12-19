@@ -27,33 +27,17 @@ function setupTest() {
   return { calls, refused, grants, imp };
 }
 
-test('it restores a grant from before scopes as one that takes every repo of a github-app secret', async () => {
+test('it restores a grant from the unscoped lists with no scope, which a github-app secret refuses', async () => {
   const ctx = setupTest();
 
   await restoreGrants({ grants: ctx.grants }, ctx.imp, {
     grants: ['npm'],
     filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'] } }],
-    grantsScoped: false,
   });
 
   expect(ctx.calls).toStrictEqual([
-    { secret: 'npm', options: { filter: undefined, isUnscopedRestore: true } },
-    { secret: 'gh', options: { filter: { methods: ['GET'] }, isUnscopedRestore: true } },
-  ]);
-});
-
-test('it restores a grant without a scope from 9.0.0 as one that a github-app secret refuses', async () => {
-  const ctx = setupTest();
-
-  await restoreGrants({ grants: ctx.grants }, ctx.imp, {
-    grants: ['npm'],
-    filteredGrants: [{ secret: 'gh', filter: { methods: ['GET'] } }],
-    grantsScoped: true,
-  });
-
-  expect(ctx.calls).toStrictEqual([
-    { secret: 'npm', options: { filter: undefined, isUnscopedRestore: false } },
-    { secret: 'gh', options: { filter: { methods: ['GET'] }, isUnscopedRestore: false } },
+    { secret: 'npm', options: { filter: undefined } },
+    { secret: 'gh', options: { filter: { methods: ['GET'] } } },
   ]);
 });
 
@@ -63,14 +47,12 @@ test('it restores a scoped grant with its scope and the binding of the source se
   await restoreGrants({ grants: ctx.grants }, ctx.imp, {
     grants: [],
     filteredGrants: [],
-    grantsScoped: true,
     scopedGrants: [
       {
         secret: 'app',
         filter: null,
-        scope: { kind: 'github-app', repositories: ['widgets'] },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
         clientId: 'Iv1.fake',
-        installationId: '4242',
         permissions: null,
         repoPins: null,
       },
@@ -82,9 +64,9 @@ test('it restores a scoped grant with its scope and the binding of the source se
       secret: 'app',
       options: {
         filter: null,
-        scope: { kind: 'github-app', repositories: ['widgets'] },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
         repoPins: null,
-        binding: { clientId: 'Iv1.fake', installationId: '4242', permissions: null },
+        binding: { clientId: 'Iv1.fake', permissions: null },
       },
     },
   ]);
@@ -96,14 +78,12 @@ test('it skips and reports a scoped grant whose scope it could not read, and add
   const skipped = await restoreGrants({ grants: ctx.grants }, ctx.imp, {
     grants: [],
     filteredGrants: [],
-    grantsScoped: true,
     scopedGrants: [
       {
         secret: 'app',
         filter: null,
         scope: null,
         clientId: 'Iv1.fake',
-        installationId: '4242',
         permissions: null,
         repoPins: null,
       },
@@ -122,14 +102,12 @@ test('it reports each grant that a restore refuses, and goes on with the rest', 
   const skipped = await restoreGrants({ grants: ctx.grants }, ctx.imp, {
     grants: ['npm'],
     filteredGrants: [],
-    grantsScoped: true,
     scopedGrants: [
       {
         secret: 'app',
         filter: null,
-        scope: { kind: 'github-app', repositories: 'all' },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
         clientId: 'Iv1.fake',
-        installationId: '4242',
         permissions: null,
         repoPins: null,
       },

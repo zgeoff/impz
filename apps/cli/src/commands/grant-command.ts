@@ -26,7 +26,7 @@ export const grantCommand = defineCommand({
     repos: {
       type: 'string',
       description:
-        'github-app: the repos its tokens reach, as bare names (widgets,gadgets) in the installation’s account, or all; a github-app secret needs it, and no other kind takes it',
+        'github-app: the repos its tokens reach, as owner/name pairs of one owner (octo-org/widgets,octo-org/gadgets), or owner:all for every repo the App’s installation on the owner covers; a github-app secret needs it, and no other kind takes it',
     },
   },
   run: (ctx) =>
@@ -83,14 +83,42 @@ function buildGrantScope(repos: string | undefined): GrantScope | undefined {
     return undefined;
   }
 
-  const result = GrantScopeInputSchema.safeParse({
-    kind: 'github-app',
-    repositories: repos === 'all' ? 'all' : repos.split(',').map((name) => name.trim()),
-  });
+  const result = GrantScopeInputSchema.safeParse(parseReposFlag(repos));
 
   if (!result.success) {
     throw new UsageError(`--repos: ${result.error.issues[0]?.message ?? 'not a list of repos'}`);
   }
 
   return result.data;
+}
+
+// `owner:all`, or `owner/name` pairs that share one owner; the schema checks the owner and names
+function parseReposFlag(repos: string): Record<string, unknown> {
+  const all = /^(?<owner>[^/:]+):all$/u.exec(repos.trim());
+
+  if (all?.groups?.['owner'] !== undefined) {
+    return { kind: 'github-app', owner: all.groups['owner'], repositories: 'all' };
+  }
+
+  const pairs = repos.split(',').map((pair) => pair.trim().split('/'));
+
+  if (pairs.some((pair) => pair.length !== 2)) {
+    throw new UsageError(
+      '--repos takes owner/name pairs, such as octo-org/widgets,octo-org/gadgets, or owner:all',
+    );
+  }
+
+  const owners = new Set(pairs.map(([owner]) => owner?.toLowerCase()));
+
+  if (owners.size > 1) {
+    throw new UsageError(
+      '--repos names repos of one owner, because one token covers one installation of the App',
+    );
+  }
+
+  return {
+    kind: 'github-app',
+    owner: pairs[0]?.[0],
+    repositories: pairs.map(([, name]) => name),
+  };
 }

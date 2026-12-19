@@ -12,7 +12,6 @@ export interface CanonicalBinding {
   } | null;
   readonly githubApp: {
     readonly clientId: string;
-    readonly installationId: string;
 
     // sorted by name, so the order a caller writes them in never counts as a change
     readonly permissions: readonly (readonly [string, string])[] | null;
@@ -53,7 +52,6 @@ export function buildCanonicalBinding(binding: SecretBinding): CanonicalBinding 
       oauth: null,
       githubApp: {
         clientId: binding.githubApp.clientId,
-        installationId: binding.githubApp.installationId,
         permissions: buildCanonicalPermissions(binding.githubApp.permissions),
       },
     };
@@ -96,7 +94,6 @@ export function buildCanonicalSecret(secret: Readonly<Secret>): CanonicalBinding
         ? null
         : {
             clientId: secret.githubApp.clientId,
-            installationId: secret.githubApp.installationId,
             permissions: buildCanonicalPermissions(secret.githubApp.permissions),
           },
   };

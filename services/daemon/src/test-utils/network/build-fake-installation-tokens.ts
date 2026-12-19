@@ -1,6 +1,7 @@
 import type { GrantScope } from '@impz/api';
 import type { InstallationTokenCache } from '../../network/broker/secrets/create-installation-tokens';
 import type {
+  AppReady,
   InstallationSecret,
   MintFailure,
   MintedToken,
@@ -19,7 +20,7 @@ export function buildFakeInstallationTokens(answers: readonly (MintedToken | Min
   const rejections: string[] = [];
   const dropped: string[] = [];
   const droppedSecrets: string[] = [];
-  const records: { secret: string; outcome: MintedToken | MintFailure }[] = [];
+  const records: { secret: string; outcome: MintedToken | AppReady | MintFailure }[] = [];
   let next = 0;
 
   const tokens: InstallationTokenCache = {
@@ -40,7 +41,14 @@ export function buildFakeInstallationTokens(answers: readonly (MintedToken | Min
 
       return Promise.resolve(rejection.canRetry);
     },
-    test: () => Promise.resolve(answers[0] ?? buildFakeFailure()),
+
+    // the first queued answer decides the test too: a token reads as a check that passed
+    test: () => {
+      const first = answers[0] ?? buildFakeFailure();
+      const tested: AppReady | MintFailure = first.kind === 'token' ? { kind: 'ready' } : first;
+
+      return Promise.resolve(tested);
+    },
     record: (secret, outcome) => {
       records.push({ secret: secret.name, outcome });
 

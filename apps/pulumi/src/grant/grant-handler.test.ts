@@ -23,14 +23,14 @@ async function setupTest(options: Parameters<typeof startTestProvider>[0] = {}) 
   const addGithubAppSecret = async () => {
     const app = createStubGithubAppEndpoint();
 
-    network.use(app.handler);
+    network.use(...app.handlers);
     app.issue('ghs_fake1', () => Date.now() + 3_600_000);
 
     await started.impd.client.secrets.add({
       name: 'app-key',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     });
   };
 
@@ -422,7 +422,7 @@ test('it grants a github-app secret for the repos of the scope, and reads them b
   const created = await ctx.provider.create(buildUrn('Grant', 'worker-app'), {
     imp: 'worker',
     secret: 'app-key',
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const read = await ctx.provider.read(
@@ -437,11 +437,13 @@ test('it grants a github-app secret for the repos of the scope, and reads them b
     {
       secret: 'app-key',
       filter: null,
-      scope: { kind: 'github-app', repositories: ['widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
     },
   ]);
 
-  expect(read.props).toMatchObject({ scope: { kind: 'github-app', repositories: ['widgets'] } });
+  expect(read.props).toMatchObject({
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+  });
 });
 
 test('it updates a grant whose scope changes', async () => {
@@ -452,13 +454,13 @@ test('it updates a grant whose scope changes', async () => {
   const created = await ctx.provider.create(buildUrn('Grant', 'worker-app'), {
     imp: 'worker',
     secret: 'app-key',
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const next = {
     imp: 'worker',
     secret: 'app-key',
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   };
 
   const diff = await ctx.provider.diff(
@@ -473,7 +475,12 @@ test('it updates a grant whose scope changes', async () => {
   const grants = await ctx.impd.client.grants.details({ name: 'worker' });
 
   expect(diff.changes).toBe(true);
-  expect(grants[0]?.scope).toStrictEqual({ kind: 'github-app', repositories: 'all' });
+
+  expect(grants[0]?.scope).toStrictEqual({
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: 'all',
+  });
 });
 
 test('it refuses a scope on an impd from before grant scopes, and sends nothing', async () => {
@@ -483,7 +490,7 @@ test('it refuses a scope on an impd from before grant scopes, and sends nothing'
     ctx.provider.create(buildUrn('Grant', 'worker-app'), {
       imp: 'worker',
       secret: 'relay-key',
-      scope: { kind: 'github-app', repositories: 'all' },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     }),
   ).rejects.toThrow('older than 9.0.0');
 });
@@ -497,7 +504,7 @@ test('it refuses a scope with a field the program misspelled', async () => {
     {
       imp: 'worker',
       secret: 'relay-key',
-      scope: { kind: 'github-app', repositories: 'all', extra: true },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all', extra: true },
     },
   );
 

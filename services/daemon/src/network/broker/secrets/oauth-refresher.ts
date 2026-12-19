@@ -15,8 +15,8 @@ import { formatOAuthState, parseOAuthState, readJwtExpiry } from './parse-oauth-
 import type { OAuthStateFile } from './parse-oauth-state';
 import { parseTokenAnswer } from './parse-token-answer';
 import type { Classified, TokenResponse } from './parse-token-answer';
-import { postForAnswer } from './post-for-answer';
-import type { OAuthFetch, PostTarget } from './post-for-answer';
+import { readAnswer } from './read-answer';
+import type { AnswerTarget, OAuthFetch } from './read-answer';
 import type { SecretFiles } from './secret-files';
 
 type RefreshOutcome =
@@ -65,7 +65,7 @@ const REJECTION_FLOOR_MS = 5 * 60_000;
 export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   const now = deps.now;
 
-  const target: PostTarget = {
+  const target: AnswerTarget = {
     send: deps.fetch,
     resolveUpstream: deps.resolveUpstream,
     timeoutMs: deps.timeoutMs ?? 30_000,
@@ -145,7 +145,12 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       body = new URLSearchParams(fields).toString();
     }
 
-    const answer = await postForAnswer(target, new URL(config.tokenUrl), headers, body);
+    const answer = await readAnswer(target, {
+      method: 'POST',
+      url: new URL(config.tokenUrl),
+      headers,
+      body,
+    });
 
     if ('error' in answer) {
       return { kind: 'transient', error: answer.error };

@@ -80,10 +80,11 @@ replacing host state. Host-held secret values and signing keys stay outside the 
 Match the imp's grants to the destination host's current secrets by name and apply the saved
 restrictions. In backups and moves, list scoped grants separately from grants with only a filter so
 older hosts cannot widen access. For a scoped grant, keep its pinned repository IDs and require the
-same GitHub App client ID, installation ID and permissions on the destination. Skip scopes with
-unknown fields or kinds. Grant access to all repositories by default only when importing an unscoped
-GitHub App grant from data written before scopes. If impd cannot make a grant, it reports the
-failure and keeps the restored imp.
+same GitHub App client ID and permissions on the destination. Skip a scope with unknown fields or
+kinds, and one with no owner, such as a scope in a backup taken before scopes named their owner.
+Leave a GitHub App grant without a scope out of the backup or move, so a destination secret of the
+same name and another kind never takes it. If impd cannot make a grant, it reports the failure and
+keeps the restored imp.
 
 ## Repository access
 

@@ -2,6 +2,7 @@ import { formatImpRef } from '@impz/api';
 import type { EgressService } from '../../network/egress/egress-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { listSecretRows } from '../../platform/db/create-checked-grant';
 import { readImageArtifact } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -49,7 +50,18 @@ export async function readMoveHeader(
   const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
 
   const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
-  const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
+  const listedGrants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
+  const secrets = await listSecretRows(deps.db);
+
+  // The two reads aren't one snapshot, so a secret deleted between them would leave a grant whose
+  // kind is unknown. The move drops that grant, so a same-named secret of another kind can't take it.
+  const knownSecrets = new Set(secrets.map((secret) => secret.name));
+
+  const grants = listedGrants.filter((grant) => knownSecrets.has(grant.secret));
+
+  const githubAppSecrets = new Set(
+    secrets.filter((secret) => secret.kind === 'github-app').map((secret) => secret.name),
+  );
 
   return {
     version: parts.version,
@@ -64,7 +76,7 @@ export async function readMoveHeader(
       diskBytes: imp.diskBytes,
       cpu: imp.cpu,
       egress: { mode: egress.mode, allow: [...egress.allow] },
-      ...collectGrantLists(grants),
+      ...collectGrantLists(grants, githubAppSecrets),
       scopedGrants: await readScopedGrants(deps.db, imp.id),
       grantsScoped: true,
       isIdentityResetPending: imp.isIdentityResetPending,

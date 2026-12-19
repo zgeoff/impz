@@ -81,8 +81,9 @@ const ImpSchema = z
     // but skips a grant whose scope holds one.
     scopedGrants: z.array(ScopedGrantSchema).readonly().default([]),
 
-    // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret; the
-    // target then refuses a github-app secret for them instead of granting every repo
+    // true from 9.0.0, whose grants and filteredGrants hold no grant of a github-app secret. A
+    // restore refuses a github-app secret in those lists whatever the flag says, because they hold
+    // no owner; it is still written for an older impd, which grants every repo when it is false.
     grantsScoped: z.boolean().default(false),
     isIdentityResetPending: z.boolean(),
     isDiskGrowPending: z.boolean().default(false),

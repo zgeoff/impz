@@ -282,7 +282,7 @@ test('#SecretAddSchema accepts a github-app secret with its App, installation an
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   } as const;
 
   expect(SecretAddSchema.safeParse(payload).data).toStrictEqual(payload);
@@ -296,7 +296,7 @@ test.each([
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
     ...extra,
   });
 
@@ -304,18 +304,18 @@ test.each([
 });
 
 test.each([
-  ['a value that is not a PEM', 'ghp_fake', '4242'],
+  ['a value that is not a PEM', 'ghp_fake', {}],
   [
-    'an installation ID that is not digits',
+    'an installation ID, which a grant’s owner decides',
     '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    'abc',
+    { installationId: '4242' },
   ],
-])('#SecretAddSchema refuses a github-app secret with %s', (_name, value, installationId) => {
+])('#SecretAddSchema refuses a github-app secret with %s', (_name, value, extra) => {
   const result = SecretAddSchema.safeParse({
     name: 'app',
     kind: 'github-app',
     value,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId },
+    githubApp: { clientId: 'Iv1.fakeclient', ...extra },
   });
 
   expect(result.success).toBeFalse();
@@ -328,7 +328,6 @@ test('#SecretAddSchema accepts a github-app secret with a permission set', () =>
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'write', pull_requests: 'read' },
     },
   } as const;
@@ -353,7 +352,7 @@ test.each([
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+    githubApp: { clientId: 'Iv1.fakeclient', permissions },
   });
 
   expect(result.success).toBeFalse();
@@ -366,7 +365,7 @@ test('#SecretAddSchema refuses a permission set that has an own __proto__ key', 
     name: 'app',
     kind: 'github-app',
     value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+    githubApp: { clientId: 'Iv1.fakeclient', permissions },
   });
 
   expect(result.error?.issues).toPartiallyContain({

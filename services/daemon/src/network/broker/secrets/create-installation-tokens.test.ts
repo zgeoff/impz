@@ -44,10 +44,11 @@ async function setupTest() {
   const endpoint = createStubGithubAppEndpoint();
   const key = buildMockGithubAppKey();
   const locks = buildKeyedMutex();
-  const all: GrantScope = { kind: 'github-app', repositories: 'all' };
+  const all: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: 'all' };
   const hourMs = 3_600_000;
 
-  network.use(endpoint.handler);
+  network.use(...endpoint.handlers);
+  endpoint.install('octo-org', '4242');
 
   // runs when a mint has answered and its outcome is about to be recorded
   const hooks: { beforeRecord: (() => Promise<void>) | null } = { beforeRecord: null };
@@ -84,7 +85,7 @@ async function setupTest() {
       kind: 'github-app',
       rules: SECRET_PRESETS.github.rules,
       env: SECRET_PRESETS.github.env,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+      githubApp: { clientId: 'Iv1.fakeclient', permissions },
       valueFile,
     });
 
@@ -251,8 +252,8 @@ test('it sends the scope’s repositories sorted, and mints a token again only f
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app', { contents: 'read' });
 
-  const ba: GrantScope = { kind: 'github-app', repositories: ['b', 'a'] };
-  const gadgets: GrantScope = { kind: 'github-app', repositories: ['c'] };
+  const ba: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['b', 'a'] };
+  const gadgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['c'] };
 
   await ctx.grant(impId, 'app', ba);
 
@@ -263,6 +264,7 @@ test('it sends the scope’s repositories sorted, and mints a token again only f
 
   const sameList = await ctx.tokens.read(impId, secret, {
     kind: 'github-app',
+    owner: 'octo-org',
     repositories: ['a', 'b'],
   });
 
@@ -287,7 +289,7 @@ test('it keeps a list of repositories apart from the whole installation, whateve
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const listed: GrantScope = { kind: 'github-app', repositories: ['all'] };
+  const listed: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['all'] };
 
   await ctx.grant(impId, 'app');
 
@@ -309,7 +311,11 @@ test('it keeps no token for a scope that the grant no longer has', async () => {
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  await ctx.grant(impId, 'app', { kind: 'github-app', repositories: ['widgets'] });
+  await ctx.grant(impId, 'app', {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: ['widgets'],
+  });
 
   ctx.issue('ghs_stale');
 
@@ -323,7 +329,7 @@ test('it fails a mint whose repo has another ID than the one the grant first rea
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+  const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
 
@@ -331,10 +337,13 @@ test('it fails a mint whose repo has another ID than the one the grant first rea
 
   const first = await ctx.tokens.read(impId, secret, scope);
 
-  expect(first).toMatchObject({ kind: 'token', repositories: [{ name: 'widgets', id: 1000 }] });
+  expect(first).toMatchObject({
+    kind: 'token',
+    repositories: [{ fullName: 'octo-org/widgets', id: 1000 }],
+  });
 
   // the repo was renamed, and its old name went to another repo
-  ctx.endpoint.giveName('widgets', 2000);
+  ctx.endpoint.giveName('octo-org/widgets', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -354,7 +363,7 @@ test('it accepts a repo with the ID that the grant first reached, in any case', 
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const scope: GrantScope = { kind: 'github-app', repositories: ['Widgets'] };
+  const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['Widgets'] };
 
   await ctx.grant(impId, 'app', scope);
 
@@ -375,17 +384,23 @@ test('it pins again after the grant’s scope changes', async () => {
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+  const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
 
   ctx.issue('ghs_first');
 
   await ctx.tokens.read(impId, secret, scope);
-  await ctx.grant(impId, 'app', { kind: 'github-app', repositories: ['gadgets'] });
+
+  await ctx.grant(impId, 'app', {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: ['gadgets'],
+  });
+
   await ctx.grant(impId, 'app', scope);
 
-  ctx.endpoint.giveName('widgets', 2000);
+  ctx.endpoint.giveName('octo-org/widgets', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -401,7 +416,11 @@ test('it keeps the pins of a grant that is granted again with the same repos in 
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets', 'gadgets'] };
+  const scope: GrantScope = {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: ['widgets', 'gadgets'],
+  };
 
   await ctx.grant(impId, 'app', scope);
 
@@ -409,11 +428,15 @@ test('it keeps the pins of a grant that is granted again with the same repos in 
 
   await ctx.tokens.read(impId, secret, scope);
 
-  const reordered: GrantScope = { kind: 'github-app', repositories: ['gadgets', 'widgets'] };
+  const reordered: GrantScope = {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: ['gadgets', 'widgets'],
+  };
 
   await ctx.grant(impId, 'app', reordered);
 
-  ctx.endpoint.giveName('widgets', 2000);
+  ctx.endpoint.giveName('octo-org/widgets', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -430,7 +453,7 @@ test('it keeps the pins of a grant that a fork copies', async () => {
   const forkId = await ctx.addImp('copy');
   const secret = await ctx.addApp('app');
 
-  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+  const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
 
@@ -440,7 +463,7 @@ test('it keeps the pins of a grant that a fork copies', async () => {
 
   await createForkGrants(ctx.db, impId, forkId, null);
 
-  ctx.endpoint.giveName('widgets', 2000);
+  ctx.endpoint.giveName('octo-org/widgets', 2000);
   ctx.issue('ghs_other');
 
   const moved = await ctx.tokens.read(forkId, secret, scope);
@@ -453,7 +476,11 @@ test('it pins a repo named like a property of an object', async () => {
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const scope: GrantScope = { kind: 'github-app', repositories: ['constructor', '__proto__'] };
+  const scope: GrantScope = {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: ['constructor', '__proto__'],
+  };
 
   await ctx.grant(impId, 'app', scope);
 
@@ -466,7 +493,7 @@ test('it pins a repo named like a property of an object', async () => {
 
   const second = await ctx.tokens.read(impId, secret, scope);
 
-  ctx.endpoint.giveName('__proto__', 2000);
+  ctx.endpoint.giveName('octo-org/__proto__', 2000);
 
   ctx.clock.nowMs += ctx.hourMs;
 
@@ -482,7 +509,7 @@ test('it forgets the token of a scope that its grant has left, so the grant that
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const scope: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+  const scope: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', scope);
 
@@ -503,7 +530,7 @@ test('it hands the scope of each token to the prune', async () => {
   const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
-  const widgets: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
+  const widgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
 
   await ctx.grant(impId, 'app', widgets);
 
@@ -528,8 +555,8 @@ test('it forgets the imp’s entries of every scope of a secret but the kept one
   const otherId = await ctx.addImp('other');
   const secret = await ctx.addApp('app');
 
-  const widgets: GrantScope = { kind: 'github-app', repositories: ['widgets'] };
-  const gadgets: GrantScope = { kind: 'github-app', repositories: ['gadgets'] };
+  const widgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
+  const gadgets: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['gadgets'] };
 
   await ctx.grant(impId, 'app', widgets);
   await ctx.grant(otherId, 'app', widgets);
@@ -820,6 +847,7 @@ test.each([
 
     const result = await ctx.tokens.read(impId, secret, {
       kind: 'github-app',
+      owner: 'octo-org',
       repositories: ['widgets'],
     });
 
@@ -1161,30 +1189,31 @@ test('it forgets the tokens of a secret and of grants that no longer exist', asy
   expect(afterDrop).toMatchObject({ value: 'ghs_d' });
 });
 
-test('it mints a test token with the permissions and no repositories, and keeps nothing', async () => {
+test('it tests a secret by asking GitHub for the App, and mints no token', async () => {
   const ctx = await setupTest();
 
-  ctx.issue('ghs_test');
-
-  const minted = await ctx.tokens.test(
-    { clientId: 'Iv1.fakeclient', installationId: '4242', permissions: { issues: 'write' } },
+  const tested = await ctx.tokens.test(
+    { clientId: 'Iv1.fakeclient', permissions: { issues: 'write' } },
     ctx.key.privateKeyPem,
   );
 
-  expect(minted.kind).toBe('token');
+  expect(tested).toStrictEqual({ kind: 'ready' });
+  expect(ctx.endpoint.requests).toStrictEqual([]);
+});
 
-  expect(ctx.endpoint.requests.map((request) => request.body)).toStrictEqual([
-    { permissions: { issues: 'write' } },
-  ]);
+test('it fails a test with GitHub’s status when GitHub refuses the App’s key', async () => {
+  const ctx = await setupTest();
+
+  ctx.endpoint.refuseApp(401);
+
+  const tested = await ctx.tokens.test({ clientId: 'Iv1.fakeclient' }, ctx.key.privateKeyPem);
+
+  expect(tested).toMatchObject({ kind: 'failed', status: 401, error: 'HTTP 401 from GitHub' });
 });
 
 test('it fails a test mint with a key that cannot sign, without calling GitHub', async () => {
   const ctx = await setupTest();
-
-  const minted = await ctx.tokens.test(
-    { clientId: 'Iv1.fakeclient', installationId: '4242' },
-    'not a key',
-  );
+  const minted = await ctx.tokens.test({ clientId: 'Iv1.fakeclient' }, 'not a key');
 
   expect(minted).toMatchObject({ kind: 'failed', status: null });
   expect(ctx.endpoint.requests).toStrictEqual([]);
@@ -1199,22 +1228,162 @@ test('it fails a mint for an empty repository list without calling GitHub, which
 
   ctx.issue('ghs_everything');
 
-  const result = await ctx.tokens.read(impId, secret, { kind: 'github-app', repositories: [] });
+  const result = await ctx.tokens.read(impId, secret, {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: [],
+  });
 
   expect(result).toMatchObject({ kind: 'failed', status: null });
   expect(ctx.endpoint.requests).toStrictEqual([]);
 });
 
-test('it fails a test mint for an empty permission set without calling GitHub, which reads it as every permission', async () => {
+test('it fails a mint for an empty permission set without calling GitHub, which reads it as every permission', async () => {
   const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
 
   ctx.issue('ghs_everything');
 
-  const result = await ctx.tokens.test(
-    { clientId: 'Iv1.fakeclient', installationId: '4242', permissions: {} },
-    ctx.key.privateKeyPem,
+  const result = await ctx.tokens.read(
+    impId,
+    { ...secret, githubApp: { clientId: 'Iv1.fakeclient', permissions: {} } },
+    ctx.all,
   );
 
   expect(result).toMatchObject({ kind: 'failed', status: null });
   expect(ctx.endpoint.requests).toStrictEqual([]);
+});
+
+test('it fails a mint for an owner the App is not installed on, naming the owner, and asks for no token', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', owner: 'other-org', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_unwanted');
+
+  const result = await ctx.tokens.read(impId, secret, scope);
+
+  expect(result).toStrictEqual({
+    kind: 'failed',
+    status: 404,
+    message:
+      'the GitHub App is not installed on other-org; install it there or grant a repo it covers',
+    error: 'the GitHub App is not installed on the grant’s owner',
+  });
+
+  expect(ctx.endpoint.requests).toStrictEqual([]);
+});
+
+test('it never mints in another account’s installation for a repo of the same name', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', owner: 'other-org', repositories: ['widgets'] };
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_wrong_account');
+
+  const result = await ctx.tokens.read(impId, secret, scope);
+
+  expect(result.kind).toBe('failed');
+  expect(ctx.endpoint.lookups).toStrictEqual(['users/other-org', 'orgs/other-org']);
+  expect(ctx.endpoint.requests).toStrictEqual([]);
+});
+
+test('it mints for an organization the App is installed on, after the user lookup misses', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const scope: GrantScope = { kind: 'github-app', owner: 'gizmo-co', repositories: ['widgets'] };
+
+  ctx.endpoint.install('gizmo-co', '5151', 'Organization');
+
+  await ctx.grant(impId, 'app', scope);
+
+  ctx.issue('ghs_org');
+
+  const result = await ctx.tokens.read(impId, secret, scope);
+
+  expect(result).toMatchObject({
+    kind: 'token',
+    value: 'ghs_org',
+    repositories: [{ fullName: 'gizmo-co/widgets', id: expect.any(Number) }],
+  });
+
+  expect(ctx.endpoint.requests.map((request) => request.installationId)).toStrictEqual(['5151']);
+});
+
+test('it keeps the tokens of two owners apart, so a grant moved to another owner mints again', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  const octo: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
+  const gizmo: GrantScope = { kind: 'github-app', owner: 'gizmo-co', repositories: ['widgets'] };
+
+  ctx.endpoint.install('gizmo-co', '5151');
+
+  await ctx.grant(impId, 'app', octo);
+
+  ctx.issue('ghs_octo');
+  ctx.issue('ghs_gizmo');
+
+  const first = await ctx.tokens.read(impId, secret, octo);
+
+  await ctx.grant(impId, 'app', gizmo);
+
+  const second = await ctx.tokens.read(impId, secret, gizmo);
+
+  expect([first, second]).toMatchObject([
+    { kind: 'token', value: 'ghs_octo', repositories: [{ fullName: 'octo-org/widgets' }] },
+    { kind: 'token', value: 'ghs_gizmo', repositories: [{ fullName: 'gizmo-co/widgets' }] },
+  ]);
+
+  expect(ctx.endpoint.requests.map((request) => request.installationId)).toStrictEqual([
+    '4242',
+    '5151',
+  ]);
+});
+
+test('it looks an owner’s installation up once, and again after a mint finds it gone', async () => {
+  const ctx = await setupTest();
+  const impId = await ctx.addImp('dev');
+  const secret = await ctx.addApp('app');
+
+  await ctx.grant(impId, 'app');
+
+  ctx.issue('ghs_first');
+  ctx.issue('ghs_second');
+
+  await ctx.tokens.read(impId, secret, ctx.all);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  await ctx.tokens.read(impId, secret, ctx.all);
+
+  ctx.endpoint.uninstall('4242');
+  ctx.endpoint.install('octo-org', '4343');
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  const gone = await ctx.tokens.read(impId, secret, ctx.all);
+
+  ctx.clock.nowMs += ctx.hourMs;
+
+  ctx.issue('ghs_third');
+
+  const found = await ctx.tokens.read(impId, secret, ctx.all);
+
+  expect([gone.kind, found]).toMatchObject(['failed', { kind: 'token', value: 'ghs_third' }]);
+  expect(ctx.endpoint.lookups).toStrictEqual(['users/octo-org', 'users/octo-org']);
 });

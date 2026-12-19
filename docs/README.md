@@ -37,7 +37,7 @@
 - [Why every guest sees the same inside address](./decisions/0001-every-guest-sees-the-same-address.md).
 - [Why `imp-net` enforces guest network policy on macOS](./decisions/0002-imp-net-enforces-guest-policy-on-macos.md).
 - [Why we wrote the Pulumi provider in TypeScript](./decisions/0003-pulumi-provider-in-typescript.md).
-- [Why we store a GitHub App role as a secret and name only repos in a grant](./decisions/0004-github-app-roles-are-secrets.md).
+- [Why we store a GitHub App role as a secret and name only an owner's repos in a grant](./decisions/0004-github-app-roles-are-secrets.md).
 
 ## Design
 

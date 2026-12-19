@@ -539,11 +539,14 @@ function formatGrantList(
     : grants.map((grant) => formatGrantSpelling(grant)).join(' ');
 }
 
-// a dash for a secret that takes no scope, and for a grant whose impd sent none
+// a dash for a secret that takes no scope, and for a grant whose impd sent none; otherwise the
+// scope as `impz grant --repos` takes it
 function formatScope(scope: ShownGrant['scope']): string {
   if (scope === null || scope === undefined) {
     return '-';
   }
 
-  return scope.repositories === 'all' ? 'all' : scope.repositories.join(',');
+  return scope.repositories === 'all'
+    ? `${scope.owner}:all`
+    : scope.repositories.map((name) => `${scope.owner}/${name}`).join(',');
 }

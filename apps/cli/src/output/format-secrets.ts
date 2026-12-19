@@ -20,7 +20,7 @@ function formatSecretState(secret: Readonly<Secret>): string {
     const app = secret.githubApp;
 
     if (app.status === 'ready') {
-      return app.lastMintAt === null ? 'ready' : `ready (minted ${app.lastMintAt.toISOString()})`;
+      return app.lastMintAt === null ? 'ready' : `ready (as of ${app.lastMintAt.toISOString()})`;
     }
 
     return app.error === null ? app.status : `${app.status} (${app.error})`;

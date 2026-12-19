@@ -19,6 +19,7 @@ import {
 } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { listAuditEntries, listRefusedRequests } from '../../../platform/db/write-audit-entry';
+import { writeGrant } from '../../../platform/db/write-grant';
 import { buildMockGithubAppKey } from '../../../test-utils/network/build-mock-github-app-key';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -149,6 +150,13 @@ async function setupTest() {
 
   const proxyPort = harness.config.brokerPort;
   const caFile = join(dataDir, 'broker', 'ca', 'ca.pem');
+
+  // the App, installed on octo-org as installation 4242
+  answers.set('/app', () => Response.json({ id: 1, slug: 'fake-app' }));
+
+  answers.set('/users/octo-org/installation', () =>
+    Response.json({ id: 4242, account: { login: 'octo-org' } }),
+  );
 
   // the upstream answers each GitHub App token request from the queue, then with a new token
   const mints: number[] = [];
@@ -1726,11 +1734,11 @@ test.each([
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     });
 
     await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-      scope: { kind: 'github-app', repositories: 'all' },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     });
 
     const result = await ctx.guest.curl(`https://${host}/thing`);
@@ -1776,11 +1784,11 @@ test.each([
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     });
 
     await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-      scope: { kind: 'github-app', repositories: 'all' },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     });
 
     const result = await ctx.guest.curl(`https://github.com${target}`, ['-X', method, ...extra]);
@@ -1823,14 +1831,14 @@ test('it holds a github-app secret to its grant’s filter, sending the token in
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
     filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] },
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const allowed = await ctx.guest.curl('https://api.github.com/repos/a/b/issues');
@@ -1857,7 +1865,7 @@ test('it mints a token for the repos of the grant’s scope only, and sends it o
     JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
   );
 
-  ctx.answers.set('/repos/acme/widgets/pulls', () => new Response('the pulls'));
+  ctx.answers.set('/repos/octo-org/widgets/pulls', () => new Response('the pulls'));
 
   await ctx.client.imps.create({ name: 'dev' });
 
@@ -1865,7 +1873,7 @@ test('it mints a token for the repos of the grant’s scope only, and sends it o
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   ctx.mintAnswers.push(() =>
@@ -1873,27 +1881,25 @@ test('it mints a token for the repos of the grant’s scope only, and sends it o
       {
         token: 'ghs_widgets',
         expires_at: new Date(ctx.clock.nowMs + 3_600_000).toISOString(),
-        repositories: [{ name: 'widgets', id: 11 }],
+        repositories: [{ name: 'widgets', full_name: 'octo-org/widgets', id: 11 }],
       },
       { status: 201 },
     ),
   );
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
-  const result = await ctx.guest.curl('https://api.github.com/repos/acme/widgets/pulls');
+  const result = await ctx.guest.curl('https://api.github.com/repos/octo-org/widgets/pulls');
 
   expect(result).toStrictEqual({ code: 0, stdout: 'the pulls', stderr: '' });
-
-  // the first body is the test mint of the secret, which names no repo
-  expect(ctx.mintBodies).toStrictEqual(['', '{"repositories":["widgets"]}']);
+  expect(ctx.mintBodies).toStrictEqual(['{"repositories":["widgets"]}']);
 
   expect(ctx.seen.filter((entry) => entry.path.startsWith('/repos'))).toStrictEqual([
     {
       method: 'GET',
-      path: '/repos/acme/widgets/pulls',
+      path: '/repos/octo-org/widgets/pulls',
       authorization: 'Bearer ghs_widgets',
       bodyBytes: 0,
     },
@@ -1927,11 +1933,11 @@ test('it records no key, JWT or token in the audit of a request sent with a gith
     name: 'app',
     kind: 'github-app',
     value: key.privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   await ctx.guest.curl('https://api.github.com/user');
@@ -1968,11 +1974,11 @@ test('it answers 502 with GitHub’s status and message when no token can be min
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   ctx.mintAnswers.push(() =>
@@ -2031,11 +2037,11 @@ test('it calls GitHub once in 30 seconds for requests that find no token', async
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   ctx.mintAnswers.push(() => Response.json({ message: 'down' }, { status: 503 }));
@@ -2059,6 +2065,85 @@ test('it calls GitHub once in 30 seconds for requests that find no token', async
   expect(ctx.mints.length - minted).toBe(2);
 });
 
+test('it answers the guest 502, naming the owner, for a grant of an owner the App is not installed on', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/users/other-org/installation', () =>
+    Response.json({ message: 'Not Found' }, { status: 404 }),
+  );
+
+  ctx.answers.set('/orgs/other-org/installation', () =>
+    Response.json({ message: 'Not Found' }, { status: 404 }),
+  );
+
+  ctx.answers.set('/repos/other-org/widgets', () => new Response('the repo'));
+
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient' },
+  });
+
+  await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
+    scope: { kind: 'github-app', owner: 'other-org', repositories: ['widgets'] },
+  });
+
+  const result = await ctx.guest.curl('https://api.github.com/repos/other-org/widgets', [
+    '-w',
+    '%{http_code}',
+  ]);
+
+  expect(result.stdout).toInclude(
+    'the GitHub App is not installed on other-org; install it there or grant a repo it covers',
+  );
+
+  expect([result.stdout.slice(-3), ctx.mints]).toStrictEqual(['502', []]);
+});
+
+test('it answers the guest 502, saying to grant again, for a github-app grant that lost its scope', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+
+  await writeFile(
+    ctx.upstreamsFile,
+    JSON.stringify({ ca: ctx.upstreamCaPem, upstreams: { 'api.github.com': ctx.upstreamOrigin } }),
+  );
+
+  ctx.answers.set('/v1', () => new Response('from the api'));
+
+  const dev = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.impd.broker.addSecret({
+    name: 'app',
+    kind: 'github-app',
+    value: buildMockGithubAppKey().privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient' },
+  });
+
+  const secret = await readSecret(ctx.db, 'app');
+
+  invariant(secret);
+
+  // the upgrade that gave scopes an owner leaves a grant from before it with no scope
+  await writeGrant(ctx.db, dev.id, secret, { filter: undefined, scope: null });
+
+  const result = await ctx.guest.curl('https://api.github.com/v1', ['-w', '%{http_code}']);
+
+  expect(result.stdout).toInclude('names no GitHub owner; grant it again');
+  expect([result.stdout.slice(-3), ctx.mints]).toStrictEqual(['502', []]);
+});
+
 test('it checks the grant’s filter before a mint, so a request outside it mints nothing', async () => {
   const ctx = await setupTest();
 
@@ -2075,14 +2160,14 @@ test('it checks the grant’s filter before a mint, so a request outside it mint
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
     filter: { methods: ['GET'], paths: ['/repos/*/*/issues'] },
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const minted = ctx.mints.length;
@@ -2112,11 +2197,11 @@ test('it sends a request again with a new token after a 401 when it has no body,
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   let calls = 0;
@@ -2132,8 +2217,8 @@ test('it sends a request again with a new token after a 401 when it has no body,
   expect(result).toStrictEqual({ code: 0, stdout: 'from the api200', stderr: '' });
 
   expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([
+    { method: 'GET', path: '/v1', authorization: 'Bearer ghs_1', bodyBytes: 0 },
     { method: 'GET', path: '/v1', authorization: 'Bearer ghs_2', bodyBytes: 0 },
-    { method: 'GET', path: '/v1', authorization: 'Bearer ghs_3', bodyBytes: 0 },
   ]);
 });
 
@@ -2153,11 +2238,11 @@ test('it gives the guest the 401 and mints nothing when the grant is removed whi
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const revoke = { done: Promise.resolve() };
@@ -2181,10 +2266,10 @@ test('it gives the guest the 401 and mints nothing when the grant is removed whi
   expect(result).toStrictEqual({ code: 0, stdout: 'refused401', stderr: '' });
 
   expect(ctx.seen.filter((entry) => entry.path === '/v1')).toStrictEqual([
-    { method: 'GET', path: '/v1', authorization: 'Bearer ghs_2', bodyBytes: 0 },
+    { method: 'GET', path: '/v1', authorization: 'Bearer ghs_1', bodyBytes: 0 },
   ]);
 
-  expect(ctx.mints).toHaveLength(2);
+  expect(ctx.mints).toHaveLength(1);
 });
 
 test('it gives the guest the 401 for a request with a body, drops the token, and mints a new one for the next request', async () => {
@@ -2203,11 +2288,11 @@ test('it gives the guest the 401 for a request with a body, drops the token, and
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   let calls = 0;
@@ -2234,7 +2319,7 @@ test('it gives the guest the 401 for a request with a body, drops the token, and
 
   expect(
     ctx.seen.filter((entry) => entry.path === '/v1').map((entry) => entry.authorization),
-  ).toStrictEqual(['Bearer ghs_2', 'Bearer ghs_3']);
+  ).toStrictEqual(['Bearer ghs_1', 'Bearer ghs_2']);
 });
 
 test('it forces a new mint after a 401 at most once in 5 minutes, and gives the guest the next 401', async () => {
@@ -2253,11 +2338,11 @@ test('it forces a new mint after a 401 at most once in 5 minutes, and gives the 
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   ctx.answers.set('/v1', () => new Response('refused', { status: 401 }));
@@ -2269,9 +2354,9 @@ test('it forces a new mint after a 401 at most once in 5 minutes, and gives the 
 
   expect(
     ctx.seen.filter((entry) => entry.path === '/v1').map((entry) => entry.authorization),
-  ).toStrictEqual(['Bearer ghs_2', 'Bearer ghs_3', 'Bearer ghs_4']);
+  ).toStrictEqual(['Bearer ghs_1', 'Bearer ghs_2', 'Bearer ghs_3']);
 
-  expect(ctx.mints).toHaveLength(4);
+  expect(ctx.mints).toHaveLength(3);
 });
 
 test('it answers 502 and audits a refusal when the mint after a 401 fails', async () => {
@@ -2290,11 +2375,11 @@ test('it answers 502 and audits a refusal when the mint after a 401 fails', asyn
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   ctx.answers.set('/v1', () => {
@@ -2338,11 +2423,11 @@ test('it finishes a delete of a github-app secret while a mint is pending, refus
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   ctx.answers.set('/v1', () => new Response('from the api'));
@@ -2402,11 +2487,11 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     name: 'app',
     kind: 'github-app',
     value: key,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   ctx.answers.set('/v1', () => new Response('from the api'));
@@ -2434,7 +2519,6 @@ test('it finishes a rebind of a github-app secret while a mint is pending, refus
     value: key,
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'read' },
     },
     replace: true,
@@ -2485,11 +2569,11 @@ test('it names GitHub’s 5xx status in the 502 of a request whose token could n
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   ctx.mintAnswers.push(() => Response.json({ message: 'unavailable' }, { status: 503 }));
@@ -2541,13 +2625,12 @@ test('it sends a read and refuses a push with the token minted for a read-only r
     value: buildMockGithubAppKey().privateKeyPem,
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'read' },
     },
   });
 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'reader', null, {
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const read = await ctx.guest.curl(
@@ -2564,18 +2647,14 @@ test('it sends a read and refuses a push with the token minted for a read-only r
   ]);
 
   expect([read.stdout, push.stdout]).toStrictEqual(['from git', 'denied403']);
+  expect(ctx.mintBodies).toStrictEqual(['{"permissions":{"contents":"read"}}']);
 
-  expect(ctx.mintBodies).toStrictEqual([
-    '{"permissions":{"contents":"read"}}',
-    '{"permissions":{"contents":"read"}}',
-  ]);
-
-  // `Basic x-access-token:ghs_readonly_2`: the same read-only token on both requests
+  // `Basic x-access-token:ghs_readonly_1`: the same read-only token on both requests
   expect(
     ctx.seen.filter((entry) => entry.path.startsWith('/octo/')).map((entry) => entry.authorization),
   ).toStrictEqual([
-    'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3JlYWRvbmx5XzI=',
-    'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3JlYWRvbmx5XzI=',
+    'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3JlYWRvbmx5XzE=',
+    'Basic eC1hY2Nlc3MtdG9rZW46Z2hzX3JlYWRvbmx5XzE=',
   ]);
 });
 

@@ -7,14 +7,17 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { formatGithubAppFile, parseGithubAppFile } from './github-app-file';
 import type {
+  AppReady,
   InstallationSecret,
   InstallationTokens,
   MintFailure,
   MintedToken,
 } from './installation-tokens';
 import { mintInstallationToken } from './mint-installation-token';
+import type { InstallationIdCache } from './mint-installation-token';
 import { buildFailure } from './parse-mint-answer';
-import type { PostTarget } from './post-for-answer';
+import type { AnswerTarget } from './read-answer';
+import { readAppStatus } from './read-app-status';
 import type { SecretFiles } from './secret-files';
 
 interface TokenRejection {
@@ -38,16 +41,18 @@ export interface InstallationTokenCache extends InstallationTokens {
     rejection: Readonly<TokenRejection>,
   ) => Promise<boolean>;
 
-  // a mint with the key and permission set a secret would store, for every repo; keeps nothing
+  // asks GitHub for the App with the key and client ID a secret would store, which proves both; no
+  // installation is known until a grant names its owner. Keeps nothing.
   readonly test: (
     githubApp: Readonly<GithubAppConfig>,
     privateKey: string,
-  ) => Promise<MintedToken | MintFailure>;
+  ) => Promise<AppReady | MintFailure>;
 
-  // writes the outcome of a mint to the secret's value file, when that file is still the secret's
+  // writes the outcome of a mint or a test to the secret's value file, when that file is still the
+  // secret's
   readonly record: (
     secret: Readonly<InstallationSecret>,
-    outcome: MintedToken | MintFailure,
+    outcome: MintedToken | AppReady | MintFailure,
   ) => Promise<void>;
 
   readonly dropSecret: (name: string) => void;
@@ -76,7 +81,7 @@ export interface InstallationTokenCache extends InstallationTokens {
 interface InstallationTokenDeps {
   readonly db: ImpDatabase;
   readonly files: Pick<SecretFiles, 'read' | 'rewrite'>;
-  readonly target: PostTarget;
+  readonly target: AnswerTarget;
   readonly now: () => number;
   readonly withLock: <T>(name: string, work: () => Promise<T>) => Promise<T>;
 }
@@ -98,6 +103,26 @@ const FORCED_MINT_FLOOR_MS = 5 * 60_000;
 
 export function createInstallationTokens(deps: InstallationTokenDeps): InstallationTokenCache {
   const entries = new Map<string, Entry>();
+
+  // the installation ID of each secret's App on each owner, beside the tokens it minted
+  const installationIds = new Map<string, { readonly secretName: string; readonly id: string }>();
+
+  const buildInstallationIdCache = (
+    secret: Readonly<InstallationSecret>,
+    owner: string,
+  ): InstallationIdCache => {
+    const key = JSON.stringify([secret.name, secret.generation, owner.toLowerCase()]);
+
+    return {
+      read: () => installationIds.get(key)?.id,
+      write: (id) => {
+        installationIds.set(key, { secretName: secret.name, id });
+      },
+      drop: () => {
+        installationIds.delete(key);
+      },
+    };
+  };
 
   const getEntry = (
     impId: string,
@@ -135,7 +160,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
 
   const record = async (
     secret: Readonly<InstallationSecret>,
-    outcome: MintedToken | MintFailure,
+    outcome: MintedToken | AppReady | MintFailure,
   ): Promise<void> => {
     try {
       await deps.withLock(secret.name, async () => {
@@ -156,9 +181,9 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
           current.valueFile,
           formatGithubAppFile({
             ...file,
-            status: outcome.kind === 'token' ? 'ready' : 'failed',
+            status: outcome.kind === 'failed' ? 'failed' : 'ready',
             lastMintAt: deps.now(),
-            error: outcome.kind === 'token' ? null : outcome.error.slice(0, 200),
+            error: outcome.kind === 'failed' ? outcome.error.slice(0, 200) : null,
           }),
         );
       });
@@ -211,7 +236,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
 
     return buildFailure(
       null,
-      `GitHub’s token covers another repo than the one the grant first reached as ${pinned.name}`,
+      `GitHub’s token covers another repo than the one the grant first reached as ${pinned.fullName}`,
       'a repo’s ID differs from the one the grant first reached',
     );
   };
@@ -236,6 +261,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
             githubApp: secret.githubApp,
             privateKey: file.privateKey,
             scope,
+            installationIds: buildInstallationIdCache(secret, scope.owner),
           });
 
     const checked = await checkPins(impId, secret, scope, result);
@@ -341,12 +367,7 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       return true;
     },
 
-    test: (githubApp, privateKey) =>
-      mintInstallationToken(deps.target, deps.now(), {
-        githubApp,
-        privateKey,
-        scope: { kind: 'github-app', repositories: 'all' },
-      }),
+    test: (githubApp, privateKey) => readAppStatus(deps.target, deps.now(), githubApp, privateKey),
 
     record,
 
@@ -354,6 +375,12 @@ export function createInstallationTokens(deps: InstallationTokenDeps): Installat
       for (const [key, entry] of entries) {
         if (entry.secretName === name) {
           entries.delete(key);
+        }
+      }
+
+      for (const [key, installation] of installationIds) {
+        if (installation.secretName === name) {
+          installationIds.delete(key);
         }
       }
     },
@@ -386,7 +413,8 @@ function buildKey(
   secret: Readonly<InstallationSecret>,
   scope: Readonly<GrantScope>,
 ): string {
-  // null for the whole installation, so a list never matches it
+  // null for the whole installation, so a list never matches it; two owners' repos of one name
+  // never share a key
   const repositories = scope.repositories === 'all' ? null : scope.repositories.toSorted();
 
   return JSON.stringify([
@@ -395,6 +423,7 @@ function buildKey(
     secret.generation,
     secret.valueFile,
     scope.kind,
+    scope.owner.toLowerCase(),
     repositories,
   ]);
 }

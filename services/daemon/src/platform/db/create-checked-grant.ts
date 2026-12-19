@@ -79,14 +79,11 @@ export interface GrantOptions {
   // the repos a github-app grant covers; granting again replaces them
   readonly scope?: GrantScope | undefined;
 
-  // refuses a scoped grant when the secret's client ID, installation ID or permission set differs
+  // refuses a scoped grant when the secret's client ID or permission set differs
   readonly binding?: Readonly<GrantBinding> | undefined;
 
   // the repo IDs a restored grant had seen under that binding
   readonly repoPins?: readonly RepoPin[] | null | undefined;
-
-  // a restore of a grant from before scopes: a github-app secret then gets every repo
-  readonly isUnscopedRestore?: boolean | undefined;
 
   // reads the caller's credential in the grant's transaction
   readonly guard?: LiveGuard | undefined;
@@ -303,14 +300,11 @@ export interface CreateCheckedGrantOptions {
   // required for a github-app secret and refused for every other kind
   readonly scope?: GrantScope | undefined;
 
-  // refuses a scoped grant when the secret's client ID, installation ID or permission set differs
+  // refuses a scoped grant when the secret's client ID or permission set differs
   readonly binding?: Readonly<GrantBinding> | undefined;
 
   // the repo IDs a restored grant had seen under that binding
   readonly repoPins?: readonly RepoPin[] | null | undefined;
-
-  // a restore of a grant from before scopes: a github-app secret then gets every repo
-  readonly isUnscopedRestore?: boolean | undefined;
 
   // runs first in the transaction; a throw rolls it back
   readonly guard?: LiveGuard | undefined;

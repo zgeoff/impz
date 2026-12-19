@@ -34,7 +34,7 @@ async function setupTest() {
         kind: 'github-app',
         rules: SECRET_PRESETS.github.rules,
         env: SECRET_PRESETS.github.env,
-        githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+        githubApp: { clientId: 'Iv1.fakeclient' },
         valueFile,
       });
 

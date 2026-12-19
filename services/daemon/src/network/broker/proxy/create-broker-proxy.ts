@@ -180,9 +180,18 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   ): Promise<Credential | MintRefusal | null> => {
     const impId = deps.findLease({ leaseId: source.leaseId })?.impId;
 
-    // a grant of a github-app secret always has a scope
-    if (impId === undefined || granted.githubApp === null || granted.scope === null) {
+    if (impId === undefined || granted.githubApp === null) {
       return null;
+    }
+
+    // a grant from before scopes named their owner lost its scope at the upgrade
+    if (granted.scope === null) {
+      return {
+        mintFailed: {
+          status: null,
+          message: `the grant of ${granted.secretName} names no GitHub owner; grant it again with a scope that names the owner`,
+        },
+      };
     }
 
     const secret = {

@@ -3,7 +3,11 @@ import * as z from 'zod';
 import type { MintFailure, MintedToken } from './installation-tokens';
 import { isHeaderSafeToken } from './parse-oauth-state';
 
-const RepositorySchema = z.object({ name: z.string(), id: z.number().optional() });
+// `full_name` is the owner and the name, such as octo-org/widgets
+const RepositorySchema = z.object({
+  full_name: z.string().optional(),
+  id: z.number().optional(),
+});
 
 const AnswerSchema = z.object({
   token: z.string(),
@@ -84,7 +88,7 @@ export function buildFailure(status: number | null, message: string, error: stri
 const ErrorSchema = z.object({ message: z.string() });
 const MAX_MESSAGE = 500;
 
-function buildStatusFailure(status: number, text: string): MintFailure {
+export function buildStatusFailure(status: number, text: string): MintFailure {
   const parsed = ErrorSchema.safeParse(parseJson(text));
   const given = parsed.success ? parsed.data.message.slice(0, MAX_MESSAGE) : '';
   const error = `HTTP ${String(status)} from GitHub`;
@@ -93,7 +97,7 @@ function buildStatusFailure(status: number, text: string): MintFailure {
   return buildFailure(status, message, error);
 }
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
@@ -123,38 +127,50 @@ function isPermissionSetEqual(
   );
 }
 
+// GitHub reads a bare name inside the installation's account, so a token's repos are checked by
+// owner and name, without case. For every repo, a cached installation that has since moved to
+// another login lists repos under that login.
 function isRepositoryListEqual(
   scope: Readonly<GrantScope>,
-  actual: readonly { readonly name: string }[] | undefined,
+  actual: readonly { readonly full_name?: string | undefined }[] | undefined,
 ): boolean {
   if (scope.repositories === 'all') {
-    return true;
+    const prefix = `${scope.owner}/`.toLowerCase();
+
+    return (actual ?? []).every((repo) => (repo.full_name ?? '').toLowerCase().startsWith(prefix));
   }
 
-  const wanted = scope.repositories.map((name) => name.toLowerCase()).toSorted();
-  const given = (actual ?? []).map((repo) => repo.name.toLowerCase()).toSorted();
+  const wanted = scope.repositories.map((name) => buildFullName(scope.owner, name)).toSorted();
+  const given = (actual ?? []).map((repo) => repo.full_name?.toLowerCase() ?? '').toSorted();
 
   return wanted.length === given.length && wanted.every((name, index) => name === given[index]);
+}
+
+// A repo's owner and name in lower case, as a pin and a comparison hold it
+function buildFullName(owner: string, name: string): string {
+  return `${owner}/${name}`.toLowerCase();
 }
 
 // The repos of a scope with a list, with the ID of each; null when the answer lacks one, and
 // undefined for a scope of every repo
 function collectRepositories(
   scope: Readonly<GrantScope>,
-  actual: readonly { readonly name: string; readonly id?: number | undefined }[] | undefined,
-): { readonly name: string; readonly id: number }[] | null | undefined {
+  actual:
+    | readonly { readonly full_name?: string | undefined; readonly id?: number | undefined }[]
+    | undefined,
+): { readonly fullName: string; readonly id: number }[] | null | undefined {
   if (scope.repositories === 'all') {
     return undefined;
   }
 
-  const repositories: { readonly name: string; readonly id: number }[] = [];
+  const repositories: { readonly fullName: string; readonly id: number }[] = [];
 
   for (const repo of actual ?? []) {
-    if (repo.id === undefined) {
+    if (repo.id === undefined || repo.full_name === undefined) {
       return null;
     }
 
-    repositories.push({ name: repo.name, id: repo.id });
+    repositories.push({ fullName: repo.full_name, id: repo.id });
   }
 
   return repositories;

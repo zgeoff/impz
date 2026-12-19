@@ -13,8 +13,14 @@ export interface MintedToken {
   readonly value: string;
   readonly expiresAt: number;
 
-  // the repos GitHub says the token covers, with their IDs; none for a token for every repo
-  readonly repositories?: readonly { readonly name: string; readonly id: number }[];
+  // the repos GitHub says the token covers, as owner/name with their IDs; none for a token for
+  // every repo
+  readonly repositories?: readonly { readonly fullName: string; readonly id: number }[];
+}
+
+// GitHub accepted the App's key and client ID, with no installation asked for
+export interface AppReady {
+  readonly kind: 'ready';
 }
 
 export interface MintFailure {
