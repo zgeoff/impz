@@ -17,6 +17,9 @@ VM.
   before it calls impd. You can drive the last two refusals. You can't drive the first refusal or a
   grant that succeeds: each needs a stored GitHub App secret, which needs a real App, and this host
   has none.
+- first use: a grant to an owner the App isn't installed on succeeds, and the imp's first request to
+  GitHub fails with a refusal that names the owner. Can't be driven: it needs a stored GitHub App
+  secret, and the `tiny` image has no client that sends HTTPS through the broker.
 - the guest: an exec in a granted imp has `HTTPS_PROXY` set to the broker, and the broker's CA in
   `SSL_CERT_FILE`.
 - the request: the broker adds the credential to the imp's HTTPS request for the host, and
