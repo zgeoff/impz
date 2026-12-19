@@ -79,13 +79,15 @@ already been aborted.
 
 When impd stops, it stops the runner after the sleep pass, because each sleep is an operation of the
 runner. It stops the runner before it closes the database, so no step writes to a closed database.
-The runner's stop aborts the signal of each active run and waits for each run to settle. impd gives
-that wait the same 10 s limit as its other stop steps, so a step that ignores its signal can still
-end after the stop. From the moment the stop begins, the runner starts no run, queues no operation
-and commits no write, so such a step leaves the operation's records as they were. It logs no
-failure, because its signal is aborted. The next start's recovery then applies the running step's
-[restart rule](#restart-rules-and-undo). When a sleep is still running at impd's stop deadline, impd
-skips the runner's stop and leaves the database open, so the sleep can record its end.
+When a sleep is still running at impd's stop deadline, impd skips the runner's stop and leaves the
+database open, so the sleep can record its end.
+
+The runner's stop aborts the signal of each active run and waits for each run to settle. impd limits
+that wait as it limits its other stop steps, so a step that ignores its signal can still end after
+the stop. From the moment the stop begins, the runner starts no run, queues no operation and commits
+no write, so such a step leaves the operation's records as they were. It logs no failure, because
+its signal is aborted. The next start's recovery then applies the running step's
+[restart rule](#restart-rules-and-undo).
 
 Log a step's failure only when its signal isn't aborted. A cancel or a stop aborts the signal, and
 neither is a failure of the step.
