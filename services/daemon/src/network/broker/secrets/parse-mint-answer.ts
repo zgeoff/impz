@@ -144,7 +144,7 @@ function isRepositoryListEqual(
 }
 
 // A repo's owner and name in lower case, as a pin and a comparison hold it
-export function buildFullName(owner: string, name: string): string {
+function buildFullName(owner: string, name: string): string {
   return `${owner}/${name}`.toLowerCase();
 }
 
