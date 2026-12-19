@@ -1618,6 +1618,50 @@ test('it removes its ticket and keeps the imp when the sender no longer has the 
   expect(ctx.commits).toStrictEqual(['dev']);
 });
 
+test('it logs no failure of a fetch that a restart of the receiver cut when its read fails after the stop, and finishes the move', async () => {
+  const ctx = await setupTest();
+
+  await ctx.stockImages();
+
+  const entered = Promise.withResolvers<undefined>();
+  const dropped = Promise.withResolvers<Response>();
+  const state = { isHeld: false };
+
+  ctx.setOnCall((call, forward) => {
+    if (call === 'blob' && !state.isHeld) {
+      state.isHeld = true;
+
+      entered.resolve(undefined);
+
+      return dropped.promise;
+    }
+
+    return forward();
+  });
+
+  const created = await ctx.createStopped('dev');
+
+  const sending = Promise.allSettled([
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ]);
+
+  await entered.promise;
+
+  const logs = captureImpdLogs();
+
+  await ctx.target.restartImpd();
+
+  dropped.reject(new Error('the sender dropped the connection'));
+
+  await sending;
+
+  await ctx.waitForCommitted(created.id);
+
+  expect(
+    logs.filter((line) => /will retry|failed at its \w+ step|operation \S+ stopped/v.test(line)),
+  ).toStrictEqual([]);
+});
+
 test('it asks first after a restart between its accept record and the accept, and accepts again when the ask finds no outcome', async () => {
   const ctx = await setupTest();
 

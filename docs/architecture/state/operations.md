@@ -75,6 +75,18 @@ throws, impd logs the error and leaves the operation open for another run. The r
 cancellation request and signals the active run, so an undo handler can receive a signal that has
 already been aborted.
 
+## Stopping the runner
+
+impd stops the runner after its sleep pass and before it closes the database. The stop aborts the
+signal of each active run and returns once every run has settled. After the stop, the runner starts
+no run, queues no operation and writes nothing, so a step that ends after the stop leaves the
+operation's records as they were and logs no failure. The next start's recovery applies the running
+step's restart rule. When a sleep still runs at the stop deadline, impd leaves the runner and the
+database open, so the sleep can record its end.
+
+Log a step's failure only when its signal isn't aborted. A cancel or a stop aborts the signal, and
+neither is a failure of the step.
+
 ## Reconciliation
 
 Restore what recovery needs before replaying operations. impd restores the networking recovery needs

@@ -31,6 +31,7 @@ export interface ImpdStopParts {
   publicMcp?: Stoppable | null;
   api?: { readonly stop: (closeActiveConnections: boolean) => Promise<void> };
   imps?: Pick<Imps, 'sleepAllImps' | 'waitForLifecycle' | 'bootTemplates' | 'memoryWarm'>;
+  operations?: Stoppable;
   storage?: Stoppable;
   stopTelemetry?: (() => Promise<void>) | null;
   oauth?: { readonly close: () => Promise<void> };
@@ -201,6 +202,15 @@ export async function stopImpd(
 
       getImpdLogger('stop').info('every imp asleep in {sleptMs}ms', { sleptMs: String(sleptMs) });
     }
+  }
+
+  // After the sleep pass, whose sleeps are operations. A step still running leaves its operation
+  // open for the next start to resume, and the stopped runner writes nothing once the database
+  // closes. A sleep still running needs the runner to write its record, so the runner keeps going.
+  const operations = parts.operations;
+
+  if (state.settled && operations !== undefined) {
+    await runStep('operations', readStepMs(), () => operations.stop());
   }
 
   // a reclaim pass left running would race the next impd's start
