@@ -145,13 +145,15 @@ to it.
    ```
 
    Before it saves the secret, impd asks GitHub for the App, which checks the key and client ID. If
-   the check fails, check both before trying again. The secret names no installation: the first
-   grant checks that the App is installed on the grant's owner.
+   the check fails, check both before trying again. The secret names no installation, and a grant to
+   an owner the App isn't installed on succeeds. The imp's first request to GitHub then fails with a
+   refusal that names the owner.
 
 2. Grant the imp access to the repositories it needs. Give each repository as `<owner>/<name>`, all
    of one owner, because one token covers one installation. Use `--repos <owner>:all` only if the
-   imp needs every repository that the App's installation on that owner covers. To reach a second
-   owner, add a second secret for the same App and grant it.
+   imp needs every repository that the App's installation on that owner covers. An imp holds one
+   credential per host, and every GitHub App secret covers the same GitHub hosts, so an imp reaches
+   one owner's repositories at a time.
 
    ```sh
    impz grant dev repo-reader --repos fern-labs/seed-catalog
