@@ -32,7 +32,7 @@ export async function readSecret(
   const binding =
     prior.binding !== undefined &&
     isSameBinding(buildCanonicalBinding(prior.binding), buildCanonicalSecret(found))
-      ? props['binding']
+      ? prior.binding
       : buildBinding(found);
 
   // a secret that someone recreated outside Pulumi holds a value that state has lost track of, so

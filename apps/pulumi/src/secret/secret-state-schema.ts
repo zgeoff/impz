@@ -15,8 +15,8 @@ export const SecretStateSchema = SecretInputsSchema.extend({
   status: z.enum(['ready', 'pending', 'needs_login', 'failed']).optional(),
 }).strip();
 
-// A provider before 9.0.0-rc.2 saved the installation a github-app secret pinned; impd now finds the
-// installation by each grant's owner, so state drops the field it no longer takes.
+// State can hold the installation a github-app secret once pinned. impd finds the installation by
+// each grant's owner, so state drops the field.
 function dropInstallationID(binding: unknown): unknown {
   if (!isRecord(binding) || !isRecord(binding['githubApp'])) {
     return binding;
