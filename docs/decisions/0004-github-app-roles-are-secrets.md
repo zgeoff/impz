@@ -22,6 +22,9 @@ See
 - A caller with delegated grant authority can grant access only to secrets named in the delegation.
   impd checks secret names without comparing permission sets.
 - Callers can grant a role without knowing GitHub's permission names.
+- One secret serves every account the App is installed on. A secret that pinned an installation
+  would read a repository name in that installation's account, so a grant for another account's
+  repository could reach a same-named repository in the pinned one.
 
 ## Rejected alternatives
 

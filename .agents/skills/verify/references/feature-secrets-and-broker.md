@@ -14,9 +14,9 @@ VM.
   secret's tokens to those repos of one owner, and `--repos <owner>:all` allows every repo the App's
   installation on that owner covers. impd refuses a GitHub App secret's grant without `--repos`, and
   a `--repos` on a secret of another kind. The CLI refuses a bare name, and repos of two owners,
-  before it calls impd. You can drive the last two refusals. You can't drive the first refusal or a
-  grant that succeeds: each needs a stored GitHub App secret, which needs a real App, and this host
-  has none.
+  before it calls impd. You can drive the refusal of `--repos` on another kind of secret, and both
+  CLI refusals. You can't drive the refusal without `--repos` or a grant that succeeds: each needs a
+  stored GitHub App secret, which needs a real App, and this host has none.
 - first use: a grant to an owner the App isn't installed on succeeds, and the imp's first request to
   GitHub fails with a refusal that names the owner. Can't be driven: it needs a stored GitHub App
   secret, and the `tiny` image has no client that sends HTTPS through the broker.
