@@ -1,5 +1,27 @@
 # Changelog
 
+## [9.0.0-rc.2](https://github.com/zgeoff/impz/compare/v9.0.0-rc.1...v9.0.0-rc.2) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **broker:** a github-app secret takes no installationId, in the API, impz secret (--installation-id is gone) and the Pulumi provider. A github-app grant's scope needs an owner, and impz grant --repos takes owner/name or owner:all. Existing github-app grants lose their scope at the upgrade, and their imps reach no repo until they are granted again.
+
+### Features
+
+* **broker:** name the owner in github-app grants ([#1484](https://github.com/zgeoff/impz/issues/1484)) ([a258a76](https://github.com/zgeoff/impz/commit/a258a76d0c861a2da78470de028bc8eba86ef5b8))
+
+
+### Bug Fixes
+
+* **daemon:** free a move's room early when the receiver holds no copy ([#1475](https://github.com/zgeoff/impz/issues/1475)) ([f8d0957](https://github.com/zgeoff/impz/commit/f8d09579bd6d549163b8248cc98ae81aad6583f0))
+* **daemon:** give a plain exec 10 s to reach its agent, as a builder ([#1474](https://github.com/zgeoff/impz/issues/1474)) ([dfec0a9](https://github.com/zgeoff/impz/commit/dfec0a99bd69548c744ef91034d305bbfd8aaa06))
+* **deps:** update module github.com/moby/sys/user to v0.5.1 ([#1454](https://github.com/zgeoff/impz/issues/1454)) ([a616c6d](https://github.com/zgeoff/impz/commit/a616c6dcb0490f764bf4bfe3a9bcde3e9cf28c9d))
+* **deps:** update weekly updates ([#1350](https://github.com/zgeoff/impz/issues/1350)) ([3f08e27](https://github.com/zgeoff/impz/commit/3f08e27e617953f1ffef9e4a93e9e3b567b74627))
+* **host:** pin kernel-builder ubuntu digest to match its apt snapshot ([#1464](https://github.com/zgeoff/impz/issues/1464)) ([b524d72](https://github.com/zgeoff/impz/commit/b524d72b003b78668618127bf5aab6f4c4c57aed))
+* **moves:** retry a set fetch after the sender drops its connection ([#1473](https://github.com/zgeoff/impz/issues/1473)) ([06a09bb](https://github.com/zgeoff/impz/commit/06a09bb0d82f7f0aff494e00c8996e575cc13b12))
+* **process-bun:** end a pipe read a second after its command exits ([#1472](https://github.com/zgeoff/impz/issues/1472)) ([938ae4b](https://github.com/zgeoff/impz/commit/938ae4bdcae6e837265b7d19fefd7a6202e0e3ae))
+
 ## [9.0.0-rc.1](https://github.com/zgeoff/impz/compare/v9.0.0-rc...v9.0.0-rc.1) (2026-12-13)
 
 ### ⚠ BREAKING CHANGES
