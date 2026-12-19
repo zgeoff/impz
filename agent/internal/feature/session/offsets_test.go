@@ -232,10 +232,7 @@ func TestResumeOfAnExitedGenerationGetsTheTailThenTheExit(t *testing.T) {
 	_, out := h.output(t)
 	h.detach(t)
 	touch(t, ready)
-	waitFor(t, "the exit", func() bool {
-		info, _ := find(m, "job")
-		return info.State == proto.SessionExited
-	})
+	waitForExit(t, m, "job")
 
 	r := connect(t, m, &proto.Request{Op: proto.OpExec, Session: new("job"), Tty: new(true), Argv: []string{"sleep", "60"},
 		ResumeFrom: &proto.ResumeFrom{ExecutionGeneration: out.ExecutionGeneration, Offset: 4}})
@@ -255,10 +252,7 @@ func TestStartAfterAnExitReportsThePreviousGeneration(t *testing.T) {
 	_, first := h.output(t)
 	h.detach(t)
 	touch(t, ready)
-	waitFor(t, "the exit", func() bool {
-		info, _ := find(m, "job")
-		return info.State == proto.SessionExited
-	})
+	waitForExit(t, m, "job")
 
 	next := start(t, m, "job", "sleep 60")
 

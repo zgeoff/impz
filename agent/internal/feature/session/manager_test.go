@@ -214,6 +214,16 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
 }
 
+// waitForExit waits for a detached session to record its exit. It fails, with no panic, when the
+// session is gone, as it is once an attached viewer has had the exit.
+func waitForExit(t *testing.T, m *Manager, name string) {
+	t.Helper()
+	waitFor(t, "the exit of "+name, func() bool {
+		info, ok := find(m, name)
+		return ok && info.State == proto.SessionExited
+	})
+}
+
 func find(m *Manager, name string) (*proto.SessionInfo, bool) {
 	for _, s := range m.List() {
 		if s.Name == name {
@@ -334,13 +344,9 @@ func TestServeHandsTheSessionOnFromAHalfOpenViewer(t *testing.T) {
 
 func TestServeRecordsTheExitOfADetachedSession(t *testing.T) {
 	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
-	h := start(t, m, "job", `read go; echo bye; exit 3`)
-	h.started(t)
-	h.send(t, proto.TypeStdin, []byte("go\n"))
 
-	h.detach(t)
+	exitAfterDetach(t, m, "job", "echo bye; exit 3")
 
-	waitFor(t, "the exit", func() bool { info, _ := find(m, "job"); return info.State == proto.SessionExited })
 	info, _ := find(m, "job")
 	assert.Assert(t, info.Exit != nil, "no exit recorded")
 	assert.Check(t, cmp.Equal(info.Exit.Code, int32(3)))
@@ -348,11 +354,7 @@ func TestServeRecordsTheExitOfADetachedSession(t *testing.T) {
 
 func TestServeGivesALaterViewerTheReplayAndTheExitOfADetachedSession(t *testing.T) {
 	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
-	h := start(t, m, "job", `read go; echo bye; exit 3`)
-	h.started(t)
-	h.send(t, proto.TypeStdin, []byte("go\n"))
-	h.detach(t)
-	waitFor(t, "the exit", func() bool { info, _ := find(m, "job"); return info.State == proto.SessionExited })
+	exitAfterDetach(t, m, "job", "echo bye; exit 3")
 
 	later := attach(t, m, "job")
 	later.started(t)
@@ -365,11 +367,7 @@ func TestServeGivesALaterViewerTheReplayAndTheExitOfADetachedSession(t *testing.
 
 func TestServeRemovesAnExitedSessionOnceAViewerHasTheExit(t *testing.T) {
 	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
-	h := start(t, m, "job", `read go; echo bye; exit 3`)
-	h.started(t)
-	h.send(t, proto.TypeStdin, []byte("go\n"))
-	h.detach(t)
-	waitFor(t, "the exit", func() bool { info, _ := find(m, "job"); return info.State == proto.SessionExited })
+	exitAfterDetach(t, m, "job", "echo bye; exit 3")
 	later := attach(t, m, "job")
 	later.started(t)
 	later.last(t)
@@ -474,19 +472,21 @@ func fillSessions(t *testing.T, m *Manager, from int) {
 	}
 }
 
-func exitAfterDetach(t *testing.T, m *Manager, name string) {
+// exitAfterDetach starts a session that runs then once its viewer has detached, and waits for its
+// exit. Released before the detach, the exit would go to the viewer, which removes the session.
+func exitAfterDetach(t *testing.T, m *Manager, name, then string) {
 	t.Helper()
 	release := filepath.Join(t.TempDir(), "release")
-	h := start(t, m, name, "while [ ! -e "+release+" ]; do sleep 0.01; done; exit 0")
+	h := start(t, m, name, waitOnFile(release)+"; "+then)
 	h.started(t)
 	h.detach(t)
-	assert.NilError(t, os.WriteFile(release, nil, 0o600))
-	waitFor(t, name+" to exit", func() bool { info, _ := find(m, name); return info.State == proto.SessionExited })
+	touch(t, release)
+	waitForExit(t, m, name)
 }
 
 func TestServeRefusesANewSessionPastTheCap(t *testing.T) {
 	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
-	exitAfterDetach(t, m, "s0")
+	exitAfterDetach(t, m, "s0", "exit 0")
 	fillSessions(t, m, 1)
 
 	code := start(t, m, "extra", "sleep 30").errorCode(t)
@@ -496,7 +496,7 @@ func TestServeRefusesANewSessionPastTheCap(t *testing.T) {
 
 func TestServeReplacesAnExitedSessionOfTheSameName(t *testing.T) {
 	m := newTestManager(t, "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
-	exitAfterDetach(t, m, "s0")
+	exitAfterDetach(t, m, "s0", "exit 0")
 	fillSessions(t, m, 1)
 
 	h := start(t, m, "s0", "echo fresh; sleep 30")
@@ -618,7 +618,7 @@ func TestServeKeepsAnExitTheViewerCouldNotBeSentForTheNextViewer(t *testing.T) {
 	fc.failing.Store(true)
 	broken.send(t, proto.TypeStdin, []byte("go\n"))
 	broken.waitServed(t)
-	waitFor(t, "the exit", func() bool { info, _ := find(m, "job"); return info.State == proto.SessionExited })
+	waitForExit(t, m, "job")
 
 	later := attach(t, m, "job")
 	later.started(t)

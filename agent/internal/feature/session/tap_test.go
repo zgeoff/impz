@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -45,7 +46,8 @@ func heldForTap(m *Manager, name string) bool {
 }
 
 func waitOnFile(path string) string {
-	return "while [ ! -e " + path + " ]; do sleep 0.01; done"
+	quoted := "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	return "while [ ! -e " + quoted + " ]; do sleep 0.01; done"
 }
 
 func touch(t *testing.T, path string) {
@@ -150,10 +152,7 @@ func TestTapAfterTheExitGetsTheExit(t *testing.T) {
 	h.started(t)
 	h.detach(t)
 	touch(t, ready)
-	waitFor(t, "the exit", func() bool {
-		info, _ := find(m, "job")
-		return info.State == proto.SessionExited
-	})
+	waitForExit(t, m, "job")
 
 	late := tap(t, m, "job", nil)
 
@@ -170,10 +169,7 @@ func TestTapAfterTheExitLeavesTheExitForTheNextViewer(t *testing.T) {
 	h.started(t)
 	h.detach(t)
 	touch(t, ready)
-	waitFor(t, "the exit", func() bool {
-		info, _ := find(m, "job")
-		return info.State == proto.SessionExited
-	})
+	waitForExit(t, m, "job")
 	late := tap(t, m, "job", nil)
 	late.started(t)
 	late.last(t)
