@@ -137,7 +137,7 @@ function isRepositoryListEqual(
   if (scope.repositories === 'all') {
     const prefix = `${scope.owner}/`.toLowerCase();
 
-    return (actual ?? []).every((repo) => repo.full_name?.toLowerCase().startsWith(prefix));
+    return (actual ?? []).every((repo) => (repo.full_name ?? '').toLowerCase().startsWith(prefix));
   }
 
   const wanted = scope.repositories.map((name) => buildFullName(scope.owner, name)).toSorted();
