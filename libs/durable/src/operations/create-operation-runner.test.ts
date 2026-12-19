@@ -50,6 +50,43 @@ async function setupTest() {
         },
       }),
 
+    // Each transaction waits its turn at a gate, as impd's storage gate makes it wait. Closing the
+    // gate returns the function that opens it.
+    createGatedRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) => {
+      const gate = { turn: Promise.resolve() };
+
+      const runner = createOperationRunner({
+        ids: buildTimeSortedIds(),
+        withTransaction: async <T>(
+          run: (trx: Transaction<DurableTables>) => Promise<T>,
+        ): Promise<T> => {
+          await gate.turn;
+
+          return database.db.transaction().execute(run);
+        },
+        definitions,
+        changes,
+        now: () => 1_800_000_000_000,
+        log: {
+          warning: (message) => {
+            warnings.push(message);
+          },
+        },
+      });
+
+      const closeGate = (): (() => void) => {
+        const opened = Promise.withResolvers<void>();
+
+        gate.turn = opened.promise;
+
+        return () => {
+          opened.resolve();
+        };
+      };
+
+      return { runner, closeGate };
+    },
+
     // counts the transactions that write, split by whether they committed or rolled back, and
     // lists the operation and step states each write commit left behind
     createCountingRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) => {
@@ -1632,6 +1669,55 @@ test('it writes nothing for a step that succeeds after the stop', async () => {
     state: operation?.state,
     steps: operation?.steps.map((step) => step.state),
   }).toStrictEqual({ warnings: [], state: 'running', steps: ['running', 'queued'] });
+});
+
+test('it writes nothing for a write that waits for its transaction until after the stop', async () => {
+  const ctx = await setupTest();
+
+  const opening = Promise.withResolvers<() => void>();
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      cut: {
+        onRestart: 'rerun',
+        run: async (stepCtx) => {
+          opening.resolve(gated.closeGate());
+
+          await stepCtx.writeUndo({ late: true });
+
+          return {};
+        },
+      },
+    },
+  });
+
+  const gated = ctx.createGatedRunner([shelf]);
+
+  const started = await gated.runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  const open = await opening.promise;
+
+  const stopping = gated.runner.stop();
+
+  open();
+
+  await stopping;
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    warnings: ctx.warnings,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => [step.state, step.undoRecord]),
+  }).toStrictEqual({ warnings: [], state: 'running', steps: [['running', null]] });
 });
 
 test('it runs no queued operation once stopped', async () => {

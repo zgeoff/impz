@@ -264,6 +264,32 @@ async function setupTest(
       return parked.promise;
     },
 
+    // hangs the first call of that name until the test drops it, which ends the call with an error
+    holdFirst: (heldCall: string) => {
+      const entered = Promise.withResolvers<undefined>();
+      const dropped = Promise.withResolvers<Response>();
+      const state = { isHeld: false };
+
+      behaviour.onCall = (call, forward) => {
+        if (call === heldCall && !state.isHeld) {
+          state.isHeld = true;
+
+          entered.resolve(undefined);
+
+          return dropped.promise;
+        }
+
+        return forward();
+      };
+
+      return {
+        entered: entered.promise,
+        drop: (error: Error) => {
+          dropped.reject(error);
+        },
+      };
+    },
+
     // an imp that the sender holds asleep with its memory
     createSleeping: async (name: string) => {
       const image = await hosts.source.images.resolveImage('ubuntu');
@@ -1623,21 +1649,7 @@ test('it logs no failure of a fetch that a restart of the receiver cut when its 
 
   await ctx.stockImages();
 
-  const entered = Promise.withResolvers<undefined>();
-  const dropped = Promise.withResolvers<Response>();
-  const state = { isHeld: false };
-
-  ctx.setOnCall((call, forward) => {
-    if (call === 'blob' && !state.isHeld) {
-      state.isHeld = true;
-
-      entered.resolve(undefined);
-
-      return dropped.promise;
-    }
-
-    return forward();
-  });
+  const held = ctx.holdFirst('blob');
 
   const created = await ctx.createStopped('dev');
 
@@ -1645,13 +1657,13 @@ test('it logs no failure of a fetch that a restart of the receiver cut when its 
     ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
   ]);
 
-  await entered.promise;
+  await held.entered;
 
   const logs = captureImpdLogs();
 
   await ctx.target.restartImpd();
 
-  dropped.reject(new Error('the sender dropped the connection'));
+  held.drop(new Error('the sender dropped the connection'));
 
   await sending;
 

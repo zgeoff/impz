@@ -76,8 +76,9 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
 
   const runs = createActiveRuns();
 
+  // checked again inside, because a transaction can wait for its turn past the stop
   const withTransaction = <T>(work: (trx: TTrx) => Promise<T>): Promise<T> =>
-    runs.withRunning(() => deps.withTransaction(work));
+    runs.withRunning(() => deps.withTransaction((trx) => runs.withRunning(() => work(trx))));
 
   const commit = async (write: (trx: TTrx) => Promise<void>): Promise<void> => {
     await withTransaction(write);

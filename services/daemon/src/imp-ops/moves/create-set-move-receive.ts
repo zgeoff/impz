@@ -122,6 +122,7 @@ export function createSetMoveReceive(deps: Readonly<SetMoveReceiveDeps>): SetMov
     isLapsed: () => parts.now() > progress.claimedAtMs + SENDER_TICKET_TTL_MS,
     imp: row.name,
     isUndoable: () => !options.isMarked(),
+    signal: options.signal,
   });
 
   // Waits for the sender's word that the move is aborted: a lost reply keeps the copy until the

@@ -18,6 +18,9 @@ interface AskDeps {
 
   // true while no call may have reached the sender, so the receiver may still give the move up
   readonly isUndoable: () => boolean;
+
+  // the run's signal: a call that fails once a cancel or impd's stop aborted it ends the ask
+  readonly signal: AbortSignal;
 }
 
 // Calls the sender until it names the outcome. Only a signed "no such ticket" after the ticket's
@@ -76,6 +79,10 @@ async function callOrLost(
   try {
     return await deps.call(call);
   } catch (error) {
+    if (deps.signal.aborted) {
+      throw error;
+    }
+
     logger.warning('the {call} to the sender failed: {error}', {
       call,
       error: getErrorMessage(error),
