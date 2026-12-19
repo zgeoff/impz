@@ -1,7 +1,7 @@
 import type { ResolveUpstream } from '../tls/create-forwarder';
 
 interface OAuthRequest {
-  readonly method: 'POST';
+  readonly method: 'GET' | 'POST';
   readonly headers: Headers;
   readonly body?: string;
   readonly redirect: 'manual';
@@ -11,29 +11,35 @@ interface OAuthRequest {
 
 export type OAuthFetch = (url: string, init: OAuthRequest) => Promise<Response>;
 
-export interface PostTarget {
+export interface AnswerTarget {
   readonly send: OAuthFetch;
   readonly resolveUpstream: ResolveUpstream;
   readonly timeoutMs: number;
 }
 
-export type PostAnswer =
+export type Answer =
   | { readonly status: number; readonly text: string }
   | { readonly error: string };
 
-export async function postForAnswer(
-  target: Readonly<PostTarget>,
-  url: URL,
-  headers: Headers,
-  body: string | undefined,
-): Promise<PostAnswer> {
+interface AnswerRequest {
+  readonly method: 'GET' | 'POST';
+  readonly url: URL;
+  readonly headers: Headers;
+  readonly body?: string | undefined;
+}
+
+export async function readAnswer(
+  target: Readonly<AnswerTarget>,
+  request: Readonly<AnswerRequest>,
+): Promise<Answer> {
+  const url = request.url;
   const upstream = target.resolveUpstream(url.host);
 
   try {
     const response = await target.send(`${upstream.origin}${url.pathname}${url.search}`, {
-      method: 'POST',
-      headers,
-      ...(body !== undefined && { body }),
+      method: request.method,
+      headers: request.headers,
+      ...(request.body !== undefined && { body: request.body }),
       redirect: 'manual',
       signal: AbortSignal.timeout(target.timeoutMs),
       ...(upstream.ca !== null && { tls: { ca: upstream.ca } }),

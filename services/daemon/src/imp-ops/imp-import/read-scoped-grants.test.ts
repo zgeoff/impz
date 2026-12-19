@@ -17,7 +17,7 @@ async function setupTest() {
 
   const imp = await harness.client.imps.create({ name: 'dev' });
 
-  const githubApp = { clientId: 'Iv1.fakeclient', installationId: '4242' };
+  const githubApp = { clientId: 'Iv1.fakeclient' };
 
   await seedSecret(harness, {
     name: 'app',
@@ -33,8 +33,8 @@ async function setupTest() {
 
   await writeGrant(harness.db, imp.id, secret, {
     filter: undefined,
-    scope: { kind: 'github-app', repositories: ['widgets'] },
-    repoPins: [{ name: 'widgets', id: 1000 }],
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    repoPins: [{ name: 'octo-org/widgets', id: 1000 }],
   });
 
   const rebind = () =>
@@ -44,7 +44,7 @@ async function setupTest() {
         name: 'app',
         kind: 'github-app',
         rules: [],
-        githubApp: { ...githubApp, installationId: '9999' },
+        githubApp: { clientId: 'Iv1.otherclient' },
         valueFile: 'app-2',
       },
       true,
@@ -61,11 +61,10 @@ test('it reads a scoped grant with the binding of its secret and the repo IDs it
     {
       secret: 'app',
       filter: null,
-      scope: { kind: 'github-app', repositories: ['widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: null,
-      repoPins: [{ name: 'widgets', id: 1000 }],
+      repoPins: [{ name: 'octo-org/widgets', id: 1000 }],
     },
   ]);
 });

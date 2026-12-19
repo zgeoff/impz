@@ -10,9 +10,6 @@ interface ImportedGrants {
 
   // a list of its own in a header or manifest from 9.0.0; the lists above hold no scoped grant
   readonly scopedGrants?: readonly ScopedGrant[] | undefined;
-
-  // false for a header or manifest from before 9.0.0, whose two lists above hold github-app grants
-  readonly grantsScoped: boolean;
 }
 
 export interface SkippedGrant {
@@ -27,9 +24,8 @@ export async function restoreGrants(
 ): Promise<SkippedGrant[]> {
   const skipped: SkippedGrant[] = [];
 
-  // From before 9.0.0, a grant of a github-app secret in these two lists covered every repo. From
-  // 9.0.0, the source's secret of that name was of another kind, so a github-app secret here
-  // refuses the grant instead of granting the whole installation.
+  // A github-app grant needs a scope that names its owner, which these two lists never hold, so a
+  // github-app secret here refuses the grant instead of granting a guessed owner.
   const unscoped = [
     ...imported.grants.map((secret) => ({ secret, filter: undefined })),
     ...imported.filteredGrants,
@@ -39,7 +35,6 @@ export async function restoreGrants(
     try {
       await deps.grants.addGrant(imp, grant.secret, null, {
         filter: grant.filter,
-        isUnscopedRestore: !imported.grantsScoped,
       });
     } catch (error) {
       skipped.push({ secret: grant.secret, reason: getErrorMessage(error) });
@@ -51,7 +46,7 @@ export async function restoreGrants(
       skipped.push({
         secret: grant.secret,
         reason:
-          'its scope holds a key or a kind this impd does not know, so the grant could cover more',
+          'its scope names no owner, or holds a key or a kind this impd does not know, so the grant could cover more',
       });
 
       continue;
@@ -64,7 +59,6 @@ export async function restoreGrants(
         repoPins: grant.repoPins,
         binding: {
           clientId: grant.clientId,
-          installationId: grant.installationId,
           permissions: grant.permissions,
         },
       });

@@ -11822,17 +11822,12 @@
                     "maxLength": 256,
                     "pattern": "^[!-~]+$"
                   },
-                  "installationId": {
-                    "type": "string",
-                    "pattern": "^[0-9]{1,20}$"
-                  },
                   "permissions": {
                     "x-unrepresentable": "custom"
                   }
                 },
                 "required": [
-                  "clientId",
-                  "installationId"
+                  "clientId"
                 ],
                 "additionalProperties": false
               },
@@ -12190,10 +12185,6 @@
                 "maxLength": 256,
                 "pattern": "^[!-~]+$"
               },
-              "installationId": {
-                "type": "string",
-                "pattern": "^[0-9]{1,20}$"
-              },
               "permissions": {
                 "readOnly": true,
                 "type": "object",
@@ -12238,7 +12229,6 @@
             },
             "required": [
               "clientId",
-              "installationId",
               "status",
               "lastMintAt",
               "error"
@@ -12451,10 +12441,6 @@
                   "maxLength": 256,
                   "pattern": "^[!-~]+$"
                 },
-                "installationId": {
-                  "type": "string",
-                  "pattern": "^[0-9]{1,20}$"
-                },
                 "permissions": {
                   "readOnly": true,
                   "type": "object",
@@ -12499,7 +12485,6 @@
               },
               "required": [
                 "clientId",
-                "installationId",
                 "status",
                 "lastMintAt",
                 "error"
@@ -12711,10 +12696,6 @@
                 "maxLength": 256,
                 "pattern": "^[!-~]+$"
               },
-              "installationId": {
-                "type": "string",
-                "pattern": "^[0-9]{1,20}$"
-              },
               "permissions": {
                 "readOnly": true,
                 "type": "object",
@@ -12759,7 +12740,6 @@
             },
             "required": [
               "clientId",
-              "installationId",
               "status",
               "lastMintAt",
               "error"
@@ -13080,6 +13060,10 @@
                 "type": "string",
                 "const": "github-app"
               },
+              "owner": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$"
+              },
               "repositories": {
                 "anyOf": [
                   {
@@ -13102,6 +13086,7 @@
             },
             "required": [
               "kind",
+              "owner",
               "repositories"
             ],
             "additionalProperties": false
@@ -13232,6 +13217,10 @@
                       "type": "string",
                       "const": "github-app"
                     },
+                    "owner": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$"
+                    },
                     "repositories": {
                       "anyOf": [
                         {
@@ -13254,6 +13243,7 @@
                   },
                   "required": [
                     "kind",
+                    "owner",
                     "repositories"
                   ],
                   "additionalProperties": false

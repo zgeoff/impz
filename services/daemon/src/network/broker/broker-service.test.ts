@@ -67,7 +67,8 @@ async function setupTest() {
   const createScopedApp = async () => {
     const app = createStubGithubAppEndpoint();
 
-    network.use(app.handler);
+    network.use(...app.handlers);
+    app.install('octo-org', '4242');
     app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
     await harness.createTestImage('base');
@@ -77,7 +78,7 @@ async function setupTest() {
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     });
 
     await harness.client.secrets.add({
@@ -461,7 +462,7 @@ test('it refuses a scope on a secret of another kind, naming the scope’s kind 
     ctx.client.grants.add({
       name: 'dev',
       secret: 'gh',
-      scope: { kind: 'github-app', repositories: 'all' },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -469,7 +470,7 @@ test('it refuses a scope on a secret of another kind, naming the scope’s kind 
   });
 });
 
-test('it refuses a repo name with its owner, and says to drop the owner', async () => {
+test('it refuses a repo name with its owner, and says to give the owner in owner', async () => {
   const ctx = await setupTest();
 
   await ctx.createScopedApp();
@@ -478,13 +479,28 @@ test('it refuses a repo name with its owner, and says to drop the owner', async 
     ctx.client.grants.add({
       name: 'dev',
       secret: 'app',
-      scope: { kind: 'github-app', repositories: ['acme/widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['acme/widgets'] },
     }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     data: {
-      issues: expect.toPartiallyContain({ message: expect.stringContaining('drop the owner') }),
+      issues: expect.toPartiallyContain({
+        message: expect.stringContaining('give the owner in owner'),
+      }),
     },
+  });
+});
+
+test.each([
+  ['an owner with a slash', { kind: 'github-app', owner: 'octo-org/x', repositories: 'all' }],
+  ['an owner with a dot', { kind: 'github-app', owner: '..', repositories: 'all' }],
+] as const)('it refuses a scope with %s', async (_name, scope) => {
+  const ctx = await setupTest();
+
+  await ctx.createScopedApp();
+
+  expect(ctx.client.grants.add({ name: 'dev', secret: 'app', scope })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
   });
 });
 
@@ -493,7 +509,12 @@ test('it refuses a scope with a field it does not define', async () => {
 
   await ctx.createScopedApp();
 
-  const scope = { kind: 'github-app', repositories: 'all', extra: true } as const;
+  const scope = {
+    kind: 'github-app',
+    owner: 'octo-org',
+    repositories: 'all',
+    extra: true,
+  } as const;
 
   expect(ctx.client.grants.add({ name: 'dev', secret: 'app', scope })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -509,7 +530,7 @@ test('it refuses an empty list of repos', async () => {
     ctx.client.grants.add({
       name: 'dev',
       secret: 'app',
-      scope: { kind: 'github-app', repositories: [] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: [] },
     }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
@@ -522,7 +543,7 @@ test('it stores a grant’s scope, shows it in the details and names in the list
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
-    scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
   });
 
   const first = await ctx.client.grants.details({ name: 'dev' });
@@ -531,7 +552,7 @@ test('it stores a grant’s scope, shows it in the details and names in the list
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const second = await ctx.client.grants.details({ name: 'dev' });
@@ -540,14 +561,18 @@ test('it stores a grant’s scope, shows it in the details and names in the list
     {
       secret: 'app',
       filter: null,
-      scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
     },
   ]);
 
   expect(names).toStrictEqual(['app']);
 
   expect(second).toStrictEqual([
-    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
+    {
+      secret: 'app',
+      filter: null,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
+    },
   ]);
 });
 
@@ -560,7 +585,7 @@ test('it keeps the path filter beside the scope', async () => {
     name: 'dev',
     secret: 'app',
     filter: { methods: ['GET'] },
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const grants = await ctx.client.grants.details({ name: 'dev' });
@@ -569,7 +594,7 @@ test('it keeps the path filter beside the scope', async () => {
     {
       secret: 'app',
       filter: { methods: ['GET'] },
-      scope: { kind: 'github-app', repositories: ['widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
     },
   ]);
 });
@@ -582,7 +607,7 @@ test('it copies each grant’s scope unchanged to a fork', async () => {
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
@@ -590,7 +615,11 @@ test('it copies each grant’s scope unchanged to a fork', async () => {
   const grants = await ctx.client.grants.details({ name: 'copy' });
 
   expect(grants).toStrictEqual([
-    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: ['widgets'] } },
+    {
+      secret: 'app',
+      filter: null,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    },
   ]);
 });
 
@@ -811,8 +840,7 @@ test('it lists a github-app secret with the outcome of its last mint after a res
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
-  app.issue('ghs_first', () => Date.now() + 3_600_000);
+  network.use(...app.handlers);
 
   await ctx.client.secrets.add({
     name: 'app',
@@ -820,12 +848,11 @@ test('it lists a github-app secret with the outcome of its last mint after a res
     value: buildMockGithubAppKey().privateKeyPem,
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'read' },
     },
   });
 
-  app.refuse(404, 'repo secret-project is not accessible');
+  app.refuseApp(404, 'Integration not found');
 
   await ctx.client.secrets.refresh({ name: 'app' });
 
@@ -889,7 +916,7 @@ test('it rewrites at start a github-app secret’s value file that holds an inst
     kind: 'github-app',
     rules: SECRET_PRESETS.github.rules,
     env: SECRET_PRESETS.github.env,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
     valueFile,
   });
 
@@ -1059,14 +1086,13 @@ test('it gives an imp granted a static secret the variables the secret names', a
   });
 });
 
-test('it answers a github-app secret with the github preset’s hosts, its App, permissions and the outcome of its last mint', async () => {
+test('it answers a github-app secret with the github preset’s hosts, its App, permissions and the outcome of its test, and mints no token', async () => {
   const ctx = await setupTest();
 
   const app = createStubGithubAppEndpoint();
   const key = buildMockGithubAppKey();
 
-  network.use(app.handler);
-  app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
+  network.use(...app.handlers);
 
   const added: unknown = await ctx.client.secrets.add({
     name: 'app',
@@ -1074,7 +1100,6 @@ test('it answers a github-app secret with the github preset’s hosts, its App, 
     value: key.privateKeyPem,
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'read', pull_requests: 'write' },
     },
   });
@@ -1093,7 +1118,6 @@ test('it answers a github-app secret with the github preset’s hosts, its App, 
     generation: expect.any(String),
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'read', pull_requests: 'write' },
       status: 'ready',
       lastMintAt: expect.any(Date),
@@ -1102,9 +1126,7 @@ test('it answers a github-app secret with the github preset’s hosts, its App, 
     droppedGrants: 0,
   });
 
-  expect(app.requests.map((request) => request.body)).toStrictEqual([
-    { permissions: { contents: 'read', pull_requests: 'write' } },
-  ]);
+  expect([app.appRequests.length, app.requests]).toStrictEqual([1, []]);
 });
 
 test('it never shows a github-app secret’s key, JWT or token through the API', async () => {
@@ -1113,7 +1135,7 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
   const app = createStubGithubAppEndpoint();
   const key = buildMockGithubAppKey();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
   app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
 
@@ -1124,13 +1146,13 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
     name: 'app',
     kind: 'github-app',
     value: key.privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const refreshed = await ctx.client.secrets.refresh({ name: 'app' });
@@ -1149,7 +1171,9 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
     await ctx.client.events.list({}),
   ]);
 
-  const jwts = app.requests.map((request) => (request.authorization ?? '').replace('Bearer ', ''));
+  const jwts = app.appRequests.map((request) =>
+    (request.authorization ?? '').replace('Bearer ', ''),
+  );
 
   expect(jwts).toHaveLength(2);
 
@@ -1162,14 +1186,14 @@ test('it never shows a github-app secret’s key, JWT or token through the API',
   expect(everything).not.toInclude('PRIVATE KEY');
 });
 
-test('it refuses a github-app secret whose test mint fails with GitHub’s status and message, and stores nothing', async () => {
+test('it refuses a github-app secret whose test fails with GitHub’s status and message, and stores nothing', async () => {
   const ctx = await setupTest();
 
   const app = createStubGithubAppEndpoint();
   const key = buildMockGithubAppKey();
 
-  network.use(app.handler);
-  app.refuse(422, 'permissions: actions is not granted');
+  network.use(...app.handlers);
+  app.refuseApp(401, 'A JSON web token could not be decoded');
 
   const refusal: unknown = await ctx.client.secrets
     .add({
@@ -1178,7 +1202,6 @@ test('it refuses a github-app secret whose test mint fails with GitHub’s statu
       value: key.privateKeyPem,
       githubApp: {
         clientId: 'Iv1.fakeclient',
-        installationId: '4242',
         permissions: { actions: 'write' },
       },
     })
@@ -1186,7 +1209,7 @@ test('it refuses a github-app secret whose test mint fails with GitHub’s statu
 
   expect(refusal).toMatchObject({
     code: 'MINT_FAILED',
-    data: { status: 422, message: 'permissions: actions is not granted' },
+    data: { status: 401, message: 'A JSON web token could not be decoded' },
   });
 
   expect(JSON.stringify(refusal)).not.toInclude(key.privateKeyPem.split('\n')[1] ?? 'missing');
@@ -1198,20 +1221,20 @@ test('it refuses a github-app secret whose test mint fails with GitHub’s statu
   expect(stored).toStrictEqual([]);
 });
 
-test('it answers a test mint that gets no status from GitHub with a null status', async () => {
+test('it answers a test that gets no status from GitHub with a null status', async () => {
   const ctx = await setupTest();
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
-  app.refuse(503, 'try later');
+  network.use(...app.handlers);
+  app.refuseApp(503, 'try later');
 
   const refusal: unknown = await ctx.client.secrets
     .add({
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     })
     .catch((error: unknown) => error);
 
@@ -1221,15 +1244,13 @@ test('it answers a test mint that gets no status from GitHub with a null status'
   });
 });
 
-test('it leaves a github-app secret as it was when a replace fails its test mint', async () => {
+test('it leaves a github-app secret as it was when a replace fails its test', async () => {
   const ctx = await setupTest();
 
   const app = createStubGithubAppEndpoint();
-  const githubApp = { clientId: 'Iv1.fakeclient', installationId: '4242' };
+  const githubApp = { clientId: 'Iv1.fakeclient' };
 
-  network.use(app.handler);
-  app.issue('ghs_first', () => Date.now() + 3_600_000);
-  app.refuse(503);
+  network.use(...app.handlers);
 
   const added = await ctx.client.secrets.add({
     name: 'app',
@@ -1237,6 +1258,8 @@ test('it leaves a github-app secret as it was when a replace fails its test mint
     value: buildMockGithubAppKey().privateKeyPem,
     githubApp,
   });
+
+  app.refuseApp(503);
 
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
@@ -1266,7 +1289,7 @@ test('it refuses a replace that changes a github-app secret’s permissions with
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
 
   for (const token of ['ghs_a', 'ghs_b', 'ghs_c', 'ghs_d', 'ghs_e']) {
     app.issue(token, () => Date.now() + 3_600_000);
@@ -1280,7 +1303,7 @@ test('it refuses a replace that changes a github-app secret’s permissions with
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242', permissions },
+      githubApp: { clientId: 'Iv1.fakeclient', permissions },
       ...flags,
     });
 
@@ -1289,7 +1312,7 @@ test('it refuses a replace that changes a github-app secret’s permissions with
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
-    scope: { kind: 'github-app', repositories: 'all' },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
   });
 
   const reordered = await add({ issues: 'write', contents: 'read' }, { replace: true });
@@ -1322,22 +1345,18 @@ test('it records the outcome of a refresh of a github-app secret, with GitHub’
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
-  app.issue('ghs_first', () => Date.now() + 3_600_000);
+  network.use(...app.handlers);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  app.refuse(404, 'repo secret-project is not accessible');
+  app.refuseApp(404, 'repo secret-project is not accessible');
 
   const failed = await ctx.client.secrets.refresh({ name: 'app' });
-
-  app.issue('ghs_second', () => Date.now() + 3_600_000);
-
   const ready = await ctx.client.secrets.refresh({ name: 'app' });
 
   expect(failed.githubApp).toMatchObject({ status: 'failed', error: 'HTTP 404 from GitHub' });
@@ -2720,7 +2739,7 @@ test.each([
     'a change of scope',
     (broker: Awaited<ReturnType<typeof createBroker>>) =>
       broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-        scope: { kind: 'github-app', repositories: ['gadgets'] },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: ['gadgets'] },
       }),
   ],
   [
@@ -2738,12 +2757,13 @@ test.each([
     const app = createStubGithubAppEndpoint();
 
     network.use(
-      app.handler,
+      ...app.handlers,
       http.get('https://api.github.com/user', (info) =>
         HttpResponse.text(info.request.headers.get('authorization') ?? 'no credential'),
       ),
     );
 
+    app.install('octo-org', '4242');
     app.issue('ghs_first', () => Date.now() + 3_600_000);
     app.issue('ghs_second', () => Date.now() + 3_600_000);
 
@@ -2817,7 +2837,7 @@ test.each([
       return Buffer.concat(chunks).toString().split('\r\n\r\n')[1] ?? '';
     };
 
-    const widgets = { kind: 'github-app', repositories: ['widgets'] } as const;
+    const widgets = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] } as const;
     const target = { kind: 'name', name: 'dev' } as const;
 
     await broker.addGrant(target, 'app', null, { scope: widgets });

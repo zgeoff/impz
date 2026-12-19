@@ -435,20 +435,20 @@ test('#formatGrants lists each grant’s methods and paths, and a star for a lis
     {
       secret: 'gh',
       filter: { methods: ['GET', 'HEAD'], paths: ['/repos/**', '/user'] },
-      scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
     },
     {
       secret: 'model',
       filter: { paths: ['/v1/messages'] },
-      scope: { kind: 'github-app', repositories: 'all' },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     },
     { secret: 'npm', filter: null, scope: null },
   ]);
 
   expect(text.split('\n')).toStrictEqual([
     'SECRET  METHODS   PATHS            REPOS',
-    'gh      GET,HEAD  /repos/**,/user  widgets,gadgets',
-    'model   *         /v1/messages     all',
+    'gh      GET,HEAD  /repos/**,/user  octo-org/widgets,octo-org/gadgets',
+    'model   *         /v1/messages     octo-org:all',
     'npm     *         *                -',
   ]);
 });
@@ -467,12 +467,16 @@ test('#formatGrantScopes lists each grant’s repos, and a dash for a secret tha
     {
       secret: 'app',
       filter: null,
-      scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
     },
     { secret: 'npm', filter: null, scope: null },
   ]);
 
-  expect(text.split('\n')).toStrictEqual(['SECRET  REPOS', 'app     widgets,gadgets', 'npm     -']);
+  expect(text.split('\n')).toStrictEqual([
+    'SECRET  REPOS',
+    'app     octo-org/widgets,octo-org/gadgets',
+    'npm     -',
+  ]);
 });
 
 test('#formatApiCalls names who made each api call', () => {

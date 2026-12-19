@@ -1915,7 +1915,7 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     })
     .catch((error: unknown) => error);
 
@@ -1961,7 +1961,7 @@ test('it answers a test mint that GitHub failed with a 5xx without a status', as
       name: 'app',
       kind: 'github-app',
       value: buildMockGithubAppKey().privateKeyPem,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     })
     .catch((error: unknown) => error);
 
@@ -1997,7 +1997,7 @@ test('it drops the cached tokens of a github-app secret when it is replaced and 
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   } as const;
 
   await store.addSecret(input);
@@ -2037,10 +2037,10 @@ test('it records the outcome of a refresh of a github-app secret', async () => {
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await store.refreshSecret('app');
 
-  expect(fake.records).toMatchObject([{ secret: 'app', outcome: { kind: 'token' } }]);
+  expect(fake.records).toMatchObject([{ secret: 'app', outcome: { kind: 'ready' } }]);
 });

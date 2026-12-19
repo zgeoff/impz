@@ -1137,7 +1137,7 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
   const logs = captureImpdLogs();
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
 
   for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
     app.issue(token, () => Date.now() + 3_600_000);
@@ -1159,7 +1159,7 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
       name: 'app',
       kind: 'github-app',
       value: key,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     });
   }
 
@@ -1170,7 +1170,7 @@ test('it keeps no grant, and logs each one with the fix, when the target trusts 
   });
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
@@ -1199,7 +1199,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
 
   for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
     app.issue(token, () => Date.now() + 3_600_000);
@@ -1219,7 +1219,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
       name: 'app',
       kind: 'github-app',
       value: key,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     });
   }
 
@@ -1230,7 +1230,7 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
   });
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const secret = await readSecret(ctx.source.db, 'app');
@@ -1241,8 +1241,8 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
 
   await writeGrant(ctx.source.db, created.id, secret, {
     filter: undefined,
-    scope: { kind: 'github-app', repositories: ['widgets'] },
-    repoPins: [{ name: 'widgets', id: 1000 }],
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    repoPins: [{ name: 'octo-org/widgets', id: 1000 }],
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
@@ -1252,22 +1252,26 @@ test('it keeps a plain grant, a filtered grant and a scoped github-app grant wit
   expect(sent).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
 
   expect(grants).toStrictEqual([
-    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: ['widgets'] } },
+    {
+      secret: 'app',
+      filter: null,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    },
     { secret: 'claude', filter: { methods: ['POST'], paths: ['/v1/messages'] }, scope: null },
     { secret: 'npm', filter: null, scope: null },
   ]);
 
-  expect(pins).toStrictEqual([{ name: 'widgets', id: 1000 }]);
+  expect(pins).toStrictEqual([{ name: 'octo-org/widgets', id: 1000 }]);
 });
 
-test('it leaves a scoped grant behind, and logs it, when the target’s secret is in another installation', async () => {
+test('it leaves a scoped grant behind, and logs it, when the target’s secret is of another App', async () => {
   const logs = captureImpdLogs();
 
   const ctx = await setupTest({ isGrantsKept: true });
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
 
   for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
     app.issue(token, () => Date.now() + 3_600_000);
@@ -1282,18 +1286,18 @@ test('it leaves a scoped grant behind, and logs it, when the target’s secret i
     name: 'app',
     kind: 'github-app',
     value: key,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.target.broker.addSecret({
     name: 'app',
     kind: 'github-app',
     value: key,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '9999' },
+    githubApp: { clientId: 'Iv1.otherclient' },
   });
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
@@ -1314,7 +1318,7 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
 
   for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
     app.issue(token, () => Date.now() + 3_600_000);
@@ -1329,7 +1333,7 @@ test('it leaves a plain grant behind, and logs it, when the target’s secret of
     name: 'deploy',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   const sent = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
@@ -1423,7 +1427,7 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
 
   for (const token of ['ghs_one', 'ghs_two', 'ghs_three', 'ghs_four']) {
     app.issue(token, () => Date.now() + 3_600_000);
@@ -1442,14 +1446,14 @@ test('it keeps no grant, and logs each one once, when the target stops trusting 
       name: 'app',
       kind: 'github-app',
       value: appKey,
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     });
   }
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
 
   await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 
   const hosts = await ctx.targetApp.client.hosts.list();

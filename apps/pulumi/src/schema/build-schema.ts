@@ -140,10 +140,10 @@ export function buildSchema(version: string): Record<string, unknown> {
       },
       'impz:index:GithubAppConfig': {
         type: 'object',
-        description: 'The GitHub App and installation that impd mints tokens for.',
+        description:
+          'The GitHub App that impd mints tokens for. Each grant names the account whose installation of the App mints its tokens.',
         properties: {
           clientId: STRING,
-          installationId: STRING,
           permissions: {
             type: 'object',
             additionalProperties: STRING,
@@ -151,7 +151,7 @@ export function buildSchema(version: string): Record<string, unknown> {
               'The permissions its tokens get, such as `contents: write`, each `read`, `write` or `admin`. Left out, a token gets every permission the App has. A change needs a rebind, which revokes the secret from every imp.',
           },
         },
-        required: ['clientId', 'installationId'],
+        required: ['clientId'],
       },
       'impz:index:GithubAppBinding': {
         type: 'object',
@@ -234,19 +234,28 @@ export function buildSchema(version: string): Record<string, unknown> {
           'The repos that a grant of a github-app secret reaches, over git, REST and GraphQL.',
         properties: {
           kind: { type: 'string', description: 'Always `github-app`.' },
+          owner: {
+            type: 'string',
+            description:
+              'The user or organization login that owns the repos, such as `octo-org`. The App must be installed on it.',
+          },
           repositories: {
             oneOf: [
-              { type: 'string', description: 'The string `all`: every repo of the installation.' },
+              {
+                type: 'string',
+                description:
+                  'The string `all`: every repo of the owner that its installation covers.',
+              },
               {
                 type: 'array',
                 items: { type: 'string' },
                 description:
-                  'Bare repo names in the installation’s account, such as `widgets`: 1 to 500 of them.',
+                  'Bare repo names in the owner’s account, such as `widgets`: 1 to 500 of them.',
               },
             ],
           },
         },
-        required: ['kind', 'repositories'],
+        required: ['kind', 'owner', 'repositories'],
       },
     },
     functions: {

@@ -4,8 +4,8 @@ import * as z from 'zod';
 const RepoPinSchema = z.object({ name: z.string(), id: z.number() }).readonly();
 
 // A later impd may narrow a scope with a key this one doesn't know, and dropping that key would
-// restore the grant wider. Such a scope, or one of a kind it doesn't know, reads as null, and the
-// restore skips its grant.
+// restore the grant wider. Such a scope, one of a kind it doesn't know, or one from an impd whose
+// scopes named no owner, reads as null, and the restore skips its grant.
 const StoredScopeSchema = z.union([
   GrantScopeInputSchema,
   z.record(z.string(), z.unknown()).transform(() => null),
@@ -22,7 +22,6 @@ export const ScopedGrantSchema = z
 
     // the source secret's binding; the restore skips the grant when the target's secret differs
     clientId: z.string(),
-    installationId: z.string(),
     permissions: z.record(z.string(), z.string()).nullable(),
 
     // the repo IDs the source grant has seen; null for a grant that no mint has pinned yet

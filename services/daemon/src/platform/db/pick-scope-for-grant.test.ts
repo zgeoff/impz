@@ -18,40 +18,28 @@ test('#pickScopeForGrant refuses a scope on a secret of another kind, naming bot
   expect(
     pickScopeForGrant(
       { kind: 'oauth', githubApp: null },
-      { scope: { kind: 'github-app', repositories: 'all' } },
+      { scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' } },
     ),
   ).toStrictEqual({ kind: 'scope-kind', secretKind: 'oauth', scopeKind: 'github-app' });
 });
 
-test('#pickScopeForGrant gives a grant restored from before scopes every repo of a github-app secret only', () => {
-  expect([
-    pickScopeForGrant({ kind: 'github-app', githubApp: null }, { isUnscopedRestore: true }),
-    pickScopeForGrant({ kind: 'static', githubApp: null }, { isUnscopedRestore: true }),
-  ]).toStrictEqual([
-    { kind: 'picked', scope: { kind: 'github-app', repositories: 'all' } },
-    { kind: 'picked', scope: null },
-  ]);
-});
-
 test.each([
-  ['another client ID', { clientId: 'Iv1.other', installationId: '4242', permissions: null }],
-  ['another installation ID', { clientId: 'Iv1.app', installationId: '1', permissions: null }],
+  ['another client ID', { clientId: 'Iv1.other', permissions: null }],
   [
     'a permission set where the secret has none',
-    { clientId: 'Iv1.app', installationId: '4242', permissions: { contents: 'read' } },
+    { clientId: 'Iv1.app', permissions: { contents: 'read' } },
   ],
 ])('#pickScopeForGrant refuses a restored grant whose binding has %s', (_name, binding) => {
   const secret = {
     kind: 'github-app',
     githubApp: {
       clientId: 'Iv1.app',
-      installationId: '4242',
     },
   } as const;
 
   expect(
     pickScopeForGrant(secret, {
-      scope: { kind: 'github-app', repositories: ['widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
       binding,
     }),
   ).toStrictEqual({ kind: 'binding-changed' });
@@ -64,15 +52,13 @@ test('#pickScopeForGrant refuses a restored grant whose binding has another perm
         kind: 'github-app',
         githubApp: {
           clientId: 'Iv1.app',
-          installationId: '4242',
           permissions: { contents: 'read' },
         },
       },
       {
-        scope: { kind: 'github-app', repositories: 'all' },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
         binding: {
           clientId: 'Iv1.app',
-          installationId: '4242',
           permissions: { contents: 'write' },
         },
       },
@@ -87,21 +73,19 @@ test('#pickScopeForGrant accepts a binding with the same permissions in another 
         kind: 'github-app',
         githubApp: {
           clientId: 'Iv1.app',
-          installationId: '4242',
           permissions: { issues: 'write', contents: 'read' },
         },
       },
       {
-        scope: { kind: 'github-app', repositories: ['widgets'] },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
         binding: {
           clientId: 'Iv1.app',
-          installationId: '4242',
           permissions: { contents: 'read', issues: 'write' },
         },
       },
     ),
   ).toStrictEqual({
     kind: 'picked',
-    scope: { kind: 'github-app', repositories: ['widgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
   });
 });

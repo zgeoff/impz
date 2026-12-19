@@ -159,14 +159,12 @@ export type GithubPermissions = z.infer<typeof GithubPermissionsSchema>;
 export const GithubAppConfigSchema = z.object(
   {
     clientId: PrintableSchema.min(1).max(256),
-    installationId: z.string().regex(/^[0-9]{1,20}$/u, 'must be the installation ID, digits only'),
 
     // left out: every permission the App has. Part of the binding, so a change needs a rebind.
     permissions: GithubPermissionsSchema.optional(),
   },
   {
-    error: (issue) =>
-      issue.input === undefined ? 'needs a client id and an installation id' : undefined,
+    error: (issue) => (issue.input === undefined ? 'needs a client id' : undefined),
   },
 );
 
@@ -174,7 +172,8 @@ export const GithubAppConfigInputSchema = GithubAppConfigSchema.strict();
 
 export type GithubAppConfig = z.infer<typeof GithubAppConfigSchema>;
 
-// The outcome of the last mint of any imp and scope. `error` holds GitHub's status and impd's own
+// The outcome of the last mint of any imp and scope, or of the last check of the App's key and
+// client ID, which an add or a refresh makes. `lastMintAt` is the time of either. `error` holds GitHub's status and impd's own
 // words, such as `HTTP 404 from GitHub`, and never GitHub's message, which can name a repo.
 const GithubAppStateSchema = GithubAppConfigSchema.extend({
   status: z.enum(['pending', 'ready', 'failed']),
@@ -288,14 +287,28 @@ const GithubRepoNameSchema = z
   .max(100)
   .regex(
     /^[A-Za-z0-9._-]+$/u,
-    'a repo name holds only letters, digits, ., _ and -; drop the owner',
+    'a repo name holds only letters, digits, ., _ and -; give the owner in owner, not in the name',
   );
 
-// A union keyed by the secret's kind; a later kind adds a member.
+// A GitHub login, of a user or an organization. Managed users' logins hold an `_`. impd puts it in a
+// URL path, so it never holds `/`, `.` or `%`.
+const GithubOwnerSchema = z
+  .string()
+  .regex(
+    /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}$/u,
+    'must be a GitHub user or organization login, such as octo-org',
+  );
+
+// A union keyed by the secret's kind; a later kind adds a member. One token covers one
+// installation, and one installation one account, so a scope names one owner.
 const GithubAppScopeSchema = z.object({
   kind: z.literal('github-app'),
 
-  // bare names in the installation's account, such as 'widgets'
+  // the account whose installation of the App mints the token
+  owner: GithubOwnerSchema,
+
+  // bare names in the owner's account, such as 'widgets'; all is every repo the owner's
+  // installation covers
   repositories: z.union([
     z.literal('all'),
     z.array(GithubRepoNameSchema).min(1).max(500).readonly(),

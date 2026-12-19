@@ -26,11 +26,10 @@ export interface GithubAppBindingArgs {
 }
 
 /**
- * The GitHub App and installation that impd mints tokens for.
+ * The GitHub App that impd mints tokens for. Each grant names the account whose installation of the App mints its tokens.
  */
 export interface GithubAppConfigArgs {
     clientId: pulumi.Input<string>;
-    installationId: pulumi.Input<string>;
     /**
      * The permissions its tokens get, such as `contents: write`, each `read`, `write` or `admin`. Left out, a token gets every permission the App has. A change needs a rebind, which revokes the secret from every imp.
      */
@@ -53,6 +52,10 @@ export interface GrantScopeArgs {
      * Always `github-app`.
      */
     kind: pulumi.Input<string>;
+    /**
+     * The user or organization login that owns the repos, such as `octo-org`. The App must be installed on it.
+     */
+    owner: pulumi.Input<string>;
     repositories: pulumi.Input<string | pulumi.Input<string>[]>;
 }
 

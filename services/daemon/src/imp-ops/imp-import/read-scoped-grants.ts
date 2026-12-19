@@ -12,7 +12,6 @@ export async function readScopedGrants(db: ImpDatabase, impId: string): Promise<
     filter: row.filter,
     scope: row.scope,
     clientId: row.githubApp.clientId,
-    installationId: row.githubApp.installationId,
     permissions: row.githubApp.permissions ?? null,
     repoPins: row.repoPins,
   }));

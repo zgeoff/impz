@@ -28,8 +28,7 @@ export const secretArg = {
 const FIELD_FLAGS: Readonly<Record<string, string>> = {
   rules: '--hosts',
   oauth: '--token-url and --client-id',
-  githubApp: '--client-id and --installation-id',
-  installationId: '--installation-id',
+  githubApp: '--client-id',
   permissions: '--permissions',
   env: '--env',
   host: '--hosts',
@@ -50,7 +49,7 @@ const addCommand = defineCommand({
     name: secretArg,
     kind: choice(SecretAddKindSchema.options, {
       description:
-        'static or oauth, both with --hosts; github-app, with --client-id and --installation-id; github, anthropic, npm and custom are the older names of --preset and static',
+        'static or oauth, both with --hosts; github-app, with --client-id; github, anthropic, npm and custom are the older names of --preset and static',
     }),
     preset: choice(SecretPresetSchema.options, {
       description: 'github, anthropic or npm: a static secret with its hosts and variables',
@@ -87,10 +86,6 @@ const addCommand = defineCommand({
       type: 'string',
       description: 'oauth: the client the refresh token is for; github-app: the App client ID',
     },
-    'installation-id': {
-      type: 'string',
-      description: 'github-app: the installation to mint tokens for',
-    },
     permissions: {
       type: 'string',
       description:
@@ -114,7 +109,6 @@ const addCommand = defineCommand({
         ...ctx.values,
         tokenUrl: ctx.values['token-url'],
         clientId: ctx.values['client-id'],
-        installationId: ctx.values['installation-id'],
         tokenFormat: ctx.values['token-format'],
       });
 
@@ -249,7 +243,6 @@ interface BindingArgs {
   readonly tokenUrl?: string | undefined;
   readonly clientId?: string | undefined;
   readonly tokenFormat?: string | undefined;
-  readonly installationId?: string | undefined;
   readonly permissions?: string | undefined;
 }
 
@@ -267,7 +260,7 @@ function buildSecretBinding(args: BindingArgs): SecretBinding {
 
   const flagsOfAnotherKind = isGithubApp
     ? { '--token-url': args.tokenUrl, '--token-format': args.tokenFormat }
-    : { '--installation-id': args.installationId, '--permissions': args.permissions };
+    : { '--permissions': args.permissions };
 
   const strayFlags = Object.entries(flagsOfAnotherKind)
     .filter(([, value]) => value !== undefined)
@@ -345,13 +338,12 @@ function buildOAuthFlags(args: BindingArgs): Record<string, string> | undefined 
 }
 
 function buildGithubAppFlags(args: BindingArgs): Record<string, unknown> | undefined {
-  if ([args.clientId, args.installationId, args.permissions].every((arg) => arg === undefined)) {
+  if ([args.clientId, args.permissions].every((arg) => arg === undefined)) {
     return undefined;
   }
 
   return {
     ...(args.clientId !== undefined && { clientId: args.clientId }),
-    ...(args.installationId !== undefined && { installationId: args.installationId }),
     ...(args.permissions !== undefined && { permissions: parsePermissionFlag(args.permissions) }),
   };
 }
@@ -404,7 +396,7 @@ async function readPrivateKey(io: Readonly<CommandIO>): Promise<string> {
 function formatRefreshedOutcome(secret: Readonly<Secret>): string | null {
   if (secret.githubApp !== undefined) {
     return secret.githubApp.status === 'ready'
-      ? `impz: ${secret.name} minted a test token`
+      ? `impz: GitHub accepted ${secret.name}'s App key and client ID`
       : `impz: ${secret.name} is ${secret.githubApp.status}${formatReason(secret.githubApp.error)}`;
   }
 

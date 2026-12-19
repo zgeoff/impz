@@ -28,7 +28,8 @@ export type MoveSendStep = 'prepared' | 'streaming' | 'sent';
 // as the writes of `ask`, `done` and the expiry itself do
 export type SendWriteBound = 'before-expiry' | 'any-time';
 
-// A repo's GitHub ID, by its lowercase name
+// A repo's GitHub ID, by its owner and name in lower case, such as octo-org/widgets, so two
+// accounts' repos of one name never share a pin
 export interface RepoPin {
   readonly name: string;
   readonly id: number;

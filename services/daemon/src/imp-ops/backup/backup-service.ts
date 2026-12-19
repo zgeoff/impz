@@ -261,7 +261,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
                     filter: grant.filter,
                     scope: grant.scope,
                     clientId: githubApp.clientId,
-                    installationId: githubApp.installationId,
                     permissions: githubApp.permissions ?? null,
                     repoPins: grant.repoPins,
                   },

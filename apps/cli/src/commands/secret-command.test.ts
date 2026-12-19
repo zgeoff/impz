@@ -167,32 +167,13 @@ test.each([
     'impz: --kind custom takes no --token-url and --client-id',
   ],
   [
-    'a github-app kind without its App and installation',
+    'a github-app kind without its App',
     ['--kind', 'github-app'],
-    'impz: --client-id and --installation-id: needs a client id and an installation id',
-  ],
-  [
-    'a github-app kind without an installation',
-    ['--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
-    'impz: --installation-id: Invalid input: expected string, received undefined',
-  ],
-  [
-    'a github-app kind with an installation that is not digits',
-    ['--kind', 'github-app', '--client-id', 'Iv1.fakeclient', '--installation-id', 'abc'],
-    'impz: --installation-id: must be the installation ID, digits only',
+    'impz: --client-id: needs a client id',
   ],
   [
     'hosts on a github-app kind',
-    [
-      '--kind',
-      'github-app',
-      '--client-id',
-      'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
-      '--hosts',
-      'api.github.com',
-    ],
+    ['--kind', 'github-app', '--client-id', 'Iv1.fakeclient', '--hosts', 'api.github.com'],
     'impz: --kind github-app takes no --hosts',
   ],
   [
@@ -202,8 +183,6 @@ test.each([
       'github-app',
       '--client-id',
       'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
       '--token-url',
       'https://a.example.com/t',
       '--token-format',
@@ -212,25 +191,9 @@ test.each([
     'impz: --kind github-app takes no --token-url, --token-format',
   ],
   [
-    'an installation on a github preset',
-    ['--preset', 'github', '--installation-id', '4242'],
-    'impz: --preset github takes no --installation-id',
-  ],
-  [
-    'an installation on an oauth kind',
-    [
-      '--kind',
-      'oauth',
-      '--hosts',
-      'api.example.com',
-      '--token-url',
-      'https://a.example.com/t',
-      '--client-id',
-      'c',
-      '--installation-id',
-      '4242',
-    ],
-    'impz: --kind oauth takes no --installation-id',
+    'permissions on a github preset',
+    ['--preset', 'github', '--permissions', 'contents=read'],
+    'impz: --preset github takes no --permissions',
   ],
   [
     'an address as a host',
@@ -354,17 +317,7 @@ test.each([
     'has no oauth secrets and would refuse the oauth kind',
   ],
   [
-    [
-      'secret',
-      'add',
-      'app',
-      '--kind',
-      'github-app',
-      '--client-id',
-      'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
-    ],
+    ['secret', 'add', 'app', '--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
     'githubAppSecrets',
     'has no github-app secrets and would refuse the github-app kind',
   ],
@@ -377,8 +330,6 @@ test.each([
       'github-app',
       '--client-id',
       'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
       '--permissions',
       'contents=read',
     ],
@@ -386,7 +337,7 @@ test.each([
     'is older than 9.0.0 and would drop --permissions unread and let each token have every permission',
   ],
   [
-    ['grant', 'dev', 'app', '--repos', 'widgets'],
+    ['grant', 'dev', 'app', '--repos', 'octo-org/widgets'],
     'grantScopes',
     'is older than 9.0.0 and would grant the whole installation',
   ],
@@ -654,7 +605,7 @@ test('it says until when an added oauth secret’s access token is valid', async
   });
 });
 
-test('it adds a github-app secret from a PEM on stdin and says until when its token is valid', async () => {
+test('it adds a github-app secret from a PEM on stdin and says GitHub accepted its key', async () => {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -667,53 +618,39 @@ test('it adds a github-app secret from a PEM on stdin and says until when its to
   const app = createStubGithubAppEndpoint();
   const key = buildMockGithubAppKey();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.UTC(2030, 0, 1));
 
   const result = await runCLIInProcess({
-    args: [
-      'secret',
-      'add',
-      'app',
-      '--kind',
-      'github-app',
-      '--client-id',
-      'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
-    ],
+    args: ['secret', 'add', 'app', '--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
     env: { IMP_URL: harness.url, IMP_TOKEN: rootToken },
     stdin: key.privateKeyPem,
   });
 
   expect(result).toStrictEqual({
     stdout: [
-      'NAME  KIND        STATE                                    PERMISSIONS  HOSTS                                         IMPS',
-      'app   github-app  ready (minted 2029-12-31T23:00:00.000Z)  all          github.com,api.github.com,uploads.github.com  -',
+      'NAME  KIND        STATE                                   PERMISSIONS  HOSTS                                         IMPS',
+      'app   github-app  ready (as of 2029-12-31T23:00:00.000Z)  all          github.com,api.github.com,uploads.github.com  -',
       '',
     ].join('\n'),
-    stderr: 'impz: app minted a test token\n',
+    stderr: "impz: GitHub accepted app's App key and client ID\n",
     code: 0,
   });
 });
 
-test('it replaces a github-app secret’s key and rebinds it to another installation', async () => {
+test('it replaces a github-app secret’s key, and rebinds it to another App only with --rebind', async () => {
   const ctx = await setupTest();
 
   const app = createStubGithubAppEndpoint();
   const key = buildMockGithubAppKey();
 
-  network.use(app.handler);
-  app.issue('ghs_fake1', () => Date.now() + 3_600_000);
-  app.issue('ghs_fake2', () => Date.now() + 3_600_000);
-  app.issue('ghs_fake3', () => Date.now() + 3_600_000);
-  app.issue('ghs_fake4', () => Date.now() + 3_600_000);
+  network.use(...app.handlers);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: key.privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   const rotated = await runCLIInProcess({
@@ -725,8 +662,6 @@ test('it replaces a github-app secret’s key and rebinds it to another installa
       'github-app',
       '--client-id',
       'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
       '--replace',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
@@ -743,9 +678,7 @@ test('it replaces a github-app secret’s key and rebinds it to another installa
       '--kind',
       'github-app',
       '--client-id',
-      'Iv1.fakeclient',
-      '--installation-id',
-      '9999',
+      'Iv1.otherclient',
       '--replace',
     ],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
@@ -763,9 +696,7 @@ test('it replaces a github-app secret’s key and rebinds it to another installa
       '--kind',
       'github-app',
       '--client-id',
-      'Iv1.fakeclient',
-      '--installation-id',
-      '9999',
+      'Iv1.otherclient',
       '--replace',
       '--rebind',
     ],
@@ -773,31 +704,17 @@ test('it replaces a github-app secret’s key and rebinds it to another installa
     stdin: key.privateKeyPem,
   });
 
-  expect(rebound.code).toBe(0);
+  const listed = await ctx.client.secrets.list();
 
-  expect(app.requests.map((request) => request.installationId)).toStrictEqual([
-    '4242',
-    '4242',
-    '9999',
-    '9999',
-  ]);
+  expect(rebound.code).toBe(0);
+  expect(listed).toMatchObject([{ name: 'app', githubApp: { clientId: 'Iv1.otherclient' } }]);
 });
 
 test('it stores nothing when stdin gives no github-app private key', async () => {
   const ctx = await setupTest();
 
   const result = await runCLIInProcess({
-    args: [
-      'secret',
-      'add',
-      'app',
-      '--kind',
-      'github-app',
-      '--client-id',
-      'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
-    ],
+    args: ['secret', 'add', 'app', '--kind', 'github-app', '--client-id', 'Iv1.fakeclient'],
     env: { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
     stdin: '\n',
   });
@@ -1322,7 +1239,7 @@ test('it adds a github-app secret with its permissions and lists them', async ()
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
   const added = await runCLIInProcess({
@@ -1334,8 +1251,6 @@ test('it adds a github-app secret with its permissions and lists them', async ()
       'github-app',
       '--client-id',
       'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
       '--permissions',
       'contents=write,pull_requests=write',
     ],
@@ -1350,10 +1265,6 @@ test('it adds a github-app secret with its permissions and lists them', async ()
 
   expect(added.code).toBe(0);
 
-  expect(app.requests.map((request) => request.body)).toStrictEqual([
-    { permissions: { contents: 'write', pull_requests: 'write' } },
-  ]);
-
   expect(JSON.parse(listed.stdout)).toMatchObject([
     {
       name: 'build',
@@ -1366,13 +1277,13 @@ test('it adds a github-app secret with its permissions and lists them', async ()
   ]);
 });
 
-test('it refuses a github-app secret whose test mint fails, with GitHub’s status and message, and stores nothing', async () => {
+test('it refuses a github-app secret whose test fails, with GitHub’s status and message, and stores nothing', async () => {
   const ctx = await setupTest();
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
-  app.refuse(422, 'permissions: actions is not granted');
+  network.use(...app.handlers);
+  app.refuseApp(401, 'A JSON web token could not be decoded');
 
   const result = await runCLIInProcess({
     args: [
@@ -1383,8 +1294,6 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
       'github-app',
       '--client-id',
       'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
       '--permissions',
       'actions=write',
     ],
@@ -1393,7 +1302,7 @@ test('it refuses a github-app secret whose test mint fails, with GitHub’s stat
   });
 
   expect(result.code).toBe(1);
-  expect(result.stderr).toInclude('HTTP 422 from GitHub: permissions: actions is not granted');
+  expect(result.stderr).toInclude('HTTP 401 from GitHub: A JSON web token could not be decoded');
 
   const stored = await ctx.client.secrets.list();
 
@@ -1415,8 +1324,6 @@ test.each([
       'github-app',
       '--client-id',
       'Iv1.fakeclient',
-      '--installation-id',
-      '4242',
       '--permissions',
       flag,
     ],
@@ -1427,22 +1334,22 @@ test.each([
   expect(result).toMatchObject({ code: 2, stderr: expect.stringContaining('--permissions') });
 });
 
-test('it exits 1 for a refreshed github-app secret whose test mint fails, and shows the failure', async () => {
+test('it exits 1 for a refreshed github-app secret whose test fails, and shows the failure', async () => {
   const ctx = await setupTest();
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  app.refuse(404);
+  app.refuseApp(404);
 
   const result = await runCLIInProcess({
     args: ['secret', 'refresh', 'app'],
@@ -1469,18 +1376,18 @@ test('it grants a github-app secret for the repos given, and shows them in the g
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   const granted = await runCLIInProcess({
-    args: ['grant', 'dev', 'app', '--repos', 'widgets,gadgets'],
+    args: ['grant', 'dev', 'app', '--repos', 'octo-org/widgets,octo-org/gadgets'],
     env,
   });
 
@@ -1489,15 +1396,17 @@ test('it grants a github-app secret for the repos given, and shows them in the g
   expect(granted).toStrictEqual({ stdout: '', stderr: '', code: 0 });
 
   expect(shown).toStrictEqual({
-    stdout: ['SECRET  METHODS  PATHS  REPOS', 'app     *        *      widgets,gadgets', ''].join(
-      '\n',
-    ),
+    stdout: [
+      'SECRET  METHODS  PATHS  REPOS',
+      'app     *        *      octo-org/widgets,octo-org/gadgets',
+      '',
+    ].join('\n'),
     stderr: '',
     code: 0,
   });
 });
 
-test('it grants a github-app secret for every repo with --repos all', async () => {
+test('it grants a github-app secret for every repo of an owner with --repos owner:all', async () => {
   const ctx = await setupTest();
 
   const env = { IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
@@ -1512,18 +1421,18 @@ test('it grants a github-app secret for every repo with --repos all', async () =
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'app', '--repos', 'all'],
+    args: ['grant', 'dev', 'app', '--repos', 'octo-org:all'],
     env,
   });
 
@@ -1532,7 +1441,11 @@ test('it grants a github-app secret for every repo with --repos all', async () =
   const grants = await ctx.client.grants.details({ name: 'dev' });
 
   expect(grants).toStrictEqual([
-    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
+    {
+      secret: 'app',
+      filter: null,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
+    },
   ]);
 });
 
@@ -1550,20 +1463,20 @@ test('it lists each grant with its repos', async () => {
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   await ctx.client.grants.add({
     name: 'dev',
     secret: 'app',
-    scope: { kind: 'github-app', repositories: ['widgets', 'gadgets'] },
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets', 'gadgets'] },
   });
 
   await ctx.client.grants.add({ name: 'dev', secret: 'npm' });
@@ -1574,7 +1487,9 @@ test('it lists each grant with its repos', async () => {
   });
 
   expect(result).toStrictEqual({
-    stdout: ['SECRET  REPOS', 'app     widgets,gadgets', 'npm     -', ''].join('\n'),
+    stdout: ['SECRET  REPOS', 'app     octo-org/widgets,octo-org/gadgets', 'npm     -', ''].join(
+      '\n',
+    ),
     stderr: '',
     code: 0,
   });
@@ -1648,14 +1563,14 @@ test('it refuses a github-app grant without --repos and says to pass it', async 
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   const result = await runCLIInProcess({ args: ['grant', 'dev', 'app'], env });
@@ -1664,14 +1579,22 @@ test('it refuses a github-app grant without --repos and says to pass it', async 
   expect(result.stderr).toContain('--repos');
 });
 
-test('it refuses a repo given with its owner before it calls impd', async () => {
+test.each([
+  ['a bare name', 'widgets', 'takes owner/name pairs'],
+  ['two owners', 'octo-org/widgets,gizmo-co/gadgets', 'names repos of one owner'],
+  [
+    'an owner that is not a login',
+    'octo.org/widgets',
+    'must be a GitHub user or organization login',
+  ],
+])('it refuses --repos with %s before it calls impd', async (_name, repos, message) => {
   const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'app', '--repos', 'acme/widgets'],
+    args: ['grant', 'dev', 'app', '--repos', repos],
     env: { IMP_URL: 'http://127.0.0.1:1' },
   });
 
   expect(result.code).toBe(2);
-  expect(result.stderr).toContain('drop the owner');
+  expect(result.stderr).toContain(message);
 });
 
 test('it refuses --repos on a secret of another kind', async () => {
@@ -1689,18 +1612,18 @@ test('it refuses --repos on a secret of another kind', async () => {
 
   const app = createStubGithubAppEndpoint();
 
-  network.use(app.handler);
+  network.use(...app.handlers);
   app.issue('ghs_fake', () => Date.now() + 3_600_000);
 
   await ctx.client.secrets.add({
     name: 'app',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   const result = await runCLIInProcess({
-    args: ['grant', 'dev', 'gh', '--repos', 'widgets'],
+    args: ['grant', 'dev', 'gh', '--repos', 'octo-org/widgets'],
     env,
   });
 

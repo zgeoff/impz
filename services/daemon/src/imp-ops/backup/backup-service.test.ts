@@ -130,7 +130,8 @@ async function setupTest() {
       const backups = createBackupService({ ...deps, backup: buildMockBackupConfig() });
       const app = createStubGithubAppEndpoint();
 
-      testNetwork.use(app.handler);
+      testNetwork.use(...app.handlers);
+      app.install('octo-org', '4242');
 
       for (const token of ['ghs_one', 'ghs_two', 'ghs_three']) {
         app.issue(token, () => Date.now() + 3_600_000);
@@ -144,24 +145,23 @@ async function setupTest() {
 
       const key = buildMockGithubAppKey().privateKeyPem;
 
-      const addApp = (installationId: string, flags: { replace?: true; rebind?: true } = {}) =>
+      const addApp = (clientId: string, flags: { replace?: true; rebind?: true } = {}) =>
         host.broker.addSecret({
           name: 'app',
           kind: 'github-app',
           value: key,
           githubApp: {
-            clientId: 'Iv1.fakeclient',
-            installationId,
+            clientId,
             permissions: { contents: 'read', issues: 'write' },
           },
           ...flags,
         });
 
-      await addApp('4242');
+      await addApp('Iv1.fakeclient');
 
       await host.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
         filter: { methods: ['GET'] },
-        scope: { kind: 'github-app', repositories: ['widgets'] },
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
       });
 
       return { backups, addApp };
@@ -2177,9 +2177,8 @@ test('#runBackup records a scoped grant in scopedGrants only, with its secret’
     {
       secret: 'app',
       filter: { methods: ['GET'] },
-      scope: { kind: 'github-app', repositories: ['widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'read', issues: 'write' },
       repoPins: null,
     },
@@ -2201,7 +2200,7 @@ test('#restoreBackup restores a scoped grant with its scope and filter', async (
     {
       secret: 'app',
       filter: { methods: ['GET'] },
-      scope: { kind: 'github-app', repositories: ['widgets'] },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
     },
   ]);
 });
@@ -2219,8 +2218,8 @@ test('#restoreBackup keeps the repo IDs a scoped grant has seen', async () => {
 
   await writeGrant(ctx.db, dev.id, app, {
     filter: undefined,
-    scope: { kind: 'github-app', repositories: ['widgets'] },
-    repoPins: [{ name: 'widgets', id: 1000 }],
+    scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    repoPins: [{ name: 'octo-org/widgets', id: 1000 }],
   });
 
   await scoped.backups.runBackup();
@@ -2236,15 +2235,15 @@ test('#restoreBackup keeps the repo IDs a scoped grant has seen', async () => {
     .where('imp_id', '=', back.id)
     .executeTakeFirstOrThrow();
 
-  expect(row.repo_pins).toBe('[["widgets",1000]]');
+  expect(row.repo_pins).toBe('[["octo-org/widgets",1000]]');
 });
 
-test('#restoreBackup skips a scoped grant, and says so, when the secret is in another installation', async () => {
+test('#restoreBackup skips a scoped grant, and says so, when the secret is of another App', async () => {
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();
 
   await scoped.backups.runBackup();
-  await scoped.addApp('9999', { replace: true, rebind: true });
+  await scoped.addApp('Iv1.otherclient', { replace: true, rebind: true });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
   const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
@@ -2252,7 +2251,7 @@ test('#restoreBackup skips a scoped grant, and says so, when the secret is in an
   expect(grants).toStrictEqual([]);
 
   expect(result.skippedGrants).toStrictEqual([
-    { imp: 'back', secret: 'app', reason: expect.toInclude('installation ID') },
+    { imp: 'back', secret: 'app', reason: expect.toInclude('client ID') },
   ]);
 });
 
@@ -2267,8 +2266,8 @@ test('#restoreBackup skips a scoped grant, and says so, when its scope holds a f
   writeFileSync(
     manifestPath,
     JSON.stringify(manifest).replace(
-      '"scope":{"kind":"github-app","repositories":["widgets"]}',
-      '"scope":{"kind":"github-app","repositories":["widgets"],"paths":["src/**"]}',
+      '"scope":{"kind":"github-app","owner":"octo-org","repositories":["widgets"]}',
+      '"scope":{"kind":"github-app","owner":"octo-org","repositories":["widgets"],"paths":["src/**"]}',
     ),
   );
 
@@ -2294,7 +2293,6 @@ test('#restoreBackup skips a scoped grant when the secret has another permission
     value: buildMockGithubAppKey().privateKeyPem,
     githubApp: {
       clientId: 'Iv1.fakeclient',
-      installationId: '4242',
       permissions: { contents: 'write', issues: 'write' },
     },
     replace: true,
@@ -2304,23 +2302,6 @@ test('#restoreBackup skips a scoped grant when the secret has another permission
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
 
   expect(result.skippedGrants).toHaveLength(1);
-});
-
-test('#addGrant gives a github-app grant restored from before scopes every repo', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createScopedApp();
-  await ctx.broker.removeGrant({ kind: 'name', name: 'dev' }, 'app');
-
-  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'app', null, {
-    isUnscopedRestore: true,
-  });
-
-  const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'dev' });
-
-  expect(grants).toStrictEqual([
-    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
-  ]);
 });
 
 test('#restoreBackup skips a grant without a scope, and says so, when its secret is now a github-app secret', async () => {
@@ -2338,7 +2319,7 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
     name: 'deploy',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
   const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
@@ -2351,7 +2332,7 @@ test('#restoreBackup skips a grant without a scope, and says so, when its secret
   ]);
 });
 
-test('#restoreBackup gives a grant from a manifest before scopes every repo of a github-app secret', async () => {
+test('#restoreBackup skips, and says so, a grant from a manifest before scopes when its secret is a github-app secret', async () => {
   const ctx = await setupTest();
   const scoped = await ctx.createScopedApp();
 
@@ -2383,15 +2364,42 @@ test('#restoreBackup gives a grant from a manifest before scopes every repo of a
     name: 'deploy',
     kind: 'github-app',
     value: buildMockGithubAppKey().privateKeyPem,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 
-  await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
-
+  const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
   const grants = await ctx.broker.listGrantDetails({ kind: 'name', name: 'back' });
 
-  expect(grants).toStrictEqual([
-    { secret: 'deploy', filter: null, scope: { kind: 'github-app', repositories: 'all' } },
+  expect(grants).toStrictEqual([]);
+
+  expect(result.skippedGrants).toStrictEqual([
+    { imp: 'back', secret: 'deploy', reason: expect.toInclude('needs a scope') },
+  ]);
+});
+
+test('#restoreBackup skips, and says so, a scoped grant from a manifest whose scope names no owner', async () => {
+  const ctx = await setupTest();
+  const scoped = await ctx.createScopedApp();
+  const run = await scoped.backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify(manifest).replace(
+      '"scope":{"kind":"github-app","owner":"octo-org","repositories":["widgets"]}',
+      '"scope":{"kind":"github-app","repositories":["widgets"]}',
+    ),
+  );
+
+  const result = await scoped.backups.restoreBackup({ name: 'dev', as: 'back' });
+  const grants = await ctx.broker.listGrants({ kind: 'name', name: 'back' });
+
+  expect(grants).toStrictEqual([]);
+
+  expect(result.skippedGrants).toStrictEqual([
+    { imp: 'back', secret: 'app', reason: expect.toInclude('names no owner') },
   ]);
 });
 

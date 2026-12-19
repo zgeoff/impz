@@ -136,7 +136,7 @@ test('it gives a github-app secret the github preset’s rules and variables and
       name: 'app',
       kind: 'github-app',
       value: '-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----\n',
-      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+      githubApp: { clientId: 'Iv1.fakeclient' },
     }),
   ).toStrictEqual({
     kind: 'github-app',
@@ -147,6 +147,6 @@ test('it gives a github-app secret the github preset’s rules and variables and
     ],
     env: ['GH_TOKEN', 'GITHUB_TOKEN'],
     oauth: null,
-    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    githubApp: { clientId: 'Iv1.fakeclient' },
   });
 });

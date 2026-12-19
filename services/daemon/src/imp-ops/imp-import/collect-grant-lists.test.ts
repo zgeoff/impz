@@ -3,11 +3,15 @@ import { collectGrantLists } from './collect-grant-lists';
 
 test('#collectGrantLists keeps a scoped grant out of the plain and the filtered lists', () => {
   const lists = collectGrantLists([
-    { secret: 'app', filter: null, scope: { kind: 'github-app', repositories: ['widgets'] } },
+    {
+      secret: 'app',
+      filter: null,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    },
     {
       secret: 'app-read',
       filter: { methods: ['GET'] },
-      scope: { kind: 'github-app', repositories: 'all' },
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     },
     { secret: 'gh', filter: { methods: ['GET'] }, scope: null },
     { secret: 'npm', filter: null, scope: null },

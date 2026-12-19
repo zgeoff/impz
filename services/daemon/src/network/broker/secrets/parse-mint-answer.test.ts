@@ -7,7 +7,7 @@ function setupTest() {
 
   return {
     now,
-    all: { kind: 'github-app', repositories: 'all' } as const,
+    all: { kind: 'github-app', owner: 'octo-org', repositories: 'all' } as const,
     buildAnswer: (extra: object = {}): string =>
       JSON.stringify({
         token: 'ghs_fake',
@@ -134,9 +134,10 @@ test.each([
 );
 
 test.each([
-  ['the same repos in another order', ['b', 'a'], ['A', 'b'], true],
-  ['another repo', ['a'], ['b'], false],
-  ['an extra repo', ['a'], ['a', 'b'], false],
+  ['the same repos in another order and case', ['b', 'a'], ['Octo-Org/A', 'octo-org/b'], true],
+  ['another repo', ['a'], ['octo-org/b'], false],
+  ['an extra repo', ['a'], ['octo-org/a', 'octo-org/b'], false],
+  ['the same name under another owner', ['a'], ['other-org/a'], false],
   ['no repos in the answer', ['a'], undefined, false],
 ] as const)(
   'it compares a mint’s answer with the scope’s repositories: %s',
@@ -146,12 +147,20 @@ test.each([
     const extra =
       answered === undefined
         ? {}
-        : { repositories: answered.map((name, index) => ({ name, id: index + 1 })) };
+        : {
+            repositories: answered.map((fullName, index) => ({
+              full_name: fullName,
+              id: index + 1,
+            })),
+          };
 
     const answer = parseMintAnswer(
       201,
       ctx.buildAnswer(extra),
-      { permissions: undefined, scope: { kind: 'github-app', repositories: wanted } },
+      {
+        permissions: undefined,
+        scope: { kind: 'github-app', owner: 'octo-org', repositories: wanted },
+      },
       ctx.now,
     );
 
@@ -163,43 +172,76 @@ test.each([
   [
     'no permissions and every repo',
     undefined,
-    { kind: 'github-app', repositories: 'all' },
+    { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     undefined,
   ],
-  ['an empty permission set', {}, { kind: 'github-app', repositories: 'all' }, undefined],
+  [
+    'an empty permission set',
+    {},
+    { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
+    undefined,
+  ],
   [
     'permissions',
     { contents: 'read' },
-    { kind: 'github-app', repositories: 'all' },
+    { kind: 'github-app', owner: 'octo-org', repositories: 'all' },
     '{"permissions":{"contents":"read"}}',
   ],
   [
     'repositories, sorted',
     undefined,
-    { kind: 'github-app', repositories: ['b', 'a'] },
+    { kind: 'github-app', owner: 'octo-org', repositories: ['b', 'a'] },
     '{"repositories":["a","b"]}',
   ],
   [
     'both',
     { issues: 'write' },
-    { kind: 'github-app', repositories: ['a'] },
+    { kind: 'github-app', owner: 'octo-org', repositories: ['a'] },
     '{"permissions":{"issues":"write"},"repositories":["a"]}',
   ],
 ] as const)('#buildMintBody sends %s', (_name, permissions, scope, body) => {
   expect(buildMintBody(permissions, scope)).toBe(body);
 });
 
-test('it reads each repo’s ID from the answer for a scope with a list', () => {
+test('it reads each repo’s full name and ID from the answer for a scope with a list', () => {
   const ctx = setupTest();
 
   const answer = parseMintAnswer(
     201,
-    ctx.buildAnswer({ repositories: [{ name: 'widgets', id: 11 }] }),
-    { permissions: undefined, scope: { kind: 'github-app', repositories: ['widgets'] } },
+    ctx.buildAnswer({ repositories: [{ name: 'widgets', full_name: 'octo-org/widgets', id: 11 }] }),
+    {
+      permissions: undefined,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    },
     ctx.now,
   );
 
-  expect(answer).toMatchObject({ kind: 'token', repositories: [{ name: 'widgets', id: 11 }] });
+  expect(answer).toMatchObject({
+    kind: 'token',
+    repositories: [{ fullName: 'octo-org/widgets', id: 11 }],
+  });
+});
+
+test('it refuses a token whose repo has the scope’s name under another owner', () => {
+  const ctx = setupTest();
+
+  const answer = parseMintAnswer(
+    201,
+    ctx.buildAnswer({
+      repositories: [{ name: 'widgets', full_name: 'other-org/widgets', id: 11 }],
+    }),
+    {
+      permissions: undefined,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    },
+    ctx.now,
+  );
+
+  expect(answer).toMatchObject({
+    kind: 'failed',
+    status: null,
+    error: 'repositories in the answer differ from the grant’s',
+  });
 });
 
 test('it fails a mint whose answer gives a repo no ID, so the repo cannot be pinned', () => {
@@ -207,8 +249,11 @@ test('it fails a mint whose answer gives a repo no ID, so the repo cannot be pin
 
   const answer = parseMintAnswer(
     201,
-    ctx.buildAnswer({ repositories: [{ name: 'widgets' }] }),
-    { permissions: undefined, scope: { kind: 'github-app', repositories: ['widgets'] } },
+    ctx.buildAnswer({ repositories: [{ full_name: 'octo-org/widgets' }] }),
+    {
+      permissions: undefined,
+      scope: { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] },
+    },
     ctx.now,
   );
 

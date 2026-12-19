@@ -80,7 +80,6 @@ function buildBinding(secret: Readonly<Secret>): Props {
       kind: 'github-app',
       githubApp: {
         clientId: secret.githubApp.clientId,
-        installationId: secret.githubApp.installationId,
         ...(secret.githubApp.permissions !== undefined && {
           permissions: { ...secret.githubApp.permissions },
         }),
