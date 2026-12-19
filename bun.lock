@@ -37,7 +37,7 @@
     },
     "adapters/client": {
       "name": "@impz/client",
-      "version": "9.0.0-rc.2",
+      "version": "9.0.0-rc.3",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -80,7 +80,7 @@
     },
     "apps/cli": {
       "name": "@impz/cli",
-      "version": "9.0.0-rc.2",
+      "version": "9.0.0-rc.3",
       "bin": {
         "impz": "src/main.ts",
       },
@@ -144,7 +144,7 @@
     },
     "apps/pulumi": {
       "name": "@impz/pulumi",
-      "version": "9.0.0-rc.2",
+      "version": "9.0.0-rc.3",
       "dependencies": {
         "@impz/api": "workspace:*",
         "@impz/client": "workspace:*",
@@ -175,7 +175,7 @@
     },
     "libs/api": {
       "name": "@impz/api",
-      "version": "9.0.0-rc.2",
+      "version": "9.0.0-rc.3",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -268,7 +268,7 @@
     },
     "services/daemon": {
       "name": "@impz/daemon",
-      "version": "9.0.0-rc.2",
+      "version": "9.0.0-rc.3",
       "dependencies": {
         "@bufbuild/protobuf": "catalog:",
         "@impz/agent-protocol": "workspace:*",
@@ -348,7 +348,7 @@
     },
     "testing/testing": {
       "name": "@impz/testing",
-      "version": "9.0.0-rc.2",
+      "version": "9.0.0-rc.3",
       "dependencies": {
         "@impz/client": "workspace:*",
       },
