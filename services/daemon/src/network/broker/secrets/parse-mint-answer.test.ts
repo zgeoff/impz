@@ -244,6 +244,28 @@ test('it refuses a token whose repo has the scope’s name under another owner',
   });
 });
 
+test.each([
+  ['repos of the scope’s owner, in another case', ['Octo-Org/widgets', 'octo-org/gadgets'], true],
+  ['no repos', [], true],
+  ['a repo of another owner, as after the owner’s rename', ['new-team/widgets'], false],
+] as const)(
+  'it compares the owner of each repo an answer lists with a scope of every repo: %s',
+  (_name, answered, isAccepted) => {
+    const ctx = setupTest();
+
+    const answer = parseMintAnswer(
+      201,
+      ctx.buildAnswer({
+        repositories: answered.map((fullName, index) => ({ full_name: fullName, id: index + 1 })),
+      }),
+      { permissions: undefined, scope: ctx.all },
+      ctx.now,
+    );
+
+    expect(answer.kind === 'token').toBe(isAccepted);
+  },
+);
+
 test('it fails a mint whose answer gives a repo no ID, so the repo cannot be pinned', () => {
   const ctx = setupTest();
 

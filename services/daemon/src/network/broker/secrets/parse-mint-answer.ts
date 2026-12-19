@@ -128,13 +128,16 @@ function isPermissionSetEqual(
 }
 
 // GitHub reads a bare name inside the installation's account, so a token's repos are checked by
-// owner and name, without case
+// owner and name, without case. For every repo, a cached installation that has since moved to
+// another login lists repos under that login.
 function isRepositoryListEqual(
   scope: Readonly<GrantScope>,
   actual: readonly { readonly full_name?: string | undefined }[] | undefined,
 ): boolean {
   if (scope.repositories === 'all') {
-    return true;
+    const prefix = `${scope.owner}/`.toLowerCase();
+
+    return (actual ?? []).every((repo) => repo.full_name?.toLowerCase().startsWith(prefix));
   }
 
   const wanted = scope.repositories.map((name) => buildFullName(scope.owner, name)).toSorted();
