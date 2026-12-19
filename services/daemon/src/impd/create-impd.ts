@@ -23,6 +23,7 @@ import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
 import { openDatabase } from '../platform/db/open-database';
+import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
@@ -260,9 +261,15 @@ async function startImpdParts(
     broker,
   });
 
+  // the waits of the move operations, which stop with the writes so no loop wakes on a closed
+  // database
+  const operationWaits = createStoppableWait();
+
   const dbWrites = {
     stop: async (): Promise<void> => {
       unsubscribeWrites();
+
+      operationWaits.stop();
 
       await writeWork.stop();
     },
@@ -422,6 +429,7 @@ async function startImpdParts(
       readIdentity: () => governed.identity,
       trust: access.trust,
       governed,
+      wait: operationWaits.wait,
     },
     {
       readTailnetIp: async () => {

@@ -18,7 +18,6 @@ import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { waitAbortably } from '../platform/process/wait-abortably';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
@@ -85,6 +84,7 @@ export function createImpdMoves(
     readIdentity: () => HostIdentity;
     trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer'>;
     governed: Pick<GovernedImps, 'artifacts' | 'moveStart' | 'moveReceive' | 'operations'>;
+    wait: SetMoveReceiveParts['wait'];
   }>,
   hooks: Readonly<
     Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName'> & {
@@ -170,7 +170,7 @@ export function createImpdMoves(
       hooks.onCommitted(name);
       deps.moves?.onCommitted?.(name);
     },
-    wait: waitAbortably,
+    wait: parts.wait,
     now,
   });
 
