@@ -721,6 +721,49 @@ test('it creates a github-app secret, sets the ready status and keeps the key as
   expect([app.appRequests.length, app.requests]).toStrictEqual([1, []]);
 });
 
+test('it reads and diffs as unchanged a github-app secret whose state still holds the installation an older provider saved', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(...app.handlers);
+
+  const binding = {
+    kind: 'github-app',
+    githubApp: { clientId: 'Iv1.fakeclient' },
+  };
+
+  const created = await ctx.provider.create(
+    buildUrn('Secret', 'relay-key'),
+    buildSecretInputs(key.privateKeyPem, binding),
+  );
+
+  const olds = {
+    name: 'relay-key',
+    value: buildSecretValue(key.privateKeyPem),
+    ref: findOut(created.outs, 'ref'),
+    binding: {
+      kind: 'github-app',
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '81' },
+    },
+  };
+
+  const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), olds);
+
+  const diffed = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    olds,
+    buildSecretInputs(key.privateKeyPem, binding),
+  );
+
+  expect({ read: read.id, changes: diffed.changes }).toStrictEqual({
+    read: 'relay-key',
+    changes: false,
+  });
+});
+
 test('it rotates a github-app key in place and rebinds on a change of the App', async () => {
   const ctx = await setupTest();
 
