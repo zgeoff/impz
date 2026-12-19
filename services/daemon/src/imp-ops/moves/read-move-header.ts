@@ -50,8 +50,14 @@ export async function readMoveHeader(
   const checkpoints = parts.checkpoints === 'listed' ? listed.toReversed() : parts.checkpoints;
 
   const egress = await deps.egress.readPolicy({ kind: 'resolved', imp });
-  const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
+  const listedGrants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
   const secrets = await listSecretRows(deps.db);
+
+  // The two reads aren't one snapshot, so a secret deleted between them would leave a grant whose
+  // kind is unknown. The move drops that grant, so a same-named secret of another kind can't take it.
+  const knownSecrets = new Set(secrets.map((secret) => secret.name));
+
+  const grants = listedGrants.filter((grant) => knownSecrets.has(grant.secret));
 
   const githubAppSecrets = new Set(
     secrets.filter((secret) => secret.kind === 'github-app').map((secret) => secret.name),
