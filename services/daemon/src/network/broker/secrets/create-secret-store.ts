@@ -150,7 +150,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     }
   };
 
-  // the test mint of a github-app secret has passed by the time its file is written
+  // GitHub has accepted a github-app secret's App key and client ID by the time its file is written
   const buildValueText = (input: Readonly<SecretAdd>, binding: Readonly<StoredBinding>): string =>
     binding.githubApp === undefined
       ? SECRET_KINDS[binding.kind].formatValueFile(input.value)
@@ -340,7 +340,7 @@ function buildBindingChangedError(name: string) {
 
 function buildMintFailedError(failure: Readonly<MintFailure>) {
   return new ImpdError('MINT_FAILED', {
-    message: `GitHub would not mint a token for this secret: ${failure.error}: ${failure.message}`,
+    message: `GitHub refused this secret's App key or client ID: ${failure.error}: ${failure.message}`,
     data: {
       status: failure.status !== null && failure.status >= 500 ? null : failure.status,
       message: failure.message,

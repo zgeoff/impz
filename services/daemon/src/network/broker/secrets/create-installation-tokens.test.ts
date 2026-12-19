@@ -1323,10 +1323,9 @@ test('it mints for an organization the App is installed on, after the user looku
   expect(ctx.endpoint.requests.map((request) => request.installationId)).toStrictEqual(['5151']);
 });
 
-test('it keeps the tokens of two owners’ repos of one name apart', async () => {
+test('it keeps the tokens of two owners apart, so a grant moved to another owner mints again', async () => {
   const ctx = await setupTest();
-  const firstImp = await ctx.addImp('dev');
-  const secondImp = await ctx.addImp('other');
+  const impId = await ctx.addImp('dev');
   const secret = await ctx.addApp('app');
 
   const octo: GrantScope = { kind: 'github-app', owner: 'octo-org', repositories: ['widgets'] };
@@ -1334,14 +1333,16 @@ test('it keeps the tokens of two owners’ repos of one name apart', async () =>
 
   ctx.endpoint.install('gizmo-co', '5151');
 
-  await ctx.grant(firstImp, 'app', octo);
-  await ctx.grant(secondImp, 'app', gizmo);
+  await ctx.grant(impId, 'app', octo);
 
   ctx.issue('ghs_octo');
   ctx.issue('ghs_gizmo');
 
-  const first = await ctx.tokens.read(firstImp, secret, octo);
-  const second = await ctx.tokens.read(secondImp, secret, gizmo);
+  const first = await ctx.tokens.read(impId, secret, octo);
+
+  await ctx.grant(impId, 'app', gizmo);
+
+  const second = await ctx.tokens.read(impId, secret, gizmo);
 
   expect([first, second]).toMatchObject([
     { kind: 'token', value: 'ghs_octo', repositories: [{ fullName: 'octo-org/widgets' }] },
