@@ -138,7 +138,7 @@ function isRepositoryListEqual(
   }
 
   const wanted = scope.repositories.map((name) => buildFullName(scope.owner, name)).toSorted();
-  const given = (actual ?? []).map((repo) => repo.full_name?.toLowerCase()).toSorted();
+  const given = (actual ?? []).map((repo) => repo.full_name?.toLowerCase() ?? '').toSorted();
 
   return wanted.length === given.length && wanted.every((name, index) => name === given[index]);
 }
