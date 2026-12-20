@@ -764,6 +764,44 @@ test('it reads a github-app secret whose state holds an old installation without
   });
 });
 
+test('it diffs a github-app secret whose old inputs hold an installation as unchanged', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(...app.handlers);
+
+  const binding = {
+    kind: 'github-app',
+    githubApp: { clientId: 'Iv1.fakeclient' },
+  };
+
+  const created = await ctx.provider.create(
+    buildUrn('Secret', 'relay-key'),
+    buildSecretInputs(key.privateKeyPem, binding),
+  );
+
+  const olds = {
+    name: 'relay-key',
+    value: buildSecretValue(key.privateKeyPem),
+    ref: findOut(created.outs, 'ref'),
+    binding,
+  };
+
+  const diffed = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    olds,
+    buildSecretInputs(key.privateKeyPem, {
+      kind: 'github-app',
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '81' },
+    }),
+  );
+
+  expect(diffed).toStrictEqual({ changes: false, replaces: [], deleteBeforeReplace: true });
+});
+
 test('it diffs a github-app secret whose state holds an old installation as unchanged', async () => {
   const ctx = await setupTest();
 

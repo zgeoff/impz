@@ -3,14 +3,19 @@ import { splitUnknown } from '../values';
 import type { Props } from '../values';
 import { buildCanonicalBinding, isSameBinding } from './canonical-binding';
 import { SecretInputsSchema } from './secret-inputs-schema';
-import { SecretStateSchema } from './secret-state-schema';
+import { SecretStateSchema, dropInstallationID } from './secret-state-schema';
 
 export function diffSecret(olds: Props, news: Props): ResourceDiff {
   const split = splitUnknown(news);
   const known = split.known;
   const unknownKeys = split.unknownKeys;
   const old = SecretStateSchema.parse(olds);
-  const next = SecretInputsSchema.partial().parse(known);
+
+  // a refresh sends the inputs in state as the news, and old state can hold an installation
+  const knownInputs =
+    'binding' in known ? { ...known, binding: dropInstallationID(known['binding']) } : known;
+
+  const next = SecretInputsSchema.partial().parse(knownInputs);
   const isKnown = (key: string): boolean => !unknownKeys.has(key);
   const replaces = isKnown('name') && next.name !== old.name ? ['name'] : [];
 
