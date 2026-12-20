@@ -22,7 +22,7 @@ SSH forward. On NixOS, follow the [module guide](./nixos.md). For source builds 
    <!-- x-release-please-start-version -->
 
    ```sh
-   curl -fsSLO https://raw.githubusercontent.com/zgeoff/impz/v9.0.0-rc.3/deploy/bootstrap.sh
+   curl -fsSLO https://raw.githubusercontent.com/zgeoff/impz/v9.0.0-rc.4/deploy/bootstrap.sh
    ```
 
    <!-- x-release-please-end -->
