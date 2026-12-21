@@ -32,6 +32,8 @@ sock=${IMP_TAILSCALE_SOCKET:-/var/run/tailscale/tailscaled.sock}
 resolv_conf=${IMP_RESOLV_CONF:-/etc/resolv.conf}
 # the checks of wait_later, 5 s apart
 wait_later_tries=${IMP_TAILSCALE_WAIT_TRIES:-360}
+# the tries of each 0.1 s wait, in place of its own count
+poll_tries=${IMP_TAILSCALE_POLL_TRIES:-}
 
 key_file=${IMP_TAILSCALE_AUTHKEY_FILE:-}
 # A missing bind-mount source makes docker create an empty directory there.
@@ -114,7 +116,7 @@ if ! alive; then
   # Kernel TUN mode: the container is privileged and has its own netns.
   setsid tailscaled "${args[@]}" --socket="$sock" --tun=tailscale0 \
     > "$log" 2>&1 < /dev/null &
-  for _ in $(seq 100); do
+  for _ in $(seq "${poll_tries:-100}"); do
     [ -S "$sock" ] && break
     sleep 0.1
   done
@@ -126,7 +128,7 @@ if ! alive; then
 fi
 
 # Wait for tailscaled to load its state before deciding whether to log in.
-for _ in $(seq 50); do
+for _ in $(seq "${poll_tries:-50}"); do
   case $(backend) in NoState | "") sleep 0.1 ;; *) break ;; esac
 done
 
@@ -232,7 +234,7 @@ want_up=1
 if [ -n "$has_state" ]; then
   # Starting comes before Running when the saved state is good. A key is
   # never used over a good state: it would make a second node.
-  for _ in $(seq 150); do
+  for _ in $(seq "${poll_tries:-150}"); do
     state=$(backend)
     { [ "$state" = Running ] || needs_login "$state"; } && break
     sleep 0.1
@@ -281,7 +283,7 @@ if [ $want_up = 1 ]; then
   join || exit 1
 fi
 
-for _ in $(seq 100); do
+for _ in $(seq "${poll_tries:-100}"); do
   [ "$(backend)" = Running ] && break
   sleep 0.1
 done
