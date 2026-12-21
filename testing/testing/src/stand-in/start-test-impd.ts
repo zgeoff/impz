@@ -677,8 +677,10 @@ export async function startTestImpd(
     return impd;
   };
 
-  // impd loads the broker CA it finds, and a copy costs less than a new one
-  await writeTemplateBrokerCa(dataDir);
+  // a test that sets the broker's clock gets a CA dated by that clock, as impd makes it
+  if (options.brokerNow === undefined && extra.broker?.now === undefined) {
+    await writeTemplateBrokerCa(env['IMP_DATA_DIR'] ?? dataDir);
+  }
 
   const current = { impd: await startImpd(host.identity, fake.startGeneration()) };
 

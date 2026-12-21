@@ -9,7 +9,7 @@ interface CaFiles {
 }
 
 // a broker CA takes impd about 5 ms to make and a copy almost nothing, so a test process makes one
-const TEMPLATE: { ca?: Promise<CaFiles> } = {};
+const TEMPLATE: { ca?: CaFiles } = {};
 
 // Writes the CA files where impd's broker loads them from, unless the data dir holds a CA already.
 export async function writeTemplateBrokerCa(dataDir: string): Promise<void> {
@@ -21,9 +21,9 @@ export async function writeTemplateBrokerCa(dataDir: string): Promise<void> {
     return;
   }
 
-  TEMPLATE.ca ??= createTemplateCa();
+  TEMPLATE.ca ??= await createTemplateCa();
 
-  const ca = await TEMPLATE.ca;
+  const ca = TEMPLATE.ca;
 
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   writeFileSync(keyPath, ca.keyPem, { mode: 0o600 });

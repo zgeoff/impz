@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { X509Certificate } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -630,4 +631,34 @@ test('it hands the fetch that a test boundary gives to impd', async () => {
   await waitFor(() => {
     expect(stubFetch).toHaveBeenCalled();
   });
+});
+
+test('it dates the broker CA by the broker clock that a test sets', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { brokerNow: () => Date.UTC(2026, 0, 2) });
+
+  const ca = new X509Certificate(readFileSync(join(harness.dataDir, 'broker/ca/ca.pem'), 'utf8'));
+
+  expect(new Date(ca.validFrom)).toStrictEqual(new Date(Date.UTC(2026, 0, 1)));
+});
+
+test('it gives the data dir that its env names the broker CA of the other test impds', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const dataDir = await mkdtemp(join(tmpdir(), 'imp-env-data-dir-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const first = await startTestImpd(stack);
+
+  await startTestImpd(stack, { env: { IMP_DATA_DIR: dataDir } });
+
+  expect(readFileSync(join(dataDir, 'broker/ca/ca.pem'), 'utf8')).toStrictEqual(
+    readFileSync(join(first.dataDir, 'broker/ca/ca.pem'), 'utf8'),
+  );
 });

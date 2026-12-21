@@ -41,7 +41,7 @@ test('it writes the CA key readable by its owner alone', async () => {
 
   await writeTemplateBrokerCa(ctx.dataDir);
 
-  expect(statSync(join(ctx.caDir, 'ca.key')).mode & 0o777).toBe(0o600);
+  expect(statSync(join(ctx.caDir, 'ca.key')).mode & 0o777).toStrictEqual(0o600);
 });
 
 test('it leaves the CA that a data dir holds already', async () => {

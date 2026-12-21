@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import type { Migration, MigrationProvider, MigrationResultSet } from 'kysely/migration';
+import * as z from 'zod';
 import { MIGRATION_001_CREATE_INITIAL_SCHEMA } from './migrations/migration-001-create-initial-schema';
 import { MIGRATION_002_ADD_IMP_HTTP_PORT } from './migrations/migration-002-add-imp-http-port';
 import { MIGRATION_003_ADD_BROKER } from './migrations/migration-003-add-broker';
@@ -82,7 +83,6 @@ import { MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS } from './migrations/migration-0
 import { MIGRATION_077_ADD_TRUSTED_HOST_GRANTS } from './migrations/migration-077-add-trusted-host-grants';
 import { MIGRATION_078_END_STREAM_MOVES } from './migrations/migration-078-end-stream-moves';
 import { MIGRATION_079_NAME_GITHUB_APP_OWNERS } from './migrations/migration-079-name-github-app-owners';
-import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
   '001_create_initial_schema': MIGRATION_001_CREATE_INITIAL_SCHEMA,
@@ -202,22 +202,44 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
   requireMigrated(durableResult);
 }
 
-export function isEveryMigrationRun(
-  ran: readonly string[],
-  migrations: Readonly<Record<string, Migration>>,
-): boolean {
-  const names = new Set(ran);
-
-  return Object.keys(migrations).every((name) => names.has(name));
+interface RanMigration {
+  readonly name: string;
+  readonly timestamp: string;
 }
 
+// true only when Kysely would find nothing to run and nothing to refuse: it refuses a history with a
+// timestamp it can't read, or one whose run order differs from the order of the names
+export function isEveryMigrationRun(
+  ran: readonly RanMigration[],
+  migrations: Readonly<Record<string, Migration>>,
+): boolean {
+  const runs = ran.map((migration) => ({
+    name: migration.name,
+    ranAtMs: new Date(migration.timestamp).getTime(),
+  }));
+
+  if (runs.some((run) => Number.isNaN(run.ranAtMs))) {
+    return false;
+  }
+
+  const runOrder = runs
+    .toSorted(
+      (first, second) => first.ranAtMs - second.ranAtMs || first.name.localeCompare(second.name),
+    )
+    .map((run) => run.name);
+
+  return Bun.deepEquals(runOrder, Object.keys(migrations).toSorted());
+}
+
+const RanMigrationsSchema = z.array(z.object({ name: z.string(), timestamp: z.string() }));
+
 // Kysely's own refusal names only the missing migration, not both schema
-// versions. Returns the names of the migrations that ran, none when the table is missing.
+// versions.
 async function requireKnownMigrations<T>(
   db: Kysely<T>,
   table: string,
   migrations: Readonly<Record<string, Migration>>,
-): Promise<readonly string[]> {
+): Promise<readonly RanMigration[]> {
   const found = await sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${table}
   `.execute(db);
@@ -226,10 +248,13 @@ async function requireKnownMigrations<T>(
     return [];
   }
 
-  const executed = await sql`SELECT name FROM ${sql.table(table)}`.execute(db);
+  const executed = await sql`SELECT name, timestamp FROM ${sql.table(table)}`.execute(db);
 
-  const ran = readNames(executed.rows);
-  const unknown = ran.filter((name) => !Object.hasOwn(migrations, name));
+  const ran = RanMigrationsSchema.parse(executed.rows);
+
+  const unknown = ran
+    .map((migration) => migration.name)
+    .filter((name) => !Object.hasOwn(migrations, name));
 
   if (unknown.length === 0) {
     return ran;
