@@ -61,6 +61,7 @@ import { formatRunPrefix } from './platform/format-run-prefix';
 import { openMigratedCopy } from './platform/open-migrated-copy';
 import { readRunOwner } from './platform/read-run-owner';
 import { startImpdLogCapture } from './platform/start-impd-log-capture';
+import { writeTemplateBrokerCa } from './platform/write-template-broker-ca';
 import { buildStubVmm } from './vm/build-stub-vmm';
 import { createStubUffdHandler } from './vm/create-stub-uffd-handler';
 
@@ -675,6 +676,9 @@ export async function startTestImpd(
 
     return impd;
   };
+
+  // impd loads the broker CA it finds, and a copy costs less than a new one
+  await writeTemplateBrokerCa(dataDir);
 
   const current = { impd: await startImpd(host.identity, fake.startGeneration()) };
 
