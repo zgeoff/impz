@@ -11,8 +11,7 @@ import type { NetworkService } from '../../network/networks/network-service';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listImps, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { openDatabase } from '../../platform/db/open-database';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
 import {
   buildNotBackedUpError,
   buildNotFoundError,
@@ -51,6 +50,7 @@ export interface RestoreInput {
 
 export interface RestoreDeps {
   readonly db: ImpDatabase;
+  readonly openDatabase: OpenImpDatabase;
   readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
@@ -345,7 +345,7 @@ async function readCopiedImps(
         [],
       );
 
-      const copy = await openDatabase(join(workDir, file), () => deps.now().getTime());
+      const copy = await deps.openDatabase(join(workDir, file), () => deps.now().getTime());
 
       try {
         return await listImps(copy);
@@ -405,7 +405,7 @@ async function createRestoredDatabase(deps: RestoreDeps, options: CreateRestored
   const access = await deps.diskBudget.withRoom(database.sizeBytes, async () => {
     await deps.restic.restore(point.id, join(base, dirname(file)), directory, []);
 
-    return createRestoredAccess(deps.db, deps.tokens, join(workDir, file));
+    return createRestoredAccess(deps.db, deps.tokens, deps.openDatabase, join(workDir, file));
   });
 
   getImpdLogger('backup').info('restored {tokens} tokens and {secrets} secrets from {id}', {

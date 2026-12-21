@@ -1,15 +1,14 @@
-import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
 import { defineOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
-import { openDatabase } from '../platform/db/open-database';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { createStorageGate } from '../vm/storage/storage-gate';
 import { createImpdOperations } from './register-reconcilers';
 
 async function setupTest() {
-  const db = await openDatabase(new Database(':memory:'), Date.now);
+  const db = await openMigratedCopy(Date.now);
 
   onTestFinished(() => db.destroy());
 

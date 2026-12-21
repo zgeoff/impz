@@ -115,6 +115,7 @@
           "mcp": ["libs/mcp/**"],
           "repo-scripts": ["scripts/**"],
           "repo-root": ["*.ts"],
+          "repo-root-js": ["*.{js,mjs,cjs}"],
           "shared": ["libs/shared/**"],
           "agent-protocol": ["libs/agent-protocol/**"],
           "client": ["adapters/client/**"],
@@ -130,6 +131,10 @@
             "adapters/client/**"
           ],
           // the daemon's own test helpers build queries against real databases
+          // the one production opener of the impd database, which only the composition root calls
+          "store-opener": ["services/daemon/src/platform/db/open-database.ts"],
+          // the test store, which wraps the one production opener for tests
+          "test-store": ["testing/testing/src/stand-in/platform/open-*.ts"],
           "db": [
             "services/daemon/src/platform/db/**",
             "services/daemon/src/test-utils/**",
@@ -209,6 +214,21 @@
               "**/test-setup.ts"
             ],
             "reason": "production code never imports test support"
+          },
+          {
+            "name": "store-opener",
+            "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
+            "to": ["store-opener"],
+            "allowTypeOnly": true,
+            "ignore": [
+              "services/daemon/src/{main,start-impd}.ts",
+              "services/daemon/src/impd/**",
+              "services/daemon/src/platform/db/dump-schema.ts",
+              "services/daemon/src/platform/db/**/*.test.ts",
+              "services/daemon/src/platform/events/open-event-stream.test.ts",
+              "testing/testing/src/stand-in/platform/open-*.ts"
+            ],
+            "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
           },
           {
             "name": "daemon-layer-platform",
@@ -735,6 +755,14 @@
             ],
             "allow": ["daemon-surface"],
             "reason": "only surface speaks oRPC: a lower layer throws its own error, and surface maps it to an ORPCError"
+          },
+          {
+            "name": "store-opener-module",
+            "modules": ["@impz/daemon/host/platform/db/open-database"],
+            "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
+            "allow": ["test-store"],
+            "allowTypeOnly": true,
+            "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
           },
           {
             "name": "kysely",

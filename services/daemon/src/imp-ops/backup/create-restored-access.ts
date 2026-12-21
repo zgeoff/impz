@@ -5,17 +5,17 @@ import { listSecretRows } from '../../platform/db/create-checked-grant';
 import type { SecretRow } from '../../platform/db/create-checked-grant';
 import { createRestoredSecrets } from '../../platform/db/create-restored-secrets';
 import { listTokenRecords, listTokenSshKeyRecords } from '../../platform/db/list-token-records';
-import { openDatabase } from '../../platform/db/open-database';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
 
 type RestoredAccess = NonNullable<BackupRestore['database']>;
 
 export async function createRestoredAccess(
   db: ImpDatabase,
   tokens: Pick<TokenStore, 'createRestored'>,
+  openDatabase: OpenImpDatabase,
   copyPath: string,
 ): Promise<RestoredAccess> {
-  const copied = await readCopiedAccess(copyPath, db.log.now);
+  const copied = await readCopiedAccess(openDatabase, copyPath, db.log.now);
 
   const kept = copied.secrets.filter((row) => isOwnValueFile(row));
 
@@ -32,7 +32,11 @@ export async function createRestoredAccess(
   return { tokens: made.restored, secrets, skipped: [...refused, ...made.skipped] };
 }
 
-async function readCopiedAccess(copyPath: string, now: () => number) {
+async function readCopiedAccess(
+  openDatabase: OpenImpDatabase,
+  copyPath: string,
+  now: () => number,
+) {
   const copy = await openDatabase(copyPath, now);
 
   try {

@@ -18,6 +18,9 @@ export type ImpDatabase = Kysely<DB> & { readonly log: ImpEventLog; readonly sql
 
 export type ImpQueries = Kysely<DB>;
 
+// the composition root opens each store and passes the opener down
+export type OpenImpDatabase = (source: string, now: () => number) => Promise<ImpDatabase>;
+
 const LOGGED_TABLES = [
   'imps',
   'artifacts',

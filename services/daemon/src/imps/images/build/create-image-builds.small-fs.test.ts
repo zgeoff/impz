@@ -4,10 +4,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
-import { openDatabase } from '../../../platform/db/open-database';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildStubImageBuilder } from '../../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
@@ -31,7 +31,7 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openMigratedCopy(Date.now);
 
   stack.defer(() => db.destroy());
 

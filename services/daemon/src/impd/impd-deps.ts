@@ -12,7 +12,7 @@ import type { DiskFreezer } from '../imps/imps/create-consistent-disk';
 import type { ImpService, ImpServiceDeps } from '../imps/imps/imp-service';
 import type { BrokerDeps } from '../network/broker/broker-service';
 import type { EgressDeps } from '../network/egress/egress-service';
-import type { ImpDatabase } from '../platform/db/open-database';
+import type { ImpDatabase, OpenImpDatabase } from '../platform/db/open-database';
 import type {
   CommandRunner,
   StreamRunner,
@@ -69,6 +69,7 @@ export type ImpBoundaries = Partial<
 
 export interface ImpdDeps {
   readonly db: ImpDatabase;
+  readonly openDatabase: OpenImpDatabase;
   readonly rootToken: string;
   readonly storage: StorageBackend;
   readonly systemFiles: SystemFiles;

@@ -1,11 +1,10 @@
-import { Database } from 'bun:sqlite';
 import { onTestFinished } from 'bun:test';
 import { createChangeSignal, createOperationRunner, readOperation } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { openDatabase } from '../../platform/db/open-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -26,7 +25,7 @@ export function createTestVmOperations(): TestVmOperations {
 
   const openDb = (): Promise<ImpDatabase> => {
     if (opened.db === null) {
-      const db = openDatabase(new Database(':memory:'), Date.now);
+      const db = openMigratedCopy(Date.now);
 
       opened.db = db;
 

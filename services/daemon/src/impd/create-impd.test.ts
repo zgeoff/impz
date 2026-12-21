@@ -17,6 +17,8 @@ import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-id
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { TEST_TOKEN } from '@impz/testing/test-token';
@@ -38,7 +40,6 @@ import { createImage } from '../platform/db/create-image';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
-import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { runChecked } from '../platform/process/run-checked';
@@ -689,6 +690,7 @@ test('it closes the database it opened itself when it stops', async () => {
     createStreamRunner,
     spawn: Bun.spawn,
     spawnSync: Bun.spawnSync,
+    openDatabase: (_path, now) => openMigratedCopy(now),
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
     operationIds: buildTimeSortedIds(),
@@ -780,7 +782,7 @@ test('it sets a lease end from the wall clock it was given', async () => {
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openMigratedCopy(Date.now);
 
   stack.defer(() => db.destroy());
 
@@ -817,6 +819,7 @@ test('it sets a lease end from the wall clock it was given', async () => {
     createStreamRunner,
     spawn: Bun.spawn,
     spawnSync: Bun.spawnSync,
+    openDatabase: openDatabaseFile,
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },
@@ -941,7 +944,7 @@ test('it answers /health without a token, not ready before the default image is 
 
   updateEnv('PATH', ociFetch.path);
 
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openMigratedCopy(Date.now);
 
   stack.defer(() => db.destroy());
 
@@ -978,6 +981,7 @@ test('it answers /health without a token, not ready before the default image is 
     createStreamRunner,
     spawn: Bun.spawn,
     spawnSync: Bun.spawnSync,
+    openDatabase: openDatabaseFile,
     db,
     rootToken: TEST_TOKEN,
     clock: { ...createFakeClock(), now: Date.now },

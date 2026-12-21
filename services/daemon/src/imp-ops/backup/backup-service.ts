@@ -18,7 +18,7 @@ import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
-import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpDatabase, OpenImpDatabase } from '../../platform/db/open-database';
 import { parseStoredPolicy } from '../../platform/db/read-egress-policy';
 import type { LiveGuard } from '../../platform/db/types';
 import { removePartialCopy } from '../../platform/db/write-database-copy';
@@ -89,6 +89,7 @@ export interface BackupServiceDeps {
   readonly dataDir: string;
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
+  readonly openDatabase: OpenImpDatabase;
   readonly imps: Pick<
     Imps,
     'createImp' | 'destroyImp' | 'tryLockImpId' | 'requireFreeName' | 'dialImp'
@@ -135,11 +136,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const restic =
     deps.restic ??
-    createRestic({
-      config: deps.backup,
-      cacheDir: paths.cache,
-      runCommand: deps.runCommand,
-    });
+    createRestic({ config: deps.backup, cacheDir: paths.cache, runCommand: deps.runCommand });
 
   const storageGate = deps.storageGate;
   const diskBudget = deps.diskBudget;

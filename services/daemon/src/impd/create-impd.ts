@@ -22,7 +22,6 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
-import { openDatabase } from '../platform/db/open-database';
 import { createStoppableWait } from '../platform/process/create-stoppable-wait';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -140,7 +139,7 @@ async function startImpdParts(
 
   const db = await runStep(
     'database',
-    () => boundaries.db ?? openDatabase(join(config.dataDir, 'db', 'imp.sqlite'), now),
+    () => boundaries.db ?? boundaries.openDatabase(join(config.dataDir, 'db', 'imp.sqlite'), now),
   );
 
   plan.db = boundaries.db === undefined ? db : null;
@@ -385,6 +384,7 @@ async function startImpdParts(
           dataDir: config.dataDir,
           backup: config.backup,
           db,
+          openDatabase: deps.openDatabase,
           imps,
           storage,
           artifacts: governed.artifacts,
