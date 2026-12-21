@@ -160,9 +160,7 @@ ones with a catch:
   memory on this repo on a 2 GiB host. The `tsrs` package ships `tsrs-lint`, and oxlint finds it on
   its own. `lint:full` sets `TSRS_FAST=1`, tsrs's fast mode. `bun run typecheck` runs `tsrs --fast`.
   Leave `lint:full` to CI: never run it locally.
-- A bare `bun run lint` or `bun run typecheck` refuses outside CI. To check your work before a push,
-  lint named files with `bun run lint <file>...`. No package here has a typecheck script of its own,
-  so leave `bun run typecheck` to the pre-push hook and CI.
+- Before a push, you may run `bun run lint` and `bun run typecheck` over the whole repo.
 - lefthook runs the checks in [`lefthook.yml`](lefthook.yml) before a commit and a push. Before a
   push it runs the chex baseline, which lints the files you changed, typechecks, runs their related
   tests and runs the docs checks. Fix what it reports. On a 2 GiB host, leave the other checks to

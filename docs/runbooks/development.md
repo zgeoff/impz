@@ -19,13 +19,12 @@ real guests. To reproduce a CI failure, use the failed job's command and setup.
 
 ## Checks
 
-1. Lint the files you changed and rerun the unit test files you work on. Expect each command to exit
-   zero. A bare `bun run lint` or `bun run typecheck` refuses outside CI, so leave the typecheck to
-   the pre-push hook and CI.
+1. From the repo root, run the TypeScript and unit checks. Expect each command to exit zero.
 
    ```sh
-   bun run lint <file>...
-   bun run test <file>...
+   bun run typecheck
+   bun run lint
+   bun run test
    ```
 
 2. Run the checks for the area you changed. If a check skips, rerun it in an environment that can
