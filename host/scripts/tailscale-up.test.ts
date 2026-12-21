@@ -288,7 +288,7 @@ test('it fails with the log tail when tailscaled does not open its socket', () =
         IMP_TAILSCALE_SOCKET: join(ctx.directoryPath, 'run', 'tailscaled.sock'),
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
-        IMP_TAILSCALE_POLL_TRIES: '3',
+        IMP_TAILSCALE_POLL_TRIES: '30',
       },
     },
   );
@@ -1257,4 +1257,27 @@ test('it joins the login server without advertising tags, which its key carries'
       /^up --reset --auth-key=file:\S+ --hostname=imp --login-server=http:\/\/headscale\.test:8080 --accept-dns=false --timeout=60s$/u,
     ),
   ]);
+});
+
+test('it refuses an IMP_TAILSCALE_POLL_TRIES that is not a whole number, before it polls', () => {
+  const ctx = setupTest();
+
+  const result = Bun.spawnSync([new URL('tailscale-up.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.tailscale.bin}:${process.env['PATH'] ?? ''}`,
+      IMP_RESOLV_CONF: ctx.resolvConf,
+      IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
+      IMP_TAILSCALE_POLL_TRIES: 'bogus',
+    },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    calls: ctx.tailscale.readCalls('up'),
+  }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'tailscale-up: IMP_TAILSCALE_POLL_TRIES=bogus is not a whole number of tries\n',
+    calls: [],
+  });
 });

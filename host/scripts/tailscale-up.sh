@@ -34,6 +34,10 @@ resolv_conf=${IMP_RESOLV_CONF:-/etc/resolv.conf}
 wait_later_tries=${IMP_TAILSCALE_WAIT_TRIES:-360}
 # the tries of each 0.1 s wait, in place of its own count
 poll_tries=${IMP_TAILSCALE_POLL_TRIES:-}
+if [[ -n $poll_tries && ! $poll_tries =~ ^[1-9][0-9]*$ ]]; then
+  echo "tailscale-up: IMP_TAILSCALE_POLL_TRIES=$poll_tries is not a whole number of tries" >&2
+  exit 1
+fi
 
 key_file=${IMP_TAILSCALE_AUTHKEY_FILE:-}
 # A missing bind-mount source makes docker create an empty directory there.

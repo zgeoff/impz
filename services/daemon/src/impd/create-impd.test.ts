@@ -41,7 +41,6 @@ import { writeTrustedIssuer } from '../platform/db/list-trusted-issuers';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
-import { MIGRATIONS } from '../platform/db/run-migrations';
 import { runChecked } from '../platform/process/run-checked';
 import { generateEd25519Key } from '../surface/ssh/load-or-create-host-key';
 import { readServiceToken } from '../test-utils/identity/read-service-token';
@@ -65,7 +64,6 @@ import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-bro
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
-import { createMigratedDatabaseFile } from '../test-utils/platform/create-migrated-database-file';
 import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
 import { openSshChannel } from '../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../test-utils/surface/open-ssh-client';
@@ -681,14 +679,6 @@ test('it closes the database it opened itself when it stops', async () => {
 
   await mkdir(buildSystemDrivesDir(dataDir), { recursive: true });
   await writeFile(systemDrivePath, drive);
-
-  const lastMigration = Object.keys(MIGRATIONS).toSorted().at(-1);
-
-  invariant(lastMigration !== undefined);
-
-  // a copy of the migrated template, since migrating a new file on disk takes seconds
-  await mkdir(join(dataDir, 'db'));
-  await createMigratedDatabaseFile(join(dataDir, 'db', 'imp.sqlite'), lastMigration);
 
   const vmm = buildStubVmm();
 
