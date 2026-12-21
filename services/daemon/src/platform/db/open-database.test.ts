@@ -7,9 +7,11 @@ import { pruneEvents } from '@impz/durable';
 import { buildSQLiteDialect } from '@zgeoff/kysely-bun-sqlite';
 import { waitFor } from '@zgeoff/testing';
 import { Kysely, sql } from 'kysely';
+import invariant from 'tiny-invariant';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createMigratedDatabaseFile } from '../../test-utils/platform/create-migrated-database-file';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { appendImpEvent } from './append-imp-event';
 import { adoptCheckpoint } from './checkpoint-record';
@@ -18,6 +20,7 @@ import type { LoggedImpEvent } from './imp-log-entry';
 import { createImp, removeImp, updateImpActivity } from './list-imps';
 import { openDatabase } from './open-database';
 import type { ImpDatabase } from './open-database';
+import { MIGRATIONS } from './run-migrations';
 import { updateImpState } from './update-imp-state';
 import { withImpTransaction } from './with-imp-transaction';
 
@@ -32,13 +35,20 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  return { directory, stack };
+  const lastMigration = Object.keys(MIGRATIONS).toSorted().at(-1);
+
+  invariant(lastMigration !== undefined);
+
+  return { directory, stack, lastMigration };
 }
 
 test('it closes the database file when the database is destroyed', async () => {
   const ctx = setupTest();
+  const path = join(ctx.directory, 'imp.sqlite');
 
-  const db = await openDatabase(join(ctx.directory, 'imp.sqlite'), Date.now);
+  await createMigratedDatabaseFile(path, ctx.lastMigration);
+
+  const db = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => db.destroy());
 
@@ -179,6 +189,8 @@ test('it keeps the event of a committed write when impd stops right after the co
   const ctx = setupTest();
   const path = join(ctx.directory, 'imp.sqlite');
 
+  await createMigratedDatabaseFile(path, ctx.lastMigration);
+
   const before = await openDatabase(path, Date.now);
   const image = await createImage(before, buildMockNewImage());
 
@@ -206,6 +218,8 @@ test('it keeps the event of a committed write when impd stops right after the co
 test('it gives the log one new ID after another impd wrote, and keeps it after impd writes', async () => {
   const ctx = setupTest();
   const path = join(ctx.directory, 'imp.sqlite');
+
+  await createMigratedDatabaseFile(path, ctx.lastMigration);
 
   const first = await openDatabase(path, Date.now);
 
@@ -272,6 +286,8 @@ test.each([
     const ctx = setupTest();
     const path = join(ctx.directory, 'imp.sqlite');
 
+    await createMigratedDatabaseFile(path, ctx.lastMigration);
+
     const before = await openDatabase(path, Date.now);
 
     ctx.stack.defer(() => before.destroy());
@@ -310,6 +326,8 @@ test.each([
 test('it keeps the log ID that an impd which logs events but makes no triggers reads after its write', async () => {
   const ctx = setupTest();
   const path = join(ctx.directory, 'imp.sqlite');
+
+  await createMigratedDatabaseFile(path, ctx.lastMigration);
 
   const upgraded = await openDatabase(path, Date.now);
 
@@ -498,8 +516,11 @@ test("it keeps impd's own followers going after a read of the log fails", async 
 
 test("it waits for another process's write lock instead of failing at once", async () => {
   const ctx = setupTest();
+  const path = join(ctx.directory, 'imp.sqlite');
 
-  const db = await openDatabase(join(ctx.directory, 'imp.sqlite'), Date.now);
+  await createMigratedDatabaseFile(path, ctx.lastMigration);
+
+  const db = await openDatabase(path, Date.now);
 
   ctx.stack.defer(() => db.destroy());
 
