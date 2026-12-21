@@ -16,6 +16,7 @@ import { checkSessionImp, verifyImpIdentity } from '@impz/client/identity';
 import { runCommand } from '@impz/process-bun';
 import { network as testNetwork } from '@impz/shared/test-utils/network';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -88,6 +89,7 @@ async function setupTest() {
     runCommand,
     dataDir: host.dataDir,
     db: host.db,
+    openDatabase: openDatabaseFile,
     imps: host.imps,
     grants: host.broker,
     tokens: host.tokens,
@@ -1172,6 +1174,7 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -1235,6 +1238,7 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -1284,6 +1288,7 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: {
       ...fresh.imps,
       requireFreeName: (name) => {
@@ -1345,6 +1350,7 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -1468,6 +1474,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -2750,6 +2757,7 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -3530,6 +3538,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -3593,6 +3602,7 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -3692,6 +3702,7 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -3754,6 +3765,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
+    openDatabase: openDatabaseFile,
     imps: fresh.imps,
     grants: fresh.broker,
     tokens: fresh.tokens,
@@ -3796,6 +3808,7 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
     dataDir: hostB.dataDir,
     backup: buildMockBackupConfig(),
     db: hostB.db,
+    openDatabase: openDatabaseFile,
     imps: hostB.imps,
     grants: hostB.broker,
     tokens: hostB.tokens,

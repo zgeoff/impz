@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -12,7 +13,6 @@ import { loadConfig } from '../../config';
 import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { writeTokenRecord } from '../../platform/db/list-token-records';
-import { openDatabase } from '../../platform/db/open-database';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -49,7 +49,7 @@ async function setupTest() {
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openMigratedCopy(Date.now);
 
   stack.defer(() => db.destroy());
 

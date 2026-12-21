@@ -1,11 +1,11 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { loadConfig } from '../../config';
 import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
-import { openDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { buildMockImpRecord } from '../imps/build-mock-imp-record';
@@ -20,7 +20,7 @@ const dataDir = await mkdtemp(join(tmpdir(), 'cut-proxied-stream-'));
 
 stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-const db = await openDatabase(':memory:', Date.now);
+const db = await openMigratedCopy(Date.now);
 
 stack.defer(() => db.destroy());
 

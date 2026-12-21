@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
 import { createReachPolicy } from '../../../host-net/net/reach-policy';
@@ -11,7 +13,6 @@ import {
   listFileRemovals,
   readSecret,
 } from '../../../platform/db/create-checked-grant';
-import { openDatabase } from '../../../platform/db/open-database';
 import { writeConsistentCopy } from '../../../platform/db/write-database-copy';
 import { createSendWithCA } from '../../../platform/http/send-with-ca';
 import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
@@ -32,7 +33,7 @@ async function setupTest() {
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openMigratedCopy(Date.now);
 
   stack.defer(() => db.destroy());
 
@@ -79,7 +80,7 @@ test('it keeps aside a value no row of an older database names', async () => {
 
   invariant(late);
 
-  const older = await openDatabase(copyPath, Date.now);
+  const older = await openDatabaseFile(copyPath, Date.now);
 
   ctx.stack.defer(() => older.destroy());
 

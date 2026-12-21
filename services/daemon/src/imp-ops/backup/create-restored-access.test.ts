@@ -2,6 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
 import invariant from 'tiny-invariant';
 import { loadTokenStore } from '../../identity/auth/token-store';
 import { readSecret } from '../../platform/db/create-checked-grant';
@@ -63,7 +64,7 @@ test('it writes the copy’s secrets and tokens, each secret with its generation
 
   await writeConsistentCopy(source.db, ctx.copyPath);
 
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
   const restored = await readSecret(ctx.db, 'gh');
 
   expect(result).toStrictEqual({ tokens: ['agent'], secrets: ['gh'], skipped: [] });
@@ -84,7 +85,7 @@ test('it keeps this host’s own secret under a name the copy has', async () => 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh.here' });
   await writeConsistentCopy(source.db, ctx.copyPath);
 
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
   const kept = await readSecret(ctx.db, 'gh');
 
   expect(result.secrets).toStrictEqual([]);
@@ -113,7 +114,7 @@ test('it migrates a copy from an older impd forward before it reads the copy', a
 
   await writeConsistentCopy(source, ctx.copyPath);
 
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
   const restored = await readSecret(ctx.db, 'gh');
 
   expect(result).toStrictEqual({ tokens: ['agent'], secrets: ['gh'], skipped: [] });
@@ -140,7 +141,7 @@ test('it refuses a copy from a newer impd and writes nothing', async () => {
 
   const tokens = { createRestored: mock() };
 
-  expect(createRestoredAccess(ctx.db, tokens, ctx.copyPath)).rejects.toThrow(
+  expect(createRestoredAccess(ctx.db, tokens, openDatabaseFile, ctx.copyPath)).rejects.toThrow(
     /the database is at migration 999_from_a_newer_impd, newer than this impd's last/v,
   );
 
@@ -165,7 +166,7 @@ test('it leaves out a secret whose value file names a path outside the secrets d
 
   await writeConsistentCopy(source.db, ctx.copyPath);
 
-  const result = await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
+  const result = await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
   const found = await readSecret(ctx.db, 'gh');
 
   expect(result).toStrictEqual({
@@ -193,7 +194,7 @@ test('it restores a token with its grants from a copy that has them', async () =
   );
 
   await writeConsistentCopy(source.db, ctx.copyPath);
-  await createRestoredAccess(ctx.db, ctx.tokens, ctx.copyPath);
+  await createRestoredAccess(ctx.db, ctx.tokens, openDatabaseFile, ctx.copyPath);
 
   expect(ctx.tokens.list().map((token) => token.grants)).toStrictEqual([
     [{ scope: 'exec', on: { projects: ['shop'] } }],

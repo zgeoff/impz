@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
+import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
@@ -16,7 +17,6 @@ import {
   updateImagePin,
 } from '../../../platform/db/create-image';
 import { createImp } from '../../../platform/db/list-imps';
-import { openDatabase } from '../../../platform/db/open-database';
 import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
@@ -57,7 +57,7 @@ async function setupTest() {
 
   await mkdir(dataDir);
 
-  const db = await openDatabase(':memory:', Date.now);
+  const db = await openMigratedCopy(Date.now);
 
   stack.defer(() => db.destroy());
 

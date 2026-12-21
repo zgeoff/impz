@@ -3,6 +3,7 @@ import { systemClock } from '@zgeoff/std';
 import type { Config } from './config';
 import { createImpd } from './impd/create-impd';
 import type { Impd } from './impd/create-impd';
+import { openDatabase } from './platform/db/open-database';
 import { setupLogging } from './platform/process/setup-logging';
 
 export function startImpd(config: Config): Promise<Impd> {
@@ -10,6 +11,7 @@ export function startImpd(config: Config): Promise<Impd> {
 
   return createImpd(config, {
     clock: systemClock,
+    openDatabase,
     operationIds: { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
     fetch,
     runCommand,

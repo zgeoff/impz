@@ -58,6 +58,7 @@ import type { SeedImps } from './build-imps-with-resolved-images';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
 import { formatRunPrefix } from './platform/format-run-prefix';
+import { openDatabaseFile } from './platform/open-database-file';
 import { openMigratedCopy } from './platform/open-migrated-copy';
 import { readRunOwner } from './platform/read-run-owner';
 import { startImpdLogCapture } from './platform/start-impd-log-capture';
@@ -458,6 +459,7 @@ export async function startTestImpd(
     return {
       ...extra,
       db: options.wrapDatabase?.(db) ?? db,
+      openDatabase: extra.openDatabase ?? openDatabaseFile,
       rootToken: options.rootToken ?? TEST_TOKEN,
       storage,
       systemFiles: {
