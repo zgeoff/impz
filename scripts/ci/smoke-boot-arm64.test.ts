@@ -30,6 +30,7 @@ function setupTest() {
         PATH: `${stubs}:${process.env['PATH'] ?? ''}`,
         GITHUB_STEP_SUMMARY: summary,
         VHOST_VSOCK_DEVICE: join(directory, 'no-such-device'),
+        SMOKE_BOOT_POLL_S: '0.05',
         ...env,
       },
     });
@@ -218,21 +219,21 @@ test('it fails when QEMU exits before the console shows the mount', () => {
 test('it fails when the console shows no mount within the timeout', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('sleep 30');
+  ctx.stubQemu('exec sleep 30');
 
-  const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '1' });
+  const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
 
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    "FAIL: no 'boot: user disk mounted' within 1 s",
+    "FAIL: no 'boot: user disk mounted' within 2 s",
   );
 });
 
 test('it fails on a runner with no vsock device when the guest stays up after the mount', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu([ctx.ext4Line, 'echo "boot: ready on vsock port 1024"', 'sleep 30'].join('\n'));
+  ctx.stubQemu([ctx.ext4Line, 'echo "boot: ready on vsock port 1024"', 'exec sleep 30'].join('\n'));
 
   const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
 
@@ -250,7 +251,7 @@ test('it fails when a panic comes late, just before QEMU exits with status 0', (
     [
       ctx.ext4Line,
       ctx.fatalLine,
-      'sleep 2',
+      'sleep 0.3',
       'echo "Kernel panic - not syncing: Attempted to kill init!"',
     ].join('\n'),
   );
@@ -293,7 +294,7 @@ test('it fails when a panic follows the shutdown request and QEMU exits with sta
 test('it fails when QEMU keeps running after the shutdown request', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu(['echo "boot: ready on vsock port 1024"', 'sleep 30'].join('\n'));
+  ctx.stubQemu(['echo "boot: ready on vsock port 1024"', 'exec sleep 30'].join('\n'));
 
   const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null', SMOKE_BOOT_TIMEOUT_S: '2' });
 

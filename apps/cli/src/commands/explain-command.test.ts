@@ -75,13 +75,20 @@ async function setupTest() {
   // two hosts that move imps over sets; the receiver's accept never reaches the sender when
   // `isAcceptHeld` is set
   const startMoveHosts = async (options: Readonly<{ isAcceptHeld: boolean }>) => {
+    const accept = { isHeld: false };
+
     const hosts = await createMoveHosts(stack, {
       source: { env: { IMP_MOVE_SETS: 'true' } },
       target: { env: { IMP_MOVE_SETS: 'true' } },
-      receiverHook: (request, forward) =>
-        options.isAcceptHeld && new URL(request.url).pathname.endsWith('/accept')
-          ? new Promise<Response>(() => {})
-          : forward(request),
+      receiverHook: (request, forward) => {
+        if (options.isAcceptHeld && new URL(request.url).pathname.endsWith('/accept')) {
+          accept.isHeld = true;
+
+          return new Promise<Response>(() => {});
+        }
+
+        return forward(request);
+      },
     });
 
     await createUbuntuImage(hosts.source);
@@ -92,7 +99,7 @@ async function setupTest() {
     await hosts.source.imps.createImp({ name: 'dev', image: ubuntu, diskMib: 1 });
     await hosts.source.client.imps.stop({ name: 'dev' });
 
-    return hosts;
+    return Object.assign(hosts, { accept });
   };
 
   // the CLI of a test reads the host that a run names
@@ -459,17 +466,21 @@ test('it prints --json with restoredFrom template for an imp booted from a templ
 
 test('it shows the ticket, phase and outcome of an imp that a move over a set holds, on the sender', async () => {
   const ctx = await setupTest();
-  const hosts = await ctx.startMoveHosts({ isAcceptHeld: false });
+  const hosts = await ctx.startMoveHosts({ isAcceptHeld: true });
 
   const started = await hosts.source.moves.start({
     target: { kind: 'name', name: 'dev' },
     to: hosts.targetIssuer,
   });
 
+  await waitFor(() => {
+    expect(hosts.accept.isHeld).toBeTrue();
+  });
+
   const shown = await ctx.explainOn(hosts.source);
 
   expect(shown.stdout.split('\n')).toContain(
-    `move        ticket ${started.ticketId}, phase open, outcome pending, to ${hosts.targetIssuer}`,
+    `move        ticket ${started.ticketId}, phase fetched, outcome pending, to ${hosts.targetIssuer}`,
   );
 });
 

@@ -25,7 +25,8 @@
 #
 # Either way the boot fails when the console shows a kernel panic, even one
 # that panic=1 turns into a clean exit. The vsock probe's result goes to the
-# job summary. SMOKE_BOOT_TIMEOUT_S bounds each wait, 900 s by default;
+# job summary. SMOKE_BOOT_TIMEOUT_S bounds each wait, 900 s by default, and
+# SMOKE_BOOT_POLL_S sets how often it checks, 1 s by default;
 # VHOST_VSOCK_DEVICE names the vsock device to probe,
 # /dev/vhost-vsock by default; VSOCK_PORT is the agent's port.
 set -euo pipefail
@@ -36,6 +37,7 @@ if [ $# -ne 3 ]; then
 fi
 image=$1 user_disk=$2 system_drive=$3
 timeout_s=${SMOKE_BOOT_TIMEOUT_S:-900}
+poll_s=${SMOKE_BOOT_POLL_S:-1}
 vsock_device=${VHOST_VSOCK_DEVICE:-/dev/vhost-vsock}
 vsock_port=${VSOCK_PORT:-1024}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -119,7 +121,7 @@ wait_for_log() {
       summary "FAIL: no '$1' within ${timeout_s} s"
       exit 1
     fi
-    sleep 1
+    sleep "$poll_s"
   done
   summary "ok: the console shows '$1'"
 }
@@ -154,7 +156,7 @@ while kill -0 "$qemu_pid" 2> /dev/null; do
     summary "FAIL: QEMU still ran ${timeout_s} s after the boot marker"
     exit 1
   fi
-  sleep 1
+  sleep "$poll_s"
 done
 
 status=0

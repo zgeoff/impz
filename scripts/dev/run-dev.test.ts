@@ -135,7 +135,7 @@ test.each([
       PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
       IMP_DEV_DATA: join(ctx.directoryPath, 'data'),
       IMP_HOST_IMAGE: 'imp-host:dev-test',
-      IMP_DEV_READY_TIMEOUT_S: '1',
+      IMP_DEV_READY_TIMEOUT_S: '0.2',
     },
   });
 
@@ -146,7 +146,7 @@ test.each([
   }).toStrictEqual({
     exitCode: 1,
     stdout: '',
-    stderr: 'dev.sh: impd not ready after 1s\n',
+    stderr: 'dev.sh: impd not ready after 0.2s\n',
   });
 });
 
@@ -197,7 +197,7 @@ test('it fails a restart whose old impd does not exit by IMP_DEV_STOP_TIMEOUT_S'
       PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
       IMP_DEV_DATA: join(ctx.directoryPath, 'data'),
       IMP_HOST_IMAGE: 'imp-host:dev-test',
-      IMP_DEV_STOP_TIMEOUT_S: '1',
+      IMP_DEV_STOP_TIMEOUT_S: '0.2',
     },
   });
 

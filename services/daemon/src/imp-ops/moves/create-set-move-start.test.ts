@@ -1535,7 +1535,13 @@ test('it refuses an abort that read the imp before a start marked it and recorde
 });
 
 test('it removes the history of a start that the mark refuses for a move under way, and holds no room', async () => {
-  const ctx = await setupTest();
+  // the receiver's accept never reaches the sender, so the first move stays under way
+  const ctx = await setupTest({
+    receiverHook: (request, forward) =>
+      new URL(request.url).pathname.endsWith('/accept')
+        ? new Promise<Response>(() => {})
+        : forward(request),
+  });
 
   await ctx.createImp('dev');
   await ctx.sourceApp.client.checkpoints.create({ name: 'dev', label: 'kept' });

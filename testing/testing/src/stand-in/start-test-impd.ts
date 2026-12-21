@@ -61,6 +61,7 @@ import { formatRunPrefix } from './platform/format-run-prefix';
 import { openMigratedCopy } from './platform/open-migrated-copy';
 import { readRunOwner } from './platform/read-run-owner';
 import { startImpdLogCapture } from './platform/start-impd-log-capture';
+import { writeTemplateBrokerCa } from './platform/write-template-broker-ca';
 import { buildStubVmm } from './vm/build-stub-vmm';
 import { createStubUffdHandler } from './vm/create-stub-uffd-handler';
 
@@ -467,6 +468,10 @@ export async function startTestImpd(
       },
       logRpcFailure: printRpcFailure,
       clock: impdClock,
+
+      // a move's polls and retries wait real time, at most 10 ms here, so a test never waits out a
+      // backoff; their deadlines read the clock
+      moves: { pickWaitMs: (delayMs) => Math.min(delayMs, 10), ...extra.moves },
       operationIds: extra.operationIds ?? { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
 
       // the global fetch, which the test's HTTP stand-ins answer, unless the test passes its own
@@ -671,6 +676,11 @@ export async function startTestImpd(
 
     return impd;
   };
+
+  // a test that sets the broker's clock gets a CA dated by that clock, as impd makes it
+  if (options.brokerNow === undefined && extra.broker?.now === undefined) {
+    await writeTemplateBrokerCa(env['IMP_DATA_DIR'] ?? dataDir);
+  }
 
   const current = { impd: await startImpd(host.identity, fake.startGeneration()) };
 

@@ -288,6 +288,7 @@ test('it fails with the log tail when tailscaled does not open its socket', () =
         IMP_TAILSCALE_SOCKET: join(ctx.directoryPath, 'run', 'tailscaled.sock'),
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '30',
       },
     },
   );
@@ -416,6 +417,7 @@ test('it takes the node down when it is not Running after it joins, when it asks
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: 'mem',
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
         TAILSCALE_AUTHKEY: 'fake-key',
         IMP_TAILSCALE_TAGS: 'tag:imp-e2e',
       },
@@ -459,6 +461,7 @@ test('it fails and leaves the node up when it is not Running after it joins, whe
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: 'mem',
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
         TAILSCALE_AUTHKEY: 'fake-key',
       },
     },
@@ -504,6 +507,7 @@ test('it exits 0 and waits in the background while the saved node is still Start
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
       },
     },
   );
@@ -549,6 +553,7 @@ test('it joins again with the key once a slow saved node is Running with other t
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
         TAILSCALE_AUTHKEY: 'fake-key',
         IMP_TAILSCALE_TAGS: 'tag:imp-e2e',
       },
@@ -611,6 +616,7 @@ test('it takes a slow saved node down without a key once it is Running with othe
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
         IMP_TAILSCALE_TAGS: 'tag:imp-e2e',
       },
     },
@@ -667,6 +673,7 @@ test('it says without a key that a slow saved node is Running on another control
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
         IMP_TAILSCALE_LOGIN_SERVER: 'http://headscale.test:8080',
       },
     },
@@ -720,6 +727,7 @@ test('it gives up in the background without a key once a slow saved node needs a
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
       },
     },
   );
@@ -772,6 +780,7 @@ test('it takes a saved node down that is still not Running after the wait, when 
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
         TAILSCALE_AUTHKEY: 'fake-key',
         IMP_TAILSCALE_TAGS: 'tag:imp-e2e',
         IMP_TAILSCALE_WAIT_TRIES: '3',
@@ -1182,6 +1191,7 @@ test('it joins the login server again with the key once a slow saved node is Run
         IMP_RESOLV_CONF: ctx.resolvConf,
         IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
         IMP_TAILSCALE_HOSTNAME: 'imp',
+        IMP_TAILSCALE_POLL_TRIES: '3',
         TAILSCALE_AUTHKEY: 'fake-key',
         IMP_TAILSCALE_LOGIN_SERVER: 'http://headscale.test:8080',
       },
@@ -1247,4 +1257,27 @@ test('it joins the login server without advertising tags, which its key carries'
       /^up --reset --auth-key=file:\S+ --hostname=imp --login-server=http:\/\/headscale\.test:8080 --accept-dns=false --timeout=60s$/u,
     ),
   ]);
+});
+
+test('it refuses an IMP_TAILSCALE_POLL_TRIES that is not a whole number, before it polls', () => {
+  const ctx = setupTest();
+
+  const result = Bun.spawnSync([new URL('tailscale-up.sh', import.meta.url).pathname], {
+    env: {
+      PATH: `${ctx.tailscale.bin}:${process.env['PATH'] ?? ''}`,
+      IMP_RESOLV_CONF: ctx.resolvConf,
+      IMP_TAILSCALE_STATE_DIR: join(ctx.directoryPath, 'state'),
+      IMP_TAILSCALE_POLL_TRIES: 'bogus',
+    },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stderr: result.stderr.toString(),
+    calls: ctx.tailscale.readCalls('up'),
+  }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'tailscale-up: IMP_TAILSCALE_POLL_TRIES=bogus is not a whole number of tries\n',
+    calls: [],
+  });
 });

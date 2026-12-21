@@ -14,7 +14,7 @@ import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmig
 import { listGrantedRules } from './create-checked-grant';
 import { readImpByName } from './list-imps';
 import { readNames } from './read-names';
-import { MIGRATIONS, runMigrations, runMigrationsTo } from './run-migrations';
+import { MIGRATIONS, isEveryMigrationRun, runMigrations, runMigrationsTo } from './run-migrations';
 
 test('#runMigrations migrates an empty database to the last migration', async () => {
   const db = createUnmigratedDatabase();
@@ -24,6 +24,96 @@ test('#runMigrations migrates an empty database to the last migration', async ()
   const ran = await sql`SELECT name FROM kysely_migration ORDER BY name`.execute(db);
 
   expect(readNames(ran.rows)).toStrictEqual(Object.keys(MIGRATIONS).toSorted());
+});
+
+test('#runMigrations runs the migrations a database has not run yet, after the ones it ran', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '002_add_imp_http_port');
+  await runMigrations(db);
+
+  const ran = await sql`SELECT name FROM kysely_migration ORDER BY name`.execute(db);
+
+  expect(readNames(ran.rows)).toStrictEqual(Object.keys(MIGRATIONS).toSorted());
+});
+
+test.each([
+  [
+    'every migration, in the order of their names',
+    [
+      { name: '001_first', timestamp: '2026-01-01T00:00:00.000Z' },
+      { name: '002_second', timestamp: '2026-01-02T00:00:00.000Z' },
+    ],
+    true,
+  ],
+  [
+    'every migration at one time',
+    [
+      { name: '002_second', timestamp: '2026-01-01T00:00:00.000Z' },
+      { name: '001_first', timestamp: '2026-01-01T00:00:00.000Z' },
+    ],
+    true,
+  ],
+  [
+    'every migration, out of the order of their names',
+    [
+      { name: '001_first', timestamp: '2026-01-02T00:00:00.000Z' },
+      { name: '002_second', timestamp: '2026-01-01T00:00:00.000Z' },
+    ],
+    false,
+  ],
+  [
+    'every migration, one at a time it cannot read',
+    [
+      { name: '001_first', timestamp: 'invalid' },
+      { name: '002_second', timestamp: '2026-01-02T00:00:00.000Z' },
+    ],
+    false,
+  ],
+  [
+    'every migration, one at a time that is not text',
+    [
+      { name: '001_first', timestamp: 1 },
+      { name: '002_second', timestamp: '2026-01-02T00:00:00.000Z' },
+    ],
+    false,
+  ],
+  [
+    'all but the last migration',
+    [{ name: '001_first', timestamp: '2026-01-01T00:00:00.000Z' }],
+    false,
+  ],
+  ['no migration', [], false],
+])('#isEveryMigrationRun reads a database that ran %s as %p', (_label, ran, expected) => {
+  const migrations = {
+    '001_first': { up: () => Promise.resolve() },
+    '002_second': { up: () => Promise.resolve() },
+  };
+
+  expect(isEveryMigrationRun(ran, migrations)).toStrictEqual(expected);
+});
+
+test('#runMigrations runs the durable migrations of a database that ran every impd migration', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, Object.keys(MIGRATIONS).toSorted().at(-1) ?? '');
+  await runMigrations(db);
+
+  const ran = await sql`SELECT name FROM kysely_migration_durable ORDER BY name`.execute(db);
+
+  expect(readNames(ran.rows)).toStrictEqual(Object.keys(durableMigrations).toSorted());
+});
+
+test('#runMigrations refuses a migrated database whose run of a migration has a time it cannot read', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrations(db);
+
+  await sql`UPDATE kysely_migration SET timestamp = 'invalid' WHERE name = '001_create_initial_schema'`.execute(
+    db,
+  );
+
+  expect(runMigrations(db)).rejects.toThrow(/corrupted migrations/u);
 });
 
 test('#runMigrations keeps the name of each migration a released impd ran', () => {

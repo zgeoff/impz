@@ -3,6 +3,7 @@ import { sql } from 'kysely';
 import type { Kysely } from 'kysely';
 import { Migrator } from 'kysely/migration';
 import type { Migration, MigrationProvider, MigrationResultSet } from 'kysely/migration';
+import * as z from 'zod';
 import { MIGRATION_001_CREATE_INITIAL_SCHEMA } from './migrations/migration-001-create-initial-schema';
 import { MIGRATION_002_ADD_IMP_HTTP_PORT } from './migrations/migration-002-add-imp-http-port';
 import { MIGRATION_003_ADD_BROKER } from './migrations/migration-003-add-broker';
@@ -82,7 +83,6 @@ import { MIGRATION_076_ADD_SET_MOVE_CHECKPOINTS } from './migrations/migration-0
 import { MIGRATION_077_ADD_TRUSTED_HOST_GRANTS } from './migrations/migration-077-add-trusted-host-grants';
 import { MIGRATION_078_END_STREAM_MOVES } from './migrations/migration-078-end-stream-moves';
 import { MIGRATION_079_NAME_GITHUB_APP_OWNERS } from './migrations/migration-079-name-github-app-owners';
-import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
   '001_create_initial_schema': MIGRATION_001_CREATE_INITIAL_SCHEMA,
@@ -172,8 +172,17 @@ export const MIGRATIONS: Record<string, Migration> = {
 const DURABLE_MIGRATION_TABLE = 'kysely_migration_durable';
 
 export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
-  await requireKnownMigrations(db, 'kysely_migration', MIGRATIONS);
-  await requireKnownMigrations(db, DURABLE_MIGRATION_TABLE, durableMigrations);
+  const impdRan = await requireKnownMigrations(db, 'kysely_migration', MIGRATIONS);
+  const durableRan = await requireKnownMigrations(db, DURABLE_MIGRATION_TABLE, durableMigrations);
+
+  // Kysely's migrators check their tables and take their lock even when nothing is pending, which
+  // costs each open of a migrated database about 4 ms
+  if (
+    isEveryMigrationRun(impdRan, MIGRATIONS) &&
+    isEveryMigrationRun(durableRan, durableMigrations)
+  ) {
+    return;
+  }
 
   const impd = new Migrator({ db, provider: buildProvider(MIGRATIONS) });
 
@@ -193,27 +202,63 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
   requireMigrated(durableResult);
 }
 
+interface RanMigration {
+  readonly name: string;
+  readonly timestamp: unknown;
+}
+
+// true only when Kysely would find nothing to run and nothing to refuse: it refuses a history with a
+// timestamp it can't read, or one whose run order differs from the order of the names
+export function isEveryMigrationRun(
+  ran: readonly RanMigration[],
+  migrations: Readonly<Record<string, Migration>>,
+): boolean {
+  const runs = ran.map((migration) => ({
+    name: migration.name,
+    ranAtMs:
+      typeof migration.timestamp === 'string' ? new Date(migration.timestamp).getTime() : NaN,
+  }));
+
+  if (runs.some((run) => Number.isNaN(run.ranAtMs))) {
+    return false;
+  }
+
+  const runOrder = runs
+    .toSorted(
+      (first, second) => first.ranAtMs - second.ranAtMs || first.name.localeCompare(second.name),
+    )
+    .map((run) => run.name);
+
+  return Bun.deepEquals(runOrder, Object.keys(migrations).toSorted());
+}
+
+const RanMigrationsSchema = z.array(z.object({ name: z.string(), timestamp: z.unknown() }));
+
 // Kysely's own refusal names only the missing migration, not both schema
 // versions.
 async function requireKnownMigrations<T>(
   db: Kysely<T>,
   table: string,
   migrations: Readonly<Record<string, Migration>>,
-): Promise<void> {
+): Promise<readonly RanMigration[]> {
   const found = await sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${table}
   `.execute(db);
 
   if (found.rows.length === 0) {
-    return;
+    return [];
   }
 
-  const executed = await sql`SELECT name FROM ${sql.table(table)}`.execute(db);
+  const executed = await sql`SELECT name, timestamp FROM ${sql.table(table)}`.execute(db);
 
-  const unknown = readNames(executed.rows).filter((name) => !Object.hasOwn(migrations, name));
+  const ran = RanMigrationsSchema.parse(executed.rows);
+
+  const unknown = ran
+    .map((migration) => migration.name)
+    .filter((name) => !Object.hasOwn(migrations, name));
 
   if (unknown.length === 0) {
-    return;
+    return ran;
   }
 
   const newest = unknown.toSorted().at(-1) ?? '';
