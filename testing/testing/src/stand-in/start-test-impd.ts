@@ -142,11 +142,6 @@ type SeededImpd = Omit<Impd, 'imps'> & { readonly imps: SeedImps<Impd['imps']> }
 type NamespacePlan = Parameters<NonNullable<ImpdBoundaries['netns']>['setupNamespace']>[0];
 
 // what a restart changes, as an operator's edit to impd's settings before a restart does
-// one start of impd, which a restart ends
-interface ImpdGeneration {
-  isStopped: boolean;
-}
-
 interface RestartChanges {
   readonly env?: Readonly<Record<string, string>>;
   readonly ipv6?: Ipv6Plan | null;
@@ -456,7 +451,6 @@ export async function startTestImpd(
     identity: HostIdentity,
     runner: VmRunner,
     storage: StorageBackend,
-    generation: Readonly<ImpdGeneration>,
   ): ImpdBoundaries => {
     const jails = options.jails;
 
@@ -474,13 +468,9 @@ export async function startTestImpd(
       logRpcFailure: printRpcFailure,
       clock: impdClock,
 
-      // A move's polls and retries wait real time, at most 10 ms here, so a test never waits out a
-      // backoff; their deadlines read the clock. impd's stop leaves a move's operation running, so
-      // once this impd stops, its waits take their whole delay and its loops stay quiet.
-      moves: {
-        pickWaitMs: (delayMs) => (generation.isStopped ? delayMs : Math.min(delayMs, 10)),
-        ...extra.moves,
-      },
+      // a move's polls and retries wait real time, at most 10 ms here, so a test never waits out a
+      // backoff; their deadlines read the clock
+      moves: { pickWaitMs: (delayMs) => Math.min(delayMs, 10), ...extra.moves },
       operationIds: extra.operationIds ?? { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
 
       // the global fetch, which the test's HTTP stand-ins answer, unless the test passes its own
@@ -653,15 +643,7 @@ export async function startTestImpd(
     };
   };
 
-  const generations = new WeakMap<Impd, ImpdGeneration>();
-
   const stopImpd = async (impd: Impd): Promise<void> => {
-    const generation = generations.get(impd);
-
-    if (generation !== undefined) {
-      generation.isStopped = true;
-    }
-
     fake.releaseHangs();
 
     await impd.stop({ sleepImps: false, deadlineMs: 0 });
@@ -669,14 +651,10 @@ export async function startTestImpd(
   };
 
   const startImpd = async (identity: HostIdentity, runner: VmRunner): Promise<Impd> => {
-    const generation = { isStopped: false };
-
     const impd = await createImpd(
       settings.config,
-      buildBoundaries(identity, runner, createStorage(), generation),
+      buildBoundaries(identity, runner, createStorage()),
     );
-
-    generations.set(impd, generation);
 
     // a template build still running would write into the data dir after
     // its removal. A hung build is released first; one a replacement parked
