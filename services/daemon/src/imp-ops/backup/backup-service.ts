@@ -136,11 +136,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
 
   const restic =
     deps.restic ??
-    createRestic({
-      config: deps.backup,
-      cacheDir: paths.cache,
-      runCommand: deps.runCommand,
-    });
+    createRestic({ config: deps.backup, cacheDir: paths.cache, runCommand: deps.runCommand });
 
   const storageGate = deps.storageGate;
   const diskBudget = deps.diskBudget;
