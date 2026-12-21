@@ -149,17 +149,22 @@ invented name.
 Find every check in [`docs/runbooks/development.md`](docs/runbooks/development.md). These are the
 ones with a catch:
 
-- Run the unit tests with `bun run test`. A bare `bun test` skips the dashboard, whose component
+- Rerun the test files you're working on by naming them, such as `bun run test <file>`. The pre-push
+  hook runs the related tests of the files you push, so don't run `bun run test:related` by hand
+  first. Leave folders, lanes and whole suites to CI, because on a small host they are slow and can
+  time out tests your change didn't break. A bare `bun test` skips the dashboard, whose component
   tests need a DOM, but runs every lane's files too. Run the dashboard with
-  `bun run test:dashboard`.
+  `bun run test:dashboard <file>`.
 - `bun run lint` is plain oxlint. `bun run lint:full` adds the type-aware pass and the type check.
   oxlint runs both through `tsrs-lint` in tsgolint's place, because stock tsgolint runs out of
   memory on this repo on a 2 GiB host. The `tsrs` package ships `tsrs-lint`, and oxlint finds it on
   its own. `lint:full` sets `TSRS_FAST=1`, tsrs's fast mode. `bun run typecheck` runs `tsrs --fast`.
-  `lint:full` is CI-only: never run it locally.
-- lefthook runs the checks in [`lefthook.yml`](lefthook.yml) before a commit and a push. On a 2 GiB
-  host, leave the other checks to CI. `bun run check` runs every check and needs more memory than a
-  2 GiB host has.
+  Leave `lint:full` to CI: never run it locally.
+- Before a push, you may run `bun run lint` and `bun run typecheck` over the whole repo.
+- lefthook runs the checks in [`lefthook.yml`](lefthook.yml) before a commit and a push. Before a
+  push it runs the chex baseline, which lints the files you changed, typechecks, runs their related
+  tests and runs the docs checks. Fix what it reports. On a 2 GiB host, leave the other checks to
+  CI, and leave `bun run check`, which runs every check, to CI too.
 - For the Go agent, run `gofmt -l .` and `go vet ./...` in [`agent/`](agent/). golangci-lint,
   govulncheck and the race tests in [`scripts/test-go.sh`](scripts/test-go.sh) each need more than 2
   GiB, so leave them to CI on a 2 GiB host.
