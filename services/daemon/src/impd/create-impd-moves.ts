@@ -41,6 +41,10 @@ export type ImpdMoveBoundaries = Partial<
 
       // the most artifacts that a bounded fetch takes, which is 64 unless a test sets a small limit
       readonly maxBoundedManifests: number;
+
+      // the real time that a move's poll or retry waits for a delay it names, which is the delay
+      // itself unless a test shortens it; a deadline reads the clock, never this wait
+      readonly pickWaitMs: (delayMs: number) => number;
     }
 > &
   Omit<PeerDeps, 'signer'>;
@@ -95,6 +99,7 @@ export function createImpdMoves(
 ): ImpdMoves {
   const now = deps.clock.now;
   const boundaries = deps.moves ?? {};
+  const pickWaitMs = boundaries.pickWaitMs ?? ((delayMs: number) => delayMs);
   const peerDeps = buildPeerDeps(deps, parts.trust);
   const signer = peerDeps.signer;
 
@@ -171,7 +176,7 @@ export function createImpdMoves(
       hooks.onCommitted(name);
       deps.moves?.onCommitted?.(name);
     },
-    wait: parts.wait,
+    wait: (durationMs, signal) => parts.wait(pickWaitMs(durationMs), signal),
     now,
   });
 
@@ -179,7 +184,7 @@ export function createImpdMoves(
     db: deps.db,
     start: parts.governed.moveStart.start,
     isEnabled: config.moves.sets,
-    wait: parts.wait,
+    wait: (durationMs) => parts.wait(pickWaitMs(durationMs)),
   });
 
   return {

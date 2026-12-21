@@ -467,6 +467,10 @@ export async function startTestImpd(
       },
       logRpcFailure: printRpcFailure,
       clock: impdClock,
+
+      // a move's polls and retries wait real time, at most 10 ms here, so a test never waits out a
+      // backoff; their deadlines read the clock
+      moves: { pickWaitMs: (delayMs) => Math.min(delayMs, 10), ...extra.moves },
       operationIds: extra.operationIds ?? { next: (nowMs) => Bun.randomUUIDv7('hex', nowMs) },
 
       // the global fetch, which the test's HTTP stand-ins answer, unless the test passes its own

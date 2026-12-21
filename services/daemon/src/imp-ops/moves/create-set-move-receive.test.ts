@@ -931,7 +931,11 @@ test.each(['index', 'blob'])(
 );
 
 test('it asks after a lost accept answer, keeps the imp received through a restart, and commits on the outcome', async () => {
-  const ctx = await setupTest();
+  // the restart has to come between the failed ask and the next one, which the real 1 s wait between
+  // asks leaves room for
+  const ctx = await setupTest({
+    target: { boundaries: { moves: { pickWaitMs: (delayMs) => delayMs } } },
+  });
 
   const state = { failedAsks: 0 };
 
