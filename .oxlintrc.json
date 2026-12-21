@@ -132,6 +132,8 @@
           // the daemon's own test helpers build queries against real databases
           // the one production opener of the impd database, which only the composition root calls
           "store-opener": ["services/daemon/src/platform/db/open-database.ts"],
+          // the test store, which wraps the one production opener for tests
+          "test-store": ["testing/testing/src/stand-in/platform/open-*.ts"],
           "db": [
             "services/daemon/src/platform/db/**",
             "services/daemon/src/test-utils/**",
@@ -214,11 +216,11 @@
           },
           {
             "name": "store-opener",
-            "from": ["packages"],
+            "from": ["packages", "repo-scripts", "repo-root"],
             "to": ["store-opener"],
             "allowTypeOnly": true,
             "ignore": [
-              "services/daemon/src/*.ts",
+              "services/daemon/src/{main,start-impd}.ts",
               "services/daemon/src/impd/**",
               "services/daemon/src/platform/db/dump-schema.ts",
               "services/daemon/src/platform/db/**/*.test.ts",
@@ -752,6 +754,14 @@
             ],
             "allow": ["daemon-surface"],
             "reason": "only surface speaks oRPC: a lower layer throws its own error, and surface maps it to an ORPCError"
+          },
+          {
+            "name": "store-opener-module",
+            "modules": ["@impz/daemon/host/platform/db/open-database"],
+            "from": ["packages", "repo-scripts", "repo-root"],
+            "allow": ["test-store"],
+            "allowTypeOnly": true,
+            "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
           },
           {
             "name": "kysely",

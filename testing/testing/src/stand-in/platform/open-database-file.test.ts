@@ -51,5 +51,5 @@ test('it leaves the file as it was when the copy changes', async () => {
 
   await db.destroy();
 
-  expect(readFileSync(ctx.path).equals(before)).toBeTrue();
+  expect(readFileSync(ctx.path)).toStrictEqual(before);
 });
