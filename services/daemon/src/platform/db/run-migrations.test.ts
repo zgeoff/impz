@@ -71,6 +71,14 @@ test.each([
     false,
   ],
   [
+    'every migration, one at a time that is not text',
+    [
+      { name: '001_first', timestamp: 1 },
+      { name: '002_second', timestamp: '2026-01-02T00:00:00.000Z' },
+    ],
+    false,
+  ],
+  [
     'all but the last migration',
     [{ name: '001_first', timestamp: '2026-01-01T00:00:00.000Z' }],
     false,

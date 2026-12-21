@@ -204,7 +204,7 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
 
 interface RanMigration {
   readonly name: string;
-  readonly timestamp: string;
+  readonly timestamp: unknown;
 }
 
 // true only when Kysely would find nothing to run and nothing to refuse: it refuses a history with a
@@ -215,7 +215,8 @@ export function isEveryMigrationRun(
 ): boolean {
   const runs = ran.map((migration) => ({
     name: migration.name,
-    ranAtMs: new Date(migration.timestamp).getTime(),
+    ranAtMs:
+      typeof migration.timestamp === 'string' ? new Date(migration.timestamp).getTime() : NaN,
   }));
 
   if (runs.some((run) => Number.isNaN(run.ranAtMs))) {
@@ -231,7 +232,7 @@ export function isEveryMigrationRun(
   return Bun.deepEquals(runOrder, Object.keys(migrations).toSorted());
 }
 
-const RanMigrationsSchema = z.array(z.object({ name: z.string(), timestamp: z.string() }));
+const RanMigrationsSchema = z.array(z.object({ name: z.string(), timestamp: z.unknown() }));
 
 // Kysely's own refusal names only the missing migration, not both schema
 // versions.
