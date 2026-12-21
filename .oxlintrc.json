@@ -115,6 +115,7 @@
           "mcp": ["libs/mcp/**"],
           "repo-scripts": ["scripts/**"],
           "repo-root": ["*.ts"],
+          "repo-root-js": ["*.{js,mjs,cjs}"],
           "shared": ["libs/shared/**"],
           "agent-protocol": ["libs/agent-protocol/**"],
           "client": ["adapters/client/**"],
@@ -216,7 +217,7 @@
           },
           {
             "name": "store-opener",
-            "from": ["packages", "repo-scripts", "repo-root"],
+            "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "to": ["store-opener"],
             "allowTypeOnly": true,
             "ignore": [
@@ -758,7 +759,7 @@
           {
             "name": "store-opener-module",
             "modules": ["@impz/daemon/host/platform/db/open-database"],
-            "from": ["packages", "repo-scripts", "repo-root"],
+            "from": ["packages", "repo-scripts", "repo-root", "repo-root-js"],
             "allow": ["test-store"],
             "allowTypeOnly": true,
             "reason": "open the database only in the composition root: take OpenImpDatabase as a dependency, and in a test take the test store from @impz/testing/stand-in/platform/open-migrated-copy"
