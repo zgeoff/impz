@@ -14,7 +14,7 @@ import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmig
 import { listGrantedRules } from './create-checked-grant';
 import { readImpByName } from './list-imps';
 import { readNames } from './read-names';
-import { MIGRATIONS, runMigrations, runMigrationsTo } from './run-migrations';
+import { MIGRATIONS, isEveryMigrationRun, runMigrations, runMigrationsTo } from './run-migrations';
 
 test('#runMigrations migrates an empty database to the last migration', async () => {
   const db = createUnmigratedDatabase();
@@ -24,6 +24,31 @@ test('#runMigrations migrates an empty database to the last migration', async ()
   const ran = await sql`SELECT name FROM kysely_migration ORDER BY name`.execute(db);
 
   expect(readNames(ran.rows)).toStrictEqual(Object.keys(MIGRATIONS).toSorted());
+});
+
+test('#runMigrations runs the migrations a database has not run yet, after the ones it ran', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '002_add_imp_http_port');
+  await runMigrations(db);
+
+  const ran = await sql`SELECT name FROM kysely_migration ORDER BY name`.execute(db);
+
+  expect(readNames(ran.rows)).toStrictEqual(Object.keys(MIGRATIONS).toSorted());
+});
+
+test.each([
+  ['every migration', ['001_first', '002_second'], true],
+  ['every migration and none it does not know', ['002_second', '001_first'], true],
+  ['all but the last migration', ['001_first'], false],
+  ['no migration', [], false],
+])('#isEveryMigrationRun reads a database that ran %s as %p', (_label, ran, expected) => {
+  const migrations = {
+    '001_first': { up: () => Promise.resolve() },
+    '002_second': { up: () => Promise.resolve() },
+  };
+
+  expect(isEveryMigrationRun(ran, migrations)).toBe(expected);
 });
 
 test('#runMigrations keeps the name of each migration a released impd ran', () => {

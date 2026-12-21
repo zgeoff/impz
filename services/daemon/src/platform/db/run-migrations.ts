@@ -172,8 +172,17 @@ export const MIGRATIONS: Record<string, Migration> = {
 const DURABLE_MIGRATION_TABLE = 'kysely_migration_durable';
 
 export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
-  await requireKnownMigrations(db, 'kysely_migration', MIGRATIONS);
-  await requireKnownMigrations(db, DURABLE_MIGRATION_TABLE, durableMigrations);
+  const impdRan = await requireKnownMigrations(db, 'kysely_migration', MIGRATIONS);
+  const durableRan = await requireKnownMigrations(db, DURABLE_MIGRATION_TABLE, durableMigrations);
+
+  // Kysely's migrators check their tables and take their lock even when nothing is pending, which
+  // costs each open of a migrated database about 4 ms
+  if (
+    isEveryMigrationRun(impdRan, MIGRATIONS) &&
+    isEveryMigrationRun(durableRan, durableMigrations)
+  ) {
+    return;
+  }
 
   const impd = new Migrator({ db, provider: buildProvider(MIGRATIONS) });
 
@@ -193,27 +202,37 @@ export async function runMigrations<T>(db: Kysely<T>): Promise<void> {
   requireMigrated(durableResult);
 }
 
+export function isEveryMigrationRun(
+  ran: readonly string[],
+  migrations: Readonly<Record<string, Migration>>,
+): boolean {
+  const names = new Set(ran);
+
+  return Object.keys(migrations).every((name) => names.has(name));
+}
+
 // Kysely's own refusal names only the missing migration, not both schema
-// versions.
+// versions. Returns the names of the migrations that ran, none when the table is missing.
 async function requireKnownMigrations<T>(
   db: Kysely<T>,
   table: string,
   migrations: Readonly<Record<string, Migration>>,
-): Promise<void> {
+): Promise<readonly string[]> {
   const found = await sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = ${table}
   `.execute(db);
 
   if (found.rows.length === 0) {
-    return;
+    return [];
   }
 
   const executed = await sql`SELECT name FROM ${sql.table(table)}`.execute(db);
 
-  const unknown = readNames(executed.rows).filter((name) => !Object.hasOwn(migrations, name));
+  const ran = readNames(executed.rows);
+  const unknown = ran.filter((name) => !Object.hasOwn(migrations, name));
 
   if (unknown.length === 0) {
-    return;
+    return ran;
   }
 
   const newest = unknown.toSorted().at(-1) ?? '';
