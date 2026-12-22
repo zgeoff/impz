@@ -32,7 +32,12 @@ async function setupTest() {
       removeTap: () => Promise.resolve(),
       readMac: () => null,
     },
-    admission: { admit: () => Promise.resolve(), release: () => {} },
+    admission: {
+      admit: () => Promise.resolve(),
+      release: () => {},
+      commitPool: () => Promise.resolve(),
+      settlePool: () => Promise.resolve(),
+    },
     vms: createTestVmRuntime({
       runner: harness.fake.startGeneration(),
       config: harness.config,

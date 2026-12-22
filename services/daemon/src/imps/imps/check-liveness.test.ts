@@ -95,7 +95,12 @@ async function setupTest(options: TestImpdOptions = {}) {
         removeTap: () => Promise.resolve(),
         readMac: () => null,
       },
-      admission: { admit: () => Promise.resolve(), release: () => {} },
+      admission: {
+        admit: () => Promise.resolve(),
+        release: () => {},
+        commitPool: () => Promise.resolve(),
+        settlePool: () => Promise.resolve(),
+      },
       vms: runtime,
       storage: harness.storage,
       artifacts: harness.artifacts,

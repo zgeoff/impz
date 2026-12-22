@@ -273,6 +273,11 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
               cloneBase,
             );
 
+            // before the pause, so a refusal leaves the guest running
+            if (base.snapshotType === 'Full') {
+              await deps.wake.commitSnapshotPool(params.impId);
+            }
+
             bases.set(ctx.operationId, base.snapshotType);
             snapshotTypeFile.write(target, base.snapshotType);
 

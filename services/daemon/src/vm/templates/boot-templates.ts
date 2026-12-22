@@ -127,7 +127,7 @@ export interface BootTemplateDeps {
   readonly netns?: TemplateNetworkDeps['netns'];
   readonly jail: JailUser | null;
   readonly cgroups: Pick<CpuCgroups, 'setup' | 'remove'>;
-  readonly admission: RamAdmission;
+  readonly admission: Pick<RamAdmission, 'admit' | 'release'>;
   readonly diskBudget?: Pick<DiskBudget, 'withRoom'> | undefined;
   readonly now: () => number;
   readonly run: CommandRunner;

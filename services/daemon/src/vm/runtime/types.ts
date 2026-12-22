@@ -84,6 +84,9 @@ export interface WakeDependencies {
   // stays admitted. A refusal throws.
   readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;
 
+  // charges an elastic imp on the pool for all that a Full snapshot of it can read; a refusal throws
+  readonly commitSnapshotPool: (impId: string) => Promise<void>;
+
   // the page type recorded for the imp's running VM, or null where none is recorded
   readonly readHugePages: (impId: string) => HugePages | null;
 

@@ -284,6 +284,11 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
               cloneBase,
             );
 
+            // before the pause, so a refusal leaves the source running
+            if (base.snapshotType === 'Full') {
+              await deps.wake.commitSnapshotPool(params.impId);
+            }
+
             snapshotTypeFile.write(target, base.snapshotType);
 
             if (Object.keys(base.timings).length > 0) {

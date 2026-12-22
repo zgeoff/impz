@@ -56,6 +56,9 @@ interface StubGovernedHostOptions {
   }[];
 
   readonly hugePool?: HugePagePool;
+
+  // whether the host caps each VM's pool pages, as the kernel does: no cap under what a guest holds
+  readonly isPoolCapped?: boolean;
 }
 
 const HELD_FOREVER = Number.MAX_SAFE_INTEGER;
@@ -153,6 +156,21 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
     return Promise.resolve(reading);
   };
 
+  // each VM's cap in MiB, null where it was lifted
+  const poolCaps = new Map<string, number | null>();
+
+  const poolCap = {
+    setMib: (id: string, mib: number | null): boolean => {
+      if (mib !== null && mib < (imps.get(id)?.hugetlbMib ?? 0)) {
+        return false;
+      }
+
+      poolCaps.set(id, mib);
+
+      return true;
+    },
+  };
+
   const deps = {
     budgetMib: options.budgetMib,
     listAwake: async (): ReturnType<RamGovernorDeps['listAwake']> => {
@@ -171,6 +189,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
         }));
     },
     host: buildStubHostResources({
+      ...(options.isPoolCapped === true && { poolCap }),
       hugePages: {
         readPool: (): HugePagePool | null => (pool === null ? null : { ...pool }),
         readHugetlbMib: (handle: VmHandle): Promise<number> => {
@@ -229,6 +248,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
   return {
     imps,
     pacer,
+    poolCaps,
     sleepCalls,
     deps,
     findImp: getImp,

@@ -143,7 +143,9 @@ export function makeSleepImpVm(
       createdAt: 0,
       memoryMib: imp.memoryMib,
       ramMib,
-      ...(pluggedMib !== null && pluggedMib > 0 && { pluggedMib }),
+
+      // a guest on the pool saves 0 too: its wake charges its maximum where no size is saved
+      ...(pluggedMib !== null && (pluggedMib > 0 || isOnHugePages) && { pluggedMib }),
       sessions,
       ...(services !== null && { services }),
     });

@@ -12,6 +12,7 @@ import { readOpenForks } from '../../vm/runtime/read-open-forks';
 import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
+import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
 import { dialImpAgent } from './dial-imp-agent';
@@ -54,12 +55,25 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
       return;
     }
 
-    const pluggedMib = await context.vms.hotplug.readGuestMemory(handle).then(
-      (memory) => Math.max(memory.pluggedMib, memory.requestedMib),
-      () => imp.maxMemoryMib - imp.memoryMib,
-    );
+    const memory = await context.vms.hotplug.readGuestMemory(handle).catch(() => null);
+
+    const pluggedMib =
+      memory === null
+        ? imp.maxMemoryMib - imp.memoryMib
+        : Math.max(memory.pluggedMib, memory.requestedMib);
 
     context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
+
+    // a guest that cannot be read counts its maximum until the memory controller reads it
+    if (memory !== null && readVmIdentity(context.findPaths(imp.id))?.hugePages === '2M') {
+      await context.admission.settlePool({
+        id: imp.id,
+        handle,
+        baseMib: imp.memoryMib,
+        pluggedMib: memory.pluggedMib,
+        requestedMib: memory.requestedMib,
+      });
+    }
   };
 
   return async () => {

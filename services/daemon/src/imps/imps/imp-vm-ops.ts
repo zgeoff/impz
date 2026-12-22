@@ -27,7 +27,7 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
-import { getPoolChargeMib } from './get-pool-charge-mib';
+import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import { holdColdTemplate } from './hold-cold-template';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
@@ -178,14 +178,19 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
       throw buildUffdDeviceError();
     }
 
-    const admit = (hugePages: HugePages) =>
-      context.admission.admit({
+    const admit = (hugePages: HugePages) => {
+      // a fresh guest has nothing plugged
+      const elasticPoolMib = findElasticPoolMib(imp, hugePages, 0);
+
+      return context.admission.admit({
         id: imp.id,
         name: imp.name,
         reserveMib: Math.ceil((imp.memoryMib * context.config.bootReservePercent) / 100),
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, hugePages),
+        ...(elasticPoolMib !== undefined && { elasticPoolMib }),
       });
+    };
 
     try {
       await admit(picked);

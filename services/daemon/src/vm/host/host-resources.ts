@@ -18,6 +18,12 @@ export interface HugePageReaders {
   readonly readHugetlbMib: (handle: VmHandle) => Promise<number>;
 }
 
+// The hard limit on the pool pages one VM can take; null lifts it. False where the host refused the
+// limit, as it does one under what the VM holds.
+export interface PoolCap {
+  readonly setMib: (impId: string, mib: number | null) => boolean;
+}
+
 export interface KsmReaders {
   readonly readProfitMib: (handle: VmHandle) => Promise<number>;
   readonly readHostStats: () => KsmHostStats | null;
@@ -43,6 +49,9 @@ export interface HostResources {
   readonly hostCpus: number;
   readonly cgroups: CpuCgroups | null;
   readonly memoryLimit: MemoryLimit | null;
+
+  // null on a host with no hugetlb cgroup controller
+  readonly poolCap: PoolCap | null;
   readonly hostLoad: { readonly read: () => HostLoad } | null;
   readonly threads: {
     readonly readThreadIds: (handle: VmHandle) => Promise<readonly number[]>;

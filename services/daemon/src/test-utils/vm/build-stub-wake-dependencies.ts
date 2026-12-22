@@ -8,6 +8,7 @@ export function buildStubWakeDependencies(
   return {
     admitImp: () => Promise.resolve(),
     readHugePages: () => null,
+    commitSnapshotPool: () => Promise.resolve(),
     limitGuestMemory: () => Promise.resolve(),
     probeRunningVm: () => Promise.resolve(true),
     stopOomKilledImp: () => Promise.resolve(),
