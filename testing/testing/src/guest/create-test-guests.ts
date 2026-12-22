@@ -17,7 +17,7 @@ import type { RelayGuest } from './create-relay-guest';
 import { startGuestExec } from './start-guest-exec';
 import type { GuestExec } from './start-guest-exec';
 
-export interface GuestVm {
+interface GuestVm {
   readonly impId: string;
   readonly vsockSocket: string;
 }
