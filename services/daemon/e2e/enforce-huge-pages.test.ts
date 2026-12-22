@@ -7,7 +7,7 @@ import {
 } from '@impz/e2e-harness/build-huge-page-settings';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { runInContainer } from '@impz/e2e-harness/instance';
+import { readImpdLogSince, runInContainer } from '@impz/e2e-harness/instance';
 import { readPluggedMib } from '@impz/e2e-harness/read-mem-total-mib';
 import {
   removeShapeTemplates,
@@ -263,5 +263,148 @@ test.skipIf(!checkHostHasHugePagePool())(
     expect(handlerPid).not.toBeNull();
     expect(freeShrunk).toBeGreaterThan(freeWoken);
     expect(sleptAgainSum).toBe(keptSum);
+  },
+);
+
+// The pool of 512 pages is 1024 MiB. An imp of 256 MiB that may grow to 768 and one that may grow to
+// 1024 never fit it at their maximums. The first grows until, beside the other's base, the pool is
+// spent. An unplug takes back a whole step or nothing, so the one that shrinks holds two.
+test.skipIf(!checkHostHasHugePagePool())(
+  'it keeps two elastic imps awake past their maximums, refuses a grow of a spent pool, and grants it once the other shrinks',
+  async () => {
+    const ctx = await setupTest();
+
+    const giver = `${ctx.prefix}giver`;
+    const taker = `${ctx.prefix}taker`;
+    const image = resolveImageName('e2e-tiny');
+
+    const started = new Date();
+
+    await runImp('new', giver, '--image', image, '--memory', '256', '--max-memory', '768');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, giver));
+
+    await runImp('new', taker, '--image', image, '--memory', '256', '--max-memory', '1024');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, taker));
+
+    await Promise.all([waitForExec(giver), waitForExec(taker)]);
+    await Promise.all([holdImp(giver), holdImp(taker)]);
+
+    const awake = await Promise.all([requireImp(giver), requireImp(taker)]);
+    const takerPoolMib = await readVmHugetlbMib(taker);
+
+    // 420 MiB of random bytes is more than one step holds
+    const giverSum = await runShellInImp(
+      giver,
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=500m tmpfs /mnt/fill && ' +
+        'i=0; while [ $i -lt 14 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
+        'head -c 1048576 /mnt/fill/9 > /mnt/fill/keep && sha256sum /mnt/fill/keep',
+    );
+
+    // 130 MiB leaves a 256 MiB guest low, and fits it without the grow
+    const takerSum = await runShellInImp(
+      taker,
+      'dd if=/dev/urandom of=/dev/shm/sentinel bs=1M count=130 2>/dev/null && sha256sum /dev/shm/sentinel',
+    );
+
+    await waitFor(`${taker} to be refused a grow`, async () => {
+      const log = await readImpdLogSince(started);
+
+      expect(log).toInclude('no room to grow it');
+    });
+
+    const refusedPluggedMib = await readPluggedMib(taker);
+
+    const keptSums = await Promise.all([
+      runShellInImp(giver, 'sha256sum /mnt/fill/keep'),
+      runShellInImp(taker, 'sha256sum /dev/shm/sentinel'),
+    ]);
+
+    await runShellInImp(giver, 'rm -f /mnt/fill/[0-9]*');
+
+    await waitFor(
+      `${taker} to get the grow that was refused`,
+      async () => {
+        const pluggedMib = await readPluggedMib(taker);
+
+        expect(pluggedMib).toBeGreaterThan(0);
+      },
+      { timeoutMs: 30_000, intervalMs: 1000 },
+    );
+
+    const grownSums = await Promise.all([
+      runShellInImp(giver, 'sha256sum /mnt/fill/keep'),
+      runShellInImp(taker, 'sha256sum /dev/shm/sentinel'),
+    ]);
+
+    expect(awake.map((imp) => imp.state)).toStrictEqual(['running', 'running']);
+    expect(takerPoolMib).toBeGreaterThan(0);
+    expect(refusedPluggedMib).toBe(0);
+    expect(keptSums).toStrictEqual([giverSum, takerSum]);
+    expect(grownSums).toStrictEqual([giverSum, takerSum]);
+  },
+);
+
+// The kernel takes no limit under what a cgroup holds, so the cap comes down to exactly what the VM
+// holds now, and the next page its guest touches passes it.
+test.skipIf(!checkHostHasHugePagePool())(
+  'it kills only the VM whose guest touches a pool page past its cap',
+  async () => {
+    const ctx = await setupTest();
+
+    const capped = `${ctx.prefix}capped`;
+    const bystander = `${ctx.prefix}bystander`;
+    const image = resolveImageName('e2e-tiny');
+
+    await runImp('new', capped, '--image', image, '--memory', '512', '--max-memory', '768');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, capped));
+
+    await runImp('new', bystander, '--image', image, '--memory', '256', '--max-memory', '768');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, bystander));
+
+    await Promise.all([waitForExec(capped), waitForExec(bystander)]);
+    await Promise.all([holdImp(capped), holdImp(bystander)]);
+
+    const bystanderSum = await runShellInImp(
+      bystander,
+      'dd if=/dev/urandom of=/dev/shm/sentinel bs=1M count=8 2>/dev/null && sha256sum /dev/shm/sentinel',
+    );
+
+    const imp = await requireImp(capped);
+
+    const cgroup = `/sys/fs/cgroup/imps/${imp.id}`;
+
+    // impd's own cap: the base memory, with nothing plugged
+    const limit = await runInContainer(['cat', `${cgroup}/hugetlb.2MB.max`]);
+
+    const lowered = await runInContainer([
+      'sh',
+      '-c',
+      `cat ${cgroup}/hugetlb.2MB.current > ${cgroup}/hugetlb.2MB.max`,
+    ]);
+
+    // the exec dies with its VM
+    await Promise.allSettled([
+      runShellInImp(capped, 'dd if=/dev/urandom of=/dev/shm/past bs=1M count=200 2>/dev/null'),
+    ]);
+
+    await waitFor(
+      `${capped} to stop once it passes its cap`,
+      async () => {
+        const row = await requireImp(capped);
+
+        expect(row.state).not.toBe('running');
+      },
+      { timeoutMs: 30_000, intervalMs: 500 },
+    );
+
+    const bystanderAfter = await runShellInImp(bystander, 'sha256sum /dev/shm/sentinel');
+
+    expect(limit.stdout.trim()).toBe(String(512 * 1024 * 1024));
+    expect(lowered.exitCode).toBe(0);
+    expect(bystanderAfter).toBe(bystanderSum);
   },
 );
