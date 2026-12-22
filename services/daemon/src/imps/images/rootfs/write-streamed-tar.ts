@@ -65,14 +65,12 @@ export async function writeStreamedTar(
 
   const stopExport = new AbortController();
 
-  // the first write or flush of the file to fail, which is the cause whatever else then fails
+  // the write, flush or close of the file to fail, which is the cause whatever else then fails
   const failed: { write?: unknown } = {};
 
-  const writeSink = async (chunk: Uint8Array) => {
+  const runSinkWrite = async (task: () => Promise<void>) => {
     try {
-      // a large write reports its failure on its own promise, and flush still resolves
-      await sink.write(chunk);
-      await sink.flush();
+      await task();
     } catch (error) {
       failed.write = error;
       throw error;
@@ -175,7 +173,11 @@ export async function writeStreamedTar(
 
         scanner.add(chunk);
 
-        await writeSink(chunk);
+        await runSinkWrite(async () => {
+          // a large write reports its failure on its own promise, and flush still resolves
+          await sink.write(chunk);
+          await sink.flush();
+        });
 
         await tar.stdin.write(chunk);
         await tar.stdin.flush();
@@ -190,7 +192,10 @@ export async function writeStreamedTar(
     listed.ended = true;
 
     await tar.stdin.end();
-    await sink.end();
+
+    await runSinkWrite(async () => {
+      await sink.end();
+    });
 
     const [exitCode, stderr] = await Promise.all([tar.exited, stderrText, counting]);
 
@@ -212,11 +217,11 @@ export async function writeStreamedTar(
 
     await endFailedSink(sink);
 
-    assertWithinLimits();
-
     if (failed.write !== undefined) {
       throw failed.write;
     }
+
+    assertWithinLimits();
 
     if (isTarStopped) {
       const [exitCode, stderr] = await Promise.all([tar.exited, stderrText]);

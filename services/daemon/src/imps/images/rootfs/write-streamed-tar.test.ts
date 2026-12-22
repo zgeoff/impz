@@ -207,3 +207,104 @@ test('it keeps the write failure when closing the file fails after it', async ()
 
   expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
 });
+
+test('it keeps the write failure when the listing turns unreadable after it', async () => {
+  const ctx = await setupTest();
+
+  const listing = new TransformStream<Uint8Array, Uint8Array>();
+
+  const writer = listing.writable.getWriter();
+
+  const writing = writeStreamedTar({
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    source: 'the export',
+    run: runCommand,
+    startTar: () => ({
+      stdin: { write: () => 0, flush: () => 0, end: () => 0 },
+      stdout: listing.readable,
+      stderr: new Blob([]).stream(),
+      exited: Promise.withResolvers<number>().promise,
+      kill: () => {},
+    }),
+    countTreeBytes,
+    startTimer: startRealTimer,
+    runExport: async (onStdout, signal) => {
+      await onStdout(new Uint8Array(10_240)).catch(async (error: unknown) => {
+        const aborted = Promise.withResolvers<undefined>();
+
+        signal.addEventListener('abort', () => {
+          aborted.resolve(undefined);
+        });
+
+        await writer.write(new TextEncoder().encode('no tar listing\n'));
+
+        await aborted.promise;
+
+        throw error;
+      });
+
+      return { exitCode: 0, stdout: '', stderr: '' };
+    },
+  });
+
+  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+});
+
+test('it keeps the failure to close the file when the listing turns unreadable after it', async () => {
+  const ctx = await setupTest();
+
+  const listing = new TransformStream<Uint8Array, Uint8Array>();
+
+  const writer = listing.writable.getWriter();
+  const killed = Promise.withResolvers<undefined>();
+
+  const failure = new Error('close EIO');
+
+  // no real device fails a close alone, so the close is made to fail
+  const file = Bun.file(ctx.tarPath);
+  const sink = file.writer();
+
+  const spies = [
+    spyOn(sink, 'end').mockImplementation(async () => {
+      await writer.write(new TextEncoder().encode('no tar listing\n'));
+
+      await killed.promise;
+
+      throw failure;
+    }),
+    spyOn(file, 'writer').mockReturnValue(sink),
+    spyOn(Bun, 'file').mockReturnValueOnce(file),
+  ];
+
+  onTestFinished(async () => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+
+    await Promise.allSettled([sink.end()]);
+  });
+
+  const writing = writeStreamedTar({
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    source: 'the export',
+    run: runCommand,
+    startTar: () => ({
+      stdin: { write: () => 0, flush: () => 0, end: () => 0 },
+      stdout: listing.readable,
+      stderr: new Blob([]).stream(),
+      exited: Promise.withResolvers<number>().promise,
+      kill: () => {
+        killed.resolve(undefined);
+      },
+    }),
+    countTreeBytes,
+    startTimer: startRealTimer,
+    runExport: () => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
+  });
+
+  expect(writing).rejects.toBe(failure);
+});
