@@ -40,13 +40,22 @@ export function makeCheckHugePool(
 
     // A VM that resumes holds some of its pages already, which the free count leaves out.
     const ownHandle = listed.find((imp) => imp.id === request.id)?.handle ?? request.handle;
-    const onPages = awake.filter((imp) => imp.hugePagesMib > 0);
 
     // A guest listed with no charge may be one whose page type could not be recorded, so what
     // admission charged it stays until its VM exits.
-    for (const imp of onPages) {
+    const onPages = awake
+      .map((imp) => ({
+        id: imp.id,
+        handle: imp.handle,
+        hugePagesMib: imp.hugePagesMib > 0 ? imp.hugePagesMib : (pendingHugePages.get(imp.id) ?? 0),
+      }))
+      .filter((imp) => imp.hugePagesMib > 0);
+
+    for (const imp of awake.filter((listedImp) => listedImp.hugePagesMib > 0)) {
       pendingHugePages.delete(imp.id);
     }
+
+    const counted = new Set([request.id, ...onPages.map((imp) => imp.id)]);
 
     const handles = [ownHandle, ...onPages.map((imp) => imp.handle)];
 
@@ -81,8 +90,8 @@ export function makeCheckHugePool(
         hugePagesMib: imp.hugePagesMib,
         heldMib: held[index] ?? 0,
       })),
-      pendingMib: [...pendingHugePages].filter(([id]) => id !== request.id).map(([, mib]) => mib),
-      requestedMib,
+      pendingMib: [...pendingHugePages].filter(([id]) => !counted.has(id)).map(([, mib]) => mib),
+      requested: { hugePagesMib, heldMib: ownHeldMib },
       keptMib: kept?.mib ?? 0,
     });
 

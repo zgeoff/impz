@@ -2349,3 +2349,74 @@ test('it keeps the pool charge of an awake guest whose page type was never recor
     governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
+
+test('it counts the whole charge of an awake guest that gives pages back and takes others while the pool is read', () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['moving', 'x'],
+    awake: [{ id: 'moving', rssMib: 300, hugePagesMib: 512, hugetlbMib: 384 }],
+    hugePool: { totalMib: 512, freeMib: 128 },
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        // both reads of the guest see 384 MiB, and the pool is read while the guest holds none of it
+        readPool: () => ({ totalMib: 512, freeMib: 512 }),
+        readHugetlbMib: () => Promise.resolve(384),
+      },
+    },
+  });
+
+  expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it counts once the pages that an awake guest with no recorded page type holds', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['unrecorded', 'x'],
+    awake: [],
+    hugePool: { totalMib: 768, freeMib: 768 },
+  });
+
+  const pool = { totalMib: 768, freeMib: 768 };
+  const held = { mib: 0 };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readPool: () => ({ ...pool }),
+        readHugetlbMib: () => Promise.resolve(held.mib),
+      },
+    },
+  });
+
+  await governor.admit({
+    id: 'unrecorded',
+    name: 'unrecorded',
+    reserveMib: 64,
+    memoryMib: 512,
+    hugePagesMib: 512,
+  });
+
+  host.markAdmitted('unrecorded');
+
+  held.mib = 256;
+  pool.freeMib = 512;
+
+  expect(
+    governor.admit({
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 256,
+      hugePagesMib: 256,
+    }),
+  ).resolves.toBeUndefined();
+});
