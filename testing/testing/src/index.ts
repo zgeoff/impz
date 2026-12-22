@@ -8,7 +8,13 @@ export type {
   FaultHandle,
   RawFault,
   RecordedCall,
+  TestExec,
+  TestExecHandler,
+  TestExecOutput,
+  TestExecSize,
+  TestExit,
   TestGuest,
+  TestGuestOptions,
   TestImpd,
   TestImpdOptions,
 } from './types';

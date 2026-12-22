@@ -1,16 +1,21 @@
 // the declaration build reads this in place of stand-in/start-test-impd.ts, whose own types no
 // declaration file can spell; it shows what src/start-test-impd.ts reads
+export interface StandInVm {
+  readonly impId: string;
+  readonly vsockSocket: string;
+}
+
 export interface StandInImpd {
   readonly url: string;
   readonly dataDir: string;
   readonly fake: {
     readonly agent: { version: string };
-    readonly startGuestAgent: (
-      impId: string,
-      handler: (...args: never[]) => unknown,
-      stack: Readonly<AsyncDisposableStack>,
-    ) => Promise<unknown>;
+    readonly hooks: {
+      onUp: ((vm: StandInVm) => Promise<void>) | null;
+      onDown: ((impId: string) => void) | null;
+    };
   };
+  readonly readGuestImpName: (impId: string) => Promise<string | null>;
   readonly tickers: { readonly fire: (label: string) => Promise<void> };
   readonly createTestImage: (name: string) => Promise<unknown>;
 }

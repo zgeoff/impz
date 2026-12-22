@@ -11,7 +11,66 @@ export interface TestImpdOptions {
 
   // merged into the features that system.features reports
   readonly features?: Readonly<Record<string, boolean>>;
+
+  // the guest that every imp gets when it is created
+  readonly guest?: TestGuestOptions;
 }
+
+export interface TestGuestOptions {
+  // runs each exec; with none, an exec fails
+  readonly exec?: TestExecHandler;
+}
+
+export interface TestExecSize {
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export interface TestExec {
+  readonly imp: string;
+  readonly argv: readonly string[];
+  readonly env: Readonly<Record<string, string>>;
+  readonly cwd: string | null;
+  readonly user: string | null;
+  readonly tty: boolean;
+
+  // the terminal's size at the start, null without a tty
+  readonly size: TestExecSize | null;
+  readonly onResize: (listener: (size: TestExecSize) => void) => void;
+  readonly dropSysAdmin: boolean;
+
+  // the grace a real agent applies: at most 60 s, and null with none or with a tty
+  readonly killGraceMs: number | null;
+
+  // what the client sends, ending at its EOF; a terminal's ends only with the connection
+  readonly stdin: ReadableStream<Uint8Array>;
+  readonly stdout: TestExecOutput;
+
+  // the same output as stdout with a tty
+  readonly stderr: TestExecOutput;
+
+  // each signal the client sends; the handler decides what it does
+  readonly onSignal: (listener: (signal: number) => void) => void;
+
+  // aborts when the client's connection ends, the imp sleeps or goes, or impd stops
+  readonly closed: AbortSignal;
+
+  // ends the guest's connection with no exit, as a guest that dies mid-command does
+  readonly drop: () => void;
+}
+
+export interface TestExecOutput {
+  readonly write: (chunk: string | Uint8Array) => void;
+}
+
+// signal is the number that killed the process, and 0 or left out when none did; a signal sends the
+// exit code 128 + signal, whatever code says
+export interface TestExit {
+  readonly code: number;
+  readonly signal?: number;
+}
+
+export type TestExecHandler = (run: TestExec) => TestExit | Promise<TestExit>;
 
 // an oRPC defined error, as impd answers a refused call
 export interface DefinedFault {

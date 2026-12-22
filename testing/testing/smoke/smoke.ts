@@ -77,6 +77,28 @@ function readChunk(stream: Duplex): Promise<string> {
   return chunk.promise;
 }
 
+// The guest that each imp gets runs the handler for an exec.
+test('it runs a command in an imp through the guest’s handler', async () => {
+  const impd = await startTestImpd({
+    guest: {
+      exec: (run) => {
+        run.stdout.write(`ran ${run.argv.join(' ')}`);
+
+        return { code: 0 };
+      },
+    },
+  });
+
+  onTestFinished(impd.stop);
+
+  await impd.seedImage('ubuntu');
+  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  const result = await impd.client.run('box', ['uname', '-a']);
+
+  expect(new TextDecoder().decode(result.stdout)).toBe('ran uname -a');
+});
+
 // A fault answers in place of impd, and the next call reaches it.
 test('it refuses one call with a fault and answers the next', async () => {
   const impd = await startTestImpd();

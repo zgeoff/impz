@@ -14,11 +14,11 @@ import {
 } from '@impz/agent-protocol';
 import type { AgentFrame, Request } from '@impz/agent-protocol';
 import type { StubAgentHandler } from '@impz/testing/stand-in/vm/start-stub-agent';
-import type { TestGuest } from './types';
+import type { TestGuest } from '../types';
 
 export interface RelayGuest {
   readonly guest: TestGuest;
-  readonly endConnections: () => void;
+  readonly readFrame: StubAgentHandler;
 }
 
 interface GuestListener {
@@ -30,15 +30,9 @@ interface GuestListener {
 }
 
 // The guest agent's reverse-forward side, after agent/internal/feature/listen and dial.Relay: it
-// listens where impd asks, and `connect` plays a process in the imp that dials the guest port.
-// `endConnections` drops every agent connection, as a VM that stops does.
-export async function startRelayGuest(
-  stack: Readonly<AsyncDisposableStack>,
-  listenAsAgent: (
-    agent: StubAgentHandler,
-    stack: Readonly<AsyncDisposableStack>,
-  ) => Promise<unknown>,
-): Promise<RelayGuest> {
+// listens where impd asks, and `connect` plays a process in the imp that dials the guest port. An
+// op it has no side of is refused as an agent refuses an unknown one.
+export function createRelayGuest(): RelayGuest {
   const listeners = new Map<string, GuestListener>();
   const ports = new Map<number, GuestListener>();
   const streams = new Map<Socket, Duplex>();
@@ -140,8 +134,6 @@ export async function startRelayGuest(
     }
   };
 
-  await listenAsAgent(readFrame, stack);
-
   const guest: TestGuest = {
     connect: (port) => {
       const listener = ports.get(port);
@@ -162,19 +154,7 @@ export async function startRelayGuest(
     },
   };
 
-  return {
-    guest,
-    endConnections: () => {
-      const sockets = [
-        ...[...listeners.values()].map((listener) => listener.socket),
-        ...streams.keys(),
-      ];
-
-      for (const socket of sockets) {
-        socket.destroy();
-      }
-    },
-  };
+  return { guest, readFrame };
 }
 
 // the first port the stand-in hands out for a forward that asks for port 0

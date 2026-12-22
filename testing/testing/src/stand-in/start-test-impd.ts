@@ -21,6 +21,7 @@ import {
 import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/read-answer';
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
+import { readImpById } from '@impz/daemon/host/platform/db/list-imps';
 import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { getImpdLogger } from '@impz/daemon/host/platform/process/get-impd-logger';
 import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load';
@@ -748,7 +749,15 @@ export async function startTestImpd(
     });
   };
 
+  // the name of the imp a VM belongs to, when that imp takes a test guest
+  const readGuestImpName = async (impId: string): Promise<string | null> => {
+    const imp = await readImpById(db, impId);
+
+    return imp === undefined || imp.kind === 'builder' ? null : imp.name;
+  };
+
   return {
+    readGuestImpName,
     get config(): Config {
       return settings.config;
     },
