@@ -19,13 +19,16 @@ import {
   updateImpAddress,
 } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestImpdPool } from '../../test-utils/imps/create-test-impd-pool';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -37,10 +40,18 @@ import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
+import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
+import { writeTag } from '../../vm/storage/artifacts/write-tag';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 
-async function setupTest(options: { readonly runNft?: (script: string) => Promise<void> } = {}) {
+async function setupTest(
+  options: {
+    readonly runNft?: (script: string) => Promise<void>;
+    readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  } = {},
+) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -48,13 +59,18 @@ async function setupTest(options: { readonly runNft?: (script: string) => Promis
   // the host's pool of 2 MiB pages, empty until a test sizes it
   const hugePool = { totalMib: 0, freeMib: 0 };
 
+  // the pool pages that each VM holds
+  const held = { mib: 0 };
+
   // whether the host kernel has transparent huge pages
   const kernel = { hasTransparentHugePages: true };
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
     ...(options.runNft !== undefined && { runNft: options.runNft }),
+    ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     readHugePagePool: () => ({ ...hugePool }),
+    readHugetlbMib: () => Promise.resolve(held.mib),
     boundaries: { imps: { probeTransparentHugePages: () => kernel.hasTransparentHugePages } },
   });
 
@@ -91,7 +107,13 @@ async function setupTest(options: { readonly runNft?: (script: string) => Promis
     });
   };
 
-  return Object.assign(harness, { hugePool, kernel, wakeOnAHandlerThatServes, awaitWarmLine });
+  return Object.assign(harness, {
+    hugePool,
+    held,
+    kernel,
+    wakeOnAHandlerThatServes,
+    awaitWarmLine,
+  });
 }
 
 test('it lets a restore waiting for admission past the governor sleeping its imp', async () => {
@@ -2386,4 +2408,326 @@ test('it boots cold a sleeping imp on a host tap that wakes after a restart onto
     ip: '10.77.0.2',
     host: 'ip saddr != 10.77.0.2 drop',
   });
+});
+
+test('it boots an elastic imp on 2 MiB pages with IMP_ELASTIC_POOL_PAGES on, and records them', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
+  expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('2M');
+});
+
+test('it counts the maximum of a running elastic pool imp against the pool', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude("512 of the host's 768 MiB pool"),
+  });
+});
+
+test('it boots an elastic imp off a pool that cannot hold its maximum, on the pages it has with the setting off', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  // room for the base, and none for the whole maximum
+  Object.assign(ctx.hugePool, { totalMib: 384, freeMib: 384 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
+  expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('Transparent');
+
+  expect(ctx.logs).toSatisfyAny((line: string) =>
+    line.includes('imp=dev booting off the huge page pool: not enough 2 MiB pages'),
+  );
+});
+
+test('it refuses to wake an elastic pool imp that the pool cannot hold, and keeps it asleep with its memory', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.hugePool.freeMib = 384;
+
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude('512 MiB requested'),
+  });
+
+  expect(ctx.fake.wakePlans).toBeEmpty();
+  expect(ctx.fake.bootPlans).toHaveLength(1);
+
+  const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+  expect(sleptMeta).not.toBeNull();
+});
+
+test('it keeps an elastic imp off the pool asleep, never booting it onto the pool, when its wake does not fit the RAM outside it', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  // the pool is empty at the boot, so the imp boots off it
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  Object.assign(ctx.hugePool, { totalMib: 3968, freeMib: 3968 });
+
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude('the RAM budget outside the huge page pool'),
+  });
+
+  expect(ctx.fake.bootPlans).toHaveLength(1);
+
+  const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+  expect(sleptMeta).not.toBeNull();
+});
+
+test('it charges an elastic pool imp its maximum again after a restart of impd', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.restartImpd();
+
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+    message: expect.toInclude("512 of the host's 768 MiB pool"),
+  });
+});
+
+test('it keeps charging and waking a pool imp on the pool once IMP_ELASTIC_POOL_PAGES is turned off', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.restartImpd(undefined, { env: { IMP_ELASTIC_POOL_PAGES: 'off' } });
+
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
+
+  await ctx.client.imps.sleep({ name: 'elastic' });
+  await ctx.client.imps.wake({ name: 'elastic' });
+
+  expect(ctx.fake.wakePlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
+});
+
+test('it boots an elastic imp outside the priority patterns off the pool when its maximum would take the priority share', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+  updateEnv('IMP_PRIORITY_RAM_MIB', '1024');
+  updateEnv('IMP_PRIORITY_IMPS', 'chat-*');
+
+  const ctx = await setupTest();
+
+  // the base fits beside the share, and the maximum does not
+  Object.assign(ctx.hugePool, { totalMib: 1536, freeMib: 1536 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'agent', memoryMib: 256, maxMemoryMib: 1024 });
+
+  expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
+});
+
+test.each([
+  { kind: 'an elastic', memoryMib: 256, elasticPool: 'on' },
+  { kind: 'a fixed', memoryMib: 512, elasticPool: 'off' },
+])(
+  'it keeps $kind pool imp asleep with its memory when the pool is short for a wake that a restart cut before its resume',
+  async (row) => {
+    updateEnv('IMP_HUGE_PAGES', '2M');
+    updateEnv('IMP_ELASTIC_POOL_PAGES', row.elasticPool);
+
+    // the sleep tags the imp's memory, and the resume step's start takes the tag off
+    const killer = buildOperationKiller({
+      stopAt: 2,
+      moment: 'after-commit',
+      table: 'artifact_tags',
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await ctx.client.imps.create({
+      name: 'dev',
+      memoryMib: row.memoryMib,
+      maxMemoryMib: 512,
+    });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+    await killer.stopped;
+
+    ctx.hugePool.freeMib = 384;
+
+    await ctx.restartImpd();
+
+    const imp = await readImpByName(ctx.db, 'dev');
+    const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+    expect(imp?.state).toBe('sleeping');
+    expect(sleptMeta).not.toBeNull();
+
+    ctx.hugePool.freeMib = 512;
+
+    await ctx.client.imps.wake({ name: 'dev' });
+
+    expect(ctx.fake.bootPlans).toHaveLength(1);
+  },
+);
+
+test('it counts the pool pages that a loaded VM holds once when it replays a wake that a restart cut', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  // the load took 128 MiB of the pool, so the pool still holds the rest of the imp's charge
+  ctx.hugePool.freeMib = 384;
+  ctx.held.mib = 128;
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('running');
+});
+
+test('it keeps an imp asleep with its memory when the RAM budget refuses a wake that a restart cut before its resume', async () => {
+  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '256' } });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+  expect(imp?.state).toBe('sleeping');
+  expect(sleptMeta).not.toBeNull();
+});
+
+test('it takes the memory off its tag again when a replayed wake resumes a guest whose tag a cut refusal put back', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const slept = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  invariant(slept);
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  // what an impd leaves that dies after a refused replay put the tag back, before the step failed
+  await withImpTransaction(ctx.db, (trx) => writeTag(trx, slept.id, buildSleepTag(created.id)));
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  expect(imp?.state).toBe('running');
+  expect(tagged).toBeUndefined();
 });

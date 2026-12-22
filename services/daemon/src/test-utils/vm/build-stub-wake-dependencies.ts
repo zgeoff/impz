@@ -7,12 +7,15 @@ export function buildStubWakeDependencies(
 ): WakeDependencies {
   return {
     admitImp: () => Promise.resolve(),
+    readHugePages: () => null,
     limitGuestMemory: () => Promise.resolve(),
     probeRunningVm: () => Promise.resolve(true),
     stopOomKilledImp: () => Promise.resolve(),
     readOomKills: () => null,
     probeMemoryKept: () => Promise.resolve(false),
     releaseMemory: () => Promise.resolve(),
+    spendMemory: () => Promise.resolve(),
+    restoreMemory: () => Promise.resolve(),
     ...overrides,
   };
 }

@@ -32,7 +32,7 @@ import type { HugePagePool } from '@impz/daemon/host/vm/backends/firecracker/rea
 import type { KsmHostStats } from '@impz/daemon/host/vm/backends/firecracker/read-ksm-host-stats';
 import { readThreadIds } from '@impz/daemon/host/vm/backends/firecracker/read-vm-memory';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
-import type { HostResources } from '@impz/daemon/host/vm/host/host-resources';
+import type { HostResources, HugePageReaders } from '@impz/daemon/host/vm/host/host-resources';
 import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import type { HostIdentity } from '@impz/daemon/host/vm/sleep/vm-identity';
 import {
@@ -110,6 +110,9 @@ export interface TestImpdOptions {
   readonly readKsmProfitMib?: (pid: number) => Promise<number | null>;
   readonly readKsmHostStats?: () => KsmHostStats | null;
   readonly readHugePagePool?: () => HugePagePool | null;
+
+  // the pool pages that a VM holds, none when left out
+  readonly readHugetlbMib?: HugePageReaders['readHugetlbMib'];
   readonly jails?: Jails;
   readonly rootToken?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
@@ -432,7 +435,7 @@ export async function startTestImpd(
     },
     hugePages: {
       readPool: options.readHugePagePool ?? (() => null),
-      readHugetlbMib: () => Promise.resolve(0),
+      readHugetlbMib: options.readHugetlbMib ?? (() => Promise.resolve(0)),
     },
     ksm: {
       readProfitMib,

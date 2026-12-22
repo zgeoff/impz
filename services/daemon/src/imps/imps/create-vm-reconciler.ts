@@ -5,9 +5,11 @@ import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
+import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { dropSleepMemory } from './drop-sleep-memory';
+import { getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
@@ -76,12 +78,16 @@ export function createVmReconciler(
   };
 
   const resumeAdmitted = async (imp: LockedImp, vm: AdoptedVm): Promise<void> => {
+    const paths = context.findPaths(imp.id);
+    const recorded = readVmIdentity(paths);
+
     try {
       await context.admission.admit({
         id: imp.id,
         name: imp.name,
         reserveMib: context.config.wakeReserveMib,
         memoryMib: imp.maxMemoryMib,
+        hugePagesMib: getPoolChargeMib(imp, recorded?.hugePages),
       });
     } catch (error) {
       getImpdLogger('imps')
@@ -94,6 +100,28 @@ export function createVmReconciler(
     }
 
     await vm.resume();
+  };
+
+  const leaveAsleep = async (
+    imp: LockedImp,
+    vm: AdoptedVm,
+    artifactId: string,
+    reason: string,
+  ): Promise<LockedImp> => {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('cannot adopt the VM a wake left: {reason}; it stays asleep', { reason });
+
+    // an adoption that a restart cut before the guest ran may have taken the tag off
+    await context.sleepMemory.restore(imp.id, artifactId);
+
+    if (!(await stopOrphan(imp.name, vm))) {
+      return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+    }
+
+    await context.sleepMemory.release(imp.id);
+
+    return imp;
   };
 
   const wakeOrphan = async (imp: LockedImp, vm: AdoptedVm): Promise<LockedImp> => {
@@ -128,6 +156,43 @@ export function createVmReconciler(
       // memory that a guest has run past.
       const tagged = await context.sleepMemory.read(imp.id);
 
+      // A guest that already runs keeps its RAM and its pages whatever admission says, so a refusal
+      // would only end its processes.
+      const admit = async (): Promise<void> => {
+        try {
+          await context.admission.admit({
+            id: imp.id,
+            name: imp.name,
+            reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
+            memoryMib: imp.maxMemoryMib,
+            hugePagesMib: getPoolChargeMib(imp, meta?.hugePages),
+            handle,
+          });
+        } catch (error) {
+          if (vm.phase !== 'running') {
+            throw error;
+          }
+
+          getImpdLogger('imps')
+            .with({ imp: imp.name })
+            .warning('adopting the running VM a wake left without the room for it: {reason}', {
+              reason: getErrorMessage(error),
+            });
+        }
+      };
+
+      // A paused guest never ran from the memory it holds. Asked before that memory is spent, a
+      // refusal leaves the imp asleep with it.
+      const isAdmittedFirst = memory !== null && vm.phase === 'paused';
+
+      if (isAdmittedFirst) {
+        try {
+          await admit();
+        } catch (error) {
+          return await leaveAsleep(imp, vm, memory.artifact.id, getErrorMessage(error));
+        }
+      }
+
       if (tagged !== null) {
         await context.sleepMemory.hold(imp.id, tagged);
         await context.sleepMemory.spend(imp.id, tagged.artifact.id);
@@ -135,14 +200,9 @@ export function createVmReconciler(
 
       // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
       // before the guest runs.
-      const woken = await vm.wake(() =>
-        context.admission.admit({
-          id: imp.id,
-          name: imp.name,
-          reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
-          memoryMib: imp.maxMemoryMib,
-        }),
-      );
+      const admitAtResume = isAdmittedFirst ? () => Promise.resolve() : admit;
+
+      const woken = await vm.wake(admitAtResume);
 
       if (meta?.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
         throw new Error(`the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`);

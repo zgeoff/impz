@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildBudgets } from './build-budgets';
+import { buildBudgets, buildGuestBudgets } from './build-budgets';
 
 test('it keeps the budget less the whole pool for guests on 4 KiB pages', () => {
   expect(buildBudgets(4000, { totalMib: 3000, freeMib: 1000 })).toStrictEqual({
@@ -23,5 +23,19 @@ test('it leaves nothing outside the pool when the pool is larger than the budget
   expect(buildBudgets(4000, { totalMib: 5000, freeMib: 5000 })).toStrictEqual({
     ramMib: 4000,
     ordinaryMib: 0,
+  });
+});
+
+test('it bounds no guest on 2 MiB pages by the RAM outside the pool', () => {
+  expect(buildGuestBudgets({ ramMib: 4000, ordinaryMib: 1000 }, 512)).toStrictEqual({
+    ramMib: 4000,
+    ordinaryMib: null,
+  });
+});
+
+test('it bounds a guest on 4 KiB pages by the RAM outside the pool', () => {
+  expect(buildGuestBudgets({ ramMib: 4000, ordinaryMib: 1000 }, 0)).toStrictEqual({
+    ramMib: 4000,
+    ordinaryMib: 1000,
   });
 });

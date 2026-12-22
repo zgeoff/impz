@@ -8,6 +8,7 @@ import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event
 import { buildStubGatedCall } from '../../test-utils/platform/build-stub-gated-call';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';
 
 test('it enforces the budget every 5 s, as the docs say', () => {
@@ -2160,4 +2161,244 @@ test('it sleeps a priority imp like any other imp while measured use is over the
   await governor.enforce();
 
   expect(host.sleepCalls.map((call) => call.id)).toStrictEqual(['chat-a']);
+});
+
+test('it grows a guest on 2 MiB pages whatever the RAM outside the pool holds', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['grower', 'small'],
+    awake: [
+      { id: 'grower', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 },
+      { id: 'small', rssMib: 950 },
+    ],
+    hugePool: { totalMib: 3000, freeMib: 2744 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  const grown = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+
+  expect(grown).toBeTrue();
+  expect(host.sleepCalls).toBeEmpty();
+});
+
+test('it refuses a grow of a guest on 2 MiB pages whose pool pages something else took', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['grower'],
+    awake: [{ id: 'grower', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 3000, freeMib: 512 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  const grown = await governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 });
+
+  expect(grown).toBeFalse();
+});
+
+test('it keeps the pool pages of a grow from a boot that asks for them at the same time', async () => {
+  // the grow is more than the 176 MiB left outside the pool
+  const host = createStubGovernedHost({
+    budgetMib: 1200,
+    ids: ['grower', 'x'],
+    awake: [{ id: 'grower', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  const [grown, booted] = await Promise.allSettled([
+    governor.admitGrow({ id: 'grower', name: 'grower', mib: 260 }),
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+  ]);
+
+  expect(grown).toStrictEqual({ status: 'fulfilled', value: true });
+  expect(booted).toMatchObject({ status: 'rejected', reason: { code: 'RAM_BUDGET_EXCEEDED' } });
+});
+
+test('it asks the pool only for what a VM that resumes does not hold yet', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['resumed'],
+    awake: [{ id: 'resumed', rssMib: 800, hugePagesMib: 1024, hugetlbMib: 768 }],
+    hugePool: { totalMib: 1024, freeMib: 256 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await expect(
+    governor.admit({
+      id: 'resumed',
+      name: 'resumed',
+      reserveMib: 512,
+      memoryMib: 1024,
+      hugePagesMib: 1024,
+      maySleepImps: false,
+    }),
+  ).resolves.toBeUndefined();
+});
+
+test('it takes the pages of a VM that no awake imp holds off its charge', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['orphan'],
+    awake: [],
+    hugePool: { totalMib: 1024, freeMib: 256 },
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readPool: () => ({ totalMib: 1024, freeMib: 256 }),
+        readHugetlbMib: () => Promise.resolve(768),
+      },
+    },
+  });
+
+  await expect(
+    governor.admit({
+      id: 'orphan',
+      name: 'orphan',
+      reserveMib: 512,
+      memoryMib: 1024,
+      hugePagesMib: 1024,
+      maySleepImps: false,
+      handle: buildFirecrackerHandle('v_orphan'),
+    }),
+  ).resolves.toBeUndefined();
+});
+
+test('it counts once the pages that an awake guest gives back while the pool is read', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['shrinking', 'x'],
+    awake: [{ id: 'shrinking', rssMib: 300, hugePagesMib: 512, hugetlbMib: 384 }],
+    hugePool: { totalMib: 512, freeMib: 128 },
+  });
+
+  // the guest gives back all 384 MiB between the first read of its pages and the read of the pool
+  const pool = { totalMib: 512, freeMib: 128 };
+  const held = { mib: 384 };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readPool: () => ({ ...pool }),
+        readHugetlbMib: () => {
+          const mib = held.mib;
+
+          pool.freeMib = 512;
+          held.mib = 0;
+
+          return Promise.resolve(mib);
+        },
+      },
+    },
+  });
+
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it keeps the pool charge of an awake guest whose page type was never recorded', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['unrecorded', 'x'],
+    awake: [],
+    hugePool: { totalMib: 768, freeMib: 768 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.admit({
+    id: 'unrecorded',
+    name: 'unrecorded',
+    reserveMib: 64,
+    memoryMib: 512,
+    hugePagesMib: 512,
+  });
+
+  // awake, and listed with no pool charge, as when the write of its page type failed
+  host.markAdmitted('unrecorded');
+
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it counts the whole charge of an awake guest that gives pages back and takes others while the pool is read', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['moving', 'x'],
+    awake: [{ id: 'moving', rssMib: 300, hugePagesMib: 512, hugetlbMib: 384 }],
+    hugePool: { totalMib: 512, freeMib: 128 },
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        // both reads of the guest see 384 MiB, and the pool is read while the guest holds none of it
+        readPool: () => ({ totalMib: 512, freeMib: 512 }),
+        readHugetlbMib: () => Promise.resolve(384),
+      },
+    },
+  });
+
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
+
+test('it counts once the pages that an awake guest with no recorded page type holds', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['unrecorded', 'x'],
+    awake: [],
+    hugePool: { totalMib: 768, freeMib: 768 },
+  });
+
+  const pool = { totalMib: 768, freeMib: 768 };
+  const held = { mib: 0 };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readPool: () => ({ ...pool }),
+        readHugetlbMib: () => Promise.resolve(held.mib),
+      },
+    },
+  });
+
+  await governor.admit({
+    id: 'unrecorded',
+    name: 'unrecorded',
+    reserveMib: 64,
+    memoryMib: 512,
+    hugePagesMib: 512,
+  });
+
+  host.markAdmitted('unrecorded');
+
+  held.mib = 256;
+  pool.freeMib = 512;
+
+  await expect(
+    governor.admit({
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 256,
+      hugePagesMib: 256,
+    }),
+  ).resolves.toBeUndefined();
 });

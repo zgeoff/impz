@@ -50,6 +50,9 @@ export interface VmConfig extends HostNetConfig {
 
   // an elastic imp's cold boot asks the host for transparent huge pages
   readonly isElasticTransparentHugePages: boolean;
+
+  // an elastic imp's cold boot takes the 2 MiB pool
+  readonly isElasticPoolPages: boolean;
   readonly kernelPath: string;
 
   // impd copies the kernel and system drive in on start, so a rebuild never changes a

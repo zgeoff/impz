@@ -21,6 +21,7 @@ import { dialImpAgent } from './dial-imp-agent';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';
+import { getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
@@ -174,7 +175,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
               name: imp.name,
               reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
               memoryMib: imp.maxMemoryMib,
-              hugePagesMib: hugePages === '2M' ? imp.memoryMib : 0,
+              hugePagesMib: getPoolChargeMib(imp, hugePages),
             });
           } catch (error) {
             if (!isOrdinaryBudgetError(error) || !canBootOnPool(imp)) {
@@ -286,9 +287,16 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     }
   };
 
+  // Never an elastic imp: a wake that admission refuses keeps its processes asleep.
   const canBootOnPool = (imp: LockedImp): boolean =>
-    pickHugePages({ isOn: context.config.hugePages !== null, isElasticTransparent: false }, imp) ===
-    '2M';
+    pickHugePages(
+      {
+        isOn: context.config.hugePages !== null,
+        isElasticTransparent: false,
+        isElasticPool: false,
+      },
+      imp,
+    ) === '2M';
 
   // the guest left its 2 MiB pages behind, and holds no pool pages from here on
   const writeHostPagesIdentity = (imp: LockedImp, paths: ImpPaths): void => {

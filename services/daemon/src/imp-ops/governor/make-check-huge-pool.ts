@@ -38,20 +38,51 @@ export function makeCheckHugePool(
 
     const awake = listed.filter((imp) => imp.id !== request.id);
 
-    for (const imp of awake) {
+    // A VM that resumes holds some of its pages already, which the free count leaves out.
+    const ownHandle = listed.find((imp) => imp.id === request.id)?.handle ?? request.handle;
+
+    // A guest listed with no charge may be one whose page type could not be recorded, so what
+    // admission charged it stays until its VM exits.
+    const onPages = awake
+      .map((imp) => ({
+        id: imp.id,
+        handle: imp.handle,
+        hugePagesMib: imp.hugePagesMib > 0 ? imp.hugePagesMib : (pendingHugePages.get(imp.id) ?? 0),
+      }))
+      .filter((imp) => imp.hugePagesMib > 0);
+
+    for (const imp of awake.filter((listedImp) => listedImp.hugePagesMib > 0)) {
       pendingHugePages.delete(imp.id);
     }
 
-    const onPages = awake.filter((imp) => imp.hugePagesMib > 0);
+    const counted = new Set([request.id, ...onPages.map((imp) => imp.id)]);
 
-    const held = await Promise.all(
-      onPages.map((imp) => deps.hugePages?.readHugetlbMib(imp.handle) ?? Promise.resolve(0)),
+    const handles = [ownHandle, ...onPages.map((imp) => imp.handle)];
+
+    const readHeld = (): Promise<number[]> =>
+      Promise.all(
+        handles.map(async (handle) => {
+          const heldMib =
+            handle === undefined ? undefined : await deps.hugePages?.readHugetlbMib(handle);
+
+          return heldMib ?? 0;
+        }),
+      );
+
+    // Guests fault pages in and give them back while these reads run, so the pool is read between
+    // two reads of each guest's count, and the lower one holds: a page that moved shows as taken
+    // or as not yet held, never as free pool that the guest's count also leaves out.
+    const heldBefore = await readHeld();
+
+    const pool = deps.hugePages?.readPool() ?? null;
+
+    const heldAfter = await readHeld();
+
+    const [ownHeldMib = 0, ...held] = heldBefore.map((mib, index) =>
+      Math.min(mib, heldAfter[index] ?? 0),
     );
 
-    // Guests fault pages in while the reads above run. Read after them, a fault
-    // shows in the pool and the guest's count alike, or only in the pool: never
-    // as free pool that the guest's count also leaves out.
-    const pool = deps.hugePages?.readPool() ?? null;
+    const requestedMib = Math.max(0, hugePagesMib - ownHeldMib);
 
     const poolAdmission = buildHugePoolAdmission({
       pool,
@@ -59,8 +90,8 @@ export function makeCheckHugePool(
         hugePagesMib: imp.hugePagesMib,
         heldMib: held[index] ?? 0,
       })),
-      pendingMib: [...pendingHugePages].filter(([id]) => id !== request.id).map(([, mib]) => mib),
-      requestedMib: hugePagesMib,
+      pendingMib: [...pendingHugePages].filter(([id]) => !counted.has(id)).map(([, mib]) => mib),
+      requested: { hugePagesMib, heldMib: ownHeldMib },
       keptMib: kept?.mib ?? 0,
     });
 
@@ -73,7 +104,7 @@ export function makeCheckHugePool(
         impId: request.id,
         name: request.name,
         usedMib: poolAdmission.committedMib,
-        reserveMib: hugePagesMib,
+        reserveMib: requestedMib,
         neededMib: poolAdmission.neededMib,
       });
     }
@@ -81,7 +112,7 @@ export function makeCheckHugePool(
     throw buildHugePoolError({
       totalMib: poolAdmission.totalMib,
       committedMib: poolAdmission.committedMib,
-      requestedMib: hugePagesMib,
+      requestedMib,
       ...(kept !== null && { kept }),
     });
   };

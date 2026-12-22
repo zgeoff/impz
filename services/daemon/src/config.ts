@@ -22,6 +22,7 @@ import {
   DEFAULT_BUILD_IMAGE,
 } from './imps/docker-contract/default-build-image';
 import type { TestRegistryConfig } from './imps/imps-config';
+import { isElasticPoolOn } from './is-elastic-pool-on';
 import { checkPublicPorts } from './network/https/check-public-ports';
 import { HttpsEnvSchema, listHttpsWarnings, readHttpsConfig } from './network/https/https-config';
 import {
@@ -145,6 +146,7 @@ const EnvSchema = z.object({
   IMP_KSM_HEADROOM_PERCENT: z.string().default('100'),
   IMP_HUGE_PAGES: z.enum(['off', '2M']).default('off'),
   IMP_ELASTIC_TRANSPARENT_HUGE_PAGES: z.enum(['on', 'off']).default('on'),
+  IMP_ELASTIC_POOL_PAGES: z.enum(['on', 'off']).default('off'),
   IMP_UFFD_HANDLER: z.string().default('uffd-handler'),
   IMP_WARM_CAP_MIB: CountSchema.default(2048),
   IMP_DNS: z.string().default('1.1.1.1,8.8.8.8').transform(splitList).pipe(DnsServersSchema),
@@ -429,6 +431,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
         ? { handlerBin: parsed.IMP_UFFD_HANDLER, warmCapMib: parsed.IMP_WARM_CAP_MIB }
         : null,
     isElasticTransparentHugePages: parsed.IMP_ELASTIC_TRANSPARENT_HUGE_PAGES === 'on',
+    isElasticPoolPages: isElasticPoolOn(parsed),
     kernelPath: join(parsed.IMP_DATA_DIR, 'system', 'vmlinux'),
     kernelSource: parsed.IMP_KERNEL ?? null,
     systemDriveSource:

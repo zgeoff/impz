@@ -140,6 +140,10 @@ export function isRamBudgetError(error: unknown): boolean {
   return isImpdError(error, 'RAM_BUDGET_EXCEEDED');
 }
 
+export function isHugePoolError(error: unknown): boolean {
+  return error instanceof RamBudgetError && error.budget === 'pool';
+}
+
 export function isOrdinaryBudgetError(error: unknown): boolean {
   return error instanceof RamBudgetError && error.budget === 'ordinary';
 }

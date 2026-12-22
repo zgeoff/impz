@@ -1,6 +1,8 @@
 import { readImpById } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { WakeDependencies } from '../../vm/runtime/types';
+import { readVmIdentity } from '../../vm/sleep/vm-identity';
+import { getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
@@ -29,10 +31,12 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         name: imp.name,
         reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
         memoryMib: imp.maxMemoryMib,
-        hugePagesMib: options.hugePages === '2M' ? imp.memoryMib : 0,
+        hugePagesMib: getPoolChargeMib(imp, options.hugePages),
         maySleepImps: options.maySleepImps,
+        ...(options.handle !== undefined && { handle: options.handle }),
       });
     },
+    readHugePages: (impId) => readVmIdentity(context.findPaths(impId))?.hugePages ?? null,
     limitGuestMemory: async (impId, pluggedMib) => {
       const imp = await requireImp(impId);
       const memory = await context.sleepMemory.readLoaded(impId);
@@ -74,5 +78,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
     probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
     releaseMemory: (impId) => context.sleepMemory.release(impId),
+    spendMemory: (impId, artifactId) => context.sleepMemory.spend(impId, artifactId),
+    restoreMemory: (impId, artifactId) => context.sleepMemory.restore(impId, artifactId),
   };
 }

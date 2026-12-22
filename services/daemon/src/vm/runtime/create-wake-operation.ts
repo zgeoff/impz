@@ -361,6 +361,31 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     },
   };
 
+  // A restart cut this wake, so admission sleeps no other imp for it. No guest ran yet, so a refusal
+  // puts the memory back on its `sleep` tag and leaves the imp asleep.
+  const admitCutWake = async (params: WakeParams): Promise<void> => {
+    const artifactId = requireWakeMemory(params).artifactId;
+
+    try {
+      await deps.wake.admitImp(params.impId, {
+        hugePages: params.hugePages,
+        maySleepImps: false,
+        handle: buildFirecrackerHandle(params.vmId),
+      });
+    } catch (error) {
+      if (artifactId !== null) {
+        await deps.wake.restoreMemory(params.impId, artifactId);
+      }
+
+      throw error;
+    }
+
+    // an impd that died after it put the tag back left it on, and the guest is about to run
+    if (artifactId !== null) {
+      await deps.wake.spendMemory(params.impId, artifactId);
+    }
+  };
+
   const resume: WakeStep = {
     onRestart: 'unknown',
 
@@ -386,13 +411,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       keepFailure(ctx.operationId, async () => {
         const params = ctx.params;
 
-        // A restart cut this wake, so admission must not sleep other imps to make room for it: it
-        // keeps the room it holds, or the wake fails and the imp boots cold next.
         if (!admitted.delete(params.impId)) {
-          await deps.wake.admitImp(params.impId, {
-            hugePages: params.hugePages,
-            maySleepImps: false,
-          });
+          await admitCutWake(params);
         }
 
         // A restart after the start recorded skips start, so the run checks the lease again.

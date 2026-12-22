@@ -3,7 +3,6 @@ import type { LockFreeSleep } from '../../imps/imps/lock-free-sleep';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
-import type { TaskPriority } from '../../platform/process/priority-semaphore';
 import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { GrowRequest } from '../../vm/imps-contract/grow-request';
@@ -17,16 +16,19 @@ import {
 import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
-import { buildBudgets } from './build-budgets';
+import { buildBudgets, buildGuestBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
 import { buildUsageTotals } from './build-usage-totals';
 import type { UsageTotals } from './build-usage-totals';
+import { collectProtectedImps } from './collect-protected-imps';
 import { makeCheckHugePool } from './make-check-huge-pool';
 import { pickEffectiveShortfall } from './pick-effective-shortfall';
 import { pickShortfall } from './pick-shortfall';
 import type { Shortfall } from './pick-shortfall';
 import { pickSleepVictims } from './pick-sleep-victims';
+import { pickTaskPriority } from './pick-task-priority';
 import { createPriorityAdmissions } from './priority-admissions';
+import { probeHugePoolRoom } from './probe-huge-pool-room';
 
 // A booting or waking imp counts as awake only once its agent answers, and its VM then shows a small
 // RSS for some seconds, so its reservation counts until the measurement catches up.
@@ -353,16 +355,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
           diskFull,
           missingMib,
           effectiveMib: usage.effectiveMib,
-          protected: candidates
-            .filter((candidate) => candidate.id !== protectedId)
-            .filter((candidate) => candidate.held || candidate.busy)
-            .map((candidate) => ({
-              name: candidate.name,
-              attributes: candidate.attributes,
-              ramMib: candidate.ramMib,
-              leased: candidate.held,
-              busy: candidate.busy,
-            })),
+          protected: collectProtectedImps(candidates, protectedId),
         };
       }
 
@@ -390,10 +383,9 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
   return {
     admit: (request) =>
-      admission.run(toTaskPriority(request), async () => {
+      admission.run(pickTaskPriority(request), async () => {
         const hugePagesMib = request.hugePagesMib ?? 0;
-        const hostBudgets = readBudgets();
-        const budgets = hugePagesMib > 0 ? { ...hostBudgets, ordinaryMib: null } : hostBudgets;
+        const budgets = buildGuestBudgets(readBudgets(), hugePagesMib);
         const whole = pickShortfall({ ramMib: 0, ordinaryMib: 0 }, budgets, request.memoryMib);
 
         if (whole.missingMib > 0) {
@@ -488,12 +480,24 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
       admission.run('background', async () => {
         const listed = await deps.listAwake();
 
-        if (!listed.some((imp) => imp.id === request.id)) {
+        const grown = listed.find((imp) => imp.id === request.id);
+
+        if (grown === undefined) {
           return false;
         }
 
-        const budgets = readBudgets();
+        const budgets = buildGuestBudgets(readBudgets(), grown.hugePagesMib);
         const isPriorityGrow = isPriorityImp(request);
+
+        if (grown.hugePagesMib > 0) {
+          const pool = await readEffectiveUsage(request.id, deps.host.readResidentRam);
+
+          const kept = isPriorityGrow ? null : buildKept(pool.kept.poolMib);
+
+          if (!(await probeHugePoolRoom(checkHugePool, request, grown.hugePagesMib, kept))) {
+            return false;
+          }
+        }
 
         const findGrowShortfall = (usage: UsageTotals) =>
           pickEffectiveShortfall(usage, budgets, request.mib, isPriorityGrow);
@@ -603,8 +607,4 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
         }
       }),
   };
-}
-
-function toTaskPriority(request: Readonly<AdmissionRequest>): TaskPriority {
-  return request.isBackground === true ? 'background' : 'foreground';
 }

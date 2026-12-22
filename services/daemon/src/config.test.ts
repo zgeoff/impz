@@ -67,6 +67,7 @@ test('it fills every setting from its default when the env is empty', () => {
     ksm: null,
     hugePages: null,
     isElasticTransparentHugePages: true,
+    isElasticPoolPages: false,
     kernelPath: '/var/lib/imp/system/vmlinux',
     kernelSource: null,
     systemDriveSource: '/var/lib/imp/system/imp-system.squashfs',
@@ -1075,4 +1076,19 @@ test.each([
   const config = loadConfig(env);
 
   expect(config.moves.sets).toBe(expected);
+});
+
+test('it keeps elastic imps off the pool unless IMP_ELASTIC_POOL_PAGES is on', () => {
+  expect(loadConfig({ IMP_HUGE_PAGES: '2M' }).isElasticPoolPages).toBeFalse();
+
+  expect(
+    loadConfig({ IMP_HUGE_PAGES: '2M', IMP_ELASTIC_POOL_PAGES: 'on' }).isElasticPoolPages,
+  ).toBeTrue();
+});
+
+test('it refuses IMP_ELASTIC_POOL_PAGES on without IMP_HUGE_PAGES 2M, naming both', () => {
+  expect(() => loadConfig({ IMP_ELASTIC_POOL_PAGES: 'on' })).toThrowWithMessage(
+    Error,
+    'IMP_ELASTIC_POOL_PAGES=on needs IMP_HUGE_PAGES=2M',
+  );
 });

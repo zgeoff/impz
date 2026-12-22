@@ -92,6 +92,16 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
       await deps.artifacts.releaseArtifact(artifactId, { tag: buildSleepTag(impId) });
     },
 
+    restore: async (impId, artifactId) => {
+      const tagged = await deps.artifacts.holdArtifact(artifactId, {
+        tag: buildSleepTag(impId),
+      });
+
+      if (tagged.kind === 'refused') {
+        throw new Error(`the sleep memory of ${impId} is gone: ${tagged.refusal.code}`);
+      }
+    },
+
     release,
 
     releaseTemplates,

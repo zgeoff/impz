@@ -9,7 +9,9 @@ export interface HugePoolInput {
   readonly pool: HugePagePool | null;
   readonly awake: readonly HugePageGuest[];
   readonly pendingMib: readonly number[];
-  readonly requestedMib: number;
+
+  // the new guest, whose VM holds some of its pages already when it resumes
+  readonly requested: HugePageGuest;
 
   // the priority imps' RAM that they leave unused, which the new guest may not take
   readonly keptMib: number;
@@ -24,28 +26,34 @@ export type HugePoolAdmission =
       readonly neededMib: number;
     };
 
-// An awake guest may still take every block of its memory it has not touched,
-// so the pool must hold those as well as the whole of the new guest.
+// The free pool must hold every block the guests have yet to take. A guest that gives pages back and
+// takes others while impd reads makes the free pool look too large, so every guest's whole memory
+// must fit the whole pool too.
 export function buildHugePoolAdmission(input: HugePoolInput): HugePoolAdmission {
-  const growthMib = input.awake.reduce(
-    (sum, guest) => sum + Math.max(0, guest.hugePagesMib - guest.heldMib),
-    0,
-  );
-
+  const growthMib = input.awake.reduce((sum, guest) => sum + getUntakenMib(guest), 0);
+  const chargedMib = input.awake.reduce((sum, guest) => sum + guest.hugePagesMib, 0);
   const pendingMib = input.pendingMib.reduce((sum, mib) => sum + mib, 0);
   const totalMib = input.pool?.totalMib ?? 0;
   const freeMib = input.pool?.freeMib ?? 0;
   const promisedMib = growthMib + pendingMib;
-  const wantedMib = promisedMib + input.keptMib + input.requestedMib;
 
-  if (wantedMib <= freeMib) {
+  const neededMib = Math.max(
+    promisedMib + input.keptMib + getUntakenMib(input.requested) - freeMib,
+    chargedMib + pendingMib + input.keptMib + input.requested.hugePagesMib - totalMib,
+  );
+
+  if (neededMib <= 0) {
     return { admitted: true };
   }
 
   return {
     admitted: false,
     totalMib,
-    committedMib: totalMib - freeMib + promisedMib,
-    neededMib: wantedMib - freeMib,
+    committedMib: Math.max(totalMib - freeMib + promisedMib, chargedMib + pendingMib),
+    neededMib,
   };
+}
+
+function getUntakenMib(guest: Readonly<HugePageGuest>): number {
+  return Math.max(0, guest.hugePagesMib - guest.heldMib);
 }

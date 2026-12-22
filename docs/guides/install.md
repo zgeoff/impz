@@ -245,4 +245,18 @@ If an [image add or build](./images.md) fails while fetching the builder, check 
    device in the container and the free pages on the host. When you set `IMP_WARM_CAP_MIB`, leave
    enough ordinary RAM for the page cache in addition to the pool and any ZFS ARC.
 
-To return to ordinary pages, unset `IMP_HUGE_PAGES` and restart `imp-host`.
+To put elastic imps on the pool too, also set `IMP_ELASTIC_POOL_PAGES=on` and restart `imp-host`.
+Keep `IMP_HUGE_PAGES=2M`, because impd refuses to start without it while that setting is on. Size
+the pool for the maximums of the elastic imps you expect to be awake at once, plus your fixed imps.
+impd counts the full maximum of each awake elastic imp on the pool, rounded up so that the part
+above the base is a whole number of 128 MiB. An imp with 1024 MiB of memory and a 4096 MiB maximum
+counts 4096 MiB.
+
+When the pool can't hold an elastic imp's maximum, impd cold boots the imp outside the pool and logs
+`booting off the huge page pool`. While the pool lacks room for an imp that sleeps on it, impd
+refuses to wake the imp, which stays asleep with its memory. An elastic imp that booted before you
+turned the setting on keeps its old pages until you stop and start it. To take elastic imps off the
+pool again, unset `IMP_ELASTIC_POOL_PAGES`, restart `imp-host`, and stop and start each one.
+
+To return to ordinary pages, unset `IMP_HUGE_PAGES` and `IMP_ELASTIC_POOL_PAGES`, and restart
+`imp-host`.

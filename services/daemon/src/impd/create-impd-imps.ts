@@ -23,6 +23,7 @@ import type { SetMoveReceiveParts } from '../imp-ops/moves/types';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
 import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
+import { getPoolChargeMib } from '../imps/imps/get-pool-charge-mib';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
 import type { BrokerService } from '../network/broker/broker-service';
@@ -304,12 +305,15 @@ export function createImpdImps(
     closeLease: (lease) => requireNetwork().closeLease(lease),
     wake: {
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
+      readHugePages: (impId) => requireWake().readHugePages(impId),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
       probeMemoryKept: (impId) => requireWake().probeMemoryKept(impId),
       releaseMemory: (impId) => requireWake().releaseMemory(impId),
+      spendMemory: (impId, artifactId) => requireWake().spendMemory(impId, artifactId),
+      restoreMemory: (impId, artifactId) => requireWake().restoreMemory(impId, artifactId),
     },
     operations: {
       now,
@@ -480,7 +484,7 @@ export function createImpdImps(
         }
 
         const paths = buildImpPaths(config.dataDir, imp.id);
-        const isOnHugePages = readVmIdentity(paths)?.hugePages === '2M';
+        const hugePages = readVmIdentity(paths)?.hugePages;
 
         return [
           {
@@ -490,7 +494,7 @@ export function createImpdImps(
             handle,
             lastActiveAt: imp.lastActiveAt.getTime(),
             holdUntil: imp.holdUntil?.getTime() ?? null,
-            hugePagesMib: isOnHugePages ? imp.memoryMib : 0,
+            hugePagesMib: getPoolChargeMib(imp, hugePages),
           },
         ];
       });

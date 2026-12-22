@@ -1,6 +1,7 @@
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
+import type { VmHandle } from '../imps-contract/vm-handle';
 import type { RunningVm, VmPlacement } from './vm-runtime';
 import type { GuestClaim } from './wake-params';
 
@@ -83,6 +84,9 @@ export interface WakeDependencies {
   // stays admitted. A refusal throws.
   readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;
 
+  // the page type recorded for the imp's running VM, or null where none is recorded
+  readonly readHugePages: (impId: string) => HugePages | null;
+
   // lets the memory limit of the imp's cgroup hold what the guest held plugged: the given size, or
   // the one in the imp's snapshot meta when none is given
   readonly limitGuestMemory: (impId: string, pluggedMib?: number) => Promise<void>;
@@ -103,6 +107,12 @@ export interface WakeDependencies {
 
   // lets go of the imp's hold on the memory that a wake took, so retention takes what no tag names
   readonly releaseMemory: (impId: string) => Promise<void>;
+
+  // takes the memory off the imp's `sleep` tag, for a guest about to resume from it
+  readonly spendMemory: (impId: string, artifactId: string) => Promise<void>;
+
+  // puts the memory back on the imp's `sleep` tag, for a resume that never ran the guest
+  readonly restoreMemory: (impId: string, artifactId: string) => Promise<void>;
 }
 
 interface AdmitImpOptions {
@@ -110,4 +120,7 @@ interface AdmitImpOptions {
 
   // whether admission may sleep other imps to make room
   readonly maySleepImps: boolean;
+
+  // a VM that is loaded already and that no running imp's row names
+  readonly handle?: VmHandle;
 }

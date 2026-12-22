@@ -340,7 +340,10 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
           if (!live.has(params.impId)) {
             try {
-              await deps.wake.admitImp(params.impId, { hugePages: null, maySleepImps: false });
+              await deps.wake.admitImp(params.impId, {
+                hugePages: deps.wake.readHugePages(params.impId),
+                maySleepImps: false,
+              });
             } catch (error) {
               getImpdLogger('imps')
                 .with({ imp: params.impId })
