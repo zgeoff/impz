@@ -611,3 +611,29 @@ test('#setPoolMib takes no cap on a host with no hugetlb controller', () => {
   expect(isCapped).toBeFalse();
   expect(cgroups.isPoolCapEnforced).toBeFalse();
 });
+
+test('#setPoolMib takes no cap for a VM that runs outside its cgroup', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'), { recursive: true });
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+  const cgroup = cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+  const isCapped = cgroups.setPoolMib('dev', 256);
+
+  expect({ cgroup, isCapped }).toStrictEqual({ cgroup: null, isCapped: false });
+});
+
+test('#setup refuses to run a capped VM outside its cgroup', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'), { recursive: true });
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setPoolMib('dev', 256);
+
+  expect(() => cgroups.setup('dev', { limit: null, weight: 100 }, 256)).toThrow();
+});

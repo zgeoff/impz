@@ -16,8 +16,9 @@ export interface PoolCommitments {
   readonly isEnforced: boolean;
   readonly read: (impId: string) => number | null;
 
-  // the promise of an admitted VM, which replaces any earlier one
-  readonly write: (impId: string, mib: number) => void;
+  // the promise of an admitted VM, which replaces any earlier one; where the cap did not take it,
+  // no promise is left, false, and the caller claims the VM's whole charge
+  readonly write: (impId: string, mib: number) => boolean;
 
   // raises the promise to at least mib; false where the cap did not take it
   readonly raise: (impId: string, mib: number) => boolean;
@@ -52,9 +53,13 @@ export function createPoolCommitments(cap: PoolCap | null): PoolCommitments {
     isEnforced: cap !== null,
     read,
     write: (impId, mib) => {
-      if (!writeCapped(impId, { mib })) {
+      const isWritten = writeCapped(impId, { mib });
+
+      if (!isWritten) {
         commitments.delete(impId);
       }
+
+      return isWritten;
     },
     raise: (impId, mib) => writeCapped(impId, { mib: Math.max(read(impId) ?? 0, mib) }),
     grow: (impId, mib) => {

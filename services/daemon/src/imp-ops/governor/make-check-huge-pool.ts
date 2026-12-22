@@ -30,11 +30,19 @@ interface CheckHugePoolDeps {
 
 export function makeCheckHugePool(
   deps: CheckHugePoolDeps,
-): (request: AdmissionRequest, hugePagesMib: number, kept: PriorityRam | null) => Promise<void> {
+): (
+  request: AdmissionRequest,
+  hugePagesMib: number,
+  readKept: () => Promise<PriorityRam | null>,
+) => Promise<void> {
   const pendingHugePages = deps.pendingHugePages;
 
-  return async (request, hugePagesMib, kept) => {
+  return async (request, hugePagesMib, readKept) => {
     const listed = await deps.listAwake();
+
+    // Read after the charges: a priority imp that shrinks or sleeps between the two reads then
+    // counts in both, where the other order would give its freed pages to anyone.
+    const kept = await readKept();
 
     const awake = listed.filter((imp) => imp.id !== request.id);
 

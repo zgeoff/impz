@@ -9,13 +9,13 @@ export async function probeHugePoolRoom(
   checkHugePool: ReturnType<typeof makeCheckHugePool>,
   request: Readonly<GrowRequest>,
   chargeMib: number,
-  kept: PriorityRam | null,
+  readKept: () => Promise<PriorityRam | null>,
 ): Promise<boolean> {
   try {
     await checkHugePool(
       { id: request.id, name: request.name, reserveMib: request.mib, memoryMib: 0 },
       chargeMib,
-      kept,
+      readKept,
     );
 
     return true;

@@ -118,6 +118,9 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
 
   const poolMibs = new Map<string, number | null>();
 
+  // the imps whose VM runs outside its cgroup, which no pool limit reaches
+  const uncapped = new Set<string>();
+
   const writePoolMax = (impId: string, mib: number | null): void => {
     const limit = mib === null ? 'max' : String(mib * BYTES_PER_MIB);
 
@@ -184,7 +187,15 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       setOomBaseline(impId);
       writeSettings(impId, cpu, cpu.limit);
       writeMemory(impId);
+
+      uncapped.delete(impId);
     } catch (error) {
+      if (poolMib !== undefined && poolMib !== null) {
+        throw error;
+      }
+
+      uncapped.add(impId);
+
       getImpdLogger('cgroup').warning('cgroup {impId}: {error}; this VM runs unlimited', {
         impId,
         error: getErrorMessage(error),
@@ -214,7 +225,7 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     isPoolCapEnforced,
     setup,
     setPoolMib: (impId, mib) => {
-      if (!isPoolCapEnforced) {
+      if (!isPoolCapEnforced || (mib !== null && uncapped.has(impId))) {
         return false;
       }
 
@@ -274,6 +285,7 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       guestMibs.delete(impId);
       oomBaselines.delete(impId);
       poolMibs.delete(impId);
+      uncapped.delete(impId);
 
       if (!isEnforced) {
         return;

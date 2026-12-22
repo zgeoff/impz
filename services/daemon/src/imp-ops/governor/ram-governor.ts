@@ -113,21 +113,17 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
   const readBudgets = (): Budgets =>
     buildBudgets(deps.budgetMib, deps.host.hugePages?.readPool() ?? null);
 
-  const recordAdmission = (request: AdmissionRequest, usedMib: number): void => {
-    if (commitments.isEnforced) {
-      if (request.elasticPoolMib === undefined) {
-        commitments.remove(request.id);
-      } else {
-        commitments.write(request.id, request.elasticPoolMib);
-      }
-    }
+  const recordAdmission = async (
+    request: AdmissionRequest,
+    usedMib: number,
+    isPriorityAdmission: boolean,
+  ): Promise<void> => {
+    const hugePagesMib = await claims.capAdmission(request, isPriorityAdmission);
 
     reservations.set(request.id, {
       mib: request.reserveMib,
       until: now() + RESERVATION_TTL_MS,
     });
-
-    const hugePagesMib = getChargeMib(request);
 
     if (hugePagesMib > 0) {
       pendingHugePages.set(request.id, hugePagesMib);
@@ -164,6 +160,10 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     pendingHugePages,
     reclaimPool: deps.reclaimPool,
     readKept: async (impId): Promise<PriorityRam | null> => {
+      if (priority === null) {
+        return null;
+      }
+
       const usage = await readEffectiveUsage(impId, deps.host.readResidentRam);
 
       return buildKept(usage.kept.poolMib);
@@ -369,9 +369,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
         const claimed = pendingHugePages.get(request.id);
 
         if (hugePagesMib > 0) {
-          const kept = isPriorityAdmission ? null : buildKept(bound.kept.poolMib);
-
-          await claims.claimAdmission(request, hugePagesMib, kept);
+          await claims.claimAdmission(request, hugePagesMib, isPriorityAdmission);
         }
 
         // a refusal for RAM gives the pool pages back
@@ -383,11 +381,20 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
           }
         };
 
+        const recordClaimed = async (usedMib: number): Promise<void> => {
+          try {
+            await recordAdmission(request, usedMib, isPriorityAdmission);
+          } catch (error) {
+            removeClaim();
+            throw error;
+          }
+        };
+
         const findReserveShortfall = (usage: UsageTotals) =>
           pickEffectiveShortfall(usage, budgets, request.reserveMib, isPriorityAdmission);
 
         if (findReserveShortfall(bound).missingMib <= 0) {
-          recordAdmission(request, bound.effectiveMib);
+          await recordClaimed(bound.effectiveMib);
 
           return;
         }
@@ -437,7 +444,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
           throw isOrdinary ? buildOrdinaryBudgetError(refusal) : buildRamBudgetError(refusal);
         }
 
-        recordAdmission(request, room.effectiveMib);
+        await recordClaimed(room.effectiveMib);
       }),
 
     release: (id) => {
@@ -489,8 +496,11 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
           const pool = await readEffectiveUsage(request.id, deps.host.readResidentRam);
 
           const kept = isPriorityGrow ? null : buildKept(pool.kept.poolMib);
+          const readKept = (): Promise<PriorityRam | null> => Promise.resolve(kept);
 
-          if (!(await probeHugePoolRoom(claims.checkHugePool, request, grown.hugePagesMib, kept))) {
+          if (
+            !(await probeHugePoolRoom(claims.checkHugePool, request, grown.hugePagesMib, readKept))
+          ) {
             return false;
           }
         }

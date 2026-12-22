@@ -46,8 +46,11 @@ export interface PoolClaims<Imp extends PoolImp> {
   readonly claimAdmission: (
     request: AdmissionRequest,
     mib: number,
-    kept: PriorityRam | null,
+    isPriority: boolean,
   ) => Promise<void>;
+
+  // caps an admitted VM at its charge, and returns the pool MiB it is charged
+  readonly capAdmission: (request: AdmissionRequest, isPriority: boolean) => Promise<number>;
   readonly claimGrow: (request: GrowRequest, isPriority: boolean) => Promise<boolean>;
   readonly commitPool: (request: PoolCommitRequest, isPriority: boolean) => Promise<void>;
   readonly settlePool: (request: PoolSettleRequest) => Promise<void>;
@@ -77,16 +80,43 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
     onRefused: deps.onRefused,
   });
 
+  const makeReadKept = (impId: string, isPriority: boolean) => (): Promise<PriorityRam | null> =>
+    isPriority ? Promise.resolve(null) : deps.readKept(impId);
+
+  const claimAdmission: PoolClaims<Imp>['claimAdmission'] = (request, mib, isPriority) =>
+    lock.run('foreground', async () => {
+      await checkHugePool(request, mib, makeReadKept(request.id, isPriority));
+
+      deps.pendingHugePages.set(request.id, mib);
+    });
+
   return {
     commitments,
     listAwake,
     checkHugePool,
-    claimAdmission: (request, mib, kept) =>
-      lock.run('foreground', async () => {
-        await checkHugePool(request, mib, kept);
+    claimAdmission,
+    capAdmission: async (request, isPriority) => {
+      const wholeMib = request.hugePagesMib ?? 0;
 
-        deps.pendingHugePages.set(request.id, mib);
-      }),
+      if (!commitments.isEnforced) {
+        return wholeMib;
+      }
+
+      if (request.elasticPoolMib === undefined) {
+        commitments.remove(request.id);
+
+        return wholeMib;
+      }
+
+      if (commitments.write(request.id, request.elasticPoolMib)) {
+        return request.elasticPoolMib;
+      }
+
+      // a VM that could not be capped may touch all of its region, so the pool must hold that
+      await claimAdmission(request, wholeMib, isPriority);
+
+      return wholeMib;
+    },
 
     // A short pool first takes spare memory back from idle guests on it, and sleeps none.
     claimGrow: async (request, isPriority) => {
@@ -101,13 +131,11 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
       // a probe with no name publishes no refusal
       const claim = (name: string | null): Promise<boolean> =>
         lock.run('background', async () => {
-          const kept = isPriority ? null : await deps.readKept(request.id);
-
           try {
             await checkHugePool(
               { id: request.id, name, reserveMib: request.mib, memoryMib: 0 },
               wantedMib,
-              kept,
+              makeReadKept(request.id, isPriority),
             );
           } catch (error) {
             if (!isHugePoolError(error)) {
@@ -144,12 +172,10 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
           return;
         }
 
-        const kept = isPriority ? null : await deps.readKept(request.id);
-
         await checkHugePool(
           { id: request.id, name: request.name, reserveMib: 0, memoryMib: 0 },
           request.mib,
-          kept,
+          makeReadKept(request.id, isPriority),
         );
 
         if (!commitments.raise(request.id, request.mib)) {
