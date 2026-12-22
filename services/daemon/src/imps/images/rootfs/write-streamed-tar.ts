@@ -192,13 +192,16 @@ export async function writeStreamedTar(
 
     return usage;
   } catch (error) {
+    // read before the kill, whose own exit says nothing about why the export failed
+    const isTarStopped = stopExport.signal.reason === TAR_STOPPED;
+
     tar.kill();
 
     await sink.end();
 
     assertWithinLimits();
 
-    if (stopExport.signal.reason === TAR_STOPPED) {
+    if (isTarStopped) {
       const [exitCode, stderr] = await Promise.all([tar.exited, stderrText]);
 
       assertListed({ exitCode, stdout: '', stderr });

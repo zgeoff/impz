@@ -50,3 +50,35 @@ test.each([512, 10_240])(
     expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
   },
 );
+
+test('it keeps the write failure when tar exits as soon as it is killed', async () => {
+  const ctx = await setupTest();
+
+  const exited = Promise.withResolvers<number>();
+
+  const writing = writeStreamedTar({
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    source: 'the export',
+    run: runCommand,
+    startTar: () => ({
+      stdin: { write: () => 0, flush: () => 0, end: () => 0 },
+      stdout: new Blob([]).stream(),
+      stderr: new Blob([]).stream(),
+      exited: exited.promise,
+      kill: () => {
+        exited.resolve(143);
+      },
+    }),
+    countTreeBytes,
+    startTimer: startRealTimer,
+    runExport: async (onStdout) => {
+      await onStdout(new Uint8Array(10_240));
+
+      return { exitCode: 0, stdout: '', stderr: '' };
+    },
+  });
+
+  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+});
