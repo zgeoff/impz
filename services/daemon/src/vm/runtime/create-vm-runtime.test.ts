@@ -1533,6 +1533,22 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
   ]);
 });
 
+test('#wakeVm throws the survivor that the release of a failed jail prepare finds, named for its group', async () => {
+  const ctx = setupTest();
+
+  ctx.createImpDir('vm');
+
+  const stub = buildStubJails();
+
+  stub.refusePrepare(new Error('mount --rbind: no space'));
+  stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
+
+  const waking = ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake());
+
+  await expect(waking).rejects.toBeInstanceOf(VmSurvivedError);
+  await expect(waking).rejects.toMatchObject({ pid: 777, vmId: expect.stringMatching(/^v_/u) });
+});
+
 test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jailer outside the chroot', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');

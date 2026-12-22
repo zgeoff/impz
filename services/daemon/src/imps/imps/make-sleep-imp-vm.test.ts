@@ -5,8 +5,14 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
+import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import { openExecStream } from '../../vm/agent-client/exec-stream';
+import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
@@ -72,6 +78,51 @@ test('it keeps the memory of a sleep as a sleep artifact of the imp, with its id
       systemDrivePath: expect.any(String),
     },
   });
+});
+
+test('it keeps the sessions impd saw last, as detached, when the agent does not answer at the sleep', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const vsockPath = buildTestVmPaths(ctx.dataDir, created.id).vsockSocket;
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const agent = await startStubSessionAgent(vsockPath, { stack });
+
+  const main = await openExecStream(dialStubAgent(vsockPath), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
+
+  stack.defer(() => {
+    main.close();
+  });
+
+  const activity = await sendActivity(dialStubAgent(vsockPath));
+
+  const [seen] = activity.sessions;
+
+  invariant(seen);
+
+  const listStartMs = ctx.now();
+
+  await ctx.client.sessions.list({ name: 'dev' });
+
+  const listEndMs = ctx.now();
+
+  agent.close();
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const meta = await readSleepMeta(ctx.db, created.id);
+
+  expect(meta?.sessions).toStrictEqual([
+    { ...seen, attached: false, observedUnixMs: expect.toBeWithin(listStartMs, listEndMs + 1) },
+  ]);
 });
 
 test('it takes a full snapshot for a cold boot and a diff of the woken memory for the next sleep', async () => {
