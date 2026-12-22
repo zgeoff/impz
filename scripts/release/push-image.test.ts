@@ -111,33 +111,115 @@ test('it fails, outputting no digest, when the push prints no digest', async () 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
 });
 
-test('it fails, outputting nothing, when the push fails', async () => {
+test('it pushes again after a push that fails, and outputs the digest', async () => {
   const ctx = setupTest();
+  const digest = `sha256:${'0123456789abcdef'.repeat(4)}`;
 
   createStubBin(ctx.directoryPath, 'docker', {
-    script: buildStubPushDocker({
-      pushed: '',
-      isPushRefused: true,
-    }),
+    answers: [
+      { args: ['push'], exitCode: 1, stderr: 'unknown blob\n' },
+      { args: ['push'], stdout: `2.0.1: digest: ${digest} size: 1573\n` },
+    ],
   });
 
   const result = await $`bun ${ctx.scriptPath}`
     .env({
       ...process.env,
       PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      IMAGE: 'ghcr.io/zgeoff/imp-host',
+      IMAGE: 'ghcr.io/zgeoff/imp-base',
       BUILT_TAG: '2.0.1',
       PUSH_TAG: '2.0.1',
       GITHUB_OUTPUT: ctx.outputs,
+      PUSH_RETRY_SECONDS: '0',
     })
     .nothrow()
     .quiet();
 
-  expect(result.exitCode).toBe(1);
+  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+    exitCode: 0,
+    stdout: expect.stringContaining(
+      '::warning::try 1 of 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed: unknown blob\n',
+    ),
+  });
+
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(`digest=${digest}\n`);
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
+    'docker push ghcr.io/zgeoff/imp-base:2.0.1\n'.repeat(2),
+  );
+});
+
+test('it fails with the last error, outputting nothing, when every try fails', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    answers: [
+      { args: ['push'], exitCode: 1, stderr: 'unknown blob\n' },
+      { args: ['push'], exitCode: 1, stderr: 'received unexpected HTTP status:\r502\n' },
+      { args: ['push'], exitCode: 1, stderr: 'unexpected EOF\n' },
+    ],
+  });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMAGE: 'ghcr.io/zgeoff/imp-base',
+      BUILT_TAG: '2.0.1',
+      PUSH_TAG: '2.0.1',
+      GITHUB_OUTPUT: ctx.outputs,
+      PUSH_RETRY_SECONDS: '0',
+    })
+    .nothrow()
+    .quiet();
+
+  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+    exitCode: 1,
+    stdout: [
+      '::warning::try 1 of 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed: unknown blob',
+      '::warning::try 2 of 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed: received unexpected HTTP status: 502',
+      '::warning::try 3 of 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed: unexpected EOF',
+      '::error::the push of ghcr.io/zgeoff/imp-base:2.0.1 failed: unexpected EOF',
+      '',
+    ].join('\n'),
+  });
+
   expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    'docker push ghcr.io/zgeoff/imp-host:2.0.1\n',
+    'docker push ghcr.io/zgeoff/imp-base:2.0.1\n'.repeat(3),
+  );
+});
+
+test('it fails at once when the registry refuses the push', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    answers: [{ args: ['push'], exitCode: 1, stderr: 'denied: denied\n' }],
+  });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMAGE: 'ghcr.io/zgeoff/imp-base',
+      BUILT_TAG: '2.0.1',
+      PUSH_TAG: '2.0.1',
+      GITHUB_OUTPUT: ctx.outputs,
+      PUSH_RETRY_SECONDS: '0',
+    })
+    .nothrow()
+    .quiet();
+
+  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+    exitCode: 1,
+    stdout: expect.stringContaining(
+      '::error::the push of ghcr.io/zgeoff/imp-base:2.0.1 failed: denied: denied\n',
+    ),
+  });
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
+    'docker push ghcr.io/zgeoff/imp-base:2.0.1\n',
   );
 });
 
