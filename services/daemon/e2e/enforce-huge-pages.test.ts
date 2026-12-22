@@ -1,12 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import {
   checkHostHasHugePagePool,
+  readFreeHugePages,
   readHandlerPid,
   readVmHugetlbMib,
 } from '@impz/e2e-harness/build-huge-page-settings';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { runInContainer } from '@impz/e2e-harness/instance';
+import { readPluggedMib } from '@impz/e2e-harness/read-mem-total-mib';
 import {
   removeShapeTemplates,
   waitForShapeTemplate,
@@ -22,7 +24,7 @@ import {
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
-import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 
 // Each test boots a memory size of its own, so a template one test leaves
@@ -166,5 +168,99 @@ test.skipIf(!checkHostHasHugePagePool())(
     );
 
     expect(state).not.toBe('running');
+  },
+);
+
+// 256 MiB that grows to 512 charges 512 MiB of the pool, well under what CI reserves.
+test.skipIf(!checkHostHasHugePagePool())(
+  'it grows an elastic imp on the pool, keeps the grown memory through a sleep, and gives the pages back',
+  async () => {
+    const ctx = await setupTest();
+
+    const name = `${ctx.prefix}elastic`;
+    const freeBefore = readFreeHugePages();
+
+    await runImp(
+      'new',
+      name,
+      '--image',
+      resolveImageName('e2e-tiny'),
+      '--memory',
+      '256',
+      '--max-memory',
+      '512',
+    );
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+    await waitForExec(name);
+    await holdImp(name);
+
+    const bootedMib = await readVmHugetlbMib(name);
+
+    // 300 MiB of random bytes is more than the base holds. A slow fill lets the guest grow ahead
+    // of it, and the pattern shows a page of the grown memory served wrong.
+    const filledSum = await runShellInImp(
+      name,
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=400m tmpfs /mnt/fill && ' +
+        'i=0; while [ $i -lt 10 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
+        'cat /mnt/fill/* | sha256sum',
+    );
+
+    const grownPluggedMib = await readPluggedMib(name);
+
+    const freeGrown = readFreeHugePages();
+
+    await runImp('sleep', name);
+
+    await waitFor(`${name}'s pool pages to come back once it sleeps`, () => {
+      expect(readFreeHugePages()).toBeGreaterThanOrEqual(freeBefore);
+    });
+
+    const wokenSum = await runShellInImp(name, 'cat /mnt/fill/* | sha256sum');
+    const wokenMib = await readVmHugetlbMib(name);
+    const handlerPid = await readHandlerPid(name);
+
+    const freeWoken = readFreeHugePages();
+
+    // the first file stays, so the guest still holds a pattern after the shrink
+    await holdImp(name);
+
+    const keptSum = await runShellInImp(
+      name,
+      'find /mnt/fill -type f ! -name 0 -delete && sha256sum /mnt/fill/0',
+    );
+
+    await waitFor(
+      `${name} to unplug the memory it freed`,
+      async () => {
+        const pluggedMib = await readPluggedMib(name);
+
+        expect(pluggedMib).toBeLessThan(grownPluggedMib);
+      },
+      { timeoutMs: 30_000, intervalMs: 1000 },
+    );
+
+    const freeShrunk = readFreeHugePages();
+
+    await runImp('sleep', name);
+
+    const sleptAgainSum = await runShellInImp(name, 'sha256sum /mnt/fill/0');
+
+    writeMetric('huge_pages_elastic_free_pages', {
+      before: freeBefore,
+      grown: freeGrown,
+      woken: freeWoken,
+      shrunk: freeShrunk,
+    });
+
+    expect(bootedMib).toBeGreaterThan(0);
+    expect(grownPluggedMib).toBeGreaterThan(0);
+    expect(freeGrown).toBeLessThan(freeBefore);
+    expect(wokenSum).toBe(filledSum);
+    expect(wokenMib).toBeGreaterThan(0);
+    expect(handlerPid).not.toBeNull();
+    expect(freeShrunk).toBeGreaterThan(freeGrown);
+    expect(sleptAgainSum).toBe(keptSum);
   },
 );

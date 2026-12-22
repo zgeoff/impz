@@ -15,13 +15,25 @@ export function checkHostHasHugePagePool(): boolean {
 }
 
 export function buildHugePageSettings(hasPool: boolean): Readonly<Record<string, string>> | null {
-  return hasPool ? { IMP_HUGE_PAGES: '2M' } : null;
+  // The shrink delay lets a test see an elastic guest give pool pages back without a sleep.
+  return hasPool
+    ? { IMP_HUGE_PAGES: '2M', IMP_ELASTIC_POOL_PAGES: 'on', IMP_MEMORY_SHRINK_AFTER_S: '10' }
+    : null;
 }
 
 export function parseHugetlbMib(status: string): number {
   const kb = /^HugetlbPages:\s+(?<kb>\d+) kB$/mv.exec(status)?.groups?.['kb'];
 
   return Math.round(Number(kb ?? 0) / 1024);
+}
+
+export function parseFreeHugePages(meminfo: string): number {
+  return Number(/^HugePages_Free:\s+(?<pages>\d+)$/mv.exec(meminfo)?.groups?.['pages'] ?? 0);
+}
+
+// the host's free 2 MiB pages, which a container shares with it
+export function readFreeHugePages(): number {
+  return parseFreeHugePages(readFileSync('/proc/meminfo', 'utf8'));
 }
 
 async function readContainerText(argv: readonly string[]): Promise<string> {
