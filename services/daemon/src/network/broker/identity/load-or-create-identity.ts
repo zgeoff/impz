@@ -10,7 +10,10 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import type { IdentityTrustDocument } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import * as z from 'zod';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../../platform/process/ticker';
 import { buildIdentityToken } from './build-identity-token';
 import type { IdentityImp } from './build-identity-token';
@@ -100,8 +103,15 @@ export function loadOrCreateIdentity(deps: Readonly<IdentityDeps>): Identity {
     timerState.cancel = timer(
       'identity-key-switch',
       () => {
-        applyDueSwitch(readNowSeconds());
-        scheduleSwitch();
+        // each mint tries the switch again
+        try {
+          applyDueSwitch(readNowSeconds());
+          scheduleSwitch();
+        } catch (error) {
+          getImpdLogger('broker').error('could not switch the identity key: {error}', {
+            error: getErrorMessage(error),
+          });
+        }
 
         return Promise.resolve();
       },
@@ -213,7 +223,7 @@ function startRuntimeTimer(
   durationMs: number,
 ): () => void {
   const handle = setTimeout(() => {
-    void run();
+    ignoreRejection(run(), 'the switch logs its own failure');
   }, durationMs);
 
   handle.unref();

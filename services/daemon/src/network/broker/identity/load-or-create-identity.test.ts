@@ -7,6 +7,7 @@ import type { IdentityTrustDocument } from '@impz/api';
 import { verifyImpIdentity } from '@impz/client/identity';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { parseStubJwtSegment } from '../../../test-utils/network/parse-stub-jwt-segment';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { loadOrCreateIdentity } from './load-or-create-identity';
 
 async function setupTest() {
@@ -259,6 +260,31 @@ test('it deletes the old private key at the switch time with no call to the iden
 
   expect(readFileSync(join(ctx.directory, 'key.pem'), 'utf8')).toBe(newPem);
   expect(existsSync(join(ctx.directory, 'next.pem'))).toBeFalse();
+  expect(ctx.tickers.readDelays()).toStrictEqual({});
+});
+
+test('it warns of a switch that its timer cannot make, and keeps the old key', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+  const identity = ctx.load();
+  const switchAt = ctx.startSeconds + 600;
+
+  identity.stageKey(switchAt);
+
+  const oldPem = readFileSync(join(ctx.directory, 'key.pem'), 'utf8');
+
+  await rm(join(ctx.directory, 'next.pem'));
+
+  ctx.clock.nowMs = switchAt * 1000;
+
+  await ctx.tickers.fire('identity-key-switch');
+
+  expect(logs).toStrictEqual([
+    expect.toStartWith('ERROR impd.broker could not switch the identity key: ENOENT'),
+  ]);
+
+  expect(readFileSync(join(ctx.directory, 'key.pem'), 'utf8')).toBe(oldPem);
   expect(ctx.tickers.readDelays()).toStrictEqual({});
 });
 
