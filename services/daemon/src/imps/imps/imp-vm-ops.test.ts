@@ -2864,3 +2864,35 @@ test('it logs once at start that each elastic pool imp counts its maximum on a h
 
   expect(ctx.logs.filter((line) => line.includes('no hugetlb cgroup controller'))).toHaveLength(1);
 });
+
+test('it wakes an imp that a restart cut, beside a running elastic pool imp counted at what it reports', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap, poolCap: { setMib: () => true } });
+
+  // room for both bases, and none for the running imp's maximum beside another
+  Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'peer', memoryMib: 256, maxMemoryMib: 768 });
+  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('running');
+});

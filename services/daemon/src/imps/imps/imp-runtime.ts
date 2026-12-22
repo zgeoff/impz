@@ -53,6 +53,7 @@ import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { makeLockFreeSleep } from './lock-free-sleep';
 import type { LockFreeSleep, SleepOutcome, SleepPolicy } from './lock-free-sleep';
+import { makeRebuildPoolCharges } from './make-rebuild-pool-charges';
 import { makeReconcileImps } from './make-reconcile-imps';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { openBuilderExecStream } from './open-builder-exec-stream';
@@ -141,6 +142,10 @@ export interface ImpRuntime {
   readonly restoreNetwork: () => Promise<void>;
 
   readonly reconcileImps: () => Promise<void>;
+
+  // before anything asks the pool for pages after a restart
+  readonly rebuildPoolCharges: () => Promise<void>;
+
   readonly isImpBusy: (id: string) => boolean;
 
   readonly countLockQueue: (id: string) => number;
@@ -550,6 +555,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     restoreNetwork: () => restoreNetworkEarly(context),
 
     reconcileImps: makeReconcileImps(parts),
+    rebuildPoolCharges: makeRebuildPoolCharges(context),
 
     waitForLifecycle: () => lock.waitForAll(),
     isImpBusy: (id) => lock.isLocked(id),
