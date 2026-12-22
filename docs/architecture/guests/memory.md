@@ -38,17 +38,28 @@ headroom when admitting requests.
 
 When the host has a reserved pool of explicit huge pages, impd subtracts the pool from the whole
 budget and floors the ordinary RAM budget at zero. A guest on pool pages still uses ordinary RAM for
-the part of its host footprint outside the pool. Elastic guests can use transparent huge pages when
-enabled and supported, but those pages still count as ordinary RAM because they come from outside
+the part of its host footprint outside the pool. Fixed guests take the pool when it is on. Elastic
+guests take it only with `IMP_ELASTIC_POOL_PAGES=on`, which Firecracker allows because it gives the
+hot-plug region the guest's page size. Without that setting they can use transparent huge pages when
+enabled and supported, and those pages still count as ordinary RAM because they come from outside
 the pool.
+
+An elastic guest on the pool is charged its base memory and its whole hot-plug region from admission
+until its VM exits, whatever it has plugged. The charge already holds the pages a grow takes, so the
+ordinary budget never refuses that grow. impd takes the charge from the page type recorded for the
+running VM, never from the setting, so turning the setting off leaves a running guest's pages
+reserved.
 
 Keep the pool check separate from the RAM reservation. Firecracker can fault in pool pages after
 admission and can die if the pool runs dry. impd therefore requires enough free pages for the whole
 incoming guest, the pages awake guests can still take, and guests already admitted but not yet
-awake. Count free pool pages after sampling awake guests' pool usage, so the count excludes pages
-they take between reads. If the pool is short of pages, impd refuses the request before the governor
-tries to sleep other imps. For snapshot restores on the pool, Firecracker needs access to
-`userfaultfd`.
+awake. A VM that resumes counts only the part of its charge it doesn't hold yet. Count free pool
+pages after sampling awake guests' pool usage, so the count excludes pages they take between reads.
+If the pool is short of pages, impd refuses the request before the governor tries to sleep other
+imps. A cold boot of an elastic imp is the exception: it boots off the pool, as it would with
+`IMP_ELASTIC_POOL_PAGES` off, and records the pages it got. A wake is never moved off the pool that
+way, because only a cold boot can change the page type and a cold boot ends the guest's processes.
+For snapshot restores on the pool, Firecracker needs access to `userfaultfd`.
 
 impd keeps RAM for imps whose names match `IMP_PRIORITY_IMPS`. For builders, impd can match the
 image name. The unused share counts against other admissions. impd calculates that share separately
@@ -64,11 +75,12 @@ share of the base memory. For a wake, reserve the greater of the RAM recorded at
 configured wake minimum. With KSM enabled, impd measures the sleep charge without the anonymous-page
 sharing discount, because the wake must allow for those pages before they merge again.
 
-An ordinary RAM shortage on wake can produce `no-room` if the imp is eligible to boot on pool pages.
-impd boots a fresh guest if it admits the fallback boot request. impd reports a RAM shortage as
-`RAM_BUDGET_EXCEEDED` when it refuses the request. If it still cannot admit the request after a
-victim ran out of snapshot space, it can return that disk error. In a RAM refusal, the user can see
-the names of protected imps they can manage. See [authorization](../access/authorization.md).
+An ordinary RAM shortage on wake can produce `no-room` if a fixed imp is eligible to boot on pool
+pages. An elastic imp is never eligible, so its refused wake leaves it asleep. impd boots a fresh
+guest if it admits the fallback boot request. impd reports a RAM shortage as `RAM_BUDGET_EXCEEDED`
+when it refuses the request. If it still cannot admit the request after a victim ran out of snapshot
+space, it can return that disk error. In a RAM refusal, the user can see the names of protected imps
+they can manage. See [authorization](../access/authorization.md).
 
 Background boot template builds and replays of the wake operation's resume step can use only free
 RAM. When replaying the undo of a sleep or resuming a fork source after restart, the same kind of
