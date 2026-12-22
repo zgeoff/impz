@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createActor } from 'xstate';
 import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-session-output';
 import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
-import { createGenerationLog } from './generation-log';
+import { createGenerationLog, readGenerationMeta } from './generation-log';
 import { sessionLogMachine } from './session-log-machine';
 import type { OpeningTap } from './session-log-machine';
 
@@ -168,4 +168,45 @@ test('it tells its owner of a refusal for the cap at most once a minute', async 
   ctx.actor.send({ type: 'cap.refuse', impId: 'imp-1', at: 160_000 });
 
   expect(notices.mock.calls).toStrictEqual([['imp-1'], ['imp-1']]);
+});
+
+test('it abandons a log whose end is unsaved when its imp is forgotten', async () => {
+  const ctx = await setupTest();
+
+  const directory = join(ctx.root, 'e'.repeat(32));
+
+  const log = await createGenerationLog(
+    {
+      directory,
+      segmentBytes: 10,
+      maxBytes: 20,
+      requireRoom: () => Promise.resolve(),
+      now: () => 1000,
+    },
+    {
+      session: 'main',
+      executionGeneration: 'e'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+    },
+  );
+
+  onTestFinished(() => {
+    log.abandon();
+  });
+
+  const entry = {
+    key: `imp-1/${'e'.repeat(32)}`,
+    impId: 'imp-1',
+    session: 'main',
+    generation: 'e'.repeat(32),
+    log,
+  };
+
+  ctx.actor.send({ type: 'log.keep', entry });
+  ctx.actor.send({ type: 'imp.forget', impId: 'imp-1' });
+
+  await log.finish({});
+
+  expect(ctx.actor.getSnapshot().context.unsaved.size).toBe(0);
+  expect(readGenerationMeta(directory)?.state).toBe('live');
 });

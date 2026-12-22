@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { SessionInfo } from '@impz/agent-protocol';
 import type { PreviousGeneration, ResumeFrom, SessionLog, SessionLogRead } from '@impz/api';
 import { PreviousGenerationSchema } from '@impz/api';
@@ -15,7 +16,7 @@ import {
   loadGenerationLog,
   readGenerationMeta,
 } from './generation-log';
-import type { GenerationEnd, GenerationLogOptions } from './generation-log';
+import type { GenerationEnd, GenerationLog, GenerationLogOptions } from './generation-log';
 import { makeApplyImpLimit } from './make-apply-imp-limit';
 import { makeCreateLiveLog } from './make-create-live-log';
 import { makeRunTap } from './make-run-tap';
@@ -64,6 +65,8 @@ export interface SessionLogService {
   readonly endImp: (imp: SessionLogImp) => Promise<void>;
 
   readonly forgetImp: (impId: string) => void;
+
+  readonly waitForCloses: (impId: string) => Promise<void>;
 
   readonly admitImp: (impId: string) => void;
 
@@ -114,20 +117,20 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
   const createLog = deps.createLog ?? createGenerationLog;
   const ctx = createSessionLogState(deps);
 
-  const loadImpLogs = async (imp: SessionLogImp, life: number): Promise<void> => {
-    if (ctx.isRecovered(imp.id) || ctx.isForgotten(imp.id, life)) {
-      return;
-    }
-
-    ctx.send({ type: 'imp.recover', impId: imp.id });
-
+  const loadStoredLogs = async (imp: SessionLogImp, life: number): Promise<void> => {
     for (const meta of readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))) {
       const key = buildLogKey(imp.id, meta.executionGeneration);
 
       if (meta.state === 'live' && ctx.findLive(key) === undefined) {
         const options = ctx.buildOptions(imp, meta.executionGeneration);
+        let log: GenerationLog;
 
-        const log = await loadGenerationLog(options, meta);
+        try {
+          log = await loadGenerationLog(options, meta);
+        } catch (error) {
+          ctx.printError(imp, error);
+          continue;
+        }
 
         if (ctx.isForgotten(imp.id, life)) {
           log.abandon();
@@ -145,6 +148,9 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       }
     }
   };
+
+  const loadImpLogs = (imp: SessionLogImp, life: number): Promise<void> =>
+    ctx.runLoad(imp.id, life, () => loadStoredLogs(imp, life));
 
   const applyImpLimit = makeApplyImpLimit(ctx, deps);
   const createLiveLog = makeCreateLiveLog(ctx, { limits: deps.limits, now: deps.now, createLog });
@@ -412,21 +418,53 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     })();
   };
 
-  const stopImpLogs = async (imp: SessionLogImp): Promise<void> => {
+  // Never rejects: a stop of the imp does not wait for this, and nothing else handles it.
+  const closeImpLogs = async (imp: SessionLogImp): Promise<void> => {
     const life = ctx.readLife(imp.id);
 
-    await loadImpLogs(imp, life);
+    try {
+      await loadImpLogs(imp, life);
+    } catch (error) {
+      ctx.printError(imp, error);
+    }
 
     for (const entry of ctx.listLive(imp.id)) {
-      await ctx.writeEnd(entry, {});
+      try {
+        await ctx.writeEnd(entry, {});
+      } catch (error) {
+        ctx.printError(imp, error);
+      }
     }
 
     if (ctx.isForgotten(imp.id, life)) {
       return;
     }
 
-    for (const generation of listTombstones(imp.sessionLogsDir)) {
-      removeTombstone(imp.sessionLogsDir, generation);
+    try {
+      for (const generation of listTombstones(imp.sessionLogsDir)) {
+        removeTombstone(imp.sessionLogsDir, generation);
+      }
+    } catch (error) {
+      ctx.printError(imp, error);
+    }
+  };
+
+  const stopImpLogs = (imp: SessionLogImp): Promise<void> =>
+    ctx.runClose(imp.id, () => closeImpLogs(imp));
+
+  // only the sweep tries again, so a stop never waits for a disk that refuses the write
+  const writeUnsavedEnds = async (imp: SessionLogImp): Promise<void> => {
+    for (const entry of ctx.listUnsaved(imp.id)) {
+      if (!existsSync(getGenerationDir(imp.sessionLogsDir, entry.generation))) {
+        ctx.send({ type: 'log.release', entry });
+        continue;
+      }
+
+      try {
+        await ctx.writeEnd(entry, {});
+      } catch (error) {
+        ctx.printError(imp, error);
+      }
     }
   };
 
@@ -497,6 +535,8 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       ctx.send({ type: 'imp.forget', impId });
     },
 
+    waitForCloses: ctx.waitForCloses,
+
     admitImp: (impId) => {
       ctx.send({ type: 'imp.admit', impId });
     },
@@ -525,6 +565,12 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
           ctx.send({ type: 'log.remove', key });
         }
 
+        const unsaved = ctx.findUnsaved(key);
+
+        if (unsaved !== undefined) {
+          ctx.send({ type: 'log.release', entry: unsaved });
+        }
+
         writeTombstone(imp.sessionLogsDir, meta.executionGeneration);
         removeGenerationDir(imp.sessionLogsDir, meta.executionGeneration);
       }
@@ -537,6 +583,8 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
 
       for (const imp of imps) {
         try {
+          await writeUnsavedEnds(imp);
+
           if (imp.state !== 'running' && imp.state !== 'sleeping') {
             await stopImpLogs(imp);
           }

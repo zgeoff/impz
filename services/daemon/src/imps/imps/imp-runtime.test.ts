@@ -25,6 +25,7 @@ import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { writeLease } from '../../platform/db/list-leases';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
+import { buildStubGenerationLogGate } from '../../test-utils/imps/build-stub-generation-log-gate';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -40,7 +41,9 @@ import { createJails } from '../../vm/backends/firecracker/create-jails';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
 async function setupTest(
-  options: Pick<TestImpdOptions, 'env' | 'frozenClockMs' | 'installBundle'> = {},
+  options: Pick<TestImpdOptions, 'env' | 'frozenClockMs' | 'installBundle'> & {
+    readonly imps?: NonNullable<TestImpdOptions['boundaries']>['imps'];
+  } = {},
 ) {
   const stack = new AsyncDisposableStack();
 
@@ -69,7 +72,7 @@ async function setupTest(
   const harness = await startTestImpd(stack, {
     ...options,
     jails,
-    boundaries: { imps: { execStartTimer: execClock.schedule } },
+    boundaries: { imps: { execStartTimer: execClock.schedule, ...options.imps } },
   });
 
   return Object.assign(harness, { stack, chrootBase, processes, execClock });
@@ -1322,6 +1325,92 @@ test("it removes an imp's session logs when the imp is destroyed", async () => {
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
+  expect(existsSync(paths.sessionLogsDir)).toBeFalse();
+});
+
+test('it waits for a session log still closing before it removes the folder of an imp', async () => {
+  const gate = buildStubGenerationLogGate({ operation: 'finish', call: 1 });
+
+  const ctx = await setupTest({ imps: { createLog: gate.createLog } });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+  const taps: string[] = [];
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request, frames) => {
+      if (frames.length !== 1) {
+        return;
+      }
+
+      const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
+
+      if (isTap) {
+        taps.push('main');
+      }
+
+      socket.write(
+        encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+          pid: 9,
+          session: 'main',
+          created: !isTap,
+          output: {
+            bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+            executionGeneration: 'c'.repeat(32),
+            bufferStart: 0,
+            end: 0,
+            offset: 0,
+            prelude: 0,
+            log: true,
+          },
+        }),
+      );
+    },
+    { stack: ctx.stack },
+  );
+
+  const stream = await ctx.imps.openExec(
+    'dev',
+    { argv: ['sh'], tty: true, session: 'main', log: true },
+    'session-log',
+  );
+
+  // impd taps a session once its log is live, and a stop closes only a live log
+  await waitFor(() => {
+    expect(taps).toStrictEqual(['main']);
+  });
+
+  stream.close();
+
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await gate.reached;
+
+  const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  // another imp's whole life: a destroy that does not wait has ended long before it does
+  await ctx.imps.createImp({ name: 'other' });
+  await ctx.imps.destroyImp({ kind: 'name', name: 'other' });
+
+  const whileClosing = {
+    destroy: Bun.peek.status(destroying),
+    hasLogs: existsSync(paths.sessionLogsDir),
+  };
+
+  gate.release();
+
+  await destroying;
+
+  expect(whileClosing).toStrictEqual({ destroy: 'pending', hasLogs: true });
   expect(existsSync(paths.sessionLogsDir)).toBeFalse();
 });
 

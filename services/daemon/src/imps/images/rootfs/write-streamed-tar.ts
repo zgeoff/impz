@@ -59,11 +59,23 @@ export async function writeStreamedTar(
   const startTimer = options.startTimer;
   const maxBytes = limits.maxBytes;
   const tar = options.startTar(['tar', '-tvvR', '--numeric-owner', '--quoting-style=c', '-f', '-']);
-  const sink = Bun.file(options.tarPath).writer();
+  const sink = openTarSink(options.tarPath, tar);
   const sent = { bytes: 0 };
   const listed: { over?: 'bytes' | 'files'; ended?: boolean; unreadable?: Error } = {};
 
   const stopExport = new AbortController();
+
+  // the write, flush or close of the file to fail, which is the cause whatever else then fails
+  const failed: { write?: Error } = {};
+
+  const runSinkWrite = async (task: () => Promise<void>) => {
+    try {
+      await task();
+    } catch (error) {
+      failed.write = error instanceof Error ? error : new Error(String(error), { cause: error });
+      throw failed.write;
+    }
+  };
 
   const readMax = (limit: 'bytes' | 'files') => (limit === 'bytes' ? maxBytes : limits.maxFiles);
 
@@ -160,9 +172,13 @@ export async function writeStreamedTar(
         await growHold();
 
         scanner.add(chunk);
-        void sink.write(chunk);
 
-        await sink.flush();
+        await runSinkWrite(async () => {
+          // a large write reports its failure on its own promise, and flush still resolves
+          await sink.write(chunk);
+          await sink.flush();
+        });
+
         await tar.stdin.write(chunk);
         await tar.stdin.flush();
       },
@@ -176,7 +192,10 @@ export async function writeStreamedTar(
     listed.ended = true;
 
     await tar.stdin.end();
-    await sink.end();
+
+    await runSinkWrite(async () => {
+      await sink.end();
+    });
 
     const [exitCode, stderr] = await Promise.all([tar.exited, stderrText, counting]);
 
@@ -191,13 +210,20 @@ export async function writeStreamedTar(
 
     return usage;
   } catch (error) {
+    // read before the kill, whose own exit says nothing about why the export failed
+    const isTarStopped = stopExport.signal.reason === TAR_STOPPED;
+
     tar.kill();
 
-    await sink.end();
+    await endFailedSink(sink);
+
+    if (failed.write !== undefined) {
+      throw failed.write;
+    }
 
     assertWithinLimits();
 
-    if (stopExport.signal.reason === TAR_STOPPED) {
+    if (isTarStopped) {
       const [exitCode, stderr] = await Promise.all([tar.exited, stderrText]);
 
       assertListed({ exitCode, stdout: '', stderr });
@@ -206,6 +232,16 @@ export async function writeStreamedTar(
     throw error;
   } finally {
     idle.cancel();
+  }
+}
+
+// tar already runs, and nothing else would stop it
+function openTarSink(path: string, tar: TarProcess): Bun.FileSink {
+  try {
+    return Bun.file(path).writer();
+  } catch (error) {
+    tar.kill();
+    throw error;
   }
 }
 
@@ -268,5 +304,14 @@ async function countListed(options: Readonly<CountListedOptions>): Promise<void>
 function assertListed(result: CommandResult): void {
   if (result.exitCode !== 0) {
     throw buildExitError(['tar'], result);
+  }
+}
+
+// the export has already failed, and that failure is the one to report
+async function endFailedSink(sink: Bun.FileSink): Promise<void> {
+  try {
+    await sink.end();
+  } catch {
+    // a second failure of a file that is thrown away
   }
 }

@@ -1,5 +1,12 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmdirSync,
+} from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -542,4 +549,60 @@ test('it rejects an append whose segment opened while the log was abandoned', as
   room.resolve(undefined);
 
   expect(appending).rejects.toThrowWithMessage(Error, 'session log: abandoned');
+});
+
+test('it ends the log on disk with every byte when a finish that failed runs again', async () => {
+  const ctx = await setupTest();
+
+  const clock = { now: 1000 };
+
+  const log = await createGenerationLog(
+    {
+      directory: ctx.directory,
+      segmentBytes: 100,
+      maxBytes: 200,
+      requireRoom: () => Promise.resolve(),
+      now: () => clock.now,
+    },
+    {
+      session: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+    },
+  );
+
+  ctx.stack.defer(() => {
+    log.abandon();
+  });
+
+  await log.append(new TextEncoder().encode('counted'));
+  await log.commit();
+  await log.append(new TextEncoder().encode('+more'));
+
+  const blocker = join(ctx.directory, 'meta.json.new');
+
+  // a folder where the meta's next copy goes fails the write of the meta
+  mkdirSync(blocker);
+
+  await Promise.allSettled([log.finish({ end: 12, exitCode: 0 })]);
+
+  rmdirSync(blocker);
+
+  clock.now = 2000;
+
+  await log.finish({});
+
+  expect(readGenerationMeta(ctx.directory)).toStrictEqual({
+    version: 1,
+    session: 'main',
+    executionGeneration: 'a'.repeat(32),
+    bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+    startedAt: 1000,
+    origin: 0,
+    segments: [{ start: 0, length: 12 }],
+    state: 'ended',
+    endedAt: 1000,
+    end: 12,
+    exitCode: 0,
+  });
 });

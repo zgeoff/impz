@@ -209,6 +209,7 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
     skipTo: number | null;
     cancelTimer: (() => void) | null;
     settled: boolean;
+    isEndUnsaved: boolean;
     abandoned: boolean;
   } = {
     file: null,
@@ -219,6 +220,7 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
     cancelTimer: null,
 
     settled: initial.state === 'ended' || initial.stopped !== undefined,
+    isEndUnsaved: false,
     abandoned: false,
   };
 
@@ -375,11 +377,17 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
 
     Object.assign(meta, change);
 
-    try {
-      await writeMeta();
-    } finally {
-      await stopFile();
-    }
+    // a failed write leaves the file open, so the next try syncs its bytes before it counts them
+    await writeMeta();
+    await stopFile();
+  };
+
+  const writeEnded = async (change: MetaChange): Promise<void> => {
+    state.isEndUnsaved = true;
+
+    await writeSettled(change);
+
+    state.isEndUnsaved = false;
   };
 
   return {
@@ -403,10 +411,15 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
     finish: (end) =>
       runInOrder(async () => {
         if (meta.state === 'ended') {
+          // the first end to arrive stands, so another try writes it and takes no new one
+          if (state.isEndUnsaved) {
+            await writeEnded({});
+          }
+
           return;
         }
 
-        await writeSettled({
+        await writeEnded({
           state: 'ended',
           endedAt: options.now(),
           ...(end.end !== undefined && { end: end.end }),

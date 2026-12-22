@@ -16,6 +16,7 @@ export async function removeFailedFork(
 
   context.sessionLogs.forgetImp(imp.id);
 
+  await context.sessionLogs.waitForCloses(imp.id);
   await context.egress.releaseSlot(imp.slot);
   await context.storage.removeImpDisk(imp.id, []);
 
