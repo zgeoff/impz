@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import { writeGroupRecord } from '../backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { createLinuxHostResources } from './create-linux-host-resources';
@@ -34,13 +35,16 @@ function setupTest() {
   writeFileSync(join(procRoot, '42', 'stat'), `42 (firecracker) ${fields.join(' ')}`);
   writeFileSync(join(procRoot, 'cpuinfo'), 'model name\t: Test CPU\n');
 
-  const host = createLinuxHostResources({
-    dataDir: directory,
-    cgroups: buildStubCpuCgroups().cgroups,
-    ksmHeadroomPercent: null,
-    procRoot,
-    sysRoot: join(directory, 'sys'),
-  });
+  const createHost = (cgroups: CpuCgroups) =>
+    createLinuxHostResources({
+      dataDir: directory,
+      cgroups,
+      ksmHeadroomPercent: null,
+      procRoot,
+      sysRoot: join(directory, 'sys'),
+    });
+
+  const host = createHost(buildStubCpuCgroups().cgroups);
 
   const writeRecord = (startTicks = 1) => {
     writeGroupRecord(paths, {
@@ -62,7 +66,7 @@ function setupTest() {
     writeFileSync(join(procRoot, '42', 'stat'), `42 (firecracker) ${replacement.join(' ')}`);
   };
 
-  return { host, writeRecord, writeStartTicks, procRoot };
+  return { host, createHost, paths, writeRecord, writeStartTicks, procRoot };
 }
 
 test('it reads the CPU ticks of the process that a handle names through its group record', async () => {
@@ -142,4 +146,45 @@ test('it counts no KSM headroom when the host keeps none', async () => {
   const headroomMib = await ctx.host.readHeadroomMib([buildFirecrackerHandle('v_known')]);
 
   expect(headroomMib).toBe(0);
+});
+
+test.each([
+  {
+    title: 'a VM whose cgroup was charged for every page it holds',
+    chargesMib: [256, 256],
+    expected: true,
+  },
+  {
+    title: 'no VM that holds pages its cgroup was never charged for',
+    chargesMib: [128, 128],
+    expected: false,
+  },
+  {
+    title: 'no VM whose charge rose while its pages were counted',
+    chargesMib: [128, 256],
+    expected: false,
+  },
+  { title: 'no VM that runs outside its cgroup', chargesMib: [null, null], expected: false },
+])('it finds $title capped', async (row) => {
+  const ctx = setupTest();
+
+  ctx.writeRecord();
+
+  writeFileSync(
+    join(ctx.procRoot, '42', 'cmdline'),
+    `firecracker\0--api-sock\0${ctx.paths.apiSocket}\0`,
+  );
+
+  writeFileSync(join(ctx.procRoot, '42', 'status'), 'HugetlbPages:\t  262144 kB\n');
+
+  const charges = [...row.chargesMib];
+
+  const host = ctx.createHost({
+    ...buildStubCpuCgroups({ isPoolCapEnforced: true }).cgroups,
+    readPoolMib: () => charges.shift() ?? null,
+  });
+
+  const isCapped = await host.poolCap?.probeCapped('imp1', buildFirecrackerHandle('v_known'));
+
+  expect(isCapped).toBe(row.expected);
 });

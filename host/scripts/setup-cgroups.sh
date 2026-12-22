@@ -62,3 +62,8 @@ echo "setup-cgroups: CPU limits on"
 if enable "$root" memory && enable "$root/imps" memory; then
   echo "setup-cgroups: memory limits on"
 fi
+
+# each VM's cap on the 2 MiB pool; without it impd charges every elastic VM its maximum
+if enable "$root" hugetlb && enable "$root/imps" hugetlb; then
+  echo "setup-cgroups: huge page limits on"
+fi

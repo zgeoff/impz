@@ -15,6 +15,7 @@ import {
 import {
   readCpuTicks,
   readHugetlbMibAsync,
+  readMappedHugetlbMib,
   readOwnedRamAsync,
   readResidentRamAsync,
   readThreadIds,
@@ -89,13 +90,8 @@ export function createLinuxHostResources(
     return profitMib ?? 0;
   };
 
-  const readHugetlbMib = async (handle: VmHandle): Promise<number> => {
-    const hugetlbMib = await readFromVm(handle, null, (vm) =>
-      readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot),
-    );
-
-    return hugetlbMib ?? 0;
-  };
+  const readHugetlbMib = (handle: VmHandle): Promise<number | null> =>
+    readFromVm(handle, null, (vm) => readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot));
 
   return {
     readVmRam: (handle) =>
@@ -127,6 +123,27 @@ export function createLinuxHostResources(
     hostCpus: availableParallelism(),
     cgroups,
     memoryLimit: cgroups,
+    poolCap: cgroups.isPoolCapEnforced
+      ? {
+          setMib: cgroups.setPoolMib,
+          probeCapped: (impId, handle) =>
+            readFromVm(handle, false, async (vm) => {
+              // read on both sides, so pages that move while the VM is counted hide none
+              const beforeMib = cgroups.readPoolMib(impId, vm.pid);
+
+              const heldMib = await readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot);
+
+              const afterMib = cgroups.readPoolMib(impId, vm.pid);
+
+              return (
+                beforeMib !== null &&
+                heldMib !== null &&
+                afterMib !== null &&
+                heldMib <= Math.min(beforeMib, afterMib)
+              );
+            }),
+        }
+      : null,
     hostLoad: {
       read: () => readHostLoad({ procRoot, readFile: readText, logger: getImpdLogger('imps') }),
     },
@@ -137,6 +154,8 @@ export function createLinuxHostResources(
     hugePages: {
       readPool: () => readHugePagePool(sysRoot),
       readHugetlbMib,
+      readMappedMib: (handle) =>
+        readFromVm(handle, null, (vm) => readMappedHugetlbMib(vm.pid, vm.apiSocket, procRoot)),
     },
     ksm: {
       readProfitMib,

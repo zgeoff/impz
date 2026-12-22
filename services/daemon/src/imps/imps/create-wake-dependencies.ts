@@ -2,9 +2,12 @@ import { readImpById } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { WakeDependencies } from '../../vm/runtime/types';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import { getPoolChargeMib } from './get-pool-charge-mib';
+import { findImpHandle } from './find-imp-handle';
+import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
+import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
+import { readElasticPoolMib } from './read-elastic-pool-mib';
 
 // What a wake's steps ask of impd, by imp ID: the durable wake runs them for a wake that this
 // process queued and for one that a restart cut.
@@ -26,12 +29,21 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
 
       const meta = memory?.meta;
 
+      // the VM of a resume is what it reports, where the memory it woke from may be long stale
+      const handle = options.handle ?? findImpHandle(imp);
+
+      const elasticPoolMib =
+        handle === null
+          ? findElasticPoolMib(imp, options.hugePages, meta?.pluggedMib)
+          : await readElasticPoolMib(context, imp, options.hugePages, handle);
+
       await context.admission.admit({
         id: imp.id,
         name: imp.name,
         reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, options.hugePages),
+        ...(elasticPoolMib !== undefined && { elasticPoolMib }),
         maySleepImps: options.maySleepImps,
         ...(options.handle !== undefined && { handle: options.handle }),
       });
@@ -51,6 +63,37 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       if (plugged !== undefined) {
         context.pluggedSizes.write(impId, plugged);
       }
+    },
+    commitSnapshotPool: async (impId) => {
+      const imp = await requireImp(impId);
+
+      const hugePages = readVmIdentity(context.findPaths(impId))?.hugePages;
+      const wholeMib = findElasticPoolMib(imp, hugePages, undefined);
+      const handle = findImpHandle(imp);
+
+      if (wholeMib === undefined || handle === null) {
+        return;
+      }
+
+      const memory = await context.vms.hotplug?.readGuestMemory(handle).catch(() => null);
+
+      // a guest with nothing plugged has no plugged slot to read
+      if (memory?.pluggedMib === 0 && memory.requestedMib === 0) {
+        return;
+      }
+
+      const mappedMib = await context.host.hugePages?.readMappedMib(handle);
+
+      await context.admission.commitPool({
+        id: imp.id,
+        name: imp.name,
+        mib: pickSnapshotPoolMib({
+          wholeMib,
+          baseMib: imp.memoryMib,
+          memory: memory ?? null,
+          mappedMib: mappedMib ?? null,
+        }),
+      });
     },
     probeRunningVm: async (impId, vmId) => {
       const imp = await readImpById(context.db, impId);

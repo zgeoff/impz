@@ -11,6 +11,7 @@ interface StubCgroup {
 interface StubCpuCgroupsOptions {
   readonly isEnforced?: boolean;
   readonly isMemoryEnforced?: boolean;
+  readonly isPoolCapEnforced?: boolean;
 }
 
 export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
@@ -46,6 +47,13 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
   const cgroups: CpuCgroups = {
     isEnforced,
     isMemoryEnforced: isEnforced && options.isMemoryEnforced === true,
+    isPoolCapEnforced: isEnforced && options.isPoolCapEnforced === true,
+    setPoolMib: (impId, mib) => {
+      calls.push(`pool ${impId} ${mib === null ? 'max' : String(mib)}`);
+
+      return isEnforced && options.isPoolCapEnforced === true;
+    },
+    readPoolMib: (impId, pid) => (groups.get(impId)?.pids.includes(pid) === true ? 0 : null),
     setup: (impId, cpu, memoryMib): ImpCgroup | null => {
       calls.push(`setup ${impId} ${formatCpu(cpu)}`);
 

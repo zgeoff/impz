@@ -563,3 +563,136 @@ test('#remove forgets a hot-plugged size, so the next start gets its memory', as
     String(1280 * 1024 * 1024),
   );
 });
+
+test('#setPoolMib caps the pool pages of a VM, and lifts the cap', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory hugetlb\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+
+  const limit = join(ctx.root, 'imps', 'dev', 'hugetlb.2MB.max');
+
+  cgroups.setPoolMib('dev', 384);
+
+  const capped = readFileSync(limit, 'utf8');
+
+  cgroups.setPoolMib('dev', null);
+
+  expect({ capped, lifted: readFileSync(limit, 'utf8') }).toStrictEqual({
+    capped: '402653184',
+    lifted: 'max',
+  });
+});
+
+test('#setup writes the pool cap that was set before the VM had a cgroup', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setPoolMib('dev', 256);
+  cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+
+  expect(readFileSync(join(ctx.root, 'imps', 'dev', 'hugetlb.2MB.max'), 'utf8')).toBe('268435456');
+});
+
+test('#setPoolMib takes no cap on a host with no hugetlb controller', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+  const isCapped = cgroups.setPoolMib('dev', 256);
+
+  expect(isCapped).toBeFalse();
+  expect(cgroups.isPoolCapEnforced).toBeFalse();
+});
+
+test('#setPoolMib takes no cap for a VM that runs outside its cgroup', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'), { recursive: true });
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+  const cgroup = cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+  const isCapped = cgroups.setPoolMib('dev', 256);
+
+  expect({ cgroup, isCapped }).toStrictEqual({ cgroup: null, isCapped: false });
+});
+
+test('#setup refuses to run a capped VM outside its cgroup', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'), { recursive: true });
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setPoolMib('dev', 256);
+
+  expect(() => cgroups.setup('dev', { limit: null, weight: 100 }, 256)).toThrow();
+});
+
+test('#setup keeps the cap of a VM already in its cgroup when another setting cannot be written', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'), { recursive: true });
+  writeFileSync(join(ctx.root, 'imps', 'dev', 'cgroup.procs'), '123\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setPoolMib('dev', 256);
+
+  const cgroup = cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+  const isCapped = cgroups.setPoolMib('dev', 384);
+
+  expect({ cgroup, isCapped }).toStrictEqual({ cgroup: null, isCapped: true });
+});
+
+test('#readPoolMib tells a VM outside its cgroup from one inside, after a setup that worked again', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'), { recursive: true });
+  mkdirSync(join(ctx.procRoot, '10'));
+  writeFileSync(join(ctx.procRoot, '10', 'cgroup'), '0::/other\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+
+  rmdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'));
+  writeFileSync(join(ctx.root, 'imps', 'dev', 'hugetlb.2MB.current'), '268435456\n');
+
+  cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+
+  const outside = cgroups.readPoolMib('dev', 10);
+
+  writeFileSync(join(ctx.procRoot, '10', 'cgroup'), '0::/imps/dev\n');
+
+  expect({ outside, inside: cgroups.readPoolMib('dev', 10) }).toStrictEqual({
+    outside: null,
+    inside: 256,
+  });
+});
+
+test('#adopt moves a VM that holds pool pages into its cgroup too, so its other limits hold', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.procRoot, '10'));
+  writeFileSync(join(ctx.procRoot, '10', 'cgroup'), '0::/init\n');
+  writeFileSync(join(ctx.procRoot, '10', 'status'), 'HugetlbPages:\t  131072 kB\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.adopt('a', 10, { limit: 1, weight: 100 }, 512);
+
+  expect(readFileSync(join(ctx.root, 'imps', 'a', 'cgroup.procs'), 'utf8')).toBe('10');
+});

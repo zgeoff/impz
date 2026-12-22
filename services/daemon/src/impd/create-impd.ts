@@ -290,6 +290,9 @@ async function startImpdParts(
     // before recovery and the reconcile read any imp's memory, which now lives in artifacts
     await importSleepSnapshots({ db, storage });
 
+    // before recovery, whose wakes ask the pool for pages beside the guests that run
+    await imps.rebuildPoolCharges();
+
     // A recovered operation can wait for a seal, and the full runner starts after this step, so a
     // runner of the seal reconciler alone serves the recovery.
     const recoverySeals = registerSealReconciler({

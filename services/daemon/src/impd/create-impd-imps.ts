@@ -306,6 +306,7 @@ export function createImpdImps(
     wake: {
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       readHugePages: (impId) => requireWake().readHugePages(impId),
+      commitSnapshotPool: (impId) => requireWake().commitSnapshotPool(impId),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
@@ -437,7 +438,7 @@ export function createImpdImps(
           return [];
         }
 
-        const paths = buildImpPaths(config.dataDir, imp.id);
+        const booted = readVmIdentity(buildImpPaths(config.dataDir, imp.id));
 
         return [
           {
@@ -446,7 +447,8 @@ export function createImpdImps(
             handle,
             memoryMib: imp.memoryMib,
             maxMemoryMib: imp.maxMemoryMib,
-            agentVersion: readVmIdentity(paths)?.agentVersion,
+            agentVersion: booted?.agentVersion,
+            isOnPool: booted?.hugePages === '2M',
           },
         ];
       });
@@ -457,6 +459,8 @@ export function createImpdImps(
     tryWhileRunning: imps.tryWhileRunning,
     admitGrow: deferred.admitGrow,
     releaseGrow: deferred.releaseGrow,
+    keepGrow: deferred.keepGrow,
+    pool: { isStale: deferred.isPoolStale, settle: deferred.admission.settlePool },
     limit: host.memoryLimit ?? NO_MEMORY_LIMIT,
     readRamMib: async (imp) => {
       const ram = await host.readVmRam(imp.handle);
@@ -505,11 +509,18 @@ export function createImpdImps(
     trySleepImp: imps.trySleepImp,
     readDiskFullError: imps.readDiskFullError,
     reclaim: memory.reclaimIdle,
+    reclaimPool: memory.reclaimIdlePool,
     events: imps.events,
     now: deps.clock.now,
   });
 
   deferred.attach(governor);
+
+  if (config.isElasticPoolPages && host.poolCap === null) {
+    getImpdLogger('governor').warning(
+      'no hugetlb cgroup controller to cap a VM with, so each elastic imp on the huge page pool counts its maximum',
+    );
+  }
 
   startImpTelemetry({
     events: imps.events,

@@ -4,6 +4,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { dropSleepMemory } from './drop-sleep-memory';
+import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import type { LockedImp } from './imp-lock';
 
@@ -29,6 +30,8 @@ export async function writeForkedSourceFailure(
     getImpdLogger('imps')
       .with({ imp: source.name })
       .warning('could not stop the VM after a failed fork: {message}', { message });
+
+    holdSurvivorPool(context, source, handle);
 
     await parts.updateState(source, {
       reason: 'failed',

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   countUnsharedMib,
+  parseMappedHugetlbMib,
   parseProcFields,
   readCpuTicks,
   readHugetlbMibAsync,
@@ -414,4 +415,16 @@ test('#readCpuTicks reads nothing for a process that is gone', () => {
 
 test('#readCpuTicks reads the host /proc by default', () => {
   expect(readCpuTicks(process.pid)).toSatisfy(Number.isSafeInteger);
+});
+
+test('#parseMappedHugetlbMib counts the base memory and the slots with a block plugged, and no other mapping', () => {
+  const maps = [
+    '55d0c0000000-55d0c0200000 r--p 00000000 fd:00 131 /usr/local/bin/firecracker',
+    '7f0000000000-7f0010000000 rw-p 00000000 00:0f 41 /anon_hugepage (deleted)',
+    '7f0040000000-7f0048000000 rw-p 00000000 00:0f 42 /anon_hugepage (deleted)',
+    '7f0048000000-7f0060000000 ---p 08000000 00:0f 42 /anon_hugepage (deleted)',
+    '7f0070000000-7f0070021000 rw-p 00000000 00:00 0',
+  ].join('\n');
+
+  expect(parseMappedHugetlbMib(maps)).toBe(384);
 });

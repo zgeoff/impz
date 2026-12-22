@@ -15,3 +15,19 @@ export function getPoolChargeMib(
 ): number {
   return hugePages === '2M' ? imp.memoryMib + getRegionMib(imp.memoryMib, imp.maxMemoryMib) : 0;
 }
+
+// What an elastic VM on these pages holds of the pool with this much plugged, or its whole charge
+// where the plugged size is unknown; undefined for any other VM.
+export function findElasticPoolMib(
+  imp: Readonly<ChargedImp>,
+  hugePages: HugePages | null | undefined,
+  pluggedMib: number | undefined,
+): number | undefined {
+  const wholeMib = getPoolChargeMib(imp, hugePages);
+
+  if (wholeMib === 0 || imp.maxMemoryMib <= imp.memoryMib) {
+    return undefined;
+  }
+
+  return pluggedMib === undefined ? wholeMib : Math.min(wholeMib, imp.memoryMib + pluggedMib);
+}

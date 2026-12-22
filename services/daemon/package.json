@@ -57,6 +57,7 @@
     "./host/vm/backends/firecracker/start-firecracker": "./src/vm/backends/firecracker/start-firecracker.ts",
     "./host/vm/backends/firecracker/start-uffd-handler": "./src/vm/backends/firecracker/start-uffd-handler.ts",
     "./host/vm/backends/firecracker/vm-runner": "./src/vm/backends/firecracker/vm-runner.ts",
+    "./host/vm/backends/firecracker/write-snapshot-base": "./src/vm/backends/firecracker/write-snapshot-base.ts",
     "./package.json": "./package.json"
   },
   "dependencies": {

@@ -108,6 +108,7 @@ export function makeMemoryFork(
       const base = await context.sleepMemory.readBase(source.id);
 
       const booted = readVmIdentity(paths);
+      const isElasticOnPages = booted?.hugePages === '2M' && source.maxMemoryMib > source.memoryMib;
 
       // The fork's guest wakes with its own sessions from the source's boot dropped, so the meta
       // carries none.
@@ -116,7 +117,9 @@ export function makeMemoryFork(
         createdAt: 0,
         memoryMib: source.memoryMib,
         ramMib,
-        ...(pluggedMib > 0 && { pluggedMib }),
+
+        // a guest on the pool saves 0 too: its wake charges its maximum where no size is saved
+        ...((pluggedMib > 0 || isElasticOnPages) && { pluggedMib }),
         ...(services !== null && { services }),
       });
 

@@ -3,11 +3,17 @@ import {
   checkHostHasHugePagePool,
   readFreeHugePages,
   readHandlerPid,
+  readPoolCap,
   readVmHugetlbMib,
 } from '@impz/e2e-harness/build-huge-page-settings';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { runInContainer } from '@impz/e2e-harness/instance';
+import {
+  checkFirecrackerRunning,
+  readImpdLogSince,
+  readImpdPid,
+  runInContainer,
+} from '@impz/e2e-harness/instance';
 import { readPluggedMib } from '@impz/e2e-harness/read-mem-total-mib';
 import {
   removeShapeTemplates,
@@ -197,6 +203,8 @@ test.skipIf(!checkHostHasHugePagePool())(
     await waitForExec(name);
     await holdImp(name);
 
+    const imp = await requireImp(name);
+    const bootedCap = await readPoolCap(imp);
     const bootedMib = await readVmHugetlbMib(name);
 
     // 420 MiB of random bytes is more than one step holds, and shows a grown page served wrong.
@@ -209,6 +217,8 @@ test.skipIf(!checkHostHasHugePagePool())(
     );
 
     const grownPluggedMib = await readPluggedMib(name);
+    const grownMib = await readVmHugetlbMib(name);
+    const grownCap = await readPoolCap(imp);
 
     const freeGrown = readFreeHugePages();
 
@@ -220,6 +230,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const wokenSum = await runShellInImp(name, 'cat /mnt/fill/* | sha256sum');
     const wokenMib = await readVmHugetlbMib(name);
+    const wokenCap = await readPoolCap(imp);
     const handlerPid = await readHandlerPid(name);
 
     const freeWoken = readFreeHugePages();
@@ -257,11 +268,297 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     expect(bootedMib).toBeGreaterThan(0);
     expect(grownPluggedMib).toBeGreaterThanOrEqual(512);
+    expect(bootedCap).toMatchObject({ cgroup: `/imps/${imp.id}`, limitMib: 256 });
+    expect(grownCap).toMatchObject({ cgroup: `/imps/${imp.id}`, limitMib: 768 });
+
+    // the cgroup counts every page the VM holds, the ones its page handler copied in included
+    expect(grownCap.chargedMib).toBeGreaterThanOrEqual(grownMib);
+    expect(wokenCap).toMatchObject({ cgroup: `/imps/${imp.id}`, limitMib: 768 });
+    expect(wokenCap.chargedMib).toBeGreaterThanOrEqual(wokenMib);
     expect(freeGrown).toBeLessThan(freeBefore);
     expect(wokenSum).toBe(filledSum);
     expect(wokenMib).toBeGreaterThan(0);
     expect(handlerPid).not.toBeNull();
     expect(freeShrunk).toBeGreaterThan(freeWoken);
     expect(sleptAgainSum).toBe(keptSum);
+  },
+);
+
+// The pool of 512 pages is 1024 MiB. An imp of 256 MiB that may grow to 768 and one that may grow to
+// 1024 never fit it at their maximums. The first grows until, beside the other's base, the pool is
+// spent. An unplug takes back a whole step or nothing, so the one that shrinks holds two.
+test.skipIf(!checkHostHasHugePagePool())(
+  'it keeps two elastic imps awake past their maximums, refuses a grow of a spent pool, and grants it once the other shrinks',
+  async () => {
+    const ctx = await setupTest();
+
+    const giver = `${ctx.prefix}giver`;
+    const taker = `${ctx.prefix}taker`;
+    const image = resolveImageName('e2e-tiny');
+
+    const started = new Date();
+
+    await runImp('new', giver, '--image', image, '--memory', '256', '--max-memory', '768');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, giver));
+
+    await runImp('new', taker, '--image', image, '--memory', '256', '--max-memory', '1024');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, taker));
+
+    await Promise.all([waitForExec(giver), waitForExec(taker)]);
+    await Promise.all([holdImp(giver), holdImp(taker)]);
+
+    const awake = await Promise.all([requireImp(giver), requireImp(taker)]);
+    const takerPoolMib = await readVmHugetlbMib(taker);
+
+    // 420 MiB of random bytes is more than one step holds
+    // rate: at most 30 MiB a second, which lets the guest grow ahead of the fill
+    const giverSum = await runShellInImp(
+      giver,
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=500m tmpfs /mnt/fill && ' +
+        'i=0; while [ $i -lt 14 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
+        'head -c 1048576 /mnt/fill/9 > /mnt/fill/keep && sha256sum /mnt/fill/keep',
+    );
+
+    // 130 MiB leaves a 256 MiB guest low, and fits it without the grow
+    const takerSum = await runShellInImp(
+      taker,
+      'mkdir -p /mnt/fill && mount -t tmpfs -o size=200m tmpfs /mnt/fill && ' +
+        'dd if=/dev/urandom of=/mnt/fill/sentinel bs=1M count=130 2>/dev/null && sha256sum /mnt/fill/sentinel',
+    );
+
+    await waitFor(`${taker} to be refused a grow`, async () => {
+      const log = await readImpdLogSince(started);
+
+      expect(log).toMatch(new RegExp(`imp=${taker} .*no room to grow it`, 'u'));
+    });
+
+    const refusedPluggedMib = await readPluggedMib(taker);
+
+    const keptSums = await Promise.all([
+      runShellInImp(giver, 'sha256sum /mnt/fill/keep'),
+      runShellInImp(taker, 'sha256sum /mnt/fill/sentinel'),
+    ]);
+
+    await runShellInImp(giver, 'rm -f /mnt/fill/[0-9]*');
+
+    await waitFor(
+      `${taker} to get the grow that was refused`,
+      async () => {
+        const pluggedMib = await readPluggedMib(taker);
+
+        expect(pluggedMib).toBeGreaterThan(0);
+      },
+
+      // the shrink delay, then the unplug, then the taker's backoff
+      { timeoutMs: 40_000, intervalMs: 1000 },
+    );
+
+    const grownSums = await Promise.all([
+      runShellInImp(giver, 'sha256sum /mnt/fill/keep'),
+      runShellInImp(taker, 'sha256sum /mnt/fill/sentinel'),
+    ]);
+
+    expect(awake.map((imp) => imp.state)).toStrictEqual(['running', 'running']);
+    expect(takerPoolMib).toBeGreaterThan(0);
+    expect(refusedPluggedMib).toBe(0);
+    expect(keptSums).toStrictEqual([giverSum, takerSum]);
+    expect(grownSums).toStrictEqual([giverSum, takerSum]);
+  },
+);
+
+// Two grown imps spend the pool of 1024 MiB. The first then loses the memory it woke from and takes a
+// full snapshot, where its whole region would not fit beside the second. The second gets the marker
+// of a snapshot that failed late.
+test.skipIf(!checkHostHasHugePagePool())(
+  'it sleeps grown imps that have spent the pool, on their first sleep, after a snapshot that failed and with no memory to build on',
+  async () => {
+    const ctx = await setupTest();
+
+    const names = [`${ctx.prefix}full-a`, `${ctx.prefix}full-b`];
+
+    const started = new Date();
+
+    for (const name of names) {
+      await runImp(
+        'new',
+        name,
+        '--image',
+        resolveImageName('e2e-tiny'),
+        '--memory',
+        '256',
+        '--max-memory',
+        '768',
+      );
+
+      registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+    }
+
+    await Promise.all(names.map((name) => waitForExec(name)));
+    await Promise.all(names.map((name) => holdImp(name)));
+
+    // rate: at most 30 MiB a second, which lets each guest grow ahead of its fill
+    const filledSums = await Promise.all(
+      names.map((name) =>
+        runShellInImp(
+          name,
+          'mkdir -p /mnt/fill && mount -t tmpfs -o size=300m tmpfs /mnt/fill && ' +
+            'i=0; while [ $i -lt 6 ]; do dd if=/dev/urandom of=/mnt/fill/$i bs=1M count=30 2>/dev/null || exit 1; i=$((i+1)); sleep 1; done; ' +
+            'cat /mnt/fill/* | sha256sum',
+        ),
+      ),
+    );
+
+    const imps = await Promise.all(names.map((name) => requireImp(name)));
+    const spentCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
+
+    for (const name of names) {
+      await runImp('sleep', name);
+    }
+
+    for (const name of names) {
+      await runImp('wake', name);
+    }
+
+    const wokenCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
+
+    const [baseless, failed] = imps;
+
+    const marked = await runInContainer([
+      'sh',
+      '-c',
+      `artifact=$(readlink /proc/$(cat /var/lib/imp/imps/${failed?.id ?? ''}/run/uffd.pid)/fd/3 | sed -n 's|.*/artifacts/\\([^/]*\\)/.*|\\1|p') && ` +
+        `[ -n "$artifact" ] && printf %s "$artifact" > /var/lib/imp/imps/${failed?.id ?? ''}/snapshot/mem.base-lost`,
+    ]);
+
+    const removed = await runInContainer([
+      'sh',
+      '-c',
+      `rm "$(readlink /proc/$(cat /var/lib/imp/imps/${baseless?.id ?? ''}/run/uffd.pid)/fd/3)"`,
+    ]);
+
+    for (const name of names) {
+      await runImp('sleep', name);
+    }
+
+    const keptSums = await Promise.all(
+      names.map((name) => runShellInImp(name, 'cat /mnt/fill/* | sha256sum')),
+    );
+
+    const log = await readImpdLogSince(started);
+
+    const sleeps = log
+      .split('\n')
+      .filter((line) => line.includes('asleep in') && line.includes(`${ctx.prefix}full-`));
+
+    expect(spentCaps.map((cap) => cap.limitMib)).toStrictEqual([512, 512]);
+    expect(wokenCaps.map((cap) => cap.limitMib)).toStrictEqual([512, 512]);
+    expect(keptSums).toStrictEqual(filledSums);
+
+    expect({ marked: marked.exitCode, removed: removed.exitCode }).toStrictEqual({
+      marked: 0,
+      removed: 0,
+    });
+
+    expect(sleeps).toHaveLength(4);
+
+    // of the two later sleeps, only the second imp's copied the memory it woke from
+    expect(sleeps.filter((line) => line.includes('copyBase'))).toStrictEqual([
+      expect.toInclude(`${ctx.prefix}full-b`),
+    ]);
+  },
+);
+
+// With impd stopped, a plug that it never charged for is asked of Firecracker directly, so the limit
+// that impd set is all that stands between the guest and the rest of the pool.
+test.skipIf(!checkHostHasHugePagePool())(
+  "it kills only the VM whose guest passes the cap that impd set, and takes none of the pool's other pages",
+  async () => {
+    const ctx = await setupTest();
+
+    const capped = `${ctx.prefix}capped`;
+    const bystander = `${ctx.prefix}bystander`;
+    const image = resolveImageName('e2e-tiny');
+
+    await runImp('new', capped, '--image', image, '--memory', '256', '--max-memory', '768');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, capped));
+
+    await runImp('new', bystander, '--image', image, '--memory', '256', '--max-memory', '768');
+
+    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, bystander));
+
+    await Promise.all([waitForExec(capped), waitForExec(bystander)]);
+    await Promise.all([holdImp(capped), holdImp(bystander)]);
+
+    const bystanderSum = await runShellInImp(
+      bystander,
+      'dd if=/dev/urandom of=/dev/shm/sentinel bs=1M count=8 2>/dev/null && sha256sum /dev/shm/sentinel',
+    );
+
+    const imp = await requireImp(capped);
+    const cap = await readPoolCap(imp);
+
+    // the fill outlives its exec, and starts once impd is stopped and the memory is plugged
+    await runShellInImp(
+      capped,
+      'mkdir -p /mnt/past && mount -t tmpfs -o size=600m tmpfs /mnt/past && ' +
+        "(setsid sh -c 'sleep 8; dd if=/dev/urandom of=/mnt/past/fill bs=1M count=450' >/dev/null 2>&1 &)",
+    );
+
+    const impdPid = await readImpdPid();
+
+    expect(impdPid).not.toBeNull();
+
+    ctx.stack.defer(async () => {
+      await runInContainer(['kill', '-CONT', impdPid ?? '']);
+    });
+
+    const stopped = await runInContainer(['kill', '-STOP', impdPid ?? '']);
+
+    const plugged = await runInContainer([
+      'curl',
+      '-sf',
+      '--unix-socket',
+      `/var/lib/imp/imps/${imp.id}/run/api.sock`,
+      '-X',
+      'PATCH',
+      'http://localhost/hotplug/memory',
+      '-H',
+      'Content-Type: application/json',
+      '-d',
+      '{"requested_size_mib":512}',
+    ]);
+
+    await waitFor(
+      `${capped} to die at its cap`,
+      async () => {
+        const isRunning = await checkFirecrackerRunning(imp.id);
+
+        expect(isRunning).toBeFalse();
+      },
+      { timeoutMs: 25_000, intervalMs: 250 },
+    );
+
+    const events = await runInContainer([
+      'cat',
+      `/sys/fs/cgroup/imps/${imp.id}/hugetlb.2MB.events`,
+    ]);
+
+    await runInContainer(['kill', '-CONT', impdPid ?? '']);
+
+    const bystanderAfter = await runShellInImp(bystander, 'sha256sum /dev/shm/sentinel');
+
+    expect(cap).toMatchObject({ cgroup: `/imps/${imp.id}`, limitMib: 256 });
+
+    expect({ stopped: stopped.exitCode, plugged: plugged.exitCode }).toStrictEqual({
+      stopped: 0,
+      plugged: 0,
+    });
+
+    // the kernel refused the VM a page over the limit
+    expect(events.stdout).toMatch(/^max [1-9]/mu);
+    expect(bystanderAfter).toBe(bystanderSum);
   },
 );

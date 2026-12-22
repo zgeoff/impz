@@ -26,6 +26,7 @@ import { dialImpAgent } from './dial-imp-agent';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
+import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
@@ -146,7 +147,9 @@ export function makeSleepImpVm(
       createdAt: 0,
       memoryMib: imp.memoryMib,
       ramMib,
-      ...(pluggedMib !== null && pluggedMib > 0 && { pluggedMib }),
+
+      // a guest on the pool saves 0 too: its wake charges its maximum where no size is saved
+      ...(pluggedMib !== null && (pluggedMib > 0 || isOnHugePages) && { pluggedMib }),
       sessions,
       ...(services !== null && { services }),
     });
@@ -176,6 +179,8 @@ export function makeSleepImpVm(
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .warning('could not stop the VM after a failed sleep: {message}', { message });
+
+        holdSurvivorPool(context, imp, handle);
 
         await updateState(imp, {
           reason: 'failed',

@@ -41,11 +41,18 @@ export interface CpuStat {
 export interface CpuCgroups {
   readonly isEnforced: boolean;
   readonly isMemoryEnforced: boolean;
+  readonly isPoolCapEnforced: boolean;
   readonly setup: (impId: string, cpu: CpuSettings, memoryMib: number) => ImpCgroup | null;
   readonly apply: (impId: string, cpu: CpuSettings) => void;
   readonly adopt: (impId: string, pid: number, cpu: CpuSettings, memoryMib: number) => void;
   readonly remove: (impId: string) => Promise<void>;
   readonly setGuestMib: (impId: string, guestMib: number) => void;
+
+  // the hugetlb limit of the imp's cgroup, now or at its next setup; see PoolCap
+  readonly setPoolMib: (impId: string, mib: number | null) => boolean;
+
+  // the pool pages charged to the imp's cgroup, or null for a VM that runs outside it
+  readonly readPoolMib: (impId: string, pid: number) => number | null;
   readonly removeOrphans: (impIds: ReadonlySet<string>) => string[];
   readonly readCpuStat: (impId: string) => CpuStat | null;
   readonly readOomKills: (impId: string) => number | null;
@@ -109,7 +116,20 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
   const sleep = options.sleep ?? Bun.sleep;
   const isEnforced = probeControllerDelegated(imps, 'cpu');
   const isMemoryEnforced = isEnforced && probeControllerDelegated(imps, 'memory');
+  const isPoolCapEnforced = isEnforced && probeControllerDelegated(imps, 'hugetlb');
   const getDir = (impId: string): string => join(imps, impId);
+
+  const poolMibs = new Map<string, number | null>();
+
+  // The imps whose next VM starts outside its cgroup, as their last setup left it. A setup for a VM
+  // that already runs clears an entry too, so a running VM is asked through readPoolMib.
+  const uncapped = new Set<string>();
+
+  const writePoolMax = (impId: string, mib: number | null): void => {
+    const limit = mib === null ? 'max' : String(mib * BYTES_PER_MIB);
+
+    writeFileSync(join(getDir(impId), 'hugetlb.2MB.max'), limit);
+  };
 
   const guestMibs = new Map<string, number>();
   const oomBaselines = new Map<string, number>();
@@ -154,6 +174,14 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       return null;
     }
 
+    // outside the try: a VM whose pool cap cannot be written must not start unlimited
+    const poolMib = poolMibs.get(impId);
+
+    if (poolMib !== undefined) {
+      mkdirSync(getDir(impId), { recursive: true });
+      writePoolMax(impId, poolMib);
+    }
+
     try {
       if (!guestMibs.has(impId)) {
         guestMibs.set(impId, memoryMib);
@@ -163,7 +191,18 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       setOomBaseline(impId);
       writeSettings(impId, cpu, cpu.limit);
       writeMemory(impId);
+
+      uncapped.delete(impId);
     } catch (error) {
+      // a VM already in its cgroup stays under its limits; only one still to start runs outside
+      if (!probeProcesses(getDir(impId))) {
+        if (poolMib !== undefined && poolMib !== null) {
+          throw error;
+        }
+
+        uncapped.add(impId);
+      }
+
       getImpdLogger('cgroup').warning('cgroup {impId}: {error}; this VM runs unlimited', {
         impId,
         error: getErrorMessage(error),
@@ -190,7 +229,43 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
   return {
     isEnforced,
     isMemoryEnforced,
+    isPoolCapEnforced,
     setup,
+    setPoolMib: (impId, mib) => {
+      if (!isPoolCapEnforced || (mib !== null && uncapped.has(impId))) {
+        return false;
+      }
+
+      if (existsSync(getDir(impId))) {
+        try {
+          writePoolMax(impId, mib);
+        } catch (error) {
+          getImpdLogger('cgroup').warning('cgroup {impId}: set the huge page limit: {error}', {
+            impId,
+            error: getErrorMessage(error),
+          });
+
+          return false;
+        }
+      }
+
+      poolMibs.set(impId, mib);
+
+      return true;
+    },
+    readPoolMib: (impId, pid) => {
+      if (!isPoolCapEnforced || readProcessCgroup(pid, procRoot) !== `/imps/${impId}`) {
+        return null;
+      }
+
+      try {
+        const current = readFileSync(join(getDir(impId), 'hugetlb.2MB.current'), 'utf8');
+
+        return Number(current) / BYTES_PER_MIB;
+      } catch {
+        return null;
+      }
+    },
     apply: (impId, cpu) => {
       if (isEnforced && existsSync(getDir(impId))) {
         tryWrite(impId, 'apply the limit', () => {
@@ -229,6 +304,8 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
     remove: async (impId) => {
       guestMibs.delete(impId);
       oomBaselines.delete(impId);
+      poolMibs.delete(impId);
+      uncapped.delete(impId);
 
       if (!isEnforced) {
         return;
@@ -293,6 +370,14 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       }
     },
   };
+}
+
+function probeProcesses(directory: string): boolean {
+  try {
+    return readFileSync(join(directory, 'cgroup.procs'), 'utf8').trim() !== '';
+  } catch {
+    return false;
+  }
 }
 
 function probeControllerDelegated(imps: string, controller: string): boolean {

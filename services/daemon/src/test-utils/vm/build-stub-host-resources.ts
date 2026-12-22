@@ -15,6 +15,7 @@ export function buildStubHostResources(overrides: Partial<HostResources> = {}): 
     hostCpus: 8,
     cgroups: null,
     memoryLimit: null,
+    poolCap: null,
     hostLoad: null,
     threads: null,
     hugePages: null,

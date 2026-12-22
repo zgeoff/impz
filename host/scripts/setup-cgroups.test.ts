@@ -58,9 +58,9 @@ test('it turns CPU and memory limits on when both controllers reach the imps cgr
   });
 
   writeFileSync(join(ctx.root, 'cgroup.procs'), '');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpuset cpu io memory pids\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpuset cpu io memory hugetlb pids\n');
   mkdirSync(join(ctx.root, 'imps'));
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory hugetlb\n');
 
   const result = Bun.spawnSync(['bash', ctx.script], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`, IMP_CGROUP_ROOT: ctx.root },
@@ -72,7 +72,8 @@ test('it turns CPU and memory limits on when both controllers reach the imps cgr
     stderr: result.stderr.toString(),
   }).toStrictEqual({
     exitCode: 0,
-    stdout: 'setup-cgroups: CPU limits on\nsetup-cgroups: memory limits on\n',
+    stdout:
+      'setup-cgroups: CPU limits on\nsetup-cgroups: memory limits on\nsetup-cgroups: huge page limits on\n',
     stderr: '',
   });
 
@@ -83,8 +84,8 @@ test('it turns CPU and memory limits on when both controllers reach the imps cgr
     '',
   ]);
 
-  expect(readFileSync(join(ctx.root, 'cgroup.subtree_control'), 'utf8')).toBe('+memory\n');
-  expect(readFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'utf8')).toBe('+memory\n');
+  expect(readFileSync(join(ctx.root, 'cgroup.subtree_control'), 'utf8')).toBe('+hugetlb\n');
+  expect(readFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'utf8')).toBe('+hugetlb\n');
 });
 
 test('it moves every process to the init cgroup, reading the list again up to five times', () => {
@@ -93,9 +94,9 @@ test('it moves every process to the init cgroup, reading the list again up to fi
   createStubCat(ctx.directoryPath, { '/proc/self/cgroup': '0::/' });
   createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho rw,relatime' });
   writeFileSync(join(ctx.root, 'cgroup.procs'), '1\n42\n');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
   mkdirSync(join(ctx.root, 'imps'));
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory hugetlb\n');
 
   const result = Bun.spawnSync(['bash', ctx.script], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`, IMP_CGROUP_ROOT: ctx.root },
@@ -129,9 +130,9 @@ test('it remounts a read-only cgroup mount read-write and goes on', () => {
 
   createStubBin(ctx.directoryPath, 'mount');
   writeFileSync(join(ctx.root, 'cgroup.procs'), '');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
   mkdirSync(join(ctx.root, 'imps'));
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory hugetlb\n');
 
   const result = Bun.spawnSync(['bash', ctx.script], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`, IMP_CGROUP_ROOT: ctx.root },
@@ -143,7 +144,8 @@ test('it remounts a read-only cgroup mount read-write and goes on', () => {
     stderr: result.stderr.toString(),
   }).toStrictEqual({
     exitCode: 0,
-    stdout: 'setup-cgroups: CPU limits on\nsetup-cgroups: memory limits on\n',
+    stdout:
+      'setup-cgroups: CPU limits on\nsetup-cgroups: memory limits on\nsetup-cgroups: huge page limits on\n',
     stderr: '',
   });
 
@@ -199,9 +201,9 @@ test('it never remounts a read-write mount whose options only contain ro inside 
 
   createStubBin(ctx.directoryPath, 'mount');
   writeFileSync(join(ctx.root, 'cgroup.procs'), '');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
   mkdirSync(join(ctx.root, 'imps'));
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory hugetlb\n');
 
   const result = Bun.spawnSync(['bash', ctx.script], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`, IMP_CGROUP_ROOT: ctx.root },
@@ -248,7 +250,7 @@ test('it turns limits off when the root cannot enable the cpu controller', () =>
   createStubCat(ctx.directoryPath, { '/proc/self/cgroup': '0::/' });
   createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho rw,relatime' });
   writeFileSync(join(ctx.root, 'cgroup.procs'), '');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
 
   // a write to a directory fails for every user, root included
   mkdirSync(join(ctx.root, 'cgroup.subtree_control'));
@@ -274,7 +276,7 @@ test('it turns limits off when the imps cgroup has no cpu controller', () => {
   createStubCat(ctx.directoryPath, { '/proc/self/cgroup': '0::/' });
   createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho rw,relatime' });
   writeFileSync(join(ctx.root, 'cgroup.procs'), '');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
   mkdirSync(join(ctx.root, 'imps'));
   writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'memory\n');
 
@@ -299,9 +301,9 @@ test('it keeps CPU limits on without memory limits when the imps cgroup has no m
   createStubCat(ctx.directoryPath, { '/proc/self/cgroup': '0::/' });
   createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho rw,relatime' });
   writeFileSync(join(ctx.root, 'cgroup.procs'), '');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
   mkdirSync(join(ctx.root, 'imps'));
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu\n');
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu hugetlb\n');
 
   const result = Bun.spawnSync(['bash', ctx.script], {
     env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`, IMP_CGROUP_ROOT: ctx.root },
@@ -313,11 +315,11 @@ test('it keeps CPU limits on without memory limits when the imps cgroup has no m
     stderr: result.stderr.toString(),
   }).toStrictEqual({
     exitCode: 0,
-    stdout: 'setup-cgroups: CPU limits on\n',
+    stdout: 'setup-cgroups: CPU limits on\nsetup-cgroups: huge page limits on\n',
     stderr: `setup-cgroups: no memory controller in ${ctx.root}/imps; memory limits are off\n`,
   });
 
-  expect(readFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'utf8')).toBe('+cpu\n');
+  expect(readFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'utf8')).toBe('+hugetlb\n');
 });
 
 test('it goes on quietly when a process cannot move to the init cgroup', () => {
@@ -326,9 +328,9 @@ test('it goes on quietly when a process cannot move to the init cgroup', () => {
   createStubCat(ctx.directoryPath, { '/proc/self/cgroup': '0::/' });
   createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho rw,relatime' });
   writeFileSync(join(ctx.root, 'cgroup.procs'), '1\n');
-  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
   mkdirSync(join(ctx.root, 'imps'));
-  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory\n');
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory hugetlb\n');
 
   // a write to a directory fails for every user, root included
   mkdirSync(join(ctx.root, 'init', 'cgroup.procs'), { recursive: true });
@@ -343,7 +345,33 @@ test('it goes on quietly when a process cannot move to the init cgroup', () => {
     stderr: result.stderr.toString(),
   }).toStrictEqual({
     exitCode: 0,
-    stdout: 'setup-cgroups: CPU limits on\nsetup-cgroups: memory limits on\n',
+    stdout:
+      'setup-cgroups: CPU limits on\nsetup-cgroups: memory limits on\nsetup-cgroups: huge page limits on\n',
     stderr: '',
+  });
+});
+
+test('it keeps the other limits on when the imps cgroup has no hugetlb controller', () => {
+  const ctx = setupTest();
+
+  createStubCat(ctx.directoryPath, { '/proc/self/cgroup': '0::/' });
+  createStubBin(ctx.directoryPath, 'findmnt', { script: '#!/bin/bash\necho rw,relatime' });
+  writeFileSync(join(ctx.root, 'cgroup.procs'), '');
+  writeFileSync(join(ctx.root, 'cgroup.controllers'), 'cpu memory hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps'));
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.controllers'), 'cpu memory\n');
+
+  const result = Bun.spawnSync(['bash', ctx.script], {
+    env: { PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`, IMP_CGROUP_ROOT: ctx.root },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 0,
+    stdout: 'setup-cgroups: CPU limits on\nsetup-cgroups: memory limits on\n',
+    stderr: `setup-cgroups: no hugetlb controller in ${ctx.root}/imps; hugetlb limits are off\n`,
   });
 });

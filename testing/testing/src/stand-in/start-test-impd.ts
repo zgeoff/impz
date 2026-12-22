@@ -32,7 +32,11 @@ import type { HugePagePool } from '@impz/daemon/host/vm/backends/firecracker/rea
 import type { KsmHostStats } from '@impz/daemon/host/vm/backends/firecracker/read-ksm-host-stats';
 import { readThreadIds } from '@impz/daemon/host/vm/backends/firecracker/read-vm-memory';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
-import type { HostResources, HugePageReaders } from '@impz/daemon/host/vm/host/host-resources';
+import type {
+  HostResources,
+  HugePageReaders,
+  PoolCap,
+} from '@impz/daemon/host/vm/host/host-resources';
 import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import type { HostIdentity } from '@impz/daemon/host/vm/sleep/vm-identity';
 import {
@@ -113,6 +117,12 @@ export interface TestImpdOptions {
 
   // the pool pages that a VM holds, none when left out
   readonly readHugetlbMib?: HugePageReaders['readHugetlbMib'];
+
+  // the pool pages that a VM has mapped readable, unknown when left out
+  readonly readMappedMib?: HugePageReaders['readMappedMib'];
+
+  // the hugetlb cap of each VM's cgroup, none when left out
+  readonly poolCap?: PoolCap;
   readonly jails?: Jails;
   readonly rootToken?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
@@ -368,18 +378,16 @@ export async function startTestImpd(
     return profitMib ?? 0;
   };
 
+  const readFakeRam = async (handle: VmHandle) => {
+    const hugetlbMib = await options.readHugetlbMib?.(handle);
+
+    return isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: hugetlbMib ?? 0 } : null;
+  };
+
   // the fake VMs hold fixed memory; a test replaces any reading through its boundaries
   const buildHost = (): Partial<HostResources> => ({
-    readVmRam: (handle) => {
-      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
-
-      return Promise.resolve(ram);
-    },
-    readResidentRam: (handle) => {
-      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
-
-      return Promise.resolve(ram);
-    },
+    readVmRam: readFakeRam,
+    readResidentRam: readFakeRam,
     readUnsharedRamMib: (handle) => {
       const pid = findPid(handle);
       const unsharedMib = pid === null ? null : (options.readUnsharedRamMib?.(pid) ?? null);
@@ -433,9 +441,11 @@ export async function startTestImpd(
         return Promise.resolve(ids);
       },
     },
+    poolCap: options.poolCap ?? null,
     hugePages: {
       readPool: options.readHugePagePool ?? (() => null),
       readHugetlbMib: options.readHugetlbMib ?? (() => Promise.resolve(0)),
+      readMappedMib: options.readMappedMib ?? (() => Promise.resolve(null)),
     },
     ksm: {
       readProfitMib,

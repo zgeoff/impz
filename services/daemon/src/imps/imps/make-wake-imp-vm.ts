@@ -19,9 +19,11 @@ import { buildPlacement } from './build-placement';
 import { checkMergeFlag } from './check-merge-flag';
 import { dialImpAgent } from './dial-imp-agent';
 import { dropSleepMemory } from './drop-sleep-memory';
+import { findImpHandle } from './find-imp-handle';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';
-import { getPoolChargeMib } from './get-pool-charge-mib';
+import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
+import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
@@ -169,6 +171,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
           // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
           context.vms.setupCgroup(buildPlacement(imp));
 
+          const elasticPoolMib = findElasticPoolMib(imp, hugePages, meta.pluggedMib);
+
           try {
             await context.admission.admit({
               id: imp.id,
@@ -176,6 +180,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
               reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
               memoryMib: imp.maxMemoryMib,
               hugePagesMib: getPoolChargeMib(imp, hugePages),
+              ...(elasticPoolMib !== undefined && { elasticPoolMib }),
             });
           } catch (error) {
             if (!isOrdinaryBudgetError(error) || !canBootOnPool(imp)) {
@@ -194,7 +199,12 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
           throw error;
         }
 
-        context.admission.release(imp.id);
+        // a survivor may still run, so it keeps its pool charge and cap until a stop ends it
+        if (!(
+          error instanceof VmSurvivedError && holdSurvivorPool(context, imp, findImpHandle(error))
+        )) {
+          context.admission.release(imp.id);
+        }
 
         await context.sleepMemory.release(imp.id);
 

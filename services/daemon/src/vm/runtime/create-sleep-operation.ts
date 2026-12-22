@@ -22,6 +22,7 @@ import type { StorageBackend } from '../storage/storage-backend';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { baseLostFile } from './base-lost-file';
 import { findSurvivor } from './find-survivor';
+import { readBaseLost } from './read-base-lost';
 import { SLEEP_KIND, SleepParamsSchema } from './sleep-params';
 import type { SleepParams } from './sleep-params';
 import { snapshotTypeFile } from './snapshot-type-file';
@@ -257,9 +258,15 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
             // a sleep whose snapshot failed late may have cleared the dirty page log, so it has no
             // memory to build a diff on
+            const isBaseLost = await readBaseLost(
+              deps.steps,
+              buildFirecrackerHandle(params.vmId),
+              deps.findVmPaths(params.impId).snapshotDir,
+              memory,
+            );
+
             const cloneBase =
-              memory === null ||
-              baseLostFile.probe(deps.findVmPaths(params.impId).snapshotDir, memory.artifactId)
+              memory === null || isBaseLost
                 ? null
                 : () =>
                     deps.storage.cloneMemory(
@@ -272,6 +279,11 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
               target,
               cloneBase,
             );
+
+            // before the pause, so a refusal leaves the guest running
+            if (base.snapshotType === 'Full') {
+              await deps.wake.commitSnapshotPool(params.impId);
+            }
 
             bases.set(ctx.operationId, base.snapshotType);
             snapshotTypeFile.write(target, base.snapshotType);

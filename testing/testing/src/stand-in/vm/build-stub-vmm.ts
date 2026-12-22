@@ -19,6 +19,7 @@ import { isImpVm } from '@impz/daemon/host/vm/backends/firecracker/start-firecra
 import type { VmOwner } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
 import type { UffdStats } from '@impz/daemon/host/vm/backends/firecracker/start-uffd-handler';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
+import { writeSnapshotBase } from '@impz/daemon/host/vm/backends/firecracker/write-snapshot-base';
 import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
@@ -232,6 +233,12 @@ export function buildStubVmm() {
   // configured, its load named, or its snapshot holds
   const attachments = new Map<string, { netns: string | null; tap: string | null }>();
   const recordedBoots = new Set<string>();
+
+  // the page type of each VM, and whether a page handler serves it, as every restore on 2 MiB has
+  const pagesByVm = new Map<
+    string,
+    { readonly hugePages: 'None' | '2M'; readonly isServed: boolean }
+  >();
 
   // the host tap that each imp's latest boot configured, which a wake's snapshot names; a test sets
   // the check that says which taps exist, so a load into a tap that is gone fails as a real one does
@@ -589,6 +596,11 @@ export function buildStubVmm() {
             });
           }
 
+          pagesByVm.set(group.vmId, {
+            hugePages: config.hugePages === '2M' ? '2M' : 'None',
+            isServed: false,
+          });
+
           resets.set(group.vmId, config.isIdentityReset);
           attachments.set(group.vmId, { netns: launch.netns ?? null, tap: config.tap ?? null });
 
@@ -600,6 +612,11 @@ export function buildStubVmm() {
         }),
       loadMemory: (group, paths, plan) =>
         runCall('loadMemory', async () => {
+          pagesByVm.set(group.vmId, {
+            hugePages: plan.hugePages === '2M' ? '2M' : 'None',
+            isServed: plan.hugePages === '2M',
+          });
+
           const restore = restorePlanByVm.get(group.vmId);
 
           // a boot template's load fails with its launch, in the `restore` step
@@ -851,15 +868,22 @@ export function buildStubVmm() {
 
           return Promise.resolve(wakePlan !== undefined && wakePlan.hugePages !== '2M');
         }),
-      copyMemoryBase: (_paths, _target, cloneBase) =>
+      copyMemoryBase: (paths, _target, cloneBase) =>
         runCall('copyMemoryBase', async () => {
-          if (cloneBase === null) {
-            return { snapshotType: 'Full' as const, timings: {} };
-          }
+          const vmId = readGroupRecord(paths)?.vmId ?? '';
+          const pages = pagesByVm.get(vmId) ?? { hugePages: 'None', isServed: false };
 
-          await cloneBase();
+          const isTrackingDirtyPages = await runner.readDirtyTracking(paths);
 
-          return { snapshotType: 'Diff' as const, timings: {} };
+          const base = await writeSnapshotBase(
+            {
+              loadMachineConfig: () =>
+                Promise.resolve({ hugePages: pages.hugePages, isTrackingDirtyPages }),
+            },
+            { isHandlerServing: pages.isServed, cloneBase },
+          );
+
+          return { snapshotType: base.type, timings: {} };
         }),
       writeMemory: (paths, target, snapshotType) =>
         runCall('writeMemory', async () => {

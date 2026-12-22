@@ -1,0 +1,48 @@
+import type { ImpAttributes } from '@impz/api';
+import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import type { UsageTotals } from './build-usage-totals';
+import type { Shortfall } from './pick-shortfall';
+
+export interface AwakeImp {
+  readonly id: string;
+  readonly name: string;
+
+  // what decide() reads to say who may see the imp
+  readonly attributes: ImpAttributes;
+  readonly handle: VmHandle;
+  readonly lastActiveAt: number;
+  readonly holdUntil: number | null;
+
+  // the memory of a guest on 2 MiB pages, all of which it may take from the pool
+  readonly hugePagesMib: number;
+}
+
+type WhenShort = 'giveUp' | 'sleepAll';
+
+export interface MakeRoomOptions {
+  readonly excludeId: string | null;
+  readonly reason: string;
+  readonly whenShort: WhenShort;
+  readonly findShortfall: (usage: UsageTotals) => Shortfall;
+  readonly protectedId?: string | null;
+
+  // a priority imp asleep leaves its RAM kept all the same, so sleeping it frees nothing for others
+  readonly sparesPriority: boolean;
+}
+
+export interface RoomOutcome {
+  readonly fits: boolean;
+  readonly slept: number;
+  readonly diskFull: boolean;
+  readonly missingMib: number;
+  readonly effectiveMib: number;
+  readonly protected: readonly ProtectedImp[];
+}
+
+export interface RamUsage {
+  readonly usedMib: number;
+  readonly reservedMib: number;
+  readonly headroomMib: number;
+  readonly priorityKeptMib: number;
+}

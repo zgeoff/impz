@@ -10,6 +10,7 @@ test('it reads the kernel, the CPU, its nesting, the pool and the boot templates
       readCpuInfo: () =>
         'processor\t: 0\nmodel name\t: AMD EPYC 7763 64-Core Processor\nflags\t\t: fpu vmx hypervisor lm\n',
       hugePages: {
+        readMappedMib: () => Promise.resolve(null),
         readPool: () => ({ totalMib: 1024, freeMib: 512 }),
         readHugetlbMib: () => Promise.resolve(0),
       },
@@ -33,7 +34,11 @@ test('it reads no boot templates when impd keeps none, and no pool the host lack
     host: buildStubHostResources({
       readKernel: () => '6.1.0-arm',
       readCpuInfo: () => 'model name\t: Ampere Altra\nflags\t\t: fp asimd\n',
-      hugePages: { readPool: () => null, readHugetlbMib: () => Promise.resolve(0) },
+      hugePages: {
+        readMappedMib: () => Promise.resolve(null),
+        readPool: () => null,
+        readHugetlbMib: () => Promise.resolve(0),
+      },
     }),
     readBootTemplateCount: null,
   });
@@ -49,7 +54,11 @@ test('it reads a host it cannot read the CPU of as not nested', async () => {
       readCpuInfo: () => {
         throw new Error('ENOENT: no such file or directory');
       },
-      hugePages: { readPool: () => null, readHugetlbMib: () => Promise.resolve(0) },
+      hugePages: {
+        readMappedMib: () => Promise.resolve(null),
+        readPool: () => null,
+        readHugetlbMib: () => Promise.resolve(0),
+      },
     }),
     readBootTemplateCount: null,
   });

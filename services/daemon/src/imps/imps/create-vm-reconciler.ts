@@ -10,10 +10,12 @@ import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { getPoolChargeMib } from './get-pool-charge-mib';
+import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
+import { readElasticPoolMib } from './read-elastic-pool-mib';
 
 // The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
 // included. Booted ones belong to a boot in any state. Wakes and sleeps belong to one that is still
@@ -65,6 +67,8 @@ export function createVmReconciler(
   // A VM that will not stop may hold the disk, so the imp goes to error and its row names the
   // survivor: a later stop finds it, even after a second restart.
   const holdSurvivor = (imp: LockedImp, vm: AdoptedVm, error: string): Promise<LockedImp> => {
+    holdSurvivorPool(context, imp, vm.handle);
+
     if (imp.state === 'error' && imp.vmId === vm.handle.vmId) {
       return Promise.resolve(imp);
     }
@@ -81,6 +85,8 @@ export function createVmReconciler(
     const paths = context.findPaths(imp.id);
     const recorded = readVmIdentity(paths);
 
+    const elasticPoolMib = await readElasticPoolMib(context, imp, recorded?.hugePages, vm.handle);
+
     try {
       await context.admission.admit({
         id: imp.id,
@@ -88,6 +94,7 @@ export function createVmReconciler(
         reserveMib: context.config.wakeReserveMib,
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, recorded?.hugePages),
+        ...(elasticPoolMib !== undefined && { elasticPoolMib }),
       });
     } catch (error) {
       getImpdLogger('imps')
@@ -159,6 +166,8 @@ export function createVmReconciler(
       // A guest that already runs keeps its RAM and its pages whatever admission says, so a refusal
       // would only end its processes.
       const admit = async (): Promise<void> => {
+        const elasticPoolMib = await readElasticPoolMib(context, imp, meta?.hugePages, handle);
+
         try {
           await context.admission.admit({
             id: imp.id,
@@ -166,6 +175,7 @@ export function createVmReconciler(
             reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
             memoryMib: imp.maxMemoryMib,
             hugePagesMib: getPoolChargeMib(imp, meta?.hugePages),
+            ...(elasticPoolMib !== undefined && { elasticPoolMib }),
             handle,
           });
         } catch (error) {
@@ -233,10 +243,14 @@ export function createVmReconciler(
           error: getErrorMessage(error),
         });
 
-      context.admission.release(imp.id);
+      const isStopped = await stopOrphan(imp.name, vm);
+
+      if (isStopped || !holdSurvivorPool(context, imp, vm.handle)) {
+        context.admission.release(imp.id);
+      }
 
       // a VM that won't stop may still hold the disk, so the snapshot stays until it is gone
-      if (!(await stopOrphan(imp.name, vm))) {
+      if (!isStopped) {
         return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
 

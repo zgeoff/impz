@@ -2,12 +2,25 @@ import invariant from 'tiny-invariant';
 import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
 import type { RamGovernor } from './ram-governor';
 
-type AdmittingGovernor = Pick<RamGovernor, 'admit' | 'release' | 'admitGrow' | 'releaseGrow'>;
+type AdmittingGovernor = Pick<
+  RamGovernor,
+  | 'admit'
+  | 'release'
+  | 'holdPool'
+  | 'commitPool'
+  | 'settlePool'
+  | 'isPoolStale'
+  | 'admitGrow'
+  | 'keepGrow'
+  | 'releaseGrow'
+>;
 
 export interface DeferredAdmission {
   readonly admission: RamAdmission;
   readonly admitGrow: RamGovernor['admitGrow'];
+  readonly keepGrow: RamGovernor['keepGrow'];
   readonly releaseGrow: RamGovernor['releaseGrow'];
+  readonly isPoolStale: RamGovernor['isPoolStale'];
   readonly attach: (governor: AdmittingGovernor) => void;
 }
 
@@ -28,11 +41,18 @@ export function buildDeferredAdmission(): DeferredAdmission {
       release: (id) => {
         requireGovernor().release(id);
       },
+      holdPool: (request) => requireGovernor().holdPool(request),
+      commitPool: (request) => requireGovernor().commitPool(request),
+      settlePool: (request) => requireGovernor().settlePool(request),
     },
     admitGrow: (request) => requireGovernor().admitGrow(request),
+    keepGrow: (id) => {
+      requireGovernor().keepGrow(id);
+    },
     releaseGrow: (id) => {
       requireGovernor().releaseGrow(id);
     },
+    isPoolStale: (id, reading) => requireGovernor().isPoolStale(id, reading),
     attach: (governor) => {
       holder.governor = governor;
     },

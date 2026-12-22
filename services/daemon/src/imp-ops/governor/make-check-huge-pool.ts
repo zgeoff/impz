@@ -11,6 +11,13 @@ interface PoolGuest {
   readonly hugePagesMib: number;
 }
 
+// a guest that is not awake, and whose VM outlived its stop
+export interface PoolSurvivor {
+  readonly id: string;
+  readonly handle: VmHandle | undefined;
+  readonly hugePagesMib: number;
+}
+
 interface PoolRefusal {
   readonly impId: string;
   readonly name: string;
@@ -25,16 +32,26 @@ interface CheckHugePoolDeps {
 
   // admitted guests on 2 MiB pages that are not awake yet, by imp
   readonly pendingHugePages: Map<string, number>;
+
+  readonly survivors: ReadonlyMap<string, PoolSurvivor>;
   readonly onRefused: (refusal: PoolRefusal) => void;
 }
 
 export function makeCheckHugePool(
   deps: CheckHugePoolDeps,
-): (request: AdmissionRequest, hugePagesMib: number, kept: PriorityRam | null) => Promise<void> {
+): (
+  request: AdmissionRequest,
+  hugePagesMib: number,
+  readKept: () => Promise<PriorityRam | null>,
+) => Promise<void> {
   const pendingHugePages = deps.pendingHugePages;
 
-  return async (request, hugePagesMib, kept) => {
+  return async (request, hugePagesMib, readKept) => {
     const listed = await deps.listAwake();
+
+    // Read after the charges: a priority imp that shrinks or sleeps between the two reads then
+    // counts in both, where the other order would give its freed pages to anyone.
+    const kept = await readKept();
 
     const awake = listed.filter((imp) => imp.id !== request.id);
 
@@ -43,7 +60,7 @@ export function makeCheckHugePool(
 
     // A guest listed with no charge may be one whose page type could not be recorded, so what
     // admission charged it stays until its VM exits.
-    const onPages = awake
+    const awakeOnPages = awake
       .map((imp) => ({
         id: imp.id,
         handle: imp.handle,
@@ -54,6 +71,12 @@ export function makeCheckHugePool(
     for (const imp of awake.filter((listedImp) => listedImp.hugePagesMib > 0)) {
       pendingHugePages.delete(imp.id);
     }
+
+    const survivors = [...deps.survivors.values()].filter(
+      (survivor) => !listed.some((imp) => imp.id === survivor.id) && survivor.id !== request.id,
+    );
+
+    const onPages = [...awakeOnPages, ...survivors];
 
     const counted = new Set([request.id, ...onPages.map((imp) => imp.id)]);
 

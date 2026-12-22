@@ -44,11 +44,54 @@ because Firecracker gives the hot-plug region the guest's page size. Without tha
 use transparent huge pages when enabled and supported, and those pages still count as ordinary RAM
 because they come from outside the pool.
 
-impd charges an elastic guest on the pool its base memory and its whole hot-plug region from
-admission until its VM exits, whatever it has plugged. A grow takes pool pages that the charge
-already covers, so the ordinary budget never refuses that grow. impd takes the charge from the page
-type recorded for the VM or its saved memory, never from the setting, so turning the setting off
-leaves a running guest's pages reserved.
+impd charges an elastic guest on the pool its base memory plus what it has plugged, has asked to
+plug or has been admitted to plug, whichever is largest. impd takes the page type from what is
+recorded for the VM or its saved memory, never from the setting, so turning the setting off leaves a
+running guest's pages reserved. The charge and the check that admits it share one lock, so a boot
+and a grow can't claim the same pages. A grow of a guest on the pool is never bounded by the
+ordinary budget.
+
+- **Grow.** impd checks the pool for the step before it raises anything. A short pool first takes
+  spare memory back from idle elastic imps on it, and sleeps none. If the pool is still short, impd
+  refuses the grow, logs it, and the guest asks again later. If the reply to a plug request is lost,
+  the higher charge stays until the guest can be read.
+- **Shrink.** The charge falls only once the unplug has settled and the host counts no more pool
+  pages in the guest than the smaller size holds. A plug that stalls settles at what the guest has
+  plugged.
+- **Sleep and fork.** A snapshot of a guest on the pool writes only the pages the guest holds. For a
+  woken guest, Firecracker writes them over a copy of the memory it last woke from. That takes no
+  page the guest wasn't charged for, so a guest can sleep on a spent pool. After a failed snapshot,
+  the next one works the same way, because Firecracker reads what the guest holds afresh each time
+  and needs no dirty page log. Only a woken guest whose earlier memory can't be copied takes a full
+  snapshot. That one reads the base memory and every slot with a block plugged. If the guest has
+  memory plugged, impd first charges the pool memory that the VM has mapped readable, or the base
+  and whole hot-plug region where that is unknown or the guest is still moving blocks. If the pool
+  has no room, the sleep or the fork fails and the imp keeps running.
+- **Failed stop.** A VM that outlives its stop may still run, so impd charges it until a later stop
+  ends it, and at its maximum once impd restarts.
+- **Wake.** impd charges the base plus the plugged size saved with the snapshot, or the maximum when
+  no size is saved.
+- **Restart.** impd reads each running guest's plugged and requested sizes, and the pool pages it
+  holds. A guest that can't be read counts its maximum until it can.
+
+### The hard cap
+
+Firecracker maps a whole hot-plug slot while any block in it is plugged, so root in a guest can
+touch blocks that were never plugged. impd caps each elastic pool VM's cgroup at its charge with the
+cgroup's hugetlb limit, raising the cap before a plug and lowering it after an unplug settles. The
+page handler of a woken VM runs in the same cgroup, so the pages it serves count too.
+
+A guest that touches a page past its cap gets none, and its VM dies. The imp loses its processes,
+and no other imp is affected. On a woken VM, the page handler that fails to copy the page kills
+Firecracker. A guest that keeps to its plugged memory never reaches the cap, so impd charges blocks
+rather than whole slots.
+
+Without the hugetlb cgroup controller impd can't cap a VM. It then charges each elastic pool imp its
+base and whole hot-plug region from admission until its VM exits, and logs that once at start. impd
+also charges that much at admission to a VM whose limit it can't write. It lowers the charge of a
+running VM only when the VM's process is in the capped cgroup and that cgroup was charged for every
+pool page the VM holds, because the kernel leaves a page's charge behind when a process changes
+cgroup.
 
 Keep the pool check separate from the RAM reservation. Firecracker can fault in pool pages after
 admission and can die if the pool runs dry. impd therefore requires enough free pages for the whole
