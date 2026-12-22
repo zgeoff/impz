@@ -5,11 +5,20 @@ test('it holds a process with nothing else to do until a SIGTERM', async () => {
   const script = `
     import { waitForStop } from ${JSON.stringify(join(import.meta.dir, 'wait-for-stop.ts'))};
 
+    let isSignalled = false;
+
+    // registered before the helper's own listener, so it has run by the time the helper settles
+    process.once('SIGTERM', () => {
+      isSignalled = true;
+    });
+
     const stopped = waitForStop();
 
     console.log('waiting');
 
     await stopped;
+
+    process.exit(isSignalled ? 0 : 1);
   `;
 
   const child = Bun.spawn([process.execPath, '-e', script], { stdout: 'pipe', stderr: 'ignore' });
