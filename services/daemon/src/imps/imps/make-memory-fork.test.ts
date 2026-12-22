@@ -13,6 +13,7 @@ import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invarian
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import type { PoolCap } from '../../vm/host/host-resources';
 import { FORK_KIND } from '../../vm/runtime/fork-params';
@@ -546,7 +547,7 @@ test('it forks a woken source on 2 MiB pages with a diff, leaves no marker, and 
     marker: await Bun.file(
       `${buildImpPaths(ctx.dataDir, source.id).snapshotDir}/mem.base-lost`,
     ).exists(),
-  }).toStrictEqual({ wakes: ['2M'], snapshots: ['Full', 'Diff', 'Diff'], marker: false });
+  }).toStrictEqual({ wakes: ['2M'], snapshots: ['Diff', 'Diff', 'Diff'], marker: false });
 });
 
 test('it forks a source that never slept with a full snapshot and leaves no marker', async () => {
@@ -873,7 +874,7 @@ test('it fails the memory fork of an elastic pool imp whose full snapshot the po
   const ctx = await setupTest(stack, {
     env: { IMP_HUGE_PAGES: '2M', IMP_ELASTIC_POOL_PAGES: 'on' },
     readHugePagePool: () => ({ totalMib: 512, freeMib: 512 }),
-    poolCap: { setMib: () => true },
+    poolCap: { setMib: () => true, probeCapped: () => true },
   });
 
   const created = await ctx.client.imps.create({
@@ -890,6 +891,16 @@ test('it fails the memory fork of an elastic pool imp whose full snapshot the po
     usedMib: 100,
     unplugFloorMib: 128,
   });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  // with the memory it woke from gone from the disk, the guest has no base for a diff
+  const files = await readSleepFiles(ctx, created.id);
+
+  invariant(files);
+
+  await rm(files.memFile);
 
   expect(ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true })).rejects.toMatchObject(
     { code: 'RAM_BUDGET_EXCEEDED' },

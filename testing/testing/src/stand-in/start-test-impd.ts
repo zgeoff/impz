@@ -375,18 +375,16 @@ export async function startTestImpd(
     return profitMib ?? 0;
   };
 
+  const readFakeRam = async (handle: VmHandle) => {
+    const hugetlbMib = await options.readHugetlbMib?.(handle);
+
+    return isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: hugetlbMib ?? 0 } : null;
+  };
+
   // the fake VMs hold fixed memory; a test replaces any reading through its boundaries
   const buildHost = (): Partial<HostResources> => ({
-    readVmRam: (handle) => {
-      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
-
-      return Promise.resolve(ram);
-    },
-    readResidentRam: (handle) => {
-      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
-
-      return Promise.resolve(ram);
-    },
+    readVmRam: readFakeRam,
+    readResidentRam: readFakeRam,
     readUnsharedRamMib: (handle) => {
       const pid = findPid(handle);
       const unsharedMib = pid === null ? null : (options.readUnsharedRamMib?.(pid) ?? null);

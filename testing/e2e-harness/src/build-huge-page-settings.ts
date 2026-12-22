@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { runInContainer } from './instance';
 import { requireImp } from './run-imp';
 
+const BYTES_PER_MIB = 1024 * 1024;
 const POOL_PAGES = '/sys/kernel/mm/hugepages/hugepages-2048kB/nr_hugepages';
 
 // The suite needs a pool the host reserved and the device a jailed Firecracker
@@ -52,6 +53,31 @@ export async function readVmHugetlbMib(name: string): Promise<number> {
   const status = await readContainerText(['cat', `/proc/${pid}/status`]);
 
   return parseHugetlbMib(status);
+}
+
+export interface PoolCapReading {
+  // the cgroup of the imp's Firecracker process, as the container sees it
+  readonly cgroup: string;
+  readonly limitMib: number;
+
+  // the pool memory the cgroup was charged for
+  readonly chargedMib: number;
+}
+
+// the limit on an imp's pool pages, and whether its VM's process is under that limit
+export async function readPoolCap(imp: Readonly<{ id: string }>): Promise<PoolCapReading> {
+  const directory = `/sys/fs/cgroup/imps/${imp.id}`;
+
+  const pid = await readContainerText(['cat', `/var/lib/imp/imps/${imp.id}/run/pid`]);
+  const cgroup = await readContainerText(['cat', `/proc/${pid}/cgroup`]);
+  const limit = await readContainerText(['cat', `${directory}/hugetlb.2MB.max`]);
+  const charged = await readContainerText(['cat', `${directory}/hugetlb.2MB.current`]);
+
+  return {
+    cgroup: cgroup.replace(/^0::/u, ''),
+    limitMib: Number(limit) / BYTES_PER_MIB,
+    chargedMib: Number(charged) / BYTES_PER_MIB,
+  };
 }
 
 // the page handler of an imp that restored or woke through one, or null

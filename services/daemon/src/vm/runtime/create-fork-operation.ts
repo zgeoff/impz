@@ -23,6 +23,7 @@ import { baseLostFile } from './base-lost-file';
 import { findSurvivor } from './find-survivor';
 import { FORK_KIND, ForkParamsSchema } from './fork-params';
 import type { ForkParams } from './fork-params';
+import { readBaseLost } from './read-base-lost';
 import { snapshotTypeFile } from './snapshot-type-file';
 import type { WakeDependencies } from './types';
 import type { VmPlacement } from './vm-runtime';
@@ -268,9 +269,15 @@ export function createForkOperation(deps: Readonly<ForkOperationDeps>): ForkOper
 
             // a snapshot that failed late may have cleared the dirty page log, so the memory that
             // the source woke from is no base, and a fork of the source takes a full snapshot
+            const isBaseLost = await readBaseLost(
+              deps.steps,
+              buildFirecrackerHandle(params.vmId),
+              deps.findVmPaths(params.impId).snapshotDir,
+              memory,
+            );
+
             const cloneBase =
-              memory === null ||
-              baseLostFile.probe(deps.findVmPaths(params.impId).snapshotDir, memory.artifactId)
+              memory === null || isBaseLost
                 ? null
                 : () =>
                     deps.storage.cloneMemory(
