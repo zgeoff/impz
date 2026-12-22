@@ -10,6 +10,7 @@ import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedOperationParams } from '../../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
@@ -381,8 +382,8 @@ test('it keeps a source running when a restart cuts its fork after the resume an
 });
 
 test.each([
-  { freeMib: 4096, expected: 'Running' },
-  { freeMib: 256, expected: 'Paused' },
+  { freeMib: 4096, expected: 'Running', refusals: 0 },
+  { freeMib: 256, expected: 'Paused', refusals: 2 },
 ])(
   'it rolls back a cut fork of a pool imp to a $expected source with $freeMib MiB of the pool free',
   async (row) => {
@@ -410,10 +411,16 @@ test.each([
 
     pool.freeMib = row.freeMib;
 
+    const lines = captureImpdLogs();
+
     await ctx.restartImpd();
 
     const sourceState = await ctx.readSourceVmState();
 
     expect(sourceState).toBe(row.expected);
+
+    const refusals = lines.filter((line) => line.includes('could not admit its paused VM'));
+
+    expect(refusals).toHaveLength(row.refusals);
   },
 );

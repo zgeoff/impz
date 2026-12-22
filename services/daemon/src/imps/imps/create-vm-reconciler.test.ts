@@ -2164,8 +2164,8 @@ test('it resumes a pool imp that an older impd’s cut sleep left paused, with n
 });
 
 test.each([
-  { freeMib: 4096, expected: 'Running' },
-  { freeMib: 384, expected: 'Paused' },
+  { freeMib: 4096, expected: 'Running', refusals: 0 },
+  { freeMib: 384, expected: 'Paused', refusals: 2 },
 ])(
   'it rolls back a cut sleep of a pool imp to a $expected VM with $freeMib MiB of the pool free',
   async (row) => {
@@ -2192,8 +2192,14 @@ test.each([
 
     pool.freeMib = row.freeMib;
 
+    const lines = captureImpdLogs();
+
     await ctx.restartImpd();
 
     expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe(row.expected);
+
+    const refusals = lines.filter((line) => line.includes('could not admit its paused VM'));
+
+    expect(refusals).toHaveLength(row.refusals);
   },
 );
