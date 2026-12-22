@@ -27,6 +27,7 @@
     "@logtape/logtape": "catalog:",
     "@orpc/client": "catalog:",
     "@orpc/contract": "catalog:",
+    "@zgeoff/std": "catalog:",
     "kysely": "catalog:",
     "tiny-invariant": "catalog:",
     "ts-pattern": "catalog:",

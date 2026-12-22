@@ -20,6 +20,7 @@
     "@impz/client": "workspace:*",
     "@impz/local-tar": "workspace:*",
     "@pulumi/pulumi": "catalog:",
+    "@zgeoff/std": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
