@@ -6,7 +6,8 @@ To import `@impz/client` in your tests, add the matching version as a direct dev
 
 ## Control the test daemon
 
-Use `impd.url` to test faults through the proxy. Use `impd.impdUrl` to reach impd directly.
+Send your client's calls to `impd.url`, or use `impd.client`, to test faults through the proxy. Use
+`impd.impdUrl` to reach impd directly.
 
 ```ts
 import { createImpClient } from '@impz/client';
@@ -61,6 +62,7 @@ there when the test needs a real one. Read the command from `run.argv`, `run.env
 - Stop your own work when `run.closed` aborts. It aborts when the connection ends, when the imp
   sleeps, stops or is removed, and when impd stops.
 - To cut a command off as a dying guest does, call `run.drop()`. Your client's call rejects.
+- To fail a command, return its exit code, such as `{ code: 1 }`.
 - If your handler throws, your client's call rejects, and so does `impd.stop()`, with the error. You
   need no `catch` around a wait that takes `run.closed` as its signal, because an `AbortError`
   thrown once `run.closed` aborts doesn't count. An error thrown after `impd.stop()` has settled
@@ -137,8 +139,8 @@ const calls = impd.calls;
   `impd.calls`.
 - Read the method, path, Authorization header and body text of each request and WebSocket upgrade in
   `impd.requests`.
-- Add a fault on a path to answer an upload that your client still holds open. Read what had arrived
-  by then in `impd.requests`.
+- Add a fault on a path before your client starts an upload to answer it while the upload is still
+  open. Read what had arrived by then in `impd.requests`.
 
 ## Sign an identity token
 
@@ -216,9 +218,9 @@ port. If you open a second forward on a port in use, the request fails. Expect t
 `lost` when the imp sleeps or you remove it. Open a new forward after waking the imp.
 
 Use a real impd host to test sessions, file copies, Unix-socket or SSH agent forwarding, the wake
-proxy with an app behind it, guest egress, privileged port checks, clock control, and limits or
-timeouts for connections waiting to pair. The stand-in guest runs your handler and relays TCP
-reverse forwards, and the stand-in broker refuses upstream tunnel targets.
+proxy with an app behind it, guest egress, privileged port checks, clock control, image builds, and
+limits or timeouts for connections waiting to pair. The stand-in guest runs your handler and relays
+TCP reverse forwards, and the stand-in broker refuses upstream tunnel targets.
 
 ## Configuration
 
