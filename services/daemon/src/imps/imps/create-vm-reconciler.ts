@@ -151,20 +151,32 @@ export function createVmReconciler(
       const tagged = await context.sleepMemory.read(imp.id);
 
       const wakePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
+      const chargeMib = getPoolChargeMib(imp, wakePages);
 
-      const admit = () =>
-        context.admission.admit({
-          id: imp.id,
-          name: imp.name,
-          reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
-          memoryMib: imp.maxMemoryMib,
-          hugePagesMib: getPoolChargeMib(imp, wakePages),
-          handle,
-        });
+      // A guest that already runs takes its pages whatever admission says, so a short pool refuses
+      // it nothing: the refusal would only end its processes.
+      const admit = async (): Promise<void> => {
+        try {
+          await context.admission.admit({
+            id: imp.id,
+            name: imp.name,
+            reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
+            memoryMib: imp.maxMemoryMib,
+            hugePagesMib: chargeMib,
+            handle,
+          });
+        } catch (error) {
+          if (vm.phase !== 'running' || !isHugePoolError(error)) {
+            throw error;
+          }
+        }
+      };
 
-      // A guest that never ran stays asleep with its memory when the pool is short, so admission
-      // is asked before the memory is spent.
-      if (tagged !== null) {
+      // A paused guest never ran from the memory it is tagged with. Asked before that memory is
+      // spent, a short pool leaves the imp asleep with it.
+      const isAdmittedFirst = tagged !== null && vm.phase === 'paused' && chargeMib > 0;
+
+      if (isAdmittedFirst) {
         try {
           await admit();
         } catch (error) {
@@ -174,14 +186,18 @@ export function createVmReconciler(
 
           return await leaveAsleep(imp, vm, getErrorMessage(error));
         }
+      }
 
+      if (tagged !== null) {
         await context.sleepMemory.hold(imp.id, tagged);
         await context.sleepMemory.spend(imp.id, tagged.artifact.id);
       }
 
       // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
       // before the guest runs.
-      const woken = await vm.wake(admit);
+      const admitAtResume = isAdmittedFirst ? () => Promise.resolve() : admit;
+
+      const woken = await vm.wake(admitAtResume);
 
       if (meta?.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
         throw new Error(`the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`);

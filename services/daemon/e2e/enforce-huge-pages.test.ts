@@ -223,12 +223,12 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const freeWoken = readFreeHugePages();
 
-    // the first file stays, so the guest still holds a pattern after the shrink
+    // 1 MiB of the last file stays, so the guest still holds a pattern after the shrink
     await holdImp(name);
 
     const keptSum = await runShellInImp(
       name,
-      'find /mnt/fill -type f ! -name 0 -delete && sha256sum /mnt/fill/0',
+      'head -c 1048576 /mnt/fill/9 > /mnt/fill/keep && rm -f /mnt/fill/[0-9] && sha256sum /mnt/fill/keep',
     );
 
     await waitFor(
@@ -245,7 +245,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     await runImp('sleep', name);
 
-    const sleptAgainSum = await runShellInImp(name, 'sha256sum /mnt/fill/0');
+    const sleptAgainSum = await runShellInImp(name, 'sha256sum /mnt/fill/keep');
 
     writeMetric('huge_pages_elastic_free_pages', {
       before: freeBefore,

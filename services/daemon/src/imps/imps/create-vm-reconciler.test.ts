@@ -2203,3 +2203,35 @@ test.each([
     expect(refusals).toHaveLength(row.refusals);
   },
 );
+
+test('it keeps the guest of a pool imp that a cut wake left running, however short the pool is', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+  const pool = { totalMib: 4096, freeMib: 4096 };
+
+  const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.spawnOrphan({ paths });
+
+  pool.freeMib = 384;
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('running');
+});

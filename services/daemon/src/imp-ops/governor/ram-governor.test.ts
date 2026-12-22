@@ -2216,8 +2216,9 @@ test('it refuses a grow of a guest on 2 MiB pages whose pool pages something els
 });
 
 test('it keeps the pool pages of a grow from a boot that asks for them at the same time', async () => {
+  // the grow is more than the 176 MiB left outside the pool
   const host = createStubGovernedHost({
-    budgetMib: 4000,
+    budgetMib: 1200,
     ids: ['grower', 'x'],
     awake: [{ id: 'grower', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
     hugePool: { totalMib: 1024, freeMib: 768 },
