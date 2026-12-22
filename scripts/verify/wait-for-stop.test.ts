@@ -18,7 +18,8 @@ test('it holds a process with nothing else to do until a SIGTERM', async () => {
 
     await stopped;
 
-    process.exit(isSignalled ? 0 : 1);
+    // no exit call, so a timer the helper leaves running keeps the process up and fails the test
+    process.exitCode = isSignalled ? 0 : 1;
   `;
 
   const child = Bun.spawn([process.execPath, '-e', script], { stdout: 'pipe', stderr: 'ignore' });
