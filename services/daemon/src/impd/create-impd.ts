@@ -72,6 +72,11 @@ export async function createImpd(config: Config, boundaries: Readonly<ImpdBounda
 
 export type Impd = Awaited<ReturnType<typeof createImpd>>;
 
+// A step of the stop gets 10 s, and each wait ends within its step, so the names of unfinished work
+// reach the log. The runner of operations stops in the same step as the background work.
+const STOP_WRITES_MAX_MS = 9000;
+const STOP_BACKGROUND_MAX_MS = 5000;
+
 async function startImpdParts(
   config: Config,
   boundaries: Readonly<ImpdBoundaries>,
@@ -247,7 +252,7 @@ async function startImpdParts(
     stop: async () => {
       await governed.operations.stop();
 
-      await stopBackground(background);
+      await stopBackground(background, STOP_BACKGROUND_MAX_MS);
     },
   };
 
@@ -282,7 +287,7 @@ async function startImpdParts(
 
       moveWaits.stop();
 
-      await stopBackground(writeWork);
+      await stopBackground(writeWork, STOP_WRITES_MAX_MS);
     },
   };
 

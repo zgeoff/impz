@@ -33,9 +33,12 @@ test('#createImpdBackground warns of a failure with the label of its work', asyn
 test('#stopBackground warns of the work that its wait leaves unfinished', async () => {
   const logs = captureImpdLogs();
 
-  await stopBackground({
-    stop: () => Promise.resolve({ unfinished: ['water the seedlings', 'turn the compost'] }),
-  });
+  await stopBackground(
+    {
+      stop: () => Promise.resolve({ unfinished: ['water the seedlings', 'turn the compost'] }),
+    },
+    1000,
+  );
 
   expect(logs).toStrictEqual([
     'WARNING impd.stop going on with work unfinished: water the seedlings, turn the compost',

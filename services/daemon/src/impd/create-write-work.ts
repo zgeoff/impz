@@ -27,11 +27,11 @@ export function createImpdBackground(): BackgroundWork {
   });
 }
 
-// under the 10 s that a step of the stop gets, so the names of unfinished work reach the log
-const STOP_BACKGROUND_MAX_MS = 9000;
-
-export async function stopBackground(work: Pick<BackgroundWork, 'stop'>): Promise<void> {
-  const outcome = await work.stop(STOP_BACKGROUND_MAX_MS);
+export async function stopBackground(
+  work: Pick<BackgroundWork, 'stop'>,
+  timeoutMs: number,
+): Promise<void> {
+  const outcome = await work.stop(timeoutMs);
 
   if (outcome.unfinished.length > 0) {
     getImpdLogger('stop').warning('going on with work unfinished: {unfinished}', {
