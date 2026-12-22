@@ -6,6 +6,36 @@
     "es2024": true
   },
   "rules": {
+    "zgeoff/no-void": "error",
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "ignoreVoid": false,
+        // UI library calls that keep their own errors, written bare. Each entry names the package that
+        // declares the type, because a bare name also matches another package's function.
+        "allowForKnownSafeCalls": [
+          {
+            "from": "package",
+            "package": "@tanstack/router-core",
+            "name": ["NavigateFn", "UseNavigateResult", "InvalidateFn"]
+          },
+          {
+            "from": "package",
+            "package": "@tanstack/query-core",
+            "name": [
+              "invalidateQueries",
+              "resetQueries",
+              "refetchQueries",
+              "cancelQueries",
+              "prefetchQuery",
+              "refetch",
+              "fetchNextPage",
+              "fetchPreviousPage"
+            ]
+          }
+        ]
+      }
+    ],
     "zgeoff/function-verb": [
       "error",
       {
