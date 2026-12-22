@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import type { GuestListener } from '../agent-client/open-listener';
 
 export const MAX_RELAYS_PER_FORWARD = 64;
@@ -13,6 +14,8 @@ export async function runGuestListener(
   handlers: GuestListenerHandlers,
 ): Promise<void> {
   for await (const id of listener.connections()) {
-    void (handlers.isFull() ? handlers.refuse(id) : handlers.deliver(id));
+    const handling = handlers.isFull() ? handlers.refuse(id) : handlers.deliver(id);
+
+    ignoreRejection(handling, 'each handler closes its guest client on a failure');
   }
 }

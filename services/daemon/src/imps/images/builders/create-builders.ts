@@ -1,6 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import { systemClock } from '@zgeoff/std';
+import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { listImps } from '../../../platform/db/list-imps';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
@@ -103,10 +103,14 @@ export function createBuilders(deps: BuildersDeps): Builders {
         return;
       }
 
-      startTimer(() => void tryAgain(), REMOVE_RETRY_MS);
+      startTimer(() => {
+        ignoreRejection(tryAgain(), 'removeOnce logs the failure, and the timer tries again');
+      }, REMOVE_RETRY_MS);
     };
 
-    startTimer(() => void tryAgain(), REMOVE_RETRY_MS);
+    startTimer(() => {
+      ignoreRejection(tryAgain(), 'removeOnce logs the failure, and the timer tries again');
+    }, REMOVE_RETRY_MS);
   };
 
   const removeBuilder = async (id: string, name: string): Promise<void> => {

@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
@@ -547,7 +548,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       deps.changes.notify();
 
       if (outcome.kind === 'queued') {
-        void runInBackground(outcome.operationId);
+        ignoreRejection(runInBackground(outcome.operationId), 'runInBackground logs the failure');
       }
 
       return outcome;

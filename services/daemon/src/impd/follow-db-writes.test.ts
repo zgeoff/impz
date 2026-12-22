@@ -88,7 +88,7 @@ test('it closes the imp’s listeners, then resyncs the listeners, tailnet names
     at: new Date(0),
   });
 
-  await ctx.writeWork.stop();
+  await ctx.writeWork.stop(1000);
 
   expect(ctx.calls).toStrictEqual([`close ${web.id}`, 'listeners', 'names', 'egress table']);
 });
@@ -115,7 +115,7 @@ test('it closes the imp’s listeners for each of two updates that move an imp o
     at: new Date(0),
   });
 
-  await ctx.writeWork.stop();
+  await ctx.writeWork.stop(1000);
 
   expect(ctx.calls.filter((call) => call.startsWith('close '))).toStrictEqual([
     `close ${web.id}`,
@@ -134,7 +134,7 @@ test('it leaves the listeners, names, grants and egress table alone for an updat
     at: new Date(0),
   });
 
-  await ctx.writeWork.stop();
+  await ctx.writeWork.stop(1000);
 
   expect(ctx.calls).toStrictEqual([]);
 });
@@ -150,7 +150,7 @@ test('it leaves the egress table alone for a change of an imp that is no update'
     at: new Date(0),
   });
 
-  await ctx.writeWork.stop();
+  await ctx.writeWork.stop(1000);
 
   expect(ctx.calls).toStrictEqual(['disk usage', 'listeners', 'grants', 'names']);
 });
@@ -160,7 +160,7 @@ test('it refreshes the disk usage for an added imp', async () => {
 
   ctx.follow({ ev: 'ImpAdded', imp: buildMockImpRecord(), seq: 1, at: new Date(0) });
 
-  await ctx.writeWork.stop();
+  await ctx.writeWork.stop(1000);
 
   expect(ctx.calls).toStrictEqual(['disk usage', 'listeners', 'grants', 'names']);
 });

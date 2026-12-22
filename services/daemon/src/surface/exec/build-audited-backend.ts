@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import type { ExecBackend } from '../../imps/exec/exec-session';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { withAuditedImpOpen } from '../../platform/audit/with-audited-imp-open';
@@ -40,17 +41,20 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
       );
 
       if (request.outer === true) {
-        void events.write(
-          {
-            ev: 'AgentExec',
-            impId: stream.impId,
-            name: stream.name,
-            actor: toApiActor(actor.kind),
-            actorName: actor.display,
-            tty: request.tty,
-            command: request.argv[0] ?? '',
-          },
-          now(),
+        ignoreRejection(
+          events.write(
+            {
+              ev: 'AgentExec',
+              impId: stream.impId,
+              name: stream.name,
+              actor: toApiActor(actor.kind),
+              actorName: actor.display,
+              tty: request.tty,
+              command: request.argv[0] ?? '',
+            },
+            now(),
+          ),
+          'the event log logs a failed write',
         );
       }
 

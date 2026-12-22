@@ -1,4 +1,5 @@
 import type { Readable, Writable } from 'node:stream';
+import { ignoreRejection } from '@zgeoff/std';
 import type { ServerChannel } from 'ssh2';
 import type { DialStream } from '../../vm/agent-client/dial-stream';
 
@@ -18,7 +19,8 @@ export function startChannelInput(channel: Readable, sink: ChannelSink): void {
   channel.on('data', (chunk: Buffer) => {
     sink.write(chunk);
     channel.pause();
-    void waitForDrain();
+
+    ignoreRejection(waitForDrain(), 'the drain only ever resolves');
   });
 
   channel.once('end', sink.end);

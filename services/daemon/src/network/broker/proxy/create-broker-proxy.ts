@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
@@ -267,7 +268,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       entry.reason === null ||
       (deps.findLease({ leaseId: lease.leaseId }) !== null && refusals.tryClaim(lease.leaseId))
     ) {
-      void writeAudit(entry, lease.impProject);
+      ignoreRejection(writeAudit(entry, lease.impProject), 'writeAudit logs the failure');
     }
   };
 

@@ -4,6 +4,7 @@ import { readErrorCode } from '../../surface/read-error-code';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createImage } from '../db/create-image';
 import { listApiCalls } from '../db/list-api-calls';
@@ -17,6 +18,7 @@ async function setupTest() {
   const clock = { at: 0 };
 
   const audit = createApiAudit({
+    background: createTestBackground(),
     db: database.db,
     now: () => clock.at,
     readErrorCode,

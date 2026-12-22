@@ -18,6 +18,7 @@ import type { ReadonlyFields } from '@impz/shared';
 import { match } from 'ts-pattern';
 import type * as z from 'zod';
 import { createRpcClient } from '../connection/create-rpc-client';
+import { ignoreRejection } from '../connection/ignore-rejection';
 import { resolveImpdWebSocketUrl } from '../connection/resolve-impd-web-socket-url';
 import type { FeatureNeeds } from '../features/require-features';
 import { checkExecFeatures } from './check-exec-features';
@@ -287,7 +288,11 @@ export function openExecSession(options: Readonly<ExecSessionOptions>): ExecSess
     state.opened = true;
 
     clearTimeout(openTimer);
-    void sendOpen();
+
+    ignoreRejection(
+      sendOpen(),
+      'checkExecFeatures turns a failure into a refusal, which ends the session',
+    );
   });
 
   ws.addEventListener('message', (event) => {
@@ -336,7 +341,10 @@ export function openExecSession(options: Readonly<ExecSessionOptions>): ExecSess
 
   ws.addEventListener('error', () => {
     if (!state.opened && !state.finished) {
-      void resolveRefusal('the connection failed');
+      ignoreRejection(
+        resolveRefusal('the connection failed'),
+        'checkImpdAccess turns a failure into an outcome',
+      );
     }
   });
 
@@ -353,7 +361,7 @@ export function openExecSession(options: Readonly<ExecSessionOptions>): ExecSess
       return;
     }
 
-    void resolveRefusal(reason);
+    ignoreRejection(resolveRefusal(reason), 'checkImpdAccess turns a failure into an outcome');
   });
 
   const waitForDrain = async (): Promise<void> => {

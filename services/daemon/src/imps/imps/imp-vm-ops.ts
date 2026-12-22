@@ -1,6 +1,7 @@
 import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
@@ -121,7 +122,10 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     }
 
     if (change.state === 'stopped' || change.state === 'error') {
-      void context.sessionLogs.endImp(findSessionLogImp(context, updated));
+      ignoreRejection(
+        context.sessionLogs.endImp(findSessionLogImp(context, updated)),
+        'closeImpLogs logs each of its failures',
+      );
     }
 
     return updated;

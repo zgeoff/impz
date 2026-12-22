@@ -3,6 +3,7 @@ import { setImmediate } from 'node:timers/promises';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { buildFrameDecoder, encodeFrame, encodeJsonFrame } from '@impz/agent-protocol';
 import type { AgentFrame, FrameType } from '@impz/agent-protocol';
+import { ignoreRejection } from '@zgeoff/std';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import { AgentDialError } from '../imps-contract/agent-dial-error';
 import { AgentConnectTimeoutError } from './agent-connect-timeout-error';
@@ -57,7 +58,7 @@ export async function openAgentConnection(
       abort.abort();
 
       // a stream that connected as the caller gave up has no owner
-      void destroyLateStream(connecting);
+      ignoreRejection(destroyLateStream(connecting), 'readDialFailure reads the same promise');
 
       const failure = await readDialFailure(connecting);
 

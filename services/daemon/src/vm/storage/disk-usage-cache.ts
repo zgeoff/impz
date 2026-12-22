@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -118,7 +119,8 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
 
       state.cancelRefresh = null;
       state.lateDueAtMs = null;
-      void runAfterCurrent();
+
+      ignoreRejection(runAfterCurrent(), 'the pass logs its own failure');
 
       if (lateDueAtMs !== null) {
         startRefreshTimer(Math.max(0, lateDueAtMs - now()));

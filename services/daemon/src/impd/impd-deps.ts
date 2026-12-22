@@ -1,5 +1,5 @@
 import type { OperationIdSource } from '@impz/durable';
-import type { Clock } from '@zgeoff/std';
+import type { BackgroundWork, Clock } from '@zgeoff/std';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
@@ -77,6 +77,9 @@ export interface ImpdDeps {
   readonly logRpcFailure?: AppDeps['logRpcFailure'];
   readonly clock: Clock;
 
+  // owns the work that nothing awaits, which impd waits for before it closes the database
+  readonly background: Pick<BackgroundWork, 'run'>;
+
   // where the operation runner takes the ID of a new operation
   readonly operationIds: OperationIdSource;
 
@@ -132,5 +135,8 @@ export interface ImpdDeps {
   readonly apiHostname?: string;
 }
 
-export type ImpdBoundaries = Omit<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'> &
+export type ImpdBoundaries = Omit<
+  ImpdDeps,
+  'db' | 'rootToken' | 'storage' | 'systemFiles' | 'background'
+> &
   Partial<Pick<ImpdDeps, 'db' | 'rootToken' | 'storage' | 'systemFiles'>>;

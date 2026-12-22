@@ -1,5 +1,6 @@
 import { statSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { SlotLease } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -65,7 +66,7 @@ export async function startColdVm(
 
   const diskBytes = readDiskBytes();
 
-  void Promise.allSettled([diskBytes]);
+  ignoreRejection(diskBytes, 'the boot awaits the same promise');
 
   if (template !== null) {
     const restoredBefore = context.templates?.countRestored(template) ?? 0;

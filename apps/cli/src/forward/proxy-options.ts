@@ -3,6 +3,7 @@ import type { Server, Socket } from 'node:net';
 import { TUNNEL_CLOSE_LOST, TUNNEL_CLOSE_PROTOCOL, TUNNEL_CLOSE_RESTARTING } from '@impz/api';
 import { openForwardTunnel } from '@impz/client';
 import type { ForwardTunnelEnd, ForwardTunnelOptions } from '@impz/client';
+import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { toCallError } from '../cli/run-action';
 import { UsageError } from '../cli/usage-error';
@@ -218,7 +219,8 @@ function openTunnel(socket: Socket, target: TunnelTarget, notices: TunnelNotices
     if (!tunnel.send(chunk)) {
       socket.pause();
       notices.onWindowFull(tunnel.countUnackedBytes());
-      void waitAndResume();
+
+      ignoreRejection(waitAndResume(), 'waitForRoom never rejects');
     }
   });
 

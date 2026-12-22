@@ -2,6 +2,7 @@ import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { mkdir, open, stat, truncate, unlink } from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
+import { ignoreRejection } from '@zgeoff/std';
 import * as z from 'zod';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
@@ -280,7 +281,8 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
 
     state.cancelTimer = startTimer(() => {
       state.cancelTimer = null;
-      void runCommit();
+
+      ignoreRejection(runCommit(), 'runCommit logs the failure');
     }, COMMIT_DELAY_MS);
   };
 
@@ -434,7 +436,11 @@ function startGenerationLog(options: GenerationLogOptions, initial: GenerationMe
       stopCommitTimer();
 
       if (state.file !== null) {
-        void stopQuietly(state.file);
+        ignoreRejection(
+          stopQuietly(state.file),
+          'nothing reads an abandoned log, so a failed close loses nothing',
+        );
+
         state.file = null;
       }
     },

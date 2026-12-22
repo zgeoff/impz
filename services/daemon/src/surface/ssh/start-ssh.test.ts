@@ -19,6 +19,7 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
@@ -38,6 +39,7 @@ async function setupTest() {
 
   const logs = captureImpdLogs();
   const ssh = buildStubSshBackend();
+  const background = createTestBackground();
 
   mkdirSync(sshDir, { mode: 0o700 });
 
@@ -48,7 +50,8 @@ async function setupTest() {
     logs,
     ssh,
     deps: {
-      audit: createApiAudit({ db: database.db, now: Date.now, readErrorCode }),
+      background,
+      audit: createApiAudit({ background, db: database.db, now: Date.now, readErrorCode }),
       authorizedKeys: createAuthorizedKeys(join(sshDir, 'authorized_keys')),
       tokens: { findSshKey: () => null },
       revocations: createRevocations(),

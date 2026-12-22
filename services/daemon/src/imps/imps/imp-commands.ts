@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { formatImpRef, parseImpRef } from '@impz/api';
 import type { EgressPolicy, Imp, ImpAttributes, ImpKind, ImpRef, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import {
@@ -381,7 +382,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
         const sizing = growNewDisk();
 
-        void Promise.allSettled([sizing]);
+        ignoreRejection(sizing, 'the boot and the catch below read the same promise');
 
         try {
           const bootStarted = performance.now();

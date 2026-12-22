@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { createActor, toPromise } from 'xstate';
 import type { Actor, ActorOptions } from 'xstate';
@@ -121,7 +122,10 @@ export function createReconcilerRunner<TTrx extends DurableTransaction>(
       clock,
       input: {
         startPass: (consecutiveErrors) => {
-          void runPass(entry, consecutiveErrors);
+          ignoreRejection(
+            runPass(entry, consecutiveErrors),
+            'the pass and the write of its result each log their own failure',
+          );
         },
         pickDelayMs: (consecutiveErrors) =>
           buildBackoffDelayMs(definition.intervalMs, consecutiveErrors, deps.random()),

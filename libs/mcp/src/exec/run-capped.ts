@@ -1,5 +1,6 @@
 import type { ExecHandle, ExecRequirement, ImpClient } from '@impz/client';
 import { ExecError } from '@impz/client';
+import { ignoreRejection } from '@zgeoff/std';
 import type { After } from '../after';
 import { createOutputCollector } from './create-output-collector';
 import type { CappedOutput } from './create-output-collector';
@@ -65,8 +66,8 @@ async function runToStop(
     readOutput(handle.stderr, stderr.push, options.onOutput),
   ]);
 
-  void waitSettled(reading);
-  void writeStdin(handle, options.stdin);
+  ignoreRejection(reading, 'the read is awaited below, once the command stops');
+  ignoreRejection(writeStdin(handle, options.stdin), 'the exit says why the command took no stdin');
 
   const stop = await waitForStop(handle, [options.signal, deadline]);
 
@@ -126,7 +127,7 @@ async function openStartedExec(
       options.onTarget?.(handle.impId);
     }
 
-    void waitSettled(handle.exit);
+    ignoreRejection(handle.exit, 'readExit reads the same promise');
 
     try {
       startup.signal.throwIfAborted();
@@ -166,14 +167,6 @@ async function openStartedExec(
   }
 }
 
-async function waitSettled(promise: Promise<unknown>): Promise<void> {
-  try {
-    await promise;
-  } catch {
-    // the caller reads the outcome where it needs it
-  }
-}
-
 async function writeStdin(
   handle: Readonly<ExecHandle>,
   stdin: Uint8Array | undefined,
@@ -209,11 +202,14 @@ async function waitForStop(
   cancel.addEventListener('abort', onCancel, { once: true });
   deadline.addEventListener('abort', onDeadline, { once: true });
 
-  void (async () => {
-    await waitSettled(handle.exit);
+  ignoreRejection(
+    (async () => {
+      await waitSettled(handle.exit);
 
-    stopped.resolve('exited');
-  })();
+      stopped.resolve('exited');
+    })(),
+    'waitSettled never rejects',
+  );
 
   try {
     if (cancel.aborted) {
@@ -228,6 +224,14 @@ async function waitForStop(
   } finally {
     cancel.removeEventListener('abort', onCancel);
     deadline.removeEventListener('abort', onDeadline);
+  }
+}
+
+async function waitSettled(promise: Promise<unknown>): Promise<void> {
+  try {
+    await promise;
+  } catch {
+    // the caller reads the outcome where it needs it
   }
 }
 

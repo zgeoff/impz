@@ -77,6 +77,9 @@
     "adapters/process-bun": {
       "name": "@impz/process-bun",
       "version": "0.0.0",
+      "dependencies": {
+        "@zgeoff/std": "catalog:",
+      },
     },
     "apps/cli": {
       "name": "@impz/cli",
@@ -194,6 +197,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@impz/shared": "workspace:*",
+        "@zgeoff/std": "catalog:",
         "kysely": "catalog:",
         "tiny-invariant": "catalog:",
         "ts-pattern": "catalog:",
@@ -335,6 +339,7 @@
         "@impz/scripts": "workspace:*",
         "@impz/shared": "workspace:*",
         "@zgeoff/mcp-auth": "catalog:",
+        "@zgeoff/std": "catalog:",
         "dns-packet": "catalog:",
         "ssh2": "catalog:",
         "tiny-invariant": "catalog:",

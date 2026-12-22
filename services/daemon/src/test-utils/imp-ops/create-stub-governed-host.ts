@@ -6,6 +6,7 @@ import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
 import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { createTestBackground } from '../platform/create-test-background';
 import { buildStubHostResources } from '../vm/build-stub-host-resources';
 
 interface HostImp {
@@ -249,6 +250,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
       }, 0);
     },
     now: (): number => clock.now,
+    background: createTestBackground(),
   } satisfies Omit<RamGovernorDeps, 'log'>;
 
   return {

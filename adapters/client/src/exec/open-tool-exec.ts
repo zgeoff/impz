@@ -9,6 +9,7 @@ import {
 } from '@impz/api';
 import type { ExecClientMessage, ExecServerMessage, ExecTool } from '@impz/api';
 import { match } from 'ts-pattern';
+import { ignoreRejection } from '../connection/ignore-rejection';
 import { resolveImpdWebSocketUrl } from '../connection/resolve-impd-web-socket-url';
 import type { ExecSocket } from './open-exec-session';
 
@@ -113,7 +114,10 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
       const frame = decodeExecFrame(new Uint8Array(event.data));
 
       if (frame.channel === EXEC_CHANNELS.stdout) {
-        void sendStdoutAck(frame.data);
+        ignoreRejection(
+          sendStdoutAck(frame.data),
+          'onStdout never rejects: its caller reports a failed write itself',
+        );
       } else if (frame.channel === EXEC_CHANNELS.stderr) {
         options.onStderr(frame.data);
       }

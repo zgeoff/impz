@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
@@ -98,7 +99,7 @@ export async function runDeferredOperations<TTrx extends DurableTransaction>(
 
   for (const row of open) {
     if (deps.definitions.get(row.kind)?.isRecoveryDeferred === true) {
-      void runQuietly(row.id);
+      ignoreRejection(runQuietly(row.id), 'runQuietly logs the failure');
     }
   }
 }

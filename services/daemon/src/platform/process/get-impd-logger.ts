@@ -5,6 +5,7 @@ export type ImpdArea =
   | 'api'
   | 'artifact'
   | 'audit'
+  | 'background'
   | 'backup'
   | 'boot'
   | 'broker'

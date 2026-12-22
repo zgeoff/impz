@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { ignoreRejection } from '@zgeoff/std';
 import type { Server } from 'bun';
 import { NO_IDLE_TIMEOUT_S } from '../../../platform/http/no-idle-timeout-s';
 import type { LeafCertificate } from './broker-ca';
@@ -191,7 +192,11 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
           }
         } else if (deps.isLeafDue(entry.leaf)) {
           entries.delete(id);
-          void retire(entry);
+
+          ignoreRejection(
+            retire(entry),
+            'a socket file left behind goes with its folder at the next start',
+          );
         }
       }
 

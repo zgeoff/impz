@@ -1,4 +1,5 @@
 import type { ReadableStreamDefaultReader } from 'node:stream/web';
+import { ignoreRejection } from '@zgeoff/std';
 
 export interface CommandResult {
   readonly exitCode: number;
@@ -56,7 +57,7 @@ async function readPipe(
   }
 
   const grace = setTimeout(() => {
-    void cancelRead(reader);
+    ignoreRejection(reader.cancel(), 'the pending read carries the same error to the caller');
   }, PIPE_GRACE_MS);
 
   try {
@@ -76,12 +77,4 @@ async function readAll(reader: ReadableStreamDefaultReader<Uint8Array>): Promise
   }
 
   return text + decoder.decode();
-}
-
-async function cancelRead(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<void> {
-  try {
-    await reader.cancel();
-  } catch {
-    // the pending read rejects with the same error and carries it to the caller
-  }
 }

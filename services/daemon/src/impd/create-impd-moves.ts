@@ -122,7 +122,9 @@ export function createImpdMoves(
     releaseName: hooks.releaseName,
     ...(boundaries.readWarmHost !== undefined && { readWarmHost: boundaries.readWarmHost }),
     onSetOpened: (ticketId) => {
-      void startSetReceive(parts.governed, ticketId);
+      deps.background.run('start the receive of a set', () =>
+        startSetReceive(parts.governed, ticketId),
+      );
     },
     now,
   });

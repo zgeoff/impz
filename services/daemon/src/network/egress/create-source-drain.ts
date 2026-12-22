@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import type { StartTimer } from '../../platform/process/start-timer';
 
 // The first bytes of the datagram that a drain sends the resolver, then a token only that drain
@@ -88,19 +89,22 @@ export function createSourceDrain(
       held.add(running);
       work.set(address, held);
 
-      void (async () => {
-        try {
-          await running;
-        } catch {
-          // the query's own caller reports its failure
-        } finally {
-          held.delete(running);
+      ignoreRejection(
+        (async () => {
+          try {
+            await running;
+          } catch {
+            // the query's own caller reports its failure
+          } finally {
+            held.delete(running);
 
-          if (held.size === 0) {
-            work.delete(address);
+            if (held.size === 0) {
+              work.delete(address);
+            }
           }
-        }
-      })();
+        })(),
+        "the query's own caller reports its failure",
+      );
     },
 
     trackSocket: (socket) => {

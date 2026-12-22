@@ -232,7 +232,9 @@ export function handleSession(session: Session, context: SshConnectionContext): 
 
   session.on('shell', (accept, reject: Reply) => {
     if (!handleRestart(reject)) {
-      void start(accept, { argv: ['/bin/sh', '-c', CONSOLE_SHELL], allowsTty: true });
+      context.background.run('run an ssh program', () =>
+        start(accept, { argv: ['/bin/sh', '-c', CONSOLE_SHELL], allowsTty: true }),
+      );
     }
   });
 
@@ -240,7 +242,9 @@ export function handleSession(session: Session, context: SshConnectionContext): 
   // shell has.
   session.on('exec', (accept, reject: Reply, info) => {
     if (!handleRestart(reject)) {
-      void start(accept, { argv: ['/bin/sh', '-c', info.command], allowsTty: true });
+      context.background.run('run an ssh program', () =>
+        start(accept, { argv: ['/bin/sh', '-c', info.command], allowsTty: true }),
+      );
     }
   });
 
@@ -255,7 +259,9 @@ export function handleSession(session: Session, context: SshConnectionContext): 
       return;
     }
 
-    void start(accept, { argv: SFTP_ARGV, allowsTty: false, feature: 'ssh' });
+    context.background.run('run an ssh program', () =>
+      start(accept, { argv: SFTP_ARGV, allowsTty: false, feature: 'ssh' }),
+    );
   });
 }
 

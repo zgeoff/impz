@@ -3,6 +3,7 @@ import type { Image } from '@impz/api';
 import type { ImpClient } from '@impz/client';
 import { countTarBytes, listContextEntries, writeLocalEntries } from '@impz/local-tar';
 import type { LocalEntry } from '@impz/local-tar';
+import { ignoreRejection } from '@zgeoff/std';
 import { callImpd } from '../impd/call-impd';
 import { readImageStream } from '../impd/read-image-stream';
 import { readContextDigest } from './read-context-digest';
@@ -80,15 +81,18 @@ function createContextStream(entries: readonly LocalEntry[]): ReadableStream<Uin
 
   const progress = { add: (): void => {} };
 
-  void (async () => {
-    try {
-      await writeLocalEntries(entries, send, progress, () => {});
+  ignoreRejection(
+    (async () => {
+      try {
+        await writeLocalEntries(entries, send, progress, () => {});
 
-      await writer.close();
-    } catch (error) {
-      await writer.abort(error);
-    }
-  })();
+        await writer.close();
+      } catch (error) {
+        await writer.abort(error);
+      }
+    })(),
+    'the abort carries a failure into the stream that the upload reads',
+  );
 
   return pipe.readable;
 }

@@ -22,6 +22,7 @@ import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record'
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
 import { startStubSilentTcpProxy } from '../../test-utils/network/start-stub-silent-tcp-proxy';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { openSshChannel } from '../../test-utils/surface/open-ssh-channel';
 import { openSshClient } from '../../test-utils/surface/open-ssh-client';
@@ -65,6 +66,7 @@ async function setupTest() {
     readRevocation: revocations.readSignal,
     now: Date.now,
     backend: ssh.backend,
+    background: createTestBackground(),
   };
 
   const gateway = await startSshGateway(deps, 0, '127.0.0.1');

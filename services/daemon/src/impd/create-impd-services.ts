@@ -66,7 +66,12 @@ export function createImpdServices(
     secretFiles: parts.secretFiles,
   });
 
-  const audit = createApiAudit({ db, now: deps.clock.now, readErrorCode });
+  const audit = createApiAudit({
+    db,
+    background: deps.background,
+    now: deps.clock.now,
+    readErrorCode,
+  });
 
   return { checkpoints, templates, networks, gc, audit };
 }

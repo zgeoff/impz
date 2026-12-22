@@ -1,5 +1,6 @@
 import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
+import { ignoreRejection } from '@zgeoff/std';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
@@ -76,7 +77,7 @@ export function makeSetPolicy(
         await deps.flushConnections(imp.ip);
       }
 
-      void deps.resolveExactNames(imp.slot);
+      ignoreRejection(deps.resolveExactNames(imp.slot), 'resolveExactNames logs each failure');
 
       return policy;
     });

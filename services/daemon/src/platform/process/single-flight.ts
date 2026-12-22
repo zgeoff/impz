@@ -1,3 +1,5 @@
+import { ignoreRejection } from '@zgeoff/std';
+
 export interface SingleFlight<T> {
   readonly run: (key: string, task: () => Promise<T>) => Promise<T>;
 
@@ -23,17 +25,20 @@ export function createSingleFlight<T>(): SingleFlight<T> {
 
       inflight.set(key, settled.promise);
 
-      void (async () => {
-        try {
-          const value = await task();
+      ignoreRejection(
+        (async () => {
+          try {
+            const value = await task();
 
-          settled.resolve(value);
-        } catch (error) {
-          settled.reject(error);
-        } finally {
-          inflight.delete(key);
-        }
-      })();
+            settled.resolve(value);
+          } catch (error) {
+            settled.reject(error);
+          } finally {
+            inflight.delete(key);
+          }
+        })(),
+        'a failure rejects the promise that run returns',
+      );
 
       return settled.promise;
     },

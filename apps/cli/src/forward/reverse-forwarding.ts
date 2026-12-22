@@ -9,6 +9,7 @@ import type {
   ReverseRelay,
   ReverseRelayHandlers,
 } from '@impz/client';
+import { ignoreRejection } from '@zgeoff/std';
 import pRetry from 'p-retry';
 import { P, match } from 'ts-pattern';
 import type { CliConfig } from '../config/cli-config';
@@ -136,7 +137,8 @@ function openLocalRelay(
   socket.on('data', (chunk: Buffer) => {
     if (!relay.send(chunk)) {
       socket.pause();
-      void waitAndResume();
+
+      ignoreRejection(waitAndResume(), 'waitForRoom never rejects');
     }
   });
 
@@ -206,10 +208,13 @@ async function waitForWake(
   };
 
   if (grace !== null) {
-    void waitForGrace(grace);
+    ignoreRejection(
+      waitForGrace(grace),
+      'the wait for the grace resolves on an abort too, and never rejects',
+    );
   }
 
-  void runWatch();
+  ignoreRejection(runWatch(), 'a failure rejects the promise awaited below');
 
   await woke.promise;
 }
@@ -337,7 +342,7 @@ export async function startReverseForward(
     throw new Error(`reverse forward to ${local}: ${formatEnd(end)}`);
   }
 
-  void runForward(first);
+  ignoreRejection(runForward(first), 'a failure resolves the promise that the caller reads');
 
   return {
     listening,

@@ -44,7 +44,7 @@ import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import { createTailnetAccess } from './create-tailnet-access';
-import { createWriteWork } from './create-write-work';
+import { createImpdBackground, createWriteWork, stopBackground } from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
@@ -158,8 +158,11 @@ async function startImpdParts(
       zfs: { isKernelOopsed: kernelOops.isOopsed },
     });
 
+  const background = createImpdBackground();
+
   const deps: ImpdDeps = {
     ...boundaries,
+    background,
     db,
     rootToken: boundaries.rootToken ?? token(config.dataDir),
     storage,
@@ -239,7 +242,15 @@ async function startImpdParts(
   const governor = governed.governor;
 
   plan.imps = imps;
-  plan.operations = governed.operations;
+
+  plan.operations = {
+    stop: async () => {
+      await governed.operations.stop();
+
+      await stopBackground(background);
+    },
+  };
+
   leaseView.network = imps.guestNetwork;
 
   registerLeaseDrains({
@@ -271,7 +282,7 @@ async function startImpdParts(
 
       moveWaits.stop();
 
-      await writeWork.stop();
+      await stopBackground(writeWork);
     },
   };
 
@@ -446,7 +457,7 @@ async function startImpdParts(
       },
       onCommitted: () => {
         diskUsage.requestRefresh();
-        void tailnetNames?.trySync();
+        background.run('sync the tailnet names', () => tailnetNames?.trySync());
       },
     },
   );

@@ -22,6 +22,7 @@ import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-bu
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { startBuilderImpd } from '../../test-utils/imps/start-builder-impd';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { runUploadedBuild } from '../../test-utils/surface/run-uploaded-build';
 import type { StubAnswer } from '../../test-utils/vm/build-stub-guest';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
@@ -353,7 +354,12 @@ test('it removes an upload, frees its slot and ends its run when no build takes 
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: clock.schedule,
   });
@@ -406,7 +412,12 @@ test('it frees the slot and ends the run of a released upload whose context it c
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -461,7 +472,12 @@ test('it logs an upload it cannot store as an error, and answers it as an intern
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -567,7 +583,12 @@ test('it keeps the disk room of an upload after it answers, until the upload exp
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: clock.schedule,
   });
@@ -680,7 +701,12 @@ test('it keeps the context, room, run and slot of a taken upload past its time t
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: clock.schedule,
   });
@@ -740,7 +766,12 @@ test("it refuses another caller's upload with not found", async () => {
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -1025,7 +1056,12 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -1065,7 +1101,12 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -1108,7 +1149,12 @@ test('it refuses with 413 a context whose bytes run over the limit, and removes 
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -1153,7 +1199,12 @@ test('it takes a context of exactly the limit', async () => {
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -1194,7 +1245,12 @@ test('it refuses an upload with no body', async () => {
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -1227,7 +1283,12 @@ test('it refuses an upload whose body is longer than its Content-Length', async 
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -1266,7 +1327,12 @@ test('it refuses an upload whose body is empty', async () => {
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });
@@ -2591,7 +2657,12 @@ test('it clears what an earlier impd left in the uploads directory when a route 
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
     images: harness.impd.images,
     diskBudget: harness.impd.diskBudget,
-    audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
+    audit: createApiAudit({
+      background: createTestBackground(),
+      db: harness.db,
+      now: Date.now,
+      readErrorCode,
+    }),
     now: Date.now,
     startTimer: createFakeClock().schedule,
   });

@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import type { BackgroundWork } from '@zgeoff/std';
 import type { Revocations } from '../../identity/auth/revocations';
 import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
@@ -30,6 +31,7 @@ interface StartSshDeps {
   > &
     Pick<ImpService, 'readImpRecord'>;
   readonly audit: Pick<ApiAudit, 'record'>;
+  readonly background: Pick<BackgroundWork, 'run'>;
   readonly hostId: string;
   readonly now: () => number;
 }
@@ -60,6 +62,7 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
           hostId: deps.hostId,
         }),
         readRevocation: deps.revocations.readSignal,
+        background: deps.background,
         now: deps.now,
         backend: {
           requireRunning: imps.requireRunning,
