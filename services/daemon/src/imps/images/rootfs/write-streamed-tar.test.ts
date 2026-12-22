@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
+import { waitFor } from '@zgeoff/testing';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
@@ -81,4 +82,46 @@ test('it keeps the write failure when tar exits as soon as it is killed', async 
   });
 
   expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+});
+
+test('it stops tar when the output file cannot be opened', async () => {
+  const ctx = await setupTest();
+
+  const startTar = createTarStarter(Bun.spawn);
+  const tar = { hasExited: false };
+
+  const writing = writeStreamedTar({
+    // a folder cannot be opened for writing
+    tarPath: ctx.directory,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    source: 'the export',
+    run: runCommand,
+    startTar: (argv) => {
+      const started = startTar(argv);
+
+      onTestFinished(() => {
+        started.kill();
+      });
+
+      const readExit = async () => {
+        await started.exited;
+
+        tar.hasExited = true;
+      };
+
+      void readExit();
+
+      return started;
+    },
+    countTreeBytes,
+    startTimer: startRealTimer,
+    runExport: () => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
+  });
+
+  expect(writing).rejects.toMatchObject({ code: 'EISDIR' });
+
+  await waitFor(() => {
+    expect(tar.hasExited).toBe(true);
+  });
 });

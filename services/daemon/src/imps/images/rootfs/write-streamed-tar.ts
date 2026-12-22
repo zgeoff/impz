@@ -59,7 +59,7 @@ export async function writeStreamedTar(
   const startTimer = options.startTimer;
   const maxBytes = limits.maxBytes;
   const tar = options.startTar(['tar', '-tvvR', '--numeric-owner', '--quoting-style=c', '-f', '-']);
-  const sink = Bun.file(options.tarPath).writer();
+  const sink = openTarSink(options.tarPath, tar);
   const sent = { bytes: 0 };
   const listed: { over?: 'bytes' | 'files'; ended?: boolean; unreadable?: Error } = {};
 
@@ -210,6 +210,16 @@ export async function writeStreamedTar(
     throw error;
   } finally {
     idle.cancel();
+  }
+}
+
+// tar already runs, and nothing else would stop it
+function openTarSink(path: string, tar: TarProcess): Bun.FileSink {
+  try {
+    return Bun.file(path).writer();
+  } catch (error) {
+    tar.kill();
+    throw error;
   }
 }
 
