@@ -352,7 +352,7 @@ async function startImpdParts(
       });
     }
 
-    void imps.bootTemplates?.lockKept();
+    background.run('lock the kept boot templates', () => imps.bootTemplates?.lockKept());
   });
 
   // runs before anything can boot or sleep an imp, so the set of drives in use holds still

@@ -88,6 +88,7 @@ import {
   buildSystemDrivesDir,
 } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import type { StorageBackend } from '../vm/storage/storage-backend';
 import { buildImpVmPaths } from '../vm/storage/vm-paths';
 import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
@@ -100,6 +101,7 @@ interface SetupOptions {
     'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images' | 'moves'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly createStorage?: (dataDir: string) => StorageBackend;
   readonly frozenClockMs?: number;
 }
 
@@ -326,6 +328,46 @@ test('it restores an imp from the template folder of an older impd after it boot
   expect(ctx.fake.restores).toStrictEqual([
     { hostname: 'second', isIdentityReset: false, memFile: join(folder, 'mem') },
   ]);
+});
+
+test('it warns when it boots with a boot template whose files it cannot open', async () => {
+  updateEnv('IMP_BOOT_TEMPLATES', 'true');
+  updateEnv('IMP_GUEST_NETNS', 'true');
+
+  const storageState = { isBroken: false };
+
+  const ctx = await setupTest({
+    createStorage: (dataDir) => {
+      const storage = createXfsBackend({
+        run: runCommand,
+        now: Date.now,
+        dataDir,
+        cloneFile: (source, target) => copyFile(source, target),
+      });
+
+      return {
+        ...storage,
+        openPart: (key, part) =>
+          storageState.isBroken
+            ? Promise.reject(new Error('the pool is suspended'))
+            : storage.openPart(key, part),
+      };
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  storageState.isBroken = true;
+
+  await ctx.restartImpd();
+
+  await waitFor(() => {
+    expect(ctx.logs).toContain(
+      'WARNING impd.background lock the kept boot templates failed: the pool is suspended',
+    );
+  });
 });
 
 test('it drops the holder of an operation that is not running when it boots, and keeps the other holders', async () => {
