@@ -68,6 +68,7 @@ test('it backs up a running imp mid-write, a stopped imp and a checkpoint, adds 
   await writeGuestFile(idle, '/root/f', 'idle');
   await runImp('stop', idle);
 
+  // rate: one line, then a 10 ms pause, so the backup runs while the imp is writing to its disk
   await runShellInImp(
     source,
     'echo \'i=0; while :; do echo "line $i" >> /root/log; i=$((i+1)); sleep 0.01; done\' > /root/writer.sh && setsid sh /root/writer.sh >/dev/null 2>&1 &',
