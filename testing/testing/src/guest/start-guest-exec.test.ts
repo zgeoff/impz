@@ -7,7 +7,7 @@ import { startTestImpd } from '../start-test-impd';
 import { TEST_TOKEN } from '../test-token';
 import type { TestExec, TestExecHandler } from '../types';
 
-// an imp named box whose guest runs the handler, and every exec the handler was given
+// an impd whose guest runs the handler, and every exec the handler was given
 async function setupTest() {
   const runs: TestExec[] = [];
   const handler: { current: TestExecHandler } = { current: () => ({ code: 0 }) };
@@ -24,14 +24,14 @@ async function setupTest() {
 
   onTestFinished(impd.stop);
 
-  await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
-
   return { impd, runs, handler };
 }
 
 test('it answers the first exec after a create with what the handler writes and returns', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = (run) => {
     run.stdout.write(`ran ${run.argv.join(' ')}`);
@@ -52,6 +52,9 @@ test('it answers the first exec after a create with what the handler writes and 
 
 test('it hands the handler what the client asked for', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
   await ctx.impd.client.run('box', ['env'], {
     env: { GREETING: 'a=b' },
@@ -79,6 +82,9 @@ test.each([
 ])('it starts with groupKill $isGroupKill for a grace of $killGraceMs ms', async (row) => {
   const ctx = await setupTest();
 
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   const exec = await ctx.impd.client.openExec('box', ['true'], {
     ...(row.killGraceMs !== undefined && { killGraceMs: row.killGraceMs }),
   });
@@ -90,6 +96,9 @@ test.each([
 
 test('it streams what the client writes to the handler, ending at its EOF', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = async (run) => {
     const input = await new Response(run.stdin).text();
@@ -106,6 +115,9 @@ test('it streams what the client writes to the handler, ending at its EOF', asyn
 
 test('it gives a terminal its size, its resizes and one output', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
   const sizes: unknown[] = [];
 
@@ -140,6 +152,9 @@ test('it gives a terminal its size, its resizes and one output', async () => {
 test('it gives each signal to the handler, which decides the exit', async () => {
   const ctx = await setupTest();
 
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   ctx.handler.current = (run) =>
     new Promise((resolve) => {
       run.stdout.write('ready');
@@ -163,6 +178,9 @@ test('it gives each signal to the handler, which decides the exit', async () => 
 test('it ends the exec with no exit when the handler drops it', async () => {
   const ctx = await setupTest();
 
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   ctx.handler.current = (run) => {
     run.drop();
 
@@ -177,6 +195,9 @@ test('it ends the exec with no exit when the handler drops it', async () => {
 
 test('it aborts closed when the client closes its connection', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = async (run) => {
     await once(run.closed, 'abort');
@@ -213,6 +234,9 @@ test.each([
 ])('it ends a running exec when its imp $name', async (row) => {
   const ctx = await setupTest();
 
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   ctx.handler.current = async (run) => {
     await once(run.closed, 'abort');
 
@@ -233,6 +257,8 @@ test.each([
 test.each(['sleep', 'stop'] as const)('it runs an exec after a %s', async (ending) => {
   const ctx = await setupTest();
 
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
   await ctx.impd.client.imps[ending]({ name: 'box' });
 
   const result = await ctx.impd.client.run('box', ['true']);
@@ -245,6 +271,8 @@ test.each(['sleep', 'stop'] as const)('it runs an exec after a %s', async (endin
 test('it runs an exec in a fork, which the handler sees by the fork’s name', async () => {
   const ctx = await setupTest();
 
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
   await ctx.impd.client.imps.fork({ source: 'box', name: 'copy' });
 
   const result = await ctx.impd.client.run('copy', ['true']);
@@ -255,6 +283,10 @@ test('it runs an exec in a fork, which the handler sees by the fork’s name', a
 
 test('it relays a reverse forward through the guest that startGuest returns with guest set', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   const guest = await ctx.impd.startGuest('box');
 
   const forward = openReverseForward({
@@ -293,6 +325,10 @@ test('it relays a reverse forward through the guest that startGuest returns with
 
 test('it fails an exec that names a session', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   const exec = await ctx.impd.client.openExec('box', ['sh'], { tty: true, session: 'main' });
 
   await expect(exec.started).rejects.toThrow('the test guest has no sessions');
@@ -333,6 +369,9 @@ test('it ends the exec with no exit when the handler throws, and stop rejects wi
 
 test('it stops while a handler never settles', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
   ctx.handler.current = () => new Promise(() => {});
 

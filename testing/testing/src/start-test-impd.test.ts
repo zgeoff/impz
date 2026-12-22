@@ -3,7 +3,7 @@ import { createImpClient } from '@impz/client';
 import { startTestImpd } from './start-test-impd';
 import { TEST_TOKEN } from './test-token';
 
-// an impd whose guest records each command, with an imp named box from a seeded image
+// an impd whose guest records each command
 async function setupTest() {
   const argvs: string[] = [];
 
@@ -19,15 +19,16 @@ async function setupTest() {
 
   onTestFinished(impd.stop);
 
-  await impd.seedImage('ubuntu');
-  await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
-
   // a registry digest, for the images a test stubs
   return { impd, argvs, digest: `sha256:${'a'.repeat(64)}` };
 }
 
 test('it serves impd at its url to a client that holds its token', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   const response = await fetch(`${ctx.impd.url}/health`);
   const imps = await ctx.impd.client.imps.list();
 
@@ -83,6 +84,9 @@ test('it creates an imp from an added image and runs a command in it', async () 
 test('it leaves no builder imp, and an imp that ran before the add still runs', async () => {
   const ctx = await setupTest();
 
+  await ctx.impd.seedImage('ubuntu');
+  await ctx.impd.client.imps.create({ name: 'box', image: 'ubuntu' });
+
   ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
 
   await ctx.impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
@@ -94,6 +98,9 @@ test('it leaves no builder imp, and an imp that ran before the add still runs', 
 
 test('it lists no builder image before a test stubs or adds one', async () => {
   const ctx = await setupTest();
+
+  await ctx.impd.seedImage('ubuntu');
+
   const images = await ctx.impd.client.images.list();
 
   expect(images.map((image) => image.name)).toStrictEqual(['ubuntu']);
