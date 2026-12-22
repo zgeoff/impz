@@ -155,7 +155,7 @@ test('it fails with the last error, outputting nothing, when every try fails', a
   createStubBin(ctx.directoryPath, 'docker', {
     answers: [
       { args: ['push'], exitCode: 1, stderr: 'unknown blob\n' },
-      { args: ['push'], exitCode: 1, stderr: 'received unexpected HTTP status: 502\r\n' },
+      { args: ['push'], exitCode: 1, stderr: 'received unexpected HTTP status:\r502\n' },
       { args: ['push'], exitCode: 1, stderr: 'unexpected EOF\n' },
     ],
   });
