@@ -1583,7 +1583,10 @@ test('#wakeVm throws the survivor that the release of a failed jail prepare find
 
   const params = WakeParamsSchema.parse(wake?.params);
 
-  expect(error).toMatchObject({ name: 'VmSurvivedError', pid: 777, vmId: params.vmId });
+  // impd records a survivor by its class, so a plain error with the same fields would not do
+  invariant(error instanceof VmSurvivedError);
+
+  expect(error).toMatchObject({ pid: 777, vmId: params.vmId });
 });
 
 test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jailer outside the chroot', async () => {
