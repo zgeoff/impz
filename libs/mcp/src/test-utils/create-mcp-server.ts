@@ -28,20 +28,19 @@ export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpSer
 
   const transport: Transport = {
     start: () => Promise.resolve(),
-    send: (message, sendOptions) => {
-      const isResponse = !('method' in message);
-      const id = isResponse ? message.id : sendOptions?.relatedRequestId;
+    send: (message, sendOptions) =>
+      Promise.try(() => {
+        const isResponse = !('method' in message);
+        const id = isResponse ? message.id : sendOptions?.relatedRequestId;
 
-      if (id !== undefined && id !== null) {
-        replies.get(id)?.(JSON.stringify(message));
-      }
+        if (id !== undefined && id !== null) {
+          replies.get(id)?.(JSON.stringify(message));
+        }
 
-      if (isResponse && id !== undefined && id !== null) {
-        waiting.get(id)?.pop()?.();
-      }
-
-      return Promise.resolve();
-    },
+        if (isResponse && id !== undefined && id !== null) {
+          waiting.get(id)?.pop()?.();
+        }
+      }),
     close: () => {
       transport.onclose?.();
 
