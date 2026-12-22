@@ -1956,7 +1956,7 @@ test('it backs a refused grow of a pool guest off, and logs each refusal once', 
 test('it settles the pool charge of a plug that stalled at what the guest has plugged', async () => {
   const ctx = setupTest();
   const pool = ctx.setupPoolGrow();
-  const commitments = createPoolCommitments({ setMib: () => true });
+  const commitments = createPoolCommitments({ setMib: () => true, probeCapped: () => true });
 
   commitments.write('dev', 512);
 
@@ -1969,7 +1969,7 @@ test('it settles the pool charge of a plug that stalled at what the guest has pl
     pool: {
       isStale: commitments.isStale,
       settle: (request) => {
-        commitments.settle(request.id, { ...request, heldMib: 0 });
+        commitments.settle(request.id, { ...request, heldMib: 0, isCapped: true });
 
         return Promise.resolve();
       },

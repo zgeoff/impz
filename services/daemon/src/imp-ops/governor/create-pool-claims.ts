@@ -193,6 +193,7 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
         pluggedMib: request.pluggedMib,
         requestedMib: request.requestedMib,
         heldMib,
+        isCapped: deps.host.poolCap?.probeCapped(request.id, request.handle, heldMib) === true,
       });
     },
   };

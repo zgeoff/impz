@@ -59,6 +59,9 @@ interface StubGovernedHostOptions {
 
   // whether the host caps each VM's pool pages, as the kernel does: no cap under what a guest holds
   readonly isPoolCapped?: boolean;
+
+  // the guests whose VM runs outside its cgroup, where its cap reaches none of its pages
+  readonly outsideCap?: readonly string[];
 }
 
 const HELD_FOREVER = Number.MAX_SAFE_INTEGER;
@@ -169,6 +172,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
 
       return true;
     },
+    probeCapped: (id: string): boolean => options.outsideCap?.includes(id) !== true,
   };
 
   const deps = {

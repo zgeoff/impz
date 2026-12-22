@@ -2733,7 +2733,7 @@ test('it charges an elastic pool imp its maximum where its cap cannot be written
 
   const governor = createRamGovernor({
     ...host.deps,
-    host: { ...host.deps.host, poolCap: { setMib: () => false } },
+    host: { ...host.deps.host, poolCap: { setMib: () => false, probeCapped: () => false } },
   });
 
   const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };
@@ -2755,7 +2755,7 @@ test('it refuses an elastic pool imp that it cannot cap when the pool holds its 
 
   const governor = createRamGovernor({
     ...host.deps,
-    host: { ...host.deps.host, poolCap: { setMib: () => false } },
+    host: { ...host.deps.host, poolCap: { setMib: () => false, probeCapped: () => false } },
   });
 
   const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };
@@ -2824,4 +2824,38 @@ test('it keeps a grow out of the priority share while a priority imp shrinks und
       ['other', 256],
     ]),
   );
+});
+
+test('it keeps the whole charge of a VM outside its cgroup through a settle and a grow', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['stray', 'x'],
+    awake: [{ id: 'stray', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+    isPoolCapped: true,
+    outsideCap: ['stray'],
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.settlePool({
+    id: 'stray',
+    handle: buildFirecrackerHandle('stray'),
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+  });
+
+  const isGrown = await governor.admitGrow({
+    id: 'stray',
+    name: 'stray',
+    mib: 130,
+    pool: { baseMib: 256, toPluggedMib: 128 },
+  });
+
+  expect(isGrown).toBeTrue();
+
+  expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 256, hugePagesMib: 256 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });

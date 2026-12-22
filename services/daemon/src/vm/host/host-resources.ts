@@ -22,6 +22,11 @@ export interface HugePageReaders {
 // limit, as it does one under what the VM holds.
 export interface PoolCap {
   readonly setMib: (impId: string, mib: number | null) => boolean;
+
+  // Whether the limit reaches a running VM: its process is in the imp's cgroup, and that cgroup was
+  // charged for every pool page the VM holds. The kernel moves no charge with a process, so a VM
+  // that joined later can hold pages the limit never counts.
+  readonly probeCapped: (impId: string, handle: VmHandle, heldMib: number) => boolean;
 }
 
 export interface KsmReaders {

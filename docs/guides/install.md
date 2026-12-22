@@ -249,7 +249,17 @@ To put elastic imps on the pool too, also set `IMP_ELASTIC_POOL_PAGES=on` and re
 Keep `IMP_HUGE_PAGES=2M`, because impd refuses to start without it while that setting is on. Size
 the pool for the memory you expect the awake elastic imps to use at once, plus your fixed imps. impd
 counts an elastic imp's base memory plus what it has plugged. An imp with 1024 MiB of memory and a
-4096 MiB maximum counts 1024 MiB until it grows.
+4096 MiB maximum counts 1024 MiB until it grows. Add up:
+
+- the memory of the fixed imps awake at once;
+- the base memory of the elastic imps awake at once;
+- the growth you expect those elastic imps to hold at once, in steps of 256 MiB;
+- what `IMP_PRIORITY_RAM_MIB` keeps for priority imps beyond what the awake ones count.
+
+For 12 awake elastic imps of 1024 MiB that may each grow to 3072 MiB, beside fixed imps that use
+3072 MiB, the base is 12 × 1024 + 3072 = 15360 MiB. On that pool all 12 are awake and none can grow.
+For 4 of them at their maximum at once, add 4 × 2048 MiB, which makes 23552 MiB, or 11776 pages. For
+all 12 at their maximum, reserve 39936 MiB, or 19968 pages. Sleeping an imp needs no spare pool.
 
 When every imp grows at once, the pool runs out before their maximums. impd then refuses further
 grows and logs `no room to grow it`. A guest refused this way reclaims, swaps or runs out of memory

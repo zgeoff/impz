@@ -127,7 +127,16 @@ export function createLinuxHostResources(
     hostCpus: availableParallelism(),
     cgroups,
     memoryLimit: cgroups,
-    poolCap: cgroups.isPoolCapEnforced ? { setMib: cgroups.setPoolMib } : null,
+    poolCap: cgroups.isPoolCapEnforced
+      ? {
+          setMib: cgroups.setPoolMib,
+          probeCapped: (impId, handle, heldMib) => {
+            const vm = readProcess(handle);
+
+            return vm !== null && cgroups.probePoolCapped(impId, vm.pid, heldMib);
+          },
+        }
+      : null,
     hostLoad: {
       read: () => readHostLoad({ procRoot, readFile: readText, logger: getImpdLogger('imps') }),
     },

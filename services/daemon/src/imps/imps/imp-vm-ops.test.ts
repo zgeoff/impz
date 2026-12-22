@@ -36,11 +36,13 @@ import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
+import { removeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
 import type { PoolCap } from '../../vm/host/host-resources';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
@@ -2743,7 +2745,7 @@ test('it wakes two elastic pool imps whose maximums do not both fit the pool, ea
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
-  const ctx = await setupTest({ poolCap: { setMib: () => true } });
+  const ctx = await setupTest({ poolCap: { setMib: () => true, probeCapped: () => true } });
 
   Object.assign(ctx.hugePool, { totalMib: 1024, freeMib: 1024 });
 
@@ -2758,7 +2760,7 @@ test('it wakes an elastic pool imp at its base and the plugged size its snapshot
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
-  const ctx = await setupTest({ poolCap: { setMib: () => true } });
+  const ctx = await setupTest({ poolCap: { setMib: () => true, probeCapped: () => true } });
 
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
@@ -2776,7 +2778,7 @@ test('it wakes an elastic pool imp at its maximum when its snapshot saved no plu
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
-  const ctx = await setupTest({ poolCap: { setMib: () => true } });
+  const ctx = await setupTest({ poolCap: { setMib: () => true, probeCapped: () => true } });
 
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
@@ -2809,7 +2811,7 @@ test('it charges a readable elastic pool imp what it reports again after a resta
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
-  const ctx = await setupTest({ poolCap: { setMib: () => true } });
+  const ctx = await setupTest({ poolCap: { setMib: () => true, probeCapped: () => true } });
 
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
 
@@ -2826,7 +2828,7 @@ test('it fails the sleep of an elastic pool imp whose full snapshot the pool has
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
-  const ctx = await setupTest({ poolCap: { setMib: () => true } });
+  const ctx = await setupTest({ poolCap: { setMib: () => true, probeCapped: () => true } });
 
   Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
 
@@ -2846,6 +2848,15 @@ test('it fails the sleep of an elastic pool imp whose full snapshot the pool has
     usedMib: 100,
     unplugFloorMib: 128,
   });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  // with the memory it woke from gone from the disk, the guest has no base for a diff
+  const files = await readSleepFiles(ctx, created.id);
+
+  invariant(files);
+  rmSync(files.memFile);
 
   expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -2876,7 +2887,10 @@ test('it wakes an imp that a restart cut, beside a running elastic pool imp coun
     table: 'artifact_tags',
   });
 
-  const ctx = await setupTest({ wrapDatabase: killer.wrap, poolCap: { setMib: () => true } });
+  const ctx = await setupTest({
+    wrapDatabase: killer.wrap,
+    poolCap: { setMib: () => true, probeCapped: () => true },
+  });
 
   // room for both bases, and none for the running imp's maximum beside another
   Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
@@ -2895,4 +2909,111 @@ test('it wakes an imp that a restart cut, beside a running elastic pool imp coun
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(imp?.state).toBe('running');
+});
+
+test.each([
+  { title: 'that never slept', runBefore: () => Promise.resolve() },
+  {
+    title: 'whose last snapshots after a wake failed',
+    runBefore: async (ctx: Awaited<ReturnType<typeof setupTest>>) => {
+      for (const name of ['one', 'two']) {
+        await ctx.client.imps.sleep({ name });
+
+        ctx.hugePool.freeMib = 256;
+
+        await ctx.client.imps.wake({ name });
+
+        ctx.hugePool.freeMib = 0;
+
+        ctx.fake.queue('sleep', 'fail');
+
+        await Promise.allSettled([ctx.client.imps.sleep({ name })]);
+      }
+    },
+  },
+])('it sleeps a victim on a pool that grown imps $title have filled', async (row) => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '1000');
+
+  const ctx = await setupTest({ poolCap: { setMib: () => true, probeCapped: () => true } });
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  for (const name of ['one', 'two']) {
+    const created = await ctx.client.imps.create({ name, memoryMib: 128, maxMemoryMib: 512 });
+    const imp = await readImpByName(ctx.db, name);
+
+    invariant(typeof imp?.vmId === 'string');
+
+    ctx.fake.guestMemory.set(buildTestVmPaths(ctx.dataDir, created.id).directory, {
+      baseMib: 128,
+      pluggedMib: 128,
+      requestedMib: 128,
+      usedMib: 100,
+      unplugFloorMib: 128,
+    });
+
+    await ctx.governor.settlePool({
+      id: created.id,
+      handle: buildFirecrackerHandle(imp.vmId),
+      baseMib: 128,
+      pluggedMib: 128,
+      requestedMib: 128,
+    });
+  }
+
+  // each guest has touched all it was charged for
+  ctx.held.mib = 256;
+  ctx.hugePool.freeMib = 0;
+
+  await row.runBefore(ctx);
+
+  // the two VMs use 600 MiB of the budget, so this admission needs one of them asleep
+  await ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 440, memoryMib: 440 });
+
+  const imps = await listImps(ctx.db);
+
+  expect(imps.map((imp) => imp.state).toSorted()).toStrictEqual(['running', 'sleeping']);
+  expect(ctx.fake.snapshotTypes).not.toContain('Full');
+});
+
+test('it starts and recovers a cut wake beside an imp whose VM is gone and whose row still says running', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({
+    wrapDatabase: killer.wrap,
+    poolCap: { setMib: () => true, probeCapped: () => true },
+  });
+
+  Object.assign(ctx.hugePool, { totalMib: 1536, freeMib: 1536 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const gone = await ctx.client.imps.create({ name: 'gone', memoryMib: 256, maxMemoryMib: 768 });
+
+  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  // a stop that impd's exit cut after it removed the VM's group and before it wrote the row
+  removeGroupRecord(buildTestVmPaths(ctx.dataDir, gone.id));
+
+  await ctx.restartImpd();
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  expect(dev?.state).toBe('running');
 });

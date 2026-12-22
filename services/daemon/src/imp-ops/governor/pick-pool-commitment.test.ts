@@ -8,6 +8,7 @@ test.each([
     pluggedMib: 128,
     requestedMib: 384,
     heldMib: 0,
+    isCapped: true,
     expected: 640,
   },
   {
@@ -16,6 +17,7 @@ test.each([
     pluggedMib: 0,
     requestedMib: 0,
     heldMib: 512,
+    isCapped: true,
     expected: 512,
   },
   {
@@ -24,6 +26,7 @@ test.each([
     pluggedMib: 256,
     requestedMib: 0,
     heldMib: 0,
+    isCapped: true,
     expected: 768,
   },
   {
@@ -32,6 +35,7 @@ test.each([
     pluggedMib: 0,
     requestedMib: 0,
     heldMib: 384,
+    isCapped: true,
     expected: 768,
   },
   {
@@ -40,6 +44,7 @@ test.each([
     pluggedMib: 0,
     requestedMib: 0,
     heldMib: 256,
+    isCapped: true,
     expected: 256,
   },
   {
@@ -48,7 +53,26 @@ test.each([
     pluggedMib: 128,
     requestedMib: 128,
     heldMib: 300,
+    isCapped: true,
     expected: 384,
+  },
+  {
+    title: 'learns nothing of an unread guest whose cap does not reach it',
+    currentMib: null,
+    pluggedMib: 0,
+    requestedMib: 0,
+    heldMib: 256,
+    isCapped: false,
+    expected: null,
+  },
+  {
+    title: 'keeps the promise of a guest whose cap does not reach it',
+    currentMib: 768,
+    pluggedMib: 0,
+    requestedMib: 0,
+    heldMib: 256,
+    isCapped: false,
+    expected: 768,
   },
 ])('it $title', (row) => {
   const committedMib = pickPoolCommitment(row.currentMib, {
@@ -56,6 +80,7 @@ test.each([
     pluggedMib: row.pluggedMib,
     requestedMib: row.requestedMib,
     heldMib: row.heldMib,
+    isCapped: row.isCapped,
   });
 
   expect(committedMib).toBe(row.expected);

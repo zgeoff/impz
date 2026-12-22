@@ -530,8 +530,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     growDisk: (handle, bytes) => runner.growDrive(requireGroup(handle).paths, bytes),
     hotplug: {
-      readGuestMemory: (handle) => runner.readGuestMemory(requireGroup(handle).paths),
-      requestPluggedMib: (handle, mib) => runner.requestPluggedMib(requireGroup(handle).paths, mib),
+      // a VM whose record is gone rejects, so it reaches each caller's catch
+      readGuestMemory: (handle) =>
+        Promise.try(() => runner.readGuestMemory(requireGroup(handle).paths)),
+      requestPluggedMib: (handle, mib) =>
+        Promise.try(() => runner.requestPluggedMib(requireGroup(handle).paths, mib)),
     },
     forks: deps.hasForks
       ? {

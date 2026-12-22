@@ -53,6 +53,7 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
 
       return isEnforced && options.isPoolCapEnforced === true;
     },
+    probePoolCapped: (impId, pid) => groups.get(impId)?.pids.includes(pid) === true,
     setup: (impId, cpu, memoryMib): ImpCgroup | null => {
       calls.push(`setup ${impId} ${formatCpu(cpu)}`);
 

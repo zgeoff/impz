@@ -6,7 +6,7 @@ interface Commitment {
   readonly mib: number;
 
   // a grow admitted whose plug is not sent yet, and what was promised before it
-  readonly grant?: { readonly previousMib: number | null };
+  readonly grant?: { readonly previousMib: number };
 }
 
 // The pool MiB promised to each elastic pool imp. The imp's cgroup is capped at the same figure:
@@ -20,7 +20,8 @@ export interface PoolCommitments {
   // no promise is left, false, and the caller claims the VM's whole charge
   readonly write: (impId: string, mib: number) => boolean;
 
-  // raises the promise to at least mib; false where the cap did not take it
+  // raises the promise to at least mib; false where the cap did not take it, or for an imp with no
+  // promise, whose whole charge a new one would lower
   readonly raise: (impId: string, mib: number) => boolean;
 
   // raise, held against every settle until keepGrow or releaseGrow
@@ -29,7 +30,7 @@ export interface PoolCommitments {
   readonly releaseGrow: (impId: string) => void;
 
   // whether a settle of this reading could change the promise
-  readonly isStale: (impId: string, reading: Omit<PoolReading, 'heldMib'>) => boolean;
+  readonly isStale: (impId: string, reading: Omit<PoolReading, 'heldMib' | 'isCapped'>) => boolean;
   readonly settle: (impId: string, reading: PoolReading) => void;
   readonly remove: (impId: string) => void;
 }
@@ -61,14 +62,18 @@ export function createPoolCommitments(cap: PoolCap | null): PoolCommitments {
 
       return isWritten;
     },
-    raise: (impId, mib) => writeCapped(impId, { mib: Math.max(read(impId) ?? 0, mib) }),
+    raise: (impId, mib) => {
+      const currentMib = read(impId);
+
+      return currentMib !== null && writeCapped(impId, { mib: Math.max(currentMib, mib) });
+    },
     grow: (impId, mib) => {
       const previousMib = read(impId);
 
-      return writeCapped(impId, {
-        mib: Math.max(previousMib ?? 0, mib),
-        grant: { previousMib },
-      });
+      return (
+        previousMib !== null &&
+        writeCapped(impId, { mib: Math.max(previousMib, mib), grant: { previousMib } })
+      );
     },
     keepGrow: (impId) => {
       const commitment = commitments.get(impId);
@@ -84,15 +89,7 @@ export function createPoolCommitments(cap: PoolCap | null): PoolCommitments {
         return;
       }
 
-      const previousMib = commitment.grant.previousMib;
-
-      if (previousMib === null) {
-        commitments.delete(impId);
-
-        return;
-      }
-
-      if (!writeCapped(impId, { mib: previousMib })) {
+      if (!writeCapped(impId, { mib: commitment.grant.previousMib })) {
         commitments.set(impId, { mib: commitment.mib });
       }
     },
@@ -121,7 +118,7 @@ export function createPoolCommitments(cap: PoolCap | null): PoolCommitments {
       const currentMib = read(impId);
       const nextMib = pickPoolCommitment(currentMib, reading);
 
-      if (nextMib !== currentMib) {
+      if (nextMib !== null && nextMib !== currentMib) {
         writeCapped(impId, { mib: nextMib });
       }
     },

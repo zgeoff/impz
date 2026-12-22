@@ -48,7 +48,7 @@ export interface RamGovernor extends RamAdmission {
   // the admitted grow's plug was sent, or may have been
   readonly keepGrow: (id: string) => void;
   readonly releaseGrow: (id: string) => void;
-  readonly isPoolStale: (id: string, reading: Omit<PoolReading, 'heldMib'>) => boolean;
+  readonly isPoolStale: (id: string, reading: Omit<PoolReading, 'heldMib' | 'isCapped'>) => boolean;
   readonly enforce: () => Promise<void>;
 }
 
@@ -484,7 +484,9 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
         const isPriorityGrow = isPriorityImp(request);
 
         const isCommitted =
-          grown.hugePagesMib > 0 && request.pool !== undefined && commitments.isEnforced;
+          grown.hugePagesMib > 0 &&
+          request.pool !== undefined &&
+          commitments.read(request.id) !== null;
 
         if (isCommitted) {
           const isClaimed = await claims.claimGrow(request, isPriorityGrow);

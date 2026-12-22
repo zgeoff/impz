@@ -5,10 +5,10 @@ import type { ImpHost, ImpVms } from './imp-context';
 import type { LockedImp } from './imp-lock';
 
 // What a VM that exists already holds of the pool, from what it reports and what the host counts;
-// its whole charge where it cannot be read, and undefined for any VM but an elastic one on the pool.
+// its whole charge where it cannot be read or its cap does not reach it, and undefined for any VM but an elastic one on the pool.
 export async function readElasticPoolMib(
   context: Pick<ImpVms, 'vms'> & Pick<ImpHost, 'host'>,
-  imp: Pick<LockedImp, 'memoryMib' | 'maxMemoryMib'>,
+  imp: Pick<LockedImp, 'id' | 'memoryMib' | 'maxMemoryMib'>,
   hugePages: HugePages | null | undefined,
   handle: VmHandle,
 ): Promise<number | undefined> {
@@ -24,6 +24,11 @@ export async function readElasticPoolMib(
     const readMib = await context.host.hugePages?.readHugetlbMib(handle);
 
     const heldMib = readMib ?? 0;
+
+    if (context.host.poolCap?.probeCapped(imp.id, handle, heldMib) !== true) {
+      return wholeMib;
+    }
+
     const seenMib = imp.memoryMib + Math.max(memory.pluggedMib, memory.requestedMib);
 
     return Math.min(getPoolChargeMib(imp, hugePages), Math.max(seenMib, heldMib));
