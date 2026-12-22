@@ -10,6 +10,7 @@ import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { dropSleepMemory } from './drop-sleep-memory';
 import { getPoolChargeMib } from './get-pool-charge-mib';
+import { holdSurvivorPool } from './hold-survivor-pool';
 import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
@@ -66,6 +67,8 @@ export function createVmReconciler(
   // A VM that will not stop may hold the disk, so the imp goes to error and its row names the
   // survivor: a later stop finds it, even after a second restart.
   const holdSurvivor = (imp: LockedImp, vm: AdoptedVm, error: string): Promise<LockedImp> => {
+    holdSurvivorPool(context, imp, vm.handle);
+
     if (imp.state === 'error' && imp.vmId === vm.handle.vmId) {
       return Promise.resolve(imp);
     }
@@ -242,7 +245,7 @@ export function createVmReconciler(
 
       const isStopped = await stopOrphan(imp.name, vm);
 
-      if (isStopped || !context.admission.holdPool(imp.id, vm.handle)) {
+      if (isStopped || !holdSurvivorPool(context, imp, vm.handle)) {
         context.admission.release(imp.id);
       }
 

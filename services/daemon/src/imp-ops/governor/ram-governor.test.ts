@@ -2970,7 +2970,7 @@ test('it counts once the pages that a VM which outlived its stop still holds', a
 
   await governor.settlePool({ id: 'stuck', handle, baseMib: 256, pluggedMib: 0, requestedMib: 0 });
 
-  governor.holdPool('stuck', handle);
+  governor.holdPool({ id: 'stuck', handle, wholeMib: null });
 
   host.findImp('stuck').awake = false;
 
@@ -2998,7 +2998,11 @@ test('it charges a guest whose VM outlived its stop until the release', async ()
     requestedMib: 0,
   });
 
-  const isHeld = governor.holdPool('stuck', buildFirecrackerHandle('stuck'));
+  const isHeld = governor.holdPool({
+    id: 'stuck',
+    handle: buildFirecrackerHandle('stuck'),
+    wholeMib: null,
+  });
 
   // an imp in error is not awake
   host.findImp('stuck').awake = false;

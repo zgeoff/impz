@@ -3117,6 +3117,17 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
     () => 'refused',
   );
 
+  // an impd that starts again knows no promise, and charges the survivor its maximum of 512 MiB
+  await ctx.restartImpd();
+
+  ctx.hugePool.totalMib = 512;
+  ctx.hugePool.freeMib = 512;
+
+  const restarted = await ctx.client.imps.wake({ name: 'peer' }).then(
+    (imp) => imp.state,
+    () => 'refused',
+  );
+
   const survivor = await readImpByName(ctx.db, 'dev');
 
   invariant(survivor);
@@ -3128,9 +3139,16 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
 
   const after = await ctx.client.imps.wake({ name: 'peer' });
 
-  expect({ survivorCap, beside, after: after.state, cap: caps.get(created.id) }).toStrictEqual({
+  expect({
+    survivorCap,
+    beside,
+    restarted,
+    after: after.state,
+    cap: caps.get(created.id),
+  }).toStrictEqual({
     survivorCap: 256,
     beside: 'refused',
+    restarted: 'refused',
     after: 'running',
     cap: null,
   });

@@ -4,6 +4,7 @@ import type { GrowRequest } from '../../vm/imps-contract/grow-request';
 import type {
   AdmissionRequest,
   PoolCommitRequest,
+  PoolHoldRequest,
   PoolSettleRequest,
 } from '../../vm/imps-contract/ram-admission';
 import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
@@ -61,7 +62,7 @@ export interface PoolClaims<Imp extends PoolImp> {
   readonly guardGrow: (impId: string, admit: () => Promise<boolean>) => Promise<boolean>;
   readonly commitPool: (request: PoolCommitRequest, isPriority: boolean) => Promise<void>;
   readonly settlePool: (request: PoolSettleRequest) => Promise<void>;
-  readonly holdPool: (impId: string, handle: VmHandle | null) => boolean;
+  readonly holdPool: (request: PoolHoldRequest) => boolean;
   readonly release: (impId: string) => void;
 }
 
@@ -223,14 +224,18 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
       });
     },
 
-    holdPool: (impId, handle) => {
-      const mib = commitments.read(impId);
+    holdPool: (request) => {
+      const mib = commitments.read(request.id) ?? request.wholeMib;
 
       if (mib === null) {
         return false;
       }
 
-      survivors.set(impId, { id: impId, handle: handle ?? undefined, hugePagesMib: mib });
+      survivors.set(request.id, {
+        id: request.id,
+        handle: request.handle ?? undefined,
+        hugePagesMib: mib,
+      });
 
       return true;
     },

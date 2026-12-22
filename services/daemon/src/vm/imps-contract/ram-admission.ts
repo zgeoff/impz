@@ -30,7 +30,7 @@ export interface RamAdmission {
   // Keeps the cap and the charge of an elastic pool guest whose VM outlived its stop, until release.
   // False, with nothing kept, for any other guest. The handle takes the pages the VM holds off what
   // it may still claim.
-  readonly holdPool: (id: string, handle: VmHandle | null) => boolean;
+  readonly holdPool: (request: PoolHoldRequest) => boolean;
 
   // raises an elastic pool guest's charge before something reads memory it was not charged for;
   // throws when the pool has no room
@@ -38,6 +38,14 @@ export interface RamAdmission {
 
   // sets an elastic pool guest's charge from what its VM reports
   readonly settlePool: (request: PoolSettleRequest) => Promise<void>;
+}
+
+export interface PoolHoldRequest {
+  readonly id: string;
+  readonly handle: VmHandle | null;
+
+  // the charge of a guest with no promise, or null for one that is no elastic pool guest
+  readonly wholeMib: number | null;
 }
 
 export interface PoolCommitRequest {
