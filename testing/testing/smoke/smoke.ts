@@ -85,10 +85,10 @@ test('it refuses one call with a fault and answers the next', async () => {
 
   impd.fail('imps/list', { code: 'CONFLICT', status: 409 }, { times: 1 });
 
-  const [refused] = await Promise.allSettled([impd.client.imps.list()]);
+  const refused = impd.client.imps.list();
 
-  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
-  expect(refused.status === 'rejected' && readErrorStatus(refused.reason)).toBe(409);
+  await expect(refused).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(refused).rejects.toSatisfy((error: unknown) => readErrorStatus(error) === 409);
 
   const imps = await impd.client.imps.list();
 
