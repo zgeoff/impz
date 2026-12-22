@@ -1,8 +1,8 @@
-import { BUILDER_IMAGE } from '../../imps/images/builders/create-builders';
-import { createImage } from '../../platform/db/create-image';
-import type { ImageRecord } from '../../platform/db/create-image';
-import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import { BUILDER_IMAGE } from '@impz/daemon/host/imps/images/builders/create-builders';
+import { createImage } from '@impz/daemon/host/platform/db/create-image';
+import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
+import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
+import { buildImagePaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 
 interface BuilderImageOptions {
   readonly db: ImpDatabase;

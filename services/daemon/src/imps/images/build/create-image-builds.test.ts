@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCommand, runStreamed } from '@impz/process-bun';
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
+import {
+  STUB_BUILDER_CONTAINER,
+  buildStubImageBuilder,
+} from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -21,10 +25,6 @@ import { buildCredentialGoneError } from '../../../platform/errors/build-credent
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
-import {
-  STUB_BUILDER_CONTAINER,
-  buildStubImageBuilder,
-} from '../../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
 import { createStubDockerCli } from '../../../test-utils/imps/create-stub-docker-cli';
 import { createStubImageMkfs } from '../../../test-utils/imps/create-stub-image-mkfs';

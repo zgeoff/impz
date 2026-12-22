@@ -1,4 +1,8 @@
-import type { AgentExecRequest, ExecEvent, ExecStream } from '../../vm/agent-client/exec-stream';
+import type {
+  AgentExecRequest,
+  ExecEvent,
+  ExecStream,
+} from '@impz/daemon/host/vm/agent-client/exec-stream';
 
 export interface StubRun {
   readonly argv: readonly string[];

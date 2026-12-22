@@ -1,9 +1,9 @@
-import { DOCKERFILE_FRONTEND } from '../../imps/docker-contract/dockerfile-frontend';
-import type { Builders } from '../../imps/images/builders/create-builders';
-import { createGuestExec } from '../../imps/images/builders/guest-exec';
-import { PIN_INSPECT_FORMAT } from '../../imps/images/pull/pick-repo-digest';
-import { buildStubGuest } from '../vm/build-stub-guest';
-import type { StubAnswer, StubRun } from '../vm/build-stub-guest';
+import { DOCKERFILE_FRONTEND } from '@impz/daemon/host/imps/docker-contract/dockerfile-frontend';
+import type { Builders } from '@impz/daemon/host/imps/images/builders/create-builders';
+import { createGuestExec } from '@impz/daemon/host/imps/images/builders/guest-exec';
+import { PIN_INSPECT_FORMAT } from '@impz/daemon/host/imps/images/pull/pick-repo-digest';
+import { buildStubGuest } from './build-stub-guest';
+import type { StubAnswer, StubRun } from './build-stub-guest';
 
 type StubBuilderStep = 'pin' | 'tag' | 'config' | 'create' | 'export';
 

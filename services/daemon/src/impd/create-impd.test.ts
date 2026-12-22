@@ -15,6 +15,7 @@ import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
 import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { buildStubImageBuilder } from '@impz/testing/stand-in/images/build-stub-image-builder';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { openDatabaseFile } from '@impz/testing/stand-in/platform/open-database-file';
@@ -53,7 +54,6 @@ import {
 } from '../test-utils/imp-ops/create-stub-peer-host';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
-import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';

@@ -1,4 +1,4 @@
-import type { StubAnswer, StubRun } from './build-stub-guest';
+import type { StubAnswer, StubRun } from '@impz/testing/stand-in/images/build-stub-guest';
 
 export function makeStubCommandAnswer(
   answers: Readonly<Record<string, StubAnswer>>,

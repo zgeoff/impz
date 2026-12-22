@@ -6,14 +6,14 @@ import { join } from 'node:path';
 import { runCommand } from '@impz/process-bun';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
-import { waitFor } from '@zgeoff/testing';
-import { createFakeClock } from '@zgeoff/testing/clock';
-import { startRealTimer } from '../../../platform/process/start-real-timer';
+import { buildStubGuest } from '@impz/testing/stand-in/images/build-stub-guest';
 import {
   STUB_BUILDER_CONTAINER,
   buildStubImageBuilder,
-} from '../../../test-utils/imps/build-stub-image-builder';
-import { buildStubGuest } from '../../../test-utils/vm/build-stub-guest';
+} from '@impz/testing/stand-in/images/build-stub-image-builder';
+import { waitFor } from '@zgeoff/testing';
+import { createFakeClock } from '@zgeoff/testing/clock';
+import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { DOCKERFILE_FRONTEND } from '../../docker-contract/dockerfile-frontend';
 import { createGuestExec } from '../builders/guest-exec';

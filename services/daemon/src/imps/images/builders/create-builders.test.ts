@@ -7,6 +7,12 @@ import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clo
 import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-queue';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
+import { buildStubGuest } from '@impz/testing/stand-in/images/build-stub-guest';
+import {
+  STUB_BUILDER_CONTAINER,
+  buildStubImageBuilder,
+} from '@impz/testing/stand-in/images/build-stub-image-builder';
+import { createBuilderImage } from '@impz/testing/stand-in/images/create-builder-image';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -15,14 +21,8 @@ import { createImage } from '../../../platform/db/create-image';
 import { listImps, readImpByName } from '../../../platform/db/list-imps';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
-import {
-  STUB_BUILDER_CONTAINER,
-  buildStubImageBuilder,
-} from '../../../test-utils/imps/build-stub-image-builder';
-import { createBuilderImage } from '../../../test-utils/imps/create-builder-image';
 import { makeStubEngineAnswer } from '../../../test-utils/imps/make-stub-engine-answer';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
-import { buildStubGuest } from '../../../test-utils/vm/build-stub-guest';
 import { makeStubCommandAnswer } from '../../../test-utils/vm/make-stub-command-answer';
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
