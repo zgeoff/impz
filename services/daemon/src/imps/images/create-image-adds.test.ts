@@ -543,8 +543,6 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
 
   const adding = images.addImage('busybox:nope', 'box');
 
-  await adding.catch(() => {});
-
   await expect(adding).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
@@ -651,8 +649,6 @@ test('it leaves no builder, row or work directory after an export over the limit
   });
 
   const adding = images.addImage('busybox:1.37', 'box');
-
-  await adding.catch(() => {});
 
   await expect(adding).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -1205,8 +1201,6 @@ test('it asks the registry only for the builder image config when it cannot give
 
   const adding = images.addImage('busybox:1.37', 'box');
 
-  await adding.catch(() => {});
-
   await expect(adding).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   const imps = await listImps(ctx.db);
@@ -1516,8 +1510,6 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
   for (const limit of pullLimits) {
     limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
   }
-
-  await ensuring.catch(() => {});
 
   await expect(ensuring).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
@@ -2022,8 +2014,6 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
 
   aliased.resolve(null);
 
-  await Promise.allSettled([adding]);
-
   await expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const box = await readImageByName(ctx.db, 'box');
@@ -2082,8 +2072,6 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
 
   await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([adding]);
-
   const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
 
   expect([pulls, await readImageByName(ctx.db, 'box')]).toStrictEqual([[], undefined]);
@@ -2140,8 +2128,6 @@ test('#addImage runs its one check after the platform probe and before the pull,
   });
 
   await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([adding]);
 
   const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
 

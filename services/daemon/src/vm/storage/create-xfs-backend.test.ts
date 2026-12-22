@@ -309,8 +309,6 @@ test('#dropUnnamed runs beforeDrop after listing, and removes nothing when it re
 
   await expect(refused).rejects.toThrow('credential gone');
 
-  await Promise.allSettled([refused]);
-
   expect(existsSync(empty)).toBe(true);
 });
 

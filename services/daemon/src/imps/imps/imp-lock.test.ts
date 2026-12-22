@@ -274,8 +274,6 @@ test('#withImp refuses a caller whose token goes while the locked probe finds th
 
   await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([refusal]);
-
   const after = await readImpById(ctx.db, imp.id);
 
   expect([action.mock.calls, after]).toStrictEqual([[], before]);
@@ -297,8 +295,6 @@ test("#withImp completes impd's repair of a sleeping imp whose memory is lost, t
   const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
 
   await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refusal]);
 
   const after = await readImpById(ctx.db, imp.id);
 

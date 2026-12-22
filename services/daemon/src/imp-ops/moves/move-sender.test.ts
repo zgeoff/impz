@@ -143,8 +143,6 @@ test('it refuses an abort of an imp whose ticket has moved, and keeps the copy m
 
   await expect(aborting).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  await Promise.allSettled([aborting]);
-
   const imp = await readImpByName(ctx.source.db, 'dev');
 
   expect(imp?.moveState).toBe('moved');
@@ -174,7 +172,6 @@ test('it keeps a moved mark that no ticket holds after a restart, refuses a star
 
   await expect(starting).rejects.toMatchObject({ code: 'MOVING' });
 
-  await Promise.allSettled([starting]);
   await ctx.sourceApp.client.moves.abort({ name: 'dev' });
 
   const started = await ctx.sourceApp.client.imps.start({ name: 'dev' });
@@ -192,8 +189,6 @@ test('#abort refuses a caller whose guard fails, and leaves the imp marked', asy
   );
 
   await expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([aborting]);
 
   const listed = await ctx.sourceApp.client.imps.get({ name: 'dev' });
 
@@ -362,8 +357,6 @@ test('it refuses to move a public imp, and leaves it unmarked', async () => {
   const moving = ctx.runMove('dev');
 
   await expect(moving).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-
-  await Promise.allSettled([moving]);
 
   const imp = await readImpByName(ctx.source.db, 'dev');
 

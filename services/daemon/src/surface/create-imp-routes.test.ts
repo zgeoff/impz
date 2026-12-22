@@ -501,8 +501,6 @@ test('#imps.fork records a failed fork by its new name in the source project, no
 
   await expect(forking).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-  await Promise.allSettled([forking]);
-
   const root = buildMockPrincipal({
     revokedBy: [],
     grants: [{ scope: 'manage', on: 'all' }],
@@ -547,8 +545,6 @@ test('#imps.destroy records the destroy of a project imp and a later call on it 
   );
 
   await expect(again).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  await Promise.allSettled([again]);
 
   const calls = await waitFor(async () => {
     const found = await ctx.listCalls(principal);
@@ -919,8 +915,6 @@ test('#imps.update decides a move to another project again on the grants its tok
 
   await expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-  await Promise.allSettled([updating]);
-
   const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
 
   expect(after).toStrictEqual(before);
@@ -1289,8 +1283,6 @@ test('#imps.update refuses a change when the imp changed its project after the a
 
   await expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  await Promise.allSettled([updating]);
-
   const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
 
   expect([after?.project, after?.labels]).toStrictEqual(['blog', seeded.labels]);
@@ -1335,8 +1327,6 @@ test('#imps.fork refuses a source that changed its labels after the access check
   await holding;
 
   await expect(forking).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  await Promise.allSettled([forking]);
 
   const fork = await readImpByRef(ctx.db, { kind: 'name', project: 'shop', name: 'pr-143' });
 
@@ -1391,8 +1381,6 @@ test('#imps.fork refuses a fork that names a null project from a caller who may 
   const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143', project: null });
 
   await expect(forking).rejects.toMatchObject({ code: 'FORBIDDEN' });
-
-  await Promise.allSettled([forking]);
 
   const imps = await ctx.db.selectFrom('imps').select('name').execute();
 

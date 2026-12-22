@@ -232,8 +232,6 @@ test.each([
 
   await expect(applied).rejects.toBeInstanceOf(DiskDeltaError);
 
-  await Promise.allSettled([applied]);
-
   const expected = Buffer.from(disk);
 
   expected.fill(5, 0, 8192);

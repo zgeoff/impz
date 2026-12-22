@@ -65,8 +65,6 @@ test('it fails the body and aborts its request when a read waits for the whole d
 
   await expect(reading).rejects.toThrow('no byte arrived');
 
-  await Promise.allSettled([reading]);
-
   expect({
     delays: ctx.timers.started.map((started) => started.durationMs),
     aborted: ctx.aborted.map((error) => error.message),

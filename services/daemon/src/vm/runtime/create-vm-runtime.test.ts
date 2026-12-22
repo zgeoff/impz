@@ -1117,8 +1117,6 @@ test('#adoptVms leaves a paused VM paused when admission refuses its RAM', async
 
   await expect(woken).rejects.toThrowWithMessage(Error, 'no room');
 
-  await woken.catch(() => {});
-
   expect(resumed).toStrictEqual([]);
 });
 
@@ -2833,8 +2831,6 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
     },
     ctx.lease,
   );
-
-  await Promise.allSettled([booting]);
 
   await expect(booting).rejects.toThrow('the disk is full');
 

@@ -25,8 +25,6 @@ test('it audits a terminal exec as a console, with what it failed with', async (
 
   await expect(opening).rejects.toBe(failure);
 
-  await Promise.allSettled([opening]);
-
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'console',
@@ -108,8 +106,6 @@ test('it audits an attach as an attach', async () => {
   const attaching = audited.openAttach('dev', { session: 's1' });
 
   await expect(attaching).rejects.toBe(failure);
-
-  await Promise.allSettled([attaching]);
 
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
@@ -236,8 +232,6 @@ test('it publishes nothing for an exec in the agent that the agent refused', asy
   const opening = audited.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec');
 
   await expect(opening).rejects.toBe(failure);
-
-  await Promise.allSettled([opening]);
 
   expect(events.written).toStrictEqual([]);
 });
@@ -374,8 +368,6 @@ test('it records an exec whose read of the name fails, with that failure, and op
   const opening = audited.openExec('dev', { argv: ['ls'], tty: false });
 
   await expect(opening).rejects.toBe(failure);
-
-  await Promise.allSettled([opening]);
 
   expect({ opens: stub.opens, calls: record.mock.calls }).toStrictEqual({
     opens: [],

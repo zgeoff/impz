@@ -54,8 +54,6 @@ test('it refuses an imp whose ticket has moved, and leaves it moved', async () =
 
   await expect(aborting).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  await Promise.allSettled([aborting]);
-
   const imp = await readImpById(ctx.peer.source.db, ctx.peer.impId);
 
   expect(imp?.moveState).toBe('moved');

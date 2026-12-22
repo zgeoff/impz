@@ -100,8 +100,6 @@ test('#updateTokenRecord refuses a caller whose token row is gone, and changes n
 
   await expect(updating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([updating]);
-
   const tokens = await listTokenRecords(ctx.db);
 
   expect(tokens.map((each) => each.imageRefPrefix)).toStrictEqual([null]);
@@ -142,8 +140,6 @@ test('#removeTokenRecord refuses a caller whose token row is gone, and removes n
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 
   const tokens = await listTokenRecords(ctx.db);
 
@@ -207,8 +203,6 @@ test('#writeTokenSshKeyRecord refuses a caller whose token row is gone, and writ
 
   await expect(writing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([writing]);
-
   const keys = await listTokenSshKeyRecords(ctx.db);
 
   expect(keys).toStrictEqual([]);
@@ -251,8 +245,6 @@ test('#removeTokenSshKeyRecord refuses a caller whose token row is gone, and rem
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 
   const keys = await listTokenSshKeyRecords(ctx.db);
 

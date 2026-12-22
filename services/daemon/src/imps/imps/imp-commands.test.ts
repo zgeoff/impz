@@ -278,8 +278,6 @@ test('it removes the tap and the lease of an imp when a refusal comes after its 
 
   await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
-  await refused.catch(() => {});
-
   const leases = await listSlotLeases(ctx.db);
 
   expect([leases, ctx.taps, ctx.removedTaps]).toStrictEqual([[], ['imp0'], ['imp0']]);

@@ -583,8 +583,6 @@ test('it throws a failed add through the stream with a code that keeps its messa
 
   const adding = Array.fromAsync(stream);
 
-  await adding.catch(() => {});
-
   await expect(adding).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
   await expect(adding).rejects.not.toThrow('no space left on device');
 });

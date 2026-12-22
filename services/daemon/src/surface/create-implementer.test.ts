@@ -88,8 +88,6 @@ test('it reads the imp a call names once for the access check, the builder refus
     },
   );
 
-  await outcome.catch(() => null);
-
   await expect(outcome).rejects.toThrow();
 
   expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
@@ -112,8 +110,6 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
       path: ['imps', 'destroy'],
     },
   );
-
-  await outcome.catch(() => null);
 
   await expect(outcome).rejects.toThrow();
 
@@ -236,8 +232,6 @@ test('it records a fork whose source read failed, by its new name in the source 
 
   await expect(forking).rejects.toThrow();
 
-  await Promise.allSettled([forking]);
-
   expect(handler).not.toHaveBeenCalled();
 
   expect(ctx.record).toHaveBeenCalledWith(
@@ -270,8 +264,6 @@ test('it records a fork whose source named by ID failed to read with no imp, not
 
   await expect(forking).rejects.toThrow();
 
-  await Promise.allSettled([forking]);
-
   expect(handler).not.toHaveBeenCalled();
 
   expect(ctx.record).toHaveBeenCalledWith(
@@ -301,8 +293,6 @@ test('it records a destroy whose read of the imp failed once, by the project and
 
   await expect(destroying).rejects.toThrow();
 
-  await Promise.allSettled([destroying]);
-
   expect(handler).not.toHaveBeenCalled();
 
   expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
@@ -329,8 +319,6 @@ test('it records the refusal of an exec ticket whose credential went before the 
 
   await expect(calling).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([calling]);
-
   expect(ctx.record).toHaveBeenCalledTimes(1);
 });
 
@@ -355,8 +343,6 @@ test('it records a failed create in the project its input names', async () => {
   );
 
   await expect(creating).rejects.toThrow();
-
-  await Promise.allSettled([creating]);
 
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({

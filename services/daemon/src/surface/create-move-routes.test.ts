@@ -43,8 +43,6 @@ test('#moves.send over a set refuses a credential that was removed after the acc
 
   await expect(sending).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([sending]);
-
   const imp = await readImpById(ctx.source.db, ctx.impId);
 
   expect({ state: imp?.state, moveState: imp?.moveState }).toStrictEqual({
@@ -68,8 +66,6 @@ test('#moves.send over a set refuses an imp that left its approved project after
   );
 
   await expect(sending).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  await Promise.allSettled([sending]);
 
   const imp = await readImpById(ctx.source.db, ctx.impId);
 

@@ -300,8 +300,6 @@ test('#grants.add refuses an SSH key removed after the handler began, and grants
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([refused]);
-
   const left = await ctx.client.grants.list({ name: 'dev-a' });
 
   expect(left).toStrictEqual([]);

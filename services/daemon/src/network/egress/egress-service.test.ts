@@ -1633,8 +1633,6 @@ test('#setPolicy refuses a caller whose token was removed, and keeps the policy 
 
   await expect(setting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([setting]);
-
   const dev = await readImpByName(ctx.db, 'dev');
 
   invariant(dev !== undefined);

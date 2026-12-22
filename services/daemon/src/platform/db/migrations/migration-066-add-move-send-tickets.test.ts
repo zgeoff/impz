@@ -73,8 +73,6 @@ test('it refuses a ticket with an unknown phase', async () => {
   const inserted = ctx.writeTicket('half-open');
 
   await expect(inserted).rejects.toThrow();
-
-  await Promise.allSettled([inserted]);
 });
 
 test('it refuses an outcome other than moved or aborted', async () => {
@@ -90,8 +88,6 @@ test('it refuses an outcome other than moved or aborted', async () => {
   );
 
   await expect(inserted).rejects.toThrow();
-
-  await Promise.allSettled([inserted]);
 });
 
 test('it keeps a ticket whose imp row is gone', async () => {

@@ -111,8 +111,6 @@ test('#writeTrustedIssuer refuses a caller whose token row is gone, and writes n
 
   await expect(writing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([writing]);
-
   const rows = await listTrustedIssuers(ctx.db);
 
   expect(rows).toStrictEqual([]);
@@ -175,8 +173,6 @@ test('#removeTrustedIssuer refuses a caller whose token row is gone, and removes
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 
   const rows = await listTrustedIssuers(ctx.db);
 

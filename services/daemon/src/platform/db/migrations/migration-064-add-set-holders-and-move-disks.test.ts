@@ -132,8 +132,6 @@ test.each([
 
     await expect(migrating).rejects.toThrow(`artifact img-1 has the holder ${row.shown}`);
 
-    await Promise.allSettled([migrating]);
-
     const holders = await sql`
       SELECT artifact_id, hex(holder) AS holder_hex FROM artifact_holders
     `.execute(old);

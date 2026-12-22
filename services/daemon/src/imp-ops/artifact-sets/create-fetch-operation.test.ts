@@ -396,8 +396,6 @@ test('it refuses a fetch whose data passes the room it was given, and removes wh
     'more data than the 1048576 bytes of room its fetch holds',
   );
 
-  await Promise.allSettled([fetching]);
-
   expect({ rows: await readArtifacts(target.db), keys: target.readStoredKeys() }).toStrictEqual({
     rows: [],
     keys: [],

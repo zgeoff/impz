@@ -99,8 +99,6 @@ test.each([
 
   await expect(removing).rejects.toThrow(row.message);
 
-  await Promise.allSettled([removing]);
-
   expect({
     tickets: await ctx.countTickets(),
     outcomes: await ctx.countOutcomes(),

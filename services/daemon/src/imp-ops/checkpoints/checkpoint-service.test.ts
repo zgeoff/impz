@@ -1096,8 +1096,6 @@ test('it refuses the checkpoint one past the count budget and leaves the others'
     data: { budget: 'count', limit: 2, used: 2, requested: 1 },
   });
 
-  await refused.catch(() => {});
-
   expect(ctx.events.slice(seen)).toStrictEqual([]);
 
   const kept = await ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'dev' });
@@ -1162,8 +1160,6 @@ test('it refuses the checkpoint whose disk passes the bytes budget before it cap
     code: 'CHECKPOINT_BUDGET_EXCEEDED',
     data: { budget: 'bytes', limit: 100, used: 60, requested: 60 },
   });
-
-  await refused.catch(() => {});
 
   expect(ctx.events.slice(seen)).toStrictEqual([]);
 });
@@ -1441,8 +1437,6 @@ test('#pinCheckpoint refuses a caller whose token row is gone, and pins nothing'
 
   await expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([pinning]);
-
   const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
 
   expect(details.map((detail) => detail.pinned)).toStrictEqual([false]);
@@ -1500,8 +1494,6 @@ test('#unpinCheckpoint refuses a caller whose token row is gone, and keeps the p
 
   await expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([unpinning]);
-
   const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
 
   expect(details.map((detail) => detail.pinned)).toStrictEqual([true]);
@@ -1557,8 +1549,6 @@ test('#removeCheckpoint refuses a caller whose guard fails, and keeps the checkp
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 
   const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
 
@@ -1616,8 +1606,6 @@ test('#unpinKeptCheckpoint refuses a caller whose guard fails, and keeps the pin
   );
 
   await expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([unpinning]);
 
   const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
 

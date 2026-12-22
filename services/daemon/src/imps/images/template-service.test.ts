@@ -798,8 +798,6 @@ test('it thaws an imp whose clone fails while it is frozen', async () => {
   const before = ctx.events.length;
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
-  await creating.catch(() => {});
-
   await expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
 
   expect(ctx.events.slice(before)).toStrictEqual(['freeze', 'thaw']);
@@ -896,8 +894,6 @@ test('it refuses a template of an imp read before its name moved to another imp,
   );
 
   await expect(creating).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  await Promise.allSettled([creating]);
 
   expect(ctx.events.slice(start)).toStrictEqual([]);
 });

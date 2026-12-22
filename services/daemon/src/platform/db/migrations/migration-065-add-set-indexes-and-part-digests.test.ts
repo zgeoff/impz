@@ -36,6 +36,4 @@ test('it adds a table of set indexes keyed by the set name', async () => {
   `.execute(db);
 
   await expect(second).rejects.toThrow();
-
-  await Promise.allSettled([second]);
 });

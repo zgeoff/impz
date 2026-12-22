@@ -220,8 +220,6 @@ test('#writeDatabaseCopy refuses a copy past the disk reserve, and leaves no fil
     now: Date.now,
   });
 
-  await refused.catch(() => {});
-
   await expect(refused).rejects.toMatchObject({ code: 'DISK_FULL' });
 
   expect(readdirSync(join(ctx.dataDir, 'db-copies'))).toStrictEqual([]);
@@ -246,8 +244,6 @@ test('#writeDatabaseCopy refuses a name a copy already has, and keeps that copy'
     name: 'nightly',
     now: Date.now,
   });
-
-  await refused.catch(() => {});
 
   await expect(refused).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -278,8 +274,6 @@ test('#writeDatabaseCopy removes the half-written copy of a copy that fails', as
       now: Date.now,
     }),
   );
-
-  await failed.catch(() => {});
 
   await expect(failed).rejects.toThrowWithMessage(
     Error,

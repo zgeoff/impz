@@ -660,8 +660,6 @@ test('it refuses an XFS collection whose credential went while it waited on the 
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([refused]);
-
   expect(existsSync(lost.disk)).toBeTrue();
 });
 

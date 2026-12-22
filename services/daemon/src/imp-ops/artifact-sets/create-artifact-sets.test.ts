@@ -581,8 +581,6 @@ test('it refuses a set whose layers declare more than the byte limit, and stages
 
   await expect(fetching).rejects.toMatchObject({ code: 'SET_INVALID' });
 
-  await Promise.allSettled([fetching]);
-
   expect(ctx.target.readStoredKeys()).toStrictEqual([]);
 });
 
@@ -1311,8 +1309,6 @@ test('it keeps the set holder on every artifact of a publish that fails before t
   });
 
   await expect(publishing).rejects.toThrow('the registry refused the index');
-
-  await Promise.allSettled([publishing]);
 
   expect({
     first: await readArtifactHolders(ctx.source.db, first.id),

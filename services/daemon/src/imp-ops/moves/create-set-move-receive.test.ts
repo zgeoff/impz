@@ -2054,8 +2054,6 @@ test('it refuses a move to a host name that no trust holds, and leaves the imp a
 
   await expect(sending).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
-  await Promise.allSettled([sending]);
-
   const kept = await readImpById(ctx.source.db, created.id);
 
   expect(kept).toMatchObject({ state: 'stopped', moveState: null });
@@ -3763,8 +3761,6 @@ test('it aborts a move whose set names more artifacts than the bounded fetch lim
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
   await expect(sending).rejects.toThrow(/the move was aborted/v);
-
-  await Promise.allSettled([sending]);
 });
 
 test('it moves an imp with more checkpoints than the 2 artifacts that a bounded fetch takes', async () => {

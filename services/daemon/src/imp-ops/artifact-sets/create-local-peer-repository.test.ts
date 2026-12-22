@@ -112,8 +112,6 @@ test('it refuses to take the body of a blob that no artifact serves, and reads n
 
   await expect(putting).rejects.toMatchObject({ code: 'BLOB_MISSING' });
 
-  await Promise.allSettled([putting]);
-
   expect(isRead).toBe(false);
 });
 

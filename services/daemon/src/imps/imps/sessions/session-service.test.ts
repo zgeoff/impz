@@ -534,8 +534,6 @@ test('#removeSessionLogs refuses a caller whose guard fails once the imp is read
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 });
 
 test('#removeSessionLogs runs its guard after it finds the imp, so an unknown imp is not found', async () => {
@@ -545,8 +543,6 @@ test('#removeSessionLogs runs its guard after it finds the imp, so an unknown im
   const removing = ctx.impd.imps.removeSessionLogs({ kind: 'name', name: 'nobody' }, {}, guard);
 
   await expect(removing).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  await Promise.allSettled([removing]);
 
   expect(guard).not.toHaveBeenCalled();
 });

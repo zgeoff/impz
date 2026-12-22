@@ -1769,8 +1769,6 @@ test('#addSecret refuses a caller whose token row is gone, and leaves no secret 
 
   await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([adding]);
-
   const stored = await readSecret(ctx.db, 'gh');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
@@ -1794,8 +1792,6 @@ test('#addSecret writes no value file until the caller check has passed', async 
   );
 
   await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([adding]);
 
   expect(seen).toStrictEqual([[]]);
 });
@@ -1837,8 +1833,6 @@ test('#addSecret refuses a replacement whose credential is gone, and keeps the o
 
   await expect(replacing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([replacing]);
-
   const after = await readSecret(ctx.db, 'gh');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
 
@@ -1874,8 +1868,6 @@ test('#refreshSecret refuses a caller whose credential went while it waited for 
   const refreshing = ctx.impd.broker.refreshSecret('codex', guard);
 
   await expect(refreshing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refreshing]);
 
   expect(tokens.requests).toHaveLength(sentBefore);
 });

@@ -151,8 +151,6 @@ test('it refuses a fetch whose sender is no longer at the address that the fetch
 
   await expect(fetching).rejects.toThrow('no longer at the address');
 
-  await Promise.allSettled([fetching]);
-
   const nonces = await ctx.peer.countNonces();
 
   expect(nonces).toStrictEqual([{ count: 0 }]);
@@ -220,8 +218,6 @@ test('it fails a fetch whose memory part differs from its digest after a chunk a
 
   await expect(fetching).rejects.toMatchObject({ code: 'BLOB_CORRUPT' });
 
-  await Promise.allSettled([fetching]);
-
   const staged = await ctx.readStaged();
 
   expect(staged).toStrictEqual({ rows: [], keys: [] });
@@ -248,8 +244,6 @@ test('it fails a fetch whose blob answer carries no signature, with no row', asy
 
   await expect(fetching).rejects.toThrow('the answer carries no signature');
 
-  await Promise.allSettled([fetching]);
-
   const staged = await ctx.readStaged();
 
   expect(staged).toStrictEqual({ rows: [], keys: [] });
@@ -268,8 +262,6 @@ test('it reads an unsigned 404 of the index as a failure, never as a missing set
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
   await expect(fetching).rejects.toThrow('the answer carries no signature');
-
-  await Promise.allSettled([fetching]);
 });
 
 test('it reads a signed 404 of the index as a missing set', async () => {
@@ -281,8 +273,6 @@ test('it reads a signed 404 of the index as a missing set', async () => {
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
   await expect(fetching).rejects.toMatchObject({ code: 'SET_MISSING' });
-
-  await Promise.allSettled([fetching]);
 });
 
 test('it fails a fetch whose memory part stalls for the idle limit after a chunk arrived, with no row and no staged file', async () => {
@@ -350,8 +340,6 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
 
   await expect(fetching).rejects.toThrow('no byte arrived in 60 seconds');
 
-  await Promise.allSettled([fetching]);
-
   const staged = await ctx.readStaged();
 
   expect(staged).toStrictEqual({ rows: [], keys: [] });
@@ -391,8 +379,6 @@ test.each([
     deadline?.fire();
 
     await expect(fetching).rejects.toThrow('the target sent no body in 1 minutes');
-
-    await Promise.allSettled([fetching]);
   },
 );
 

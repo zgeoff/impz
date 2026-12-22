@@ -184,8 +184,6 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
 
   const ensuring = images.ensureBuilderImage();
 
-  await ensuring.catch(() => {});
-
   await expect(ensuring).rejects.toThrow('MANIFEST_UNKNOWN');
 
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
@@ -320,8 +318,6 @@ test('#ensureBuilderImage refuses a builder image of an architecture impd does n
     ),
   });
 
-  await ensuring.catch(() => {});
-
   const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
 
   expect(builder).toBeUndefined();
@@ -371,8 +367,6 @@ test('#ensureBuilderImage refuses a builder image of another architecture than t
       `the builder image ${config.build.image} is for ${foreignName}, and this host boots ${config.guestArch} guests`,
     ),
   });
-
-  await ensuring.catch(() => {});
 
   const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
 
@@ -1646,8 +1640,6 @@ test('#removeImageAlias refuses a caller whose token row is gone, and keeps the 
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([removing]);
-
   const found = await readImageByAlias(ctx.db, 'agent');
 
   expect(found?.name).toBe('base-1');
@@ -1689,8 +1681,6 @@ test('#removeImage refuses a caller whose token row is gone, and keeps the image
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 
   const found = await readImageByName(ctx.db, 'web');
 

@@ -161,8 +161,6 @@ test.each(['Transparent', '2M'] as const)(
 
     await expect(putting).rejects.toThrow('need a whole number of 2 MiB pages, and 513 MiB is not');
 
-    await putting.catch(() => null);
-
     expect(api.calls).toBeEmpty();
   },
 );

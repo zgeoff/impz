@@ -53,8 +53,6 @@ test.each([
 
   await expect(opening).rejects.toThrow();
 
-  await Promise.allSettled([opening]);
-
   expect(ctx.fetch).not.toHaveBeenCalled();
 });
 
@@ -64,8 +62,6 @@ test('it refuses a host with no URL on record, and dials nothing', async () => {
   const opening = ctx.open(null);
 
   await expect(opening).rejects.toThrow('has no URL on record');
-
-  await Promise.allSettled([opening]);
 
   expect(ctx.fetch).not.toHaveBeenCalled();
 });
@@ -85,8 +81,6 @@ test.each([
     const opening = ctx.open('http://100.64.0.9:7070');
 
     await expect(opening).rejects.toThrow(message);
-
-    await Promise.allSettled([opening]);
   },
 );
 
@@ -106,6 +100,4 @@ test('it names the field a receiver refuses from a newer sender', async () => {
   const opening = ctx.open('http://100.64.0.9:7070');
 
   await expect(opening).rejects.toThrow('(400 BAD_REQUEST (Unrecognized key: "lane"))');
-
-  await Promise.allSettled([opening]);
 });

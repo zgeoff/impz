@@ -99,8 +99,6 @@ test('it asks the ACME directory through the fetch it is given', async () => {
     'cannot reach the ACME server at https://acme.test/directory: HTTP 503',
   );
 
-  await issued.catch(() => {});
-
   expect(send).toHaveBeenCalledExactlyOnceWith(
     'https://acme.test/directory',
     expect.objectContaining({ signal: expect.any(AbortSignal) }),

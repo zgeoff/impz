@@ -251,8 +251,6 @@ test('it counts each builder booted and lets it go when its build fails', async 
     },
   );
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toThrowWithMessage(Error, 'failed');
 
   expect(builder.readBoots()).toBe(1);

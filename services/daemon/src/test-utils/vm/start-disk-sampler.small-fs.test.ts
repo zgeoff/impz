@@ -136,8 +136,6 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     const stats = statfsSync(ctx.mount);
     const filling = sampler.fill(1024 ** 2, stats.bavail * stats.bsize - 64 * 1024 ** 2);
 
-    await filling.catch(() => {});
-
     await expect(filling).rejects.toThrowWithMessage(
       Error,
       `${taken} is there already, and not the sampler's`,

@@ -223,8 +223,6 @@ test('it refuses a move that offers only a stream on a host that receives none, 
 
   await expect(opened).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
-  await opened.catch(() => {});
-
   const tickets = await ctx.readTickets();
 
   expect(tickets).toStrictEqual([]);
@@ -309,8 +307,6 @@ test('it refuses with a fixed text when the setting is off, and writes nothing',
     message: 'this host does not take moves over sets',
   });
 
-  await Promise.allSettled([opening]);
-
   const tickets = await ctx.readTickets();
   const nonces = await ctx.readNonces();
 
@@ -325,8 +321,6 @@ test('it refuses a nonce that it saw before, and mints one ticket', async () => 
   const opening = ctx.open({}, 'same');
 
   await expect(opening).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([opening]);
 
   const tickets = await ctx.readTickets();
 
@@ -344,8 +338,6 @@ test('it mints no ticket and keeps no nonce when the signing key is gone before 
     code: 'UNAUTHORIZED',
     message: 'the key that signed this request is not trusted',
   });
-
-  await Promise.allSettled([opening]);
 
   const tickets = await ctx.readTickets();
   const nonces = await ctx.readNonces();
@@ -407,8 +399,6 @@ test('it refuses a ninth open ticket of one sender', async () => {
     message: 'this host holds too many open moves',
   });
 
-  await Promise.allSettled([opening]);
-
   const tickets = await ctx.readTickets();
 
   expect(tickets).toHaveLength(8);
@@ -432,8 +422,6 @@ test('it refuses a thirty-third open ticket of the host, whoever sent the rest',
   const opening = ctx.open();
 
   await expect(opening).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
-
-  await Promise.allSettled([opening]);
 
   const tickets = await ctx.readTickets();
 
@@ -564,8 +552,6 @@ test('it refuses a warm move whose slot is past this host’s slots', async () =
     message: expect.stringMatching(/slot 8 is past/u),
   });
 
-  await Promise.allSettled([opening]);
-
   const tickets = await ctx.readTickets();
 
   expect(tickets).toStrictEqual([]);
@@ -593,8 +579,6 @@ test('it refuses a warm move whose slot another live ticket holds, and writes no
     message: expect.stringMatching(/slot 3.*is taken here/u),
   });
 
-  await Promise.allSettled([opening]);
-
   const tickets = await ctx.readTickets();
 
   expect(tickets).toStrictEqual([expect.objectContaining({ id: 'other' })]);
@@ -609,8 +593,6 @@ test('it refuses a warm move on a host with no jail and namespace to restore the
     code: 'PRECONDITION_FAILED',
     message: expect.stringMatching(/jail and a namespace/u),
   });
-
-  await Promise.allSettled([opening]);
 
   const tickets = await ctx.readTickets();
 
@@ -630,6 +612,4 @@ test.each([
     code: 'PRECONDITION_FAILED',
     data: { refusal: 'warm' },
   });
-
-  await Promise.allSettled([opening]);
 });

@@ -556,8 +556,6 @@ test('#createImpInFreeSlot refuses a caller whose token row is gone, and writes 
 
   await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([creating]);
-
   const imps = await listImps(ctx.db);
 
   expect(imps).toStrictEqual([]);

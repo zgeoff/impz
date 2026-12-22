@@ -79,8 +79,6 @@ test('it refuses a data dir elsewhere with no imp.xfs and no ZFS proof', async (
     run: () => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
   });
 
-  await Promise.allSettled([attempt]);
-
   await expect(attempt).rejects.toThrow(`refusing to wipe ${directory}: it is not under`);
 });
 

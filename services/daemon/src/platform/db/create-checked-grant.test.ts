@@ -416,8 +416,6 @@ test('#upsertSecret refuses a caller whose token row is gone, and writes no secr
 
   await expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([upserting]);
-
   const stored = await readSecret(ctx.db, 'gh');
 
   expect(stored).toBeUndefined();
@@ -464,8 +462,6 @@ test('#removeSecret refuses a caller whose token row is gone, and removes nothin
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 
   const stored = await readSecret(ctx.db, 'gh');
 
@@ -515,8 +511,6 @@ test('#createCheckedGrant refuses a caller whose token row is gone, and grants n
   });
 
   await expect(granting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([granting]);
 
   const names = await listGrantNames(ctx.db, dev.id);
 
@@ -574,8 +568,6 @@ test('#removeCheckedGrant refuses a caller whose token row is gone, and keeps th
   });
 
   await expect(revoking).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([revoking]);
 
   const names = await listGrantNames(ctx.db, dev.id);
 

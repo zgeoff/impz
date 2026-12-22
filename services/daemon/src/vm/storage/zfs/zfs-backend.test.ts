@@ -3611,8 +3611,6 @@ test('#openMoveSource tries every clone when one destroy fails, and removes the 
 
   await expect(closed).rejects.toThrow();
 
-  await Promise.allSettled([closed]);
-
   const left = ctx.fake.listDatasets().filter((name) => name.includes('/mv-'));
 
   await source.close();
@@ -3664,8 +3662,6 @@ test('#openMoveSource removes only the folder of a clone on the next close when 
   destroy.release();
 
   await expect(closed).rejects.toThrow();
-
-  await Promise.allSettled([closed]);
 
   rmSync(join(directory, 'left'));
 
@@ -4989,8 +4985,6 @@ test('#streams.receive cancels the stream it was given when its staging dataset 
 
   await expect(received).rejects.toThrow(/zfs create/v);
 
-  await received.catch(() => {});
-
   expect(cancelled).toStrictEqual(['cancelled']);
 });
 
@@ -5058,8 +5052,6 @@ test('#streams.receive cancels the stream it was given at once when zfs recv fai
 
   await expect(received).rejects.toThrow('cannot receive: out of space');
 
-  await received.catch(() => {});
-
   expect(cancelled).toStrictEqual(['cancelled']);
 });
 
@@ -5120,7 +5112,6 @@ test('#streams.receive removes its staging when zfs recv fails and cancelling th
 
   await expect(received).rejects.toThrow('cannot receive: out of space');
 
-  await received.catch(() => {});
   await backend.waitForReclaim();
 
   expect(ctx.fake.listDatasets().filter((name) => name.includes('fetch-'))).toStrictEqual([]);

@@ -73,8 +73,6 @@ test('it runs again after a run that failed to rebuild the artifacts left nothin
 
   await expect(failed).rejects.toThrow('artifacts_rebuilt already exists');
 
-  await Promise.allSettled([failed]);
-
   await runSql(db, 'DROP TABLE artifacts_rebuilt');
   await runMigrations(db);
 

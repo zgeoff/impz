@@ -191,8 +191,6 @@ test('#drain fails when its datagram is not sent, and keeps the address refused'
 
   await expect(draining).rejects.toThrow(/could not send/v);
 
-  await draining.catch(() => {});
-
   expect(ctx.drain.isRetiring('10.66.0.2')).toBeTrue();
 });
 
@@ -207,8 +205,6 @@ test('#drain fails once its limit passes, and a later drain of the address start
   ctx.expiries[0]?.();
 
   await expect(first).rejects.toThrow(/over its limit/v);
-
-  await first.catch(() => {});
 
   const refusedAfterTimeout = ctx.drain.isRetiring('10.66.0.2');
   const second = ctx.drain.drain('10.66.0.2');

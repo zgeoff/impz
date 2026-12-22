@@ -527,8 +527,6 @@ test('it stops the export at the step the free disk refuses', async () => {
     },
   );
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toMatchObject({ code: 'DISK_FULL' });
 
   expect(ctx.grows).toStrictEqual([256 * 1024 ** 2, 512 * 1024 ** 2]);
@@ -854,8 +852,6 @@ test('it answers CONFLICT, and keeps no row, when an alias takes the name during
 
   aliasing.resolve(null);
 
-  await Promise.allSettled([building]);
-
   await expect(building).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const saved = await readImageByName(ctx.db, 'web');
@@ -1080,8 +1076,6 @@ test('it releases the disk hold when the export is over the file limit', async (
     },
   );
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toThrowWithMessage(
     Error,
     "the built image's filesystem is over 5 files (IMP_BUILD_IMAGE_MAX_FILES)",
@@ -1179,8 +1173,6 @@ test('it releases the disk hold when the free disk refuses the export', async ()
     },
   );
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toMatchObject({ code: 'DISK_FULL' });
 
   const status = await ctx.diskBudget.readStatus();
@@ -1234,8 +1226,6 @@ test('it releases the disk hold when the client goes while the builder holds its
   });
 
   client.abort(new Error('the client went'));
-
-  await building.catch(() => {});
 
   await expect(building).rejects.toThrowWithMessage(Error, 'the client went');
 
@@ -1342,8 +1332,6 @@ test('it leaves no new row and no rootfs when a template takes the name during t
   await createImage(ctx.db, buildMockNewImage({ name: 'web', source: 'imp', sourceImp: 'dev' }));
 
   templated.resolve(null);
-
-  await building.catch(() => {});
 
   await expect(building).rejects.toThrowWithMessage(
     Error,
@@ -1658,8 +1646,6 @@ test('it leaves a template that takes the name during a build as it is, and rete
 
   await expect(second).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  await second.catch(() => {});
-
   await runArtifactRetention(ctx);
 
   const rows = await listImages(ctx.db);
@@ -1717,8 +1703,6 @@ test('it removes the files of an artifact whose rename fails after they are writ
       signal: new AbortController().signal,
     },
   );
-
-  await building.catch(() => {});
 
   await expect(building).rejects.toThrow(/the mount failed/u);
 
@@ -1825,8 +1809,6 @@ test('it answers the client that went the abort, and leaves no hold or staged fi
 
   client.abort(new Error('the client went'));
   mkfs.release();
-
-  await building.catch(() => {});
 
   await expect(building).rejects.toThrowWithMessage(Error, 'the client went');
 
@@ -1942,8 +1924,6 @@ test('it ends a stalled export over a limit at once, with its builder and its di
     },
   );
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toThrowWithMessage(
     Error,
     "the built image's filesystem is over 5 files (IMP_BUILD_IMAGE_MAX_FILES)",
@@ -2030,8 +2010,6 @@ test('it boots no builder for a Dockerfile the input guard refuses', async () =>
       signal: new AbortController().signal,
     },
   );
-
-  await building.catch(() => {});
 
   await expect(building).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
@@ -2178,8 +2156,6 @@ test('it writes nothing into the host directory an /etc/imp link names', async (
     },
   );
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining("the image's /etc/imp is a symlink"),
@@ -2227,8 +2203,6 @@ test('#runImageBuild refuses a caller whose guard fails once a builder is ready,
   );
 
   await expect(building).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([building]);
 
   const builds = builder.guest.runs.filter((run) => run.argv.includes('build'));
 

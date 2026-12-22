@@ -152,8 +152,6 @@ test.skipIf(readZfsTestPool() === null)(
 
     await expect(received).rejects.toThrow();
 
-    await received.catch(() => {});
-
     const after = await ctx.listTarget();
 
     expect(after).toStrictEqual(before);
@@ -171,8 +169,6 @@ test.skipIf(readZfsTestPool() === null)(
     const received = ctx.receive(new Blob([cut]).stream(), 64 * 1024 * 1024);
 
     await expect(received).rejects.toThrow();
-
-    await received.catch(() => {});
 
     const after = await ctx.listTarget();
 

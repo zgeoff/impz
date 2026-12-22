@@ -325,8 +325,6 @@ test('#updateImagePin refuses a caller whose token row is gone, and leaves the i
 
   await expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([pinning]);
-
   const image = await readImageByName(ctx.db, 'kept');
 
   expect(image?.isPinned).toBeFalse();
@@ -368,8 +366,6 @@ test('#updateImageAlias refuses a caller whose token row is gone, and sets no al
   });
 
   await expect(aliasing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([aliasing]);
 
   const found = await readImageByAlias(ctx.db, 'agent');
 

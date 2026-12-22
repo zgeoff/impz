@@ -51,6 +51,4 @@ test('it fails the stream when onEnd fails, so the end is never taken as complet
   const reading = new Response(ctx.watch(() => Promise.reject(new Error('not recorded')))).text();
 
   await expect(reading).rejects.toThrow('not recorded');
-
-  await Promise.allSettled([reading]);
 });

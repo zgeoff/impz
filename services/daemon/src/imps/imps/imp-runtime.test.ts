@@ -1059,8 +1059,6 @@ test('it fails an exec on an imp read before its name moved to another imp as no
 
   await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
 
-  await Promise.allSettled([opening]);
-
   expect(agent.received).toStrictEqual([]);
 });
 
@@ -1085,8 +1083,6 @@ test('it fails an exec on a name read as holding no imp as not found, and runs n
   });
 
   await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
-
-  await Promise.allSettled([opening]);
 
   expect(agent.received).toStrictEqual([]);
 });
@@ -1116,8 +1112,6 @@ test('it fails an attach on an imp read before its name moved to another imp as 
   const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { kind: 'resolved', imp: read });
 
   await expect(attaching).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  await Promise.allSettled([attaching]);
 
   expect(agent.received).toStrictEqual([]);
 });
@@ -2153,8 +2147,6 @@ test('#readAgent refuses a caller whose credential is gone, as a follow does on 
   const reading = ctx.impd.imps.readAgent({ kind: 'name', name: 'dev', caller });
 
   await expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([reading]);
 });
 
 test('it stamps the activity and the cold boot of a created imp with the clock', async () => {

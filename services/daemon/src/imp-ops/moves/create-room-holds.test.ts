@@ -41,8 +41,6 @@ test('#reserve leaves no room for a later writer that needs more than what remai
   const writing = ctx.budget.requireRoom(6 * 1024 ** 3);
 
   await expect(writing).rejects.toMatchObject({ name: 'DiskFullError' });
-
-  await Promise.allSettled([writing]);
 });
 
 test('#reserve refuses when the room is not there, and holds nothing', async () => {
@@ -50,8 +48,6 @@ test('#reserve refuses when the room is not there, and holds nothing', async () 
   const reserving = ctx.holds.reserve('t1', 12 * 1024 ** 3);
 
   await expect(reserving).rejects.toMatchObject({ name: 'DiskFullError' });
-
-  await Promise.allSettled([reserving]);
 
   const status = await ctx.readPending();
 

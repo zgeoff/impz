@@ -204,8 +204,6 @@ test('it refuses a move from a source whose impd takes no moves over sets, namin
     "a does not take moves over sets: upgrade its impd, and b's, to the same release before a move; nothing was changed",
   );
 
-  await Promise.allSettled([moving]);
-
   const imp = await ctx.from.imps.get({ name: 'dev' });
 
   expect({
@@ -257,8 +255,6 @@ test('it moves only the imp that --stop stopped, when another imp takes its name
 
   await expect(moving).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
-  await Promise.allSettled([moving]);
-
   const kept = await ctx.from.imps.get({ name: 'dev' });
   const onTarget = await ctx.to.imps.list();
 
@@ -306,8 +302,6 @@ test.each([
   });
 
   await expect(moving).rejects.toThrowWithMessage(UsageError, row.message);
-
-  await Promise.allSettled([moving]);
 
   const imp = await ctx.from.imps.get({ name: 'dev' });
 

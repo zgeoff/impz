@@ -531,8 +531,6 @@ test('#buildTemplate leaves no template behind a failed build', async () => {
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toThrowWithMessage(Error, 'no agent');
 
   expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual(['placeholder.ext4']);
@@ -623,8 +621,6 @@ test('#buildTemplate turns a key off at its third failed build', async () => {
   ctx.advance(120_000);
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  await building.catch(() => {});
 
   await expect(building).rejects.toThrowWithMessage(Error, 'no agent');
 
@@ -740,8 +736,6 @@ test('#buildTemplate backs off a minute after a refused build', async () => {
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  await building.catch(() => {});
-
   await expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
 
   expect(ctx.logs.at(-1)).toInclude('build refused (next try in 60s): no room: ram');
@@ -760,8 +754,6 @@ test('#buildTemplate gives back the admission of a refused build and leaves no w
   });
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
-
-  await building.catch(() => {});
 
   await expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
 

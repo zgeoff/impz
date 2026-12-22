@@ -3930,8 +3930,6 @@ test('#runBackup refuses a caller whose guard fails once it holds the backup loc
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([refused]);
-
   expect([ctx.freezes, readdirSync(ctx.repoDir)]).toStrictEqual([[], []]);
 });
 
@@ -3946,8 +3944,6 @@ test('#restoreBackup refuses a caller whose guard fails once it holds the backup
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([refused]);
-
   const imps = await listImps(ctx.db);
 
   expect(imps).toStrictEqual([]);
@@ -3960,8 +3956,6 @@ test('#checkBackups refuses a caller whose guard fails once it holds the backup 
   const refused = backups.checkBackups(undefined, () => Promise.reject(buildCredentialGoneError()));
 
   await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refused]);
 
   expect(ctx.restic.calls).toStrictEqual([]);
 });

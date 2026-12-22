@@ -335,8 +335,6 @@ test('it loads no memory of a fork into a VM launched while the imp has no jail'
     buildMockWakeParams({ fork: { sourceDiskPath: '/source/disk' } }),
   );
 
-  await Promise.allSettled([loading]);
-
   await expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
 
   expect(ctx.calls).toStrictEqual([]);
@@ -355,8 +353,6 @@ test('it loads no memory of a fork into a VM launched with no jail after the jai
     null,
     buildMockWakeParams({ fork: { sourceDiskPath: '/source/disk' } }),
   );
-
-  await Promise.allSettled([loading]);
 
   await expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
 
@@ -428,8 +424,6 @@ test.each([
   ctx.held.lease = row.lease;
 
   const resuming = ctx.run('resume', null);
-
-  await Promise.allSettled([resuming]);
 
   await expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
 
@@ -540,8 +534,6 @@ test('it launches nothing for a boot template restore that no pending disk waits
     Error,
     /no disk is pending for imp imp-1, so a restart cut its boot template restore/u,
   );
-
-  await launching.catch(() => {});
 
   expect(ctx.calls).toStrictEqual([]);
 });

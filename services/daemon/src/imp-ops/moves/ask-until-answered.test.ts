@@ -185,8 +185,6 @@ test('it refuses with an error when the sender cannot be dialed and no call may 
 
   await expect(asking).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
-  await Promise.allSettled([asking]);
-
   expect(ctx.calls).toStrictEqual(['accept']);
 });
 
@@ -203,8 +201,6 @@ test('it ends with the call’s error and logs no failure when its run is aborte
   const asking = askUntilAnswered(ctx.deps, 'accept');
 
   await expect(asking).rejects.toThrow('the connection dropped');
-
-  await Promise.allSettled([asking]);
 
   expect({ calls: ctx.calls, logs: ctx.logs }).toStrictEqual({ calls: ['accept'], logs: [] });
 });

@@ -695,8 +695,6 @@ test('#createNetwork refuses a caller whose token row is gone, and makes no netw
 
   await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([creating]);
-
   const listed = await ctx.client.networks.list();
 
   expect(listed).toStrictEqual([]);
@@ -748,8 +746,6 @@ test('#removeNetwork refuses a caller whose token row is gone, and keeps the net
   );
 
   await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
 
   const listed = await ctx.client.networks.list();
 
@@ -862,8 +858,6 @@ test('#joinNetwork refuses a caller whose token was removed, and adds no member'
 
   await expect(joining).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([joining]);
-
   const lab = await ctx.client.networks.list();
 
   expect(lab.map((network) => network.imps)).toStrictEqual([[]]);
@@ -887,8 +881,6 @@ test('#leaveNetwork refuses a caller whose token was removed, and keeps the memb
   const leaving = networks.leaveNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
 
   await expect(leaving).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([leaving]);
 
   const lab = await ctx.client.networks.list();
 

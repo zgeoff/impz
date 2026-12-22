@@ -23,8 +23,6 @@ test('it cancels its source when the source runs past the blob length', async ()
 
   await expect(read).rejects.toThrow('runs past its length of 4 bytes');
 
-  await read.catch(() => {});
-
   expect(cancelled).toStrictEqual(['cancelled']);
 });
 

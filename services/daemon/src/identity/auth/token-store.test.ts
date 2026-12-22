@@ -120,8 +120,6 @@ test('#create refuses a caller whose token row is gone, and stores no token', as
 
   await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  await Promise.allSettled([creating]);
-
   const stored = await listTokenRecords(ctx.db);
 
   expect(stored).toStrictEqual([]);

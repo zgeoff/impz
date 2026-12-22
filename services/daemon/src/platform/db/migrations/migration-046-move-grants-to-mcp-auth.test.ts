@@ -298,8 +298,6 @@ test('it rolls the whole migration back when its foreign key check fails', async
 
   await expect(migrated).rejects.toThrow('the grant migration left 1 rows');
 
-  await Promise.allSettled([migrated]);
-
   const columns = await sql`SELECT name FROM pragma_table_info('user')`.execute(ctx.db);
 
   expect(readNames(columns.rows)).toIncludeAllMembers(['tokenId', 'imps']);

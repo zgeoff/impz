@@ -410,8 +410,6 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
-  await refused.catch(() => null);
-
   const afterRefusal = await readImpByName(ctx.db, 'a');
 
   const hasMemory = (await readSleepFiles(ctx, paths.impId)) !== null;
