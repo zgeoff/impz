@@ -247,12 +247,20 @@ If an [image add or build](./images.md) fails while fetching the builder, check 
 
 To put elastic imps on the pool too, also set `IMP_ELASTIC_POOL_PAGES=on` and restart `imp-host`.
 Keep `IMP_HUGE_PAGES=2M`, because impd refuses to start without it while that setting is on. Size
-the pool for the maximums of the elastic imps you expect to be awake at once, plus your fixed imps.
-impd counts the full maximum of each awake elastic imp on the pool, rounded up so that the part
-above the base is a whole number of 128 MiB. An imp with 1024 MiB of memory and a 4096 MiB maximum
-counts 4096 MiB.
+the pool for the memory you expect the awake elastic imps to use at once, plus your fixed imps. impd
+counts an elastic imp's base memory plus what it has plugged. An imp with 1024 MiB of memory and a
+4096 MiB maximum counts 1024 MiB until it grows.
 
-When the pool can't hold an elastic imp's maximum, impd cold boots the imp outside the pool and logs
+When every imp grows at once, the pool runs out before their maximums. impd then refuses further
+grows and logs `no room to grow it`. A guest refused this way reclaims, swaps or runs out of memory
+inside, so its programs slow down or are killed, as on any full machine. Reserve a larger pool if
+you see the line often.
+
+The host needs the `hugetlb` cgroup controller, which impd uses to cap each VM at what it is
+charged. Without it, impd logs `no hugetlb cgroup controller` at start and counts the full maximum
+of each awake elastic imp on the pool.
+
+When the pool can't hold an elastic imp's memory, impd cold boots the imp outside the pool and logs
 `booting off the huge page pool`. While the pool lacks room for an imp that sleeps on it, impd
 refuses to wake the imp, which stays asleep with its memory. An elastic imp that booted before you
 turned the setting on keeps its old pages until you stop and start it. To take elastic imps off the
