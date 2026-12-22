@@ -367,9 +367,9 @@ test.skipIf(!checkHostHasHugePagePool())(
   },
 );
 
-// Each imp grows one step, and the two spend the pool of 1024 MiB. Then the first gets the marker that
-// a snapshot that failed late leaves, on which a VM with a dirty page log takes a full snapshot, and
-// the second loses the memory it woke from, so its snapshot is a full one.
+// Two grown imps spend the pool of 1024 MiB. The first then loses the memory it woke from and takes a
+// full snapshot, where its whole region would not fit beside the second. The second gets the marker
+// of a snapshot that failed late.
 test.skipIf(!checkHostHasHugePagePool())(
   'it sleeps grown imps that have spent the pool, on their first sleep, after a snapshot that failed and with no memory to build on',
   async () => {
@@ -421,7 +421,7 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const wokenCaps = await Promise.all(imps.map((imp) => readPoolCap(imp)));
 
-    const [failed, baseless] = imps;
+    const [baseless, failed] = imps;
 
     const marked = await runInContainer([
       'sh',
@@ -461,9 +461,9 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     expect(sleeps).toHaveLength(4);
 
-    // of the two later sleeps, only the first imp's copied the memory it woke from
+    // of the two later sleeps, only the second imp's copied the memory it woke from
     expect(sleeps.filter((line) => line.includes('copyBase'))).toStrictEqual([
-      expect.toInclude(`${ctx.prefix}full-a`),
+      expect.toInclude(`${ctx.prefix}full-b`),
     ]);
   },
 );
