@@ -204,6 +204,34 @@ test('it sends a resize made while the start waits on impd after the start', asy
   expect(ctx.agent.input).toStrictEqual(['resize:100x40', 'signal:15']);
 });
 
+test('it sends a signal made before the socket opens after the start', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const dev = await ctx.client.imps.create({ name: 'dev' });
+
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
+    stack: ctx.stack,
+  });
+
+  const session = openExecSession({
+    baseUrl: ctx.url,
+    token: ctx.rootToken,
+    start: { name: 'dev', argv: ['wait'], tty: false },
+    onStarted: () => {},
+    onOutput: () => {},
+    connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
+  });
+
+  session.sendSignal('SIGTERM');
+
+  const outcome = await session.outcome;
+
+  expect(ctx.agent.input).toStrictEqual(['signal:15']);
+  expect(outcome).toMatchObject({ signal: 'SIGTERM' });
+});
+
 test('it counts stdin held while the start waits on impd toward backpressure', async () => {
   const ctx = await setupTest();
 
