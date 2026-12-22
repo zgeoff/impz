@@ -190,11 +190,14 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
 
       uncapped.delete(impId);
     } catch (error) {
-      if (poolMib !== undefined && poolMib !== null) {
-        throw error;
-      }
+      // a VM already in its cgroup stays under its limits; only one still to start runs outside
+      if (!probeProcesses(getDir(impId))) {
+        if (poolMib !== undefined && poolMib !== null) {
+          throw error;
+        }
 
-      uncapped.add(impId);
+        uncapped.add(impId);
+      }
 
       getImpdLogger('cgroup').warning('cgroup {impId}: {error}; this VM runs unlimited', {
         impId,
@@ -350,6 +353,14 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
       }
     },
   };
+}
+
+function probeProcesses(directory: string): boolean {
+  try {
+    return readFileSync(join(directory, 'cgroup.procs'), 'utf8').trim() !== '';
+  } catch {
+    return false;
+  }
 }
 
 function probeControllerDelegated(imps: string, controller: string): boolean {

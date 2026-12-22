@@ -637,3 +637,20 @@ test('#setup refuses to run a capped VM outside its cgroup', () => {
 
   expect(() => cgroups.setup('dev', { limit: null, weight: 100 }, 256)).toThrow();
 });
+
+test('#setup keeps the cap of a VM already in its cgroup when another setting cannot be written', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+  mkdirSync(join(ctx.root, 'imps', 'dev', 'cpu.weight'), { recursive: true });
+  writeFileSync(join(ctx.root, 'imps', 'dev', 'cgroup.procs'), '123\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setPoolMib('dev', 256);
+
+  const cgroup = cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+  const isCapped = cgroups.setPoolMib('dev', 384);
+
+  expect({ cgroup, isCapped }).toStrictEqual({ cgroup: null, isCapped: true });
+});

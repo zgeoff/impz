@@ -80,8 +80,8 @@ Firecracker. A guest that keeps to its plugged memory never reaches the cap, so 
 rather than whole slots.
 
 Without the hugetlb cgroup controller impd can't cap a VM. It then charges each elastic pool imp its
-base and whole hot-plug region from admission until its VM exits, and logs that once at start. A VM
-whose limit can't be written at admission is charged the same way.
+base and whole hot-plug region from admission until its VM exits, and logs that once at start. impd
+also charges that much at admission to a VM whose limit it can't write.
 
 Keep the pool check separate from the RAM reservation. Firecracker can fault in pool pages after
 admission and can die if the pool runs dry. impd therefore requires enough free pages for the whole
