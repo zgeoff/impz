@@ -551,7 +551,13 @@ test('it lists each request with its method, path, token and body', async () => 
     body: 'some text',
   });
 
-  await ctx.impd.client.imps.list();
+  await ctx.impd.client.imps.get({ name: 'box' });
+
+  const socket = await ctx.openSocket('/exec');
+
+  onTestFinished(() => {
+    socket.socket.close();
+  });
 
   await waitFor(() => {
     expect(ctx.impd.requests.slice(before)).toStrictEqual([
@@ -559,11 +565,50 @@ test('it lists each request with its method, path, token and body', async () => 
       { method: 'POST', path: '/nowhere', authorization: 'Bearer other', body: 'some text' },
       {
         method: 'POST',
-        path: '/rpc/imps/list',
+        path: '/rpc/imps/get',
         authorization: `Bearer ${TEST_TOKEN}`,
-        body: expect.any(String),
+        body: '{"json":{"name":"box"}}',
       },
+      { method: 'GET', path: '/exec', authorization: `Bearer ${TEST_TOKEN}`, body: '' },
     ]);
+  });
+});
+
+test('it records a body that ends part way into a character, as decoded whole', async () => {
+  const ctx = await setupTest();
+
+  await fetch(`${ctx.impd.url}/nowhere`, { method: 'POST', body: new Uint8Array([65, 194]) });
+
+  await waitFor(() => {
+    expect(ctx.impd.requests.at(-1)?.body).toBe(`A${String.fromCodePoint(0xff_fd)}`);
+  });
+});
+
+test('it answers a fault on a path before the upload ends, and records what arrives', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.fail('/upload', { status: 413, body: 'too big' });
+
+  const socket = connect({ host: '127.0.0.1', port: Number(new URL(ctx.impd.url).port) });
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+
+  const received: string[] = [];
+
+  socket.on('data', (chunk) => {
+    received.push(String(chunk));
+  });
+
+  socket.write('POST /upload HTTP/1.1\r\nHost: impd\r\nContent-Length: 100\r\n\r\nfirst part');
+
+  await waitFor(() => {
+    expect(received.join('')).toContain('too big');
+  });
+
+  await waitFor(() => {
+    expect(ctx.impd.requests.at(-1)?.body).toBe('first part');
   });
 });
 

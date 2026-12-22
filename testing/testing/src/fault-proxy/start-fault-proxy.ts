@@ -19,6 +19,9 @@ import type { FaultAction } from './fault-rules';
 import { findProcedure } from './find-procedure';
 import { createOpenGate } from './open-gate';
 import { parseRpcInput } from './parse-rpc-input';
+import { readUpload } from './read-upload';
+import { recordBody } from './record-body';
+import type { PendingRecord } from './types';
 
 export interface FaultProxyOptions {
   readonly impdUrl: string;
@@ -46,9 +49,6 @@ export interface FaultProxy {
   readonly refuseExec: (error: ExecRefusal) => void;
   readonly closeTunnels: (code: number, reason: string) => void;
 }
-
-// a record whose body the proxy fills as it reads it
-type PendingRecord = Omit<RecordedRequest, 'body'> & { body: string };
 
 type UpstreamEvent =
   | { readonly kind: 'message'; readonly data: string | ArrayBuffer }
@@ -149,7 +149,7 @@ export async function startFaultProxy(
 
     if (action !== null) {
       if (buffered === null) {
-        record.body = await request.text();
+        await readUpload(recordBody(request.body, record));
       }
 
       return answerFault(action);
@@ -577,28 +577,6 @@ function readInput(request: Request, buffered: Uint8Array | null): unknown {
   return buffered === null
     ? undefined
     : parseRpcInput(request.headers.get('content-type'), buffered);
-}
-
-// the body unchanged, with each chunk's text added to the record as it passes
-function recordBody(
-  body: ReadableStream<Uint8Array> | null,
-  record: PendingRecord,
-): ReadableStream<Uint8Array> | null {
-  if (body === null) {
-    return null;
-  }
-
-  const decoder = new TextDecoder();
-
-  return body.pipeThrough(
-    new TransformStream<Uint8Array, Uint8Array>({
-      transform: (chunk, controller) => {
-        record.body += decoder.decode(chunk, { stream: true });
-
-        controller.enqueue(chunk);
-      },
-    }),
-  );
 }
 
 // a stream with no pipe left stops reading, so its bytes wait in the socket until the next pipe
