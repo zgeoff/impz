@@ -25,7 +25,7 @@ export const EgressPolicySchema = z
     allow: z.array(EgressAllowEntrySchema).max(256).readonly().default([]),
   })
   .refine((policy) => EGRESS_MODE_TRAITS[policy.mode].hasAllowList || policy.allow.length === 0, {
-    message: 'only a box policy takes an allow-list',
+    error: 'only a box policy takes an allow-list',
     path: ['allow'],
   });
 

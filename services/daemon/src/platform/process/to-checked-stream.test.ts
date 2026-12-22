@@ -46,11 +46,13 @@ test('it starts the command only when the body is first read', async () => {
   // a stream made later pulls after any pull of the body would have run
   const laterPull = Promise.withResolvers<void>();
 
-  void new ReadableStream({
+  const later = new ReadableStream({
     pull: () => {
       laterPull.resolve();
     },
   });
+
+  onTestFinished(() => later.cancel());
 
   await laterPull.promise;
 

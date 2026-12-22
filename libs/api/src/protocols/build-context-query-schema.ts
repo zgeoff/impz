@@ -7,7 +7,7 @@ export const DockerfilePathSchema = z
   .string()
   .min(1)
   .refine((path) => !path.startsWith('/') && !path.split(/[/\\]/u).includes('..'), {
-    message: 'the Dockerfile path must be relative and stay inside the build context',
+    error: 'the Dockerfile path must be relative and stay inside the build context',
   });
 
 export const BuildContextQuerySchema = z.object({

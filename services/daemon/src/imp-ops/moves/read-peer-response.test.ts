@@ -129,7 +129,7 @@ test.each([
 
   const changed = new Response('{"changed":true}', {
     status: signed.status,
-    headers: signed.headers,
+    headers: [...signed.headers],
   });
 
   await expect(ctx.read(changed)).rejects.toThrow('the body does not match its Content-Digest');
@@ -152,7 +152,10 @@ test('it keeps the body of an answer that changed after it was signed out of the
     Response.json({ message: 'body' }),
   );
 
-  const changed = new Response('secret-claim', { status: signed.status, headers: signed.headers });
+  const changed = new Response('secret-claim', {
+    status: signed.status,
+    headers: [...signed.headers],
+  });
 
   await expect(ctx.read(changed)).rejects.toThrowWithMessage(Error, /^(?!.*secret-claim)/su);
 });

@@ -65,6 +65,6 @@ export const SessionLogDeleteInputSchema = z
     executionGeneration: ExecutionGenerationSchema.optional(),
   })
   .refine((input) => input.executionGeneration === undefined || input.session !== undefined, {
-    message: 'a generation is named with its session',
+    error: 'a generation is named with its session',
     path: ['executionGeneration'],
   });

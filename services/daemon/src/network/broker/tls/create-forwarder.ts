@@ -144,7 +144,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
       return new Response(responseBody, {
         status: response.status,
         statusText: response.statusText,
-        headers: buildEndToEndHeaders(response.headers),
+        headers: [...buildEndToEndHeaders(response.headers)],
       });
     };
 

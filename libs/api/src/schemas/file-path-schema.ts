@@ -24,12 +24,12 @@ export const FilePathSchema = z
       );
     },
     {
-      message: `must be 1 to ${FILE_PATH_MAX_SEGMENTS} segments joined by /, each a letter, digit or _ followed by up to 127 letters, digits, ., _ or -`,
+      error: `must be 1 to ${FILE_PATH_MAX_SEGMENTS} segments joined by /, each a letter, digit or _ followed by up to 127 letters, digits, ., _ or -`,
     },
   );
 
 export const FileContentSchema = z
   .string()
   .refine((content) => new TextEncoder().encode(content).byteLength <= FILE_DATA_MAX_BYTES, {
-    message: `must be at most ${FILE_DATA_MAX_BYTES} bytes as UTF-8`,
+    error: `must be at most ${FILE_DATA_MAX_BYTES} bytes as UTF-8`,
   });

@@ -86,5 +86,5 @@ function parseRawResponse(raw: string, stderr: string): Response {
     }),
   );
 
-  return new Response(raw.slice(split + 4), { status: Number(status), headers });
+  return new Response(raw.slice(split + 4), { status: Number(status), headers: [...headers] });
 }

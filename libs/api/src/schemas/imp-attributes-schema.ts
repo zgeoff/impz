@@ -16,7 +16,7 @@ export const ImpAttributesSchema = z
     labels: LabelsSchema,
   })
   .refine((attributes) => attributes.project === null || isProjectImpName(attributes.name), {
-    message: 'a name in a project is 3 or more characters with no --',
+    error: 'a name in a project is 3 or more characters with no --',
     path: ['name'],
   });
 

@@ -209,7 +209,7 @@ test('it fails a fetch whose memory part differs from its digest after a chunk a
             controller.enqueue(rest);
           },
         }),
-        { status: answer.status, headers: answer.headers },
+        { status: answer.status, headers: [...answer.headers] },
       );
     },
   });
@@ -238,7 +238,7 @@ test('it fails a fetch whose blob answer carries no signature, with no row', asy
 
       headers.delete('signature');
 
-      return new Response(answer.body, { status: answer.status, headers });
+      return new Response(answer.body, { status: answer.status, headers: [...headers] });
     },
   });
 
@@ -319,7 +319,7 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
             }
           },
         }),
-        { status: answer.status, headers: answer.headers },
+        { status: answer.status, headers: [...answer.headers] },
       );
     },
   });
@@ -371,7 +371,7 @@ test.each([
         request.url.endsWith(path)
           ? new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }), {
               status,
-              headers: answer.headers,
+              headers: [...answer.headers],
             })
           : answer,
     });
