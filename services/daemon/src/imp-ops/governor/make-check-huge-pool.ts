@@ -25,6 +25,9 @@ interface CheckHugePoolDeps {
 
   // admitted guests on 2 MiB pages that are not awake yet, by imp
   readonly pendingHugePages: Map<string, number>;
+
+  // the charges of guests that are not awake and whose VM outlived its stop, by imp
+  readonly survivors: ReadonlyMap<string, number>;
   readonly onRefused: (refusal: PoolRefusal) => void;
 }
 
@@ -98,7 +101,9 @@ export function makeCheckHugePool(
         hugePagesMib: imp.hugePagesMib,
         heldMib: held[index] ?? 0,
       })),
-      pendingMib: [...pendingHugePages].filter(([id]) => !counted.has(id)).map(([, mib]) => mib),
+      pendingMib: [...new Map([...deps.survivors, ...pendingHugePages])]
+        .filter(([id]) => !counted.has(id))
+        .map(([, mib]) => mib),
       requested: { hugePagesMib, heldMib: ownHeldMib },
       keptMib: kept?.mib ?? 0,
     });

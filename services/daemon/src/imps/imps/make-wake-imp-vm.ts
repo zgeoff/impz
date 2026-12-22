@@ -197,7 +197,10 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
           throw error;
         }
 
-        context.admission.release(imp.id);
+        // a survivor may still run, so it keeps its pool charge and cap until a stop ends it
+        if (!(error instanceof VmSurvivedError && context.admission.holdPool(imp.id))) {
+          context.admission.release(imp.id);
+        }
 
         await context.sleepMemory.release(imp.id);
 

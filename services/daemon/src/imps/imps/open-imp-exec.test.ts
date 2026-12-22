@@ -82,6 +82,7 @@ async function setupTest() {
     admission: {
       admit: () => Promise.resolve(),
       release: () => {},
+      holdPool: () => false,
       commitPool: () => Promise.resolve(),
       settlePool: () => Promise.resolve(),
     },

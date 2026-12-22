@@ -240,10 +240,14 @@ export function createVmReconciler(
           error: getErrorMessage(error),
         });
 
-      context.admission.release(imp.id);
+      const isStopped = await stopOrphan(imp.name, vm);
+
+      if (isStopped || !context.admission.holdPool(imp.id)) {
+        context.admission.release(imp.id);
+      }
 
       // a VM that won't stop may still hold the disk, so the snapshot stays until it is gone
-      if (!(await stopOrphan(imp.name, vm))) {
+      if (!isStopped) {
         return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
 

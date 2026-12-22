@@ -27,6 +27,10 @@ export interface RamAdmission {
   readonly admit: (request: AdmissionRequest) => Promise<void>;
   readonly release: (id: string) => void;
 
+  // Keeps the cap and the charge of an elastic pool guest whose VM outlived its stop, until release.
+  // False, with nothing kept, for any other guest.
+  readonly holdPool: (id: string) => boolean;
+
   // raises an elastic pool guest's charge before something reads memory it was not charged for;
   // throws when the pool has no room
   readonly commitPool: (request: PoolCommitRequest) => Promise<void>;

@@ -25,6 +25,7 @@ test('it hands a boot admission to the attached governor', async () => {
   deferred.attach({
     admit,
     release: () => {},
+    holdPool: () => false,
     commitPool: () => Promise.resolve(),
     settlePool: () => Promise.resolve(),
     isPoolStale: () => false,
@@ -49,6 +50,7 @@ test('it hands a memory grow to the attached governor and returns its answer', a
   deferred.attach({
     admit: () => Promise.resolve(),
     release: () => {},
+    holdPool: () => false,
     commitPool: () => Promise.resolve(),
     settlePool: () => Promise.resolve(),
     isPoolStale: () => false,

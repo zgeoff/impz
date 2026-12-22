@@ -2871,3 +2871,120 @@ test('it keeps the whole charge of a VM outside its cgroup through a settle and 
     governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 256, hugePagesMib: 256 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
+
+test('it takes the promise of a grow back when the check of the RAM throws', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['dev'],
+    awake: [{ id: 'dev', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      readResidentRam: () => Promise.reject(new Error('cannot read the RAM')),
+      readVmRam: () => Promise.reject(new Error('cannot read the RAM')),
+    },
+  });
+
+  await governor.settlePool({
+    id: 'dev',
+    handle: buildFirecrackerHandle('dev'),
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+  });
+
+  const growing = governor.admitGrow({
+    id: 'dev',
+    name: 'dev',
+    mib: 260,
+    pool: { baseMib: 256, toPluggedMib: 256 },
+  });
+
+  await expect(growing).rejects.toThrow('cannot read the RAM');
+
+  expect(host.poolCaps).toStrictEqual(new Map([['dev', 256]]));
+});
+
+test('it keeps the promise of a shrunk guest whose pool pages cannot be counted', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['dev'],
+    awake: [{ id: 'dev', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+    isPoolCapped: true,
+  });
+
+  const reading: { heldMib: number | null } = { heldMib: 256 };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readMappedMib: () => Promise.resolve(null),
+        readPool: () => ({ totalMib: 1024, freeMib: 768 }),
+        readHugetlbMib: () => Promise.resolve(reading.heldMib),
+      },
+    },
+  });
+
+  const dev = { id: 'dev', handle: buildFirecrackerHandle('dev'), baseMib: 256 };
+
+  await governor.settlePool({ ...dev, pluggedMib: 256, requestedMib: 256 });
+
+  reading.heldMib = null;
+
+  await governor.settlePool({ ...dev, pluggedMib: 0, requestedMib: 0 });
+
+  expect(host.poolCaps).toStrictEqual(new Map([['dev', 512]]));
+});
+
+test('it charges a guest whose VM outlived its stop until the release', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['stuck', 'x'],
+    awake: [{ id: 'stuck', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 0 }],
+    hugePool: { totalMib: 512, freeMib: 512 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.settlePool({
+    id: 'stuck',
+    handle: buildFirecrackerHandle('stuck'),
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+  });
+
+  const isHeld = governor.holdPool('stuck');
+
+  // an imp in error is not awake
+  host.findImp('stuck').awake = false;
+
+  const boot = { id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 };
+
+  const before = await governor.admit(boot).then(
+    () => 'admitted',
+    () => 'refused',
+  );
+
+  const heldCap = host.poolCaps.get('stuck');
+
+  governor.release('stuck');
+
+  await governor.admit(boot);
+
+  expect({ isHeld, before, heldCap, cap: host.poolCaps.get('stuck') }).toStrictEqual({
+    isHeld: true,
+    before: 'refused',
+    heldCap: 256,
+    cap: null,
+  });
+});

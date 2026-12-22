@@ -3073,3 +3073,65 @@ test('it sleeps an elastic pool imp with a full snapshot on a spent pool when it
     snapshots: ['Diff', 'Full'],
   });
 });
+
+test('it keeps the pool cap and charge of a failed wake whose VM will not die, until a stop ends it', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const caps = new Map<string, number | null>();
+
+  const ctx = await setupTest({
+    poolCap: {
+      setMib: (impId, mib) => {
+        caps.set(impId, mib);
+
+        return true;
+      },
+      probeCapped: () => Promise.resolve(true),
+    },
+  });
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.create({ name: 'peer', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'peer' });
+
+  ctx.fake.queue('wake', 'fail');
+  ctx.fake.queue('wakeKill', 'fail');
+
+  await ctx.client.imps.wake({ name: 'dev' }).catch(() => null);
+
+  const survivorCap = caps.get(created.id);
+
+  // room for one guest's 256 MiB, which the survivor may still take
+  ctx.hugePool.totalMib = 256;
+  ctx.hugePool.freeMib = 256;
+
+  const beside = await ctx.client.imps.wake({ name: 'peer' }).then(
+    (imp) => imp.state,
+    () => 'refused',
+  );
+
+  const survivor = await readImpByName(ctx.db, 'dev');
+
+  invariant(survivor);
+
+  // the process goes at last, and the next stop finds it gone
+  ctx.fake.alive.delete(getStubPid(ctx.fake, survivor));
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const after = await ctx.client.imps.wake({ name: 'peer' });
+
+  expect({ survivorCap, beside, after: after.state, cap: caps.get(created.id) }).toStrictEqual({
+    survivorCap: 256,
+    beside: 'refused',
+    after: 'running',
+    cap: null,
+  });
+});

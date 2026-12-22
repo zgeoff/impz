@@ -15,7 +15,9 @@ export type GuestMerge = boolean | null;
 
 export interface HugePageReaders {
   readonly readPool: () => HugePagePool | null;
-  readonly readHugetlbMib: (handle: VmHandle) => Promise<number>;
+
+  // the pool pages the VM holds, or null where they cannot be counted
+  readonly readHugetlbMib: (handle: VmHandle) => Promise<number | null>;
 
   // the pool pages that the VM's process has mapped readable, held or not: the most that a full
   // snapshot can read; null where they cannot be told

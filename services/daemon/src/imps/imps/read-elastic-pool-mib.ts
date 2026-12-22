@@ -27,9 +27,12 @@ export async function readElasticPoolMib(
       return wholeMib;
     }
 
-    const readMib = await context.host.hugePages?.readHugetlbMib(handle);
+    const heldMib = await context.host.hugePages?.readHugetlbMib(handle);
 
-    const heldMib = readMib ?? 0;
+    if (heldMib === undefined || heldMib === null) {
+      return wholeMib;
+    }
+
     const seenMib = imp.memoryMib + Math.max(memory.pluggedMib, memory.requestedMib);
 
     return Math.min(getPoolChargeMib(imp, hugePages), Math.max(seenMib, heldMib));

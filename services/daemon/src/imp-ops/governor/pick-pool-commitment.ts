@@ -3,11 +3,9 @@ export interface PoolReading {
   readonly pluggedMib: number;
   readonly requestedMib: number;
 
-  // the pool pages the host counts for the guest
-  readonly heldMib: number;
-
-  // whether the cap reaches the running VM and every page it holds
-  readonly isCapped: boolean;
+  // the pool pages the host counts for the guest, all of them under its cap; null where the cap does
+  // not reach the running VM and every page it holds, or where the pages cannot be counted
+  readonly heldMib: number | null;
 }
 
 // The pool MiB to promise a running elastic guest after a reading of it, where null is a guest with
@@ -17,14 +15,14 @@ export function pickPoolCommitment(currentMib: number | null, reading: PoolReadi
   const seenMib = reading.baseMib + Math.max(reading.pluggedMib, reading.requestedMib);
 
   if (currentMib === null) {
-    return reading.isCapped ? Math.max(seenMib, reading.heldMib) : null;
+    return reading.heldMib === null ? null : Math.max(seenMib, reading.heldMib);
   }
 
   if (reading.pluggedMib !== reading.requestedMib) {
     return Math.max(currentMib, seenMib);
   }
 
-  if (seenMib < currentMib && (!reading.isCapped || reading.heldMib > seenMib)) {
+  if (seenMib < currentMib && (reading.heldMib === null || reading.heldMib > seenMib)) {
     return currentMib;
   }
 

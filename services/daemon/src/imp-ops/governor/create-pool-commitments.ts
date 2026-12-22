@@ -30,7 +30,7 @@ export interface PoolCommitments {
   readonly releaseGrow: (impId: string) => void;
 
   // whether a settle of this reading could change the promise
-  readonly isStale: (impId: string, reading: Omit<PoolReading, 'heldMib' | 'isCapped'>) => boolean;
+  readonly isStale: (impId: string, reading: Omit<PoolReading, 'heldMib'>) => boolean;
   readonly settle: (impId: string, reading: PoolReading) => void;
   readonly remove: (impId: string) => void;
 }

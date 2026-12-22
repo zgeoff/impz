@@ -334,7 +334,10 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
   };
 
   const writeColdBootFailure = async (imp: LockedImp, error: unknown): Promise<void> => {
-    context.admission.release(imp.id);
+    // a survivor may still run, so it keeps its pool charge and cap until a stop ends it
+    if (!(error instanceof VmSurvivedError && context.admission.holdPool(imp.id))) {
+      context.admission.release(imp.id);
+    }
 
     // a VM that will not die may hold the disk, so the row names the survivor for the next stop
     const survivorVmId = error instanceof VmSurvivedError ? error.vmId : null;
@@ -422,6 +425,8 @@ export function createImpVmOps(context: ImpContext): ImpVmOps {
     } catch (error) {
       // the group may still hold the disk, and its handle stays on the row for the next stop
       if (imp.state === 'running') {
+        context.admission.holdPool(imp.id);
+
         await updateState(imp, {
           reason: 'failed',
           state: 'error',

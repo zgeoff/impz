@@ -6,6 +6,7 @@ type AdmittingGovernor = Pick<
   RamGovernor,
   | 'admit'
   | 'release'
+  | 'holdPool'
   | 'commitPool'
   | 'settlePool'
   | 'isPoolStale'
@@ -40,6 +41,7 @@ export function buildDeferredAdmission(): DeferredAdmission {
       release: (id) => {
         requireGovernor().release(id);
       },
+      holdPool: (id) => requireGovernor().holdPool(id),
       commitPool: (request) => requireGovernor().commitPool(request),
       settlePool: (request) => requireGovernor().settlePool(request),
     },

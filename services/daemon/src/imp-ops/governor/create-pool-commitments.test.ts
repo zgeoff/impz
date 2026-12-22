@@ -33,7 +33,6 @@ test('it holds a granted grow against a settle until its plug is sent', () => {
     pluggedMib: 0,
     requestedMib: 0,
     heldMib: 0,
-    isCapped: true,
   });
 
   const granted = ctx.commitments.read('dev');
@@ -45,7 +44,6 @@ test('it holds a granted grow against a settle until its plug is sent', () => {
     pluggedMib: 0,
     requestedMib: 0,
     heldMib: 0,
-    isCapped: true,
   });
 
   expect({ granted, sent: ctx.commitments.read('dev') }).toStrictEqual({ granted: 512, sent: 256 });
@@ -98,7 +96,6 @@ test('it keeps the promise when the host refuses the lower cap', () => {
     pluggedMib: 0,
     requestedMib: 0,
     heldMib: 0,
-    isCapped: true,
   });
 
   expect(ctx.commitments.read('dev')).toBe(512);

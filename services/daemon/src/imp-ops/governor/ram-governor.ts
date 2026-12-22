@@ -48,7 +48,7 @@ export interface RamGovernor extends RamAdmission {
   // the admitted grow's plug was sent, or may have been
   readonly keepGrow: (id: string) => void;
   readonly releaseGrow: (id: string) => void;
-  readonly isPoolStale: (id: string, reading: Omit<PoolReading, 'heldMib' | 'isCapped'>) => boolean;
+  readonly isPoolStale: (id: string, reading: Omit<PoolReading, 'heldMib'>) => boolean;
   readonly enforce: () => Promise<void>;
 }
 
@@ -449,13 +449,11 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
     release: (id) => {
       reservations.delete(id);
-      pendingHugePages.delete(id);
       admittedPriority.release(id);
-
-      if (commitments.isEnforced) {
-        commitments.remove(id);
-      }
+      claims.release(id);
     },
+
+    holdPool: claims.holdPool,
 
     commitPool: async (request) => {
       const listed = await deps.listAwake();
@@ -471,88 +469,89 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     isPoolStale: commitments.isStale,
 
     admitGrow: (request) =>
-      admission.run('background', async () => {
-        const listed = await claims.listAwake();
+      admission.run('background', () =>
+        claims.guardGrow(request.id, async () => {
+          const listed = await claims.listAwake();
 
-        const grown = listed.find((imp) => imp.id === request.id);
+          const grown = listed.find((imp) => imp.id === request.id);
 
-        if (grown === undefined) {
-          return false;
-        }
-
-        const budgets = buildGuestBudgets(readBudgets(), grown.hugePagesMib);
-        const isPriorityGrow = isPriorityImp(request);
-
-        const isCommitted =
-          grown.hugePagesMib > 0 &&
-          request.pool !== undefined &&
-          commitments.read(request.id) !== null;
-
-        if (isCommitted) {
-          const isClaimed = await claims.claimGrow(request, isPriorityGrow);
-
-          if (!isClaimed) {
+          if (grown === undefined) {
             return false;
           }
-        } else if (grown.hugePagesMib > 0) {
-          const pool = await readEffectiveUsage(request.id, deps.host.readResidentRam);
 
-          const kept = isPriorityGrow ? null : buildKept(pool.kept.poolMib);
-          const readKept = (): Promise<PriorityRam | null> => Promise.resolve(kept);
+          const budgets = buildGuestBudgets(readBudgets(), grown.hugePagesMib);
+          const isPriorityGrow = isPriorityImp(request);
+          const isCommitted = grown.hugePagesMib > 0 && claims.hasPromise(request);
 
-          if (
-            !(await probeHugePoolRoom(claims.checkHugePool, request, grown.hugePagesMib, readKept))
-          ) {
+          if (isCommitted) {
+            const isClaimed = await claims.claimGrow(request, isPriorityGrow);
+
+            if (!isClaimed) {
+              return false;
+            }
+          } else if (grown.hugePagesMib > 0) {
+            const pool = await readEffectiveUsage(request.id, deps.host.readResidentRam);
+
+            const kept = isPriorityGrow ? null : buildKept(pool.kept.poolMib);
+            const readKept = (): Promise<PriorityRam | null> => Promise.resolve(kept);
+
+            if (
+              !(await probeHugePoolRoom(
+                claims.checkHugePool,
+                request,
+                grown.hugePagesMib,
+                readKept,
+              ))
+            ) {
+              return false;
+            }
+          }
+
+          const findGrowShortfall = (usage: UsageTotals) =>
+            pickEffectiveShortfall(usage, budgets, request.mib, isPriorityGrow);
+
+          const room = await makeRoom({
+            excludeId: null,
+            reason: `to grow ${request.name}`,
+            whenShort: 'giveUp',
+            findShortfall: findGrowShortfall,
+            protectedId: request.id,
+            sparesPriority: !isPriorityGrow,
+          });
+
+          const usage = await readEffectiveUsage(null);
+
+          const shortfall = findGrowShortfall(usage);
+          const fits = room.fits && usage.awake.some((imp) => imp.id === request.id);
+
+          governorEvents.emitDecision({
+            decision: fits ? 'admitted' : 'refused',
+            impId: request.id,
+            name: request.name,
+            trigger: 'grow',
+            usedMib: shortfall.usedMib,
+            reserveMib: request.mib,
+            ...(!fits && {
+              neededMib: Math.max(0, shortfall.missingMib),
+              protectedCount: room.protected.length,
+            }),
+          });
+
+          if (!fits) {
             return false;
           }
-        }
 
-        const findGrowShortfall = (usage: UsageTotals) =>
-          pickEffectiveShortfall(usage, budgets, request.mib, isPriorityGrow);
+          const before = reservations.get(request.id);
 
-        const room = await makeRoom({
-          excludeId: null,
-          reason: `to grow ${request.name}`,
-          whenShort: 'giveUp',
-          findShortfall: findGrowShortfall,
-          protectedId: request.id,
-          sparesPriority: !isPriorityGrow,
-        });
+          reservations.set(request.id, {
+            mib: (usage.byImp.get(request.id) ?? 0) + request.mib,
+            until: now() + RESERVATION_TTL_MS,
+            beforeGrow: before === undefined ? null : { mib: before.mib, until: before.until },
+          });
 
-        const usage = await readEffectiveUsage(null);
-
-        const shortfall = findGrowShortfall(usage);
-        const fits = room.fits && usage.awake.some((imp) => imp.id === request.id);
-
-        governorEvents.emitDecision({
-          decision: fits ? 'admitted' : 'refused',
-          impId: request.id,
-          name: request.name,
-          trigger: 'grow',
-          usedMib: shortfall.usedMib,
-          reserveMib: request.mib,
-          ...(!fits && {
-            neededMib: Math.max(0, shortfall.missingMib),
-            protectedCount: room.protected.length,
-          }),
-        });
-
-        if (!fits) {
-          commitments.releaseGrow(request.id);
-
-          return false;
-        }
-
-        const before = reservations.get(request.id);
-
-        reservations.set(request.id, {
-          mib: (usage.byImp.get(request.id) ?? 0) + request.mib,
-          until: now() + RESERVATION_TTL_MS,
-          beforeGrow: before === undefined ? null : { mib: before.mib, until: before.until },
-        });
-
-        return true;
-      }),
+          return true;
+        }),
+      ),
 
     keepGrow: commitments.keepGrow,
 

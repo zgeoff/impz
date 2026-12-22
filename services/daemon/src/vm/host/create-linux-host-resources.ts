@@ -90,13 +90,8 @@ export function createLinuxHostResources(
     return profitMib ?? 0;
   };
 
-  const readHugetlbMib = async (handle: VmHandle): Promise<number> => {
-    const hugetlbMib = await readFromVm(handle, null, (vm) =>
-      readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot),
-    );
-
-    return hugetlbMib ?? 0;
-  };
+  const readHugetlbMib = (handle: VmHandle): Promise<number | null> =>
+    readFromVm(handle, null, (vm) => readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot));
 
   return {
     readVmRam: (handle) =>

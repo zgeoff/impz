@@ -1973,7 +1973,7 @@ test('it settles the pool charge of a plug that stalled at what the guest has pl
     pool: {
       isStale: commitments.isStale,
       settle: (request) => {
-        commitments.settle(request.id, { ...request, heldMib: 0, isCapped: true });
+        commitments.settle(request.id, { ...request, heldMib: 0 });
 
         return Promise.resolve();
       },
