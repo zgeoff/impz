@@ -201,6 +201,11 @@ test.skipIf(!checkHostHasHugePagePool())(
     await waitForExec(name);
     await holdImp(name);
 
+    const imp = await requireImp(name);
+
+    const capPath = `/sys/fs/cgroup/imps/${imp.id}/hugetlb.2MB.max`;
+
+    const bootedCap = await runInContainer(['cat', capPath]);
     const bootedMib = await readVmHugetlbMib(name);
 
     // 420 MiB of random bytes is more than one step holds. A slow fill lets the guest grow ahead
@@ -213,6 +218,7 @@ test.skipIf(!checkHostHasHugePagePool())(
     );
 
     const grownPluggedMib = await readPluggedMib(name);
+    const grownCap = await runInContainer(['cat', capPath]);
 
     const freeGrown = readFreeHugePages();
 
@@ -261,6 +267,8 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     expect(bootedMib).toBeGreaterThan(0);
     expect(grownPluggedMib).toBeGreaterThanOrEqual(512);
+    expect(bootedCap.stdout.trim()).toBe(String(256 * 1024 * 1024));
+    expect(grownCap.stdout.trim()).toBe(String(768 * 1024 * 1024));
     expect(freeGrown).toBeLessThan(freeBefore);
     expect(wokenSum).toBe(filledSum);
     expect(wokenMib).toBeGreaterThan(0);
