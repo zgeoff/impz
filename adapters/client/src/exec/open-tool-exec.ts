@@ -9,7 +9,6 @@ import {
 } from '@impz/api';
 import type { ExecClientMessage, ExecServerMessage, ExecTool } from '@impz/api';
 import { match } from 'ts-pattern';
-import { ignoreRejection } from '../connection/ignore-rejection';
 import { resolveImpdWebSocketUrl } from '../connection/resolve-impd-web-socket-url';
 import type { ExecSocket } from './open-exec-session';
 
@@ -53,10 +52,30 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
   const waiter: AckWaiter = { wake: null };
   const state = { unacked: 0, done: false };
 
+  // a tool can exit while the caller still writes its last output
+  const output: { written: Promise<unknown>; error: Error | null } = {
+    written: Promise.resolve(),
+    error: null,
+  };
+
   ws.binaryType = 'arraybuffer';
 
   const sendStdoutAck = async (data: Uint8Array): Promise<void> => {
-    await options.onStdout(data);
+    if (output.error !== null) {
+      return;
+    }
+
+    try {
+      await options.onStdout(data);
+    } catch (error) {
+      output.error ??= error instanceof Error ? error : new Error(String(error));
+
+      stopWithError(output.error);
+
+      ws.close();
+
+      return;
+    }
 
     if (data.byteLength > 0 && ws.readyState === WebSocket.OPEN) {
       const ack: ExecClientMessage = { type: 'stdout_ack', bytes: data.byteLength };
@@ -114,10 +133,7 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
       const frame = decodeExecFrame(new Uint8Array(event.data));
 
       if (frame.channel === EXEC_CHANNELS.stdout) {
-        ignoreRejection(
-          sendStdoutAck(frame.data),
-          'onStdout never rejects: its caller reports a failed write itself',
-        );
+        output.written = Promise.all([output.written, sendStdoutAck(frame.data)]);
       } else if (frame.channel === EXEC_CHANNELS.stderr) {
         options.onStderr(frame.data);
       }
@@ -183,6 +199,12 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
 
       if ('error' in outcome) {
         throw outcome.error;
+      }
+
+      await output.written;
+
+      if (output.error !== null) {
+        throw output.error;
       }
 
       return outcome.code;

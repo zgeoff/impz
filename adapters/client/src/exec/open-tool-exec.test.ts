@@ -373,3 +373,60 @@ test('it rejects with impd’s message when the imp’s agent drops the exec aft
     'error: the agent connection closed before the process exited',
   );
 });
+
+test('it rejects and closes the socket when the caller fails to take the output of a tool still running', async () => {
+  const peer = buildStubExecPeer((link, message) => {
+    if (message.type === 'start') {
+      link.send({ type: 'started', pid: 9 });
+      link.sendFrame(1, 'x'.repeat(300));
+    }
+  });
+
+  const exec = await openToolExec({
+    baseUrl: 'http://impd.test',
+    token: 'root-token',
+    name: 'box',
+    tool: 'tar',
+    args: ['create', 'x'],
+    onStdout: () => Promise.reject(new Error('the disk is full')),
+    onStderr: () => {},
+    connect: peer.connect,
+  });
+
+  onTestFinished(exec.close);
+
+  await expect(exec.waitExit()).rejects.toThrowWithMessage(Error, 'the disk is full');
+  await expect(peer.closed).toResolve();
+});
+
+test('it rejects when the caller fails to take output after the tool exits with 0', async () => {
+  const peer = buildStubExecPeer((link, message) => {
+    if (message.type === 'start') {
+      link.send({ type: 'started', pid: 9 });
+      link.sendFrame(1, 'x'.repeat(300));
+      link.send({ type: 'exit', code: 0, signal: null });
+    }
+  });
+
+  const exec = await openToolExec({
+    baseUrl: 'http://impd.test',
+    token: 'root-token',
+    name: 'box',
+    tool: 'tar',
+    args: ['create', 'x'],
+    onStdout: async () => {
+      // the peer sends the exit in a microtask, before the next turn of the event loop
+      await new Promise((resolve) => {
+        setImmediate(resolve);
+      });
+
+      throw new Error('the disk is full');
+    },
+    onStderr: () => {},
+    connect: peer.connect,
+  });
+
+  onTestFinished(exec.close);
+
+  await expect(exec.waitExit()).rejects.toThrowWithMessage(Error, 'the disk is full');
+});
