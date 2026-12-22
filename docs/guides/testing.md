@@ -52,7 +52,9 @@ when the test needs a real one. It reads the command from `run.argv`, `run.env`,
 - Stop your own work when `run.closed` aborts: the connection ended, the imp slept, stopped or went,
   or impd stopped.
 - To fail a command as a guest that dies does, call `run.drop()`.
-- If your handler throws, the command ends with no exit and `impd.stop()` rejects with the error.
+- If your handler throws, the command ends with no exit and `impd.stop()` rejects with the error. An
+  `AbortError` thrown once `run.closed` aborts doesn't count, so a wait that takes `run.closed` as
+  its signal needs no `catch`.
 - With no handler, a command fails and tells you to pass `guest.exec`.
 - A command that names a session fails.
 
@@ -66,20 +68,19 @@ const digest = `sha256:${'a'.repeat(64)}`;
 impd.stubImage('registry.example/tools:1', { digest });
 
 await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
-await impd.client.imps.create({ name: 'worker', image: 'tools', diskMib: 4096 });
+await impd.client.imps.create({ name: 'worker', image: 'tools' });
 ```
 
 - impd checks the name, the token and the reference as on a real host. It pulls nothing and runs no
   Docker.
 - An add of a reference that you didn't stub fails with impd's missing-image error. Image builds
   fail.
-- An added image has a filesystem of at least 4 GiB, so give its imps a disk that size. An image
-  from `seedImage` is small.
 - After the first add, `images.list` also shows impd's builder image, `imp-builder`.
 
-An add runs `tar`, `truncate`, `cp` and `mkfs.ext4` on your machine. `mkfs.ext4` must come from
-e2fsprogs 1.47.1 or later, built with libarchive. The `ubuntu-latest` GitHub runner has 1.47.0, so
-install a newer e2fsprogs before your tests run there. The rest of the package needs none of these.
+impd copies disks with GNU `cp` on your machine, so creating or forking an imp needs it. An add also
+needs GNU `tar`, `truncate` and `mkfs.ext4`. `mkfs.ext4` must come from e2fsprogs 1.47.1 or later,
+built with libarchive. The `ubuntu-latest` GitHub runner has 1.47.0, so install a newer e2fsprogs
+before your tests add an image there.
 
 ## Inject faults
 
@@ -124,6 +125,8 @@ const calls = impd.calls;
   `impd.calls`.
 - Read the method, path, Authorization header and body text of each request and WebSocket upgrade in
   `impd.requests`.
+- A fault on a path answers an upload that your client still holds open, and records what had
+  arrived by then.
 
 ## Sign an identity token
 
