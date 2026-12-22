@@ -159,8 +159,8 @@ import { openReverseForward } from '@impz/client';
 import { TEST_TOKEN } from '@impz/testing';
 ```
 
-Add the forward after you create the imp, inside the same test. `startGuest` returns the imp's
-guest, and starts one if `startTestImpd` got no `guest` option.
+Add the forward after you create the imp, inside the same test. `startGuest` returns the guest that
+the imp got when you created it.
 
 ```ts
 const guest = await impd.startGuest('worker');
