@@ -102,7 +102,7 @@ test('it refuses to create an imp from an image of another architecture, naming 
 
   await ctx.createTestImage('foreign', other);
 
-  expect(ctx.imps.createImp({ name: 'dev', image: 'foreign' })).rejects.toThrowWithMessage(
+  await expect(ctx.imps.createImp({ name: 'dev', image: 'foreign' })).rejects.toThrowWithMessage(
     Error,
     `image foreign is for ${other}, and this host boots ${host} guests`,
   );
@@ -126,7 +126,7 @@ test('it refuses to wake an imp whose disk came from an image of another archite
 
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
+  await expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
     Error,
     `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
@@ -150,7 +150,7 @@ test('it refuses to start a stopped imp whose disk came from an image of another
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toThrowWithMessage(
     Error,
     `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
@@ -276,9 +276,7 @@ test('it removes the tap and the lease of an imp when a refusal comes after its 
 
   const refused = ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
 
-  expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-
-  await refused.catch(() => {});
+  await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   const leases = await listSlotLeases(ctx.db);
 
@@ -368,7 +366,7 @@ test.each([
     await ctx.createTestImage('ubuntu');
     await ctx.imps.createImp(row.held);
 
-    expect(ctx.imps.createImp(row.made)).rejects.toMatchObject({
+    await expect(ctx.imps.createImp(row.made)).rejects.toMatchObject({
       code: 'CONFLICT',
       message: row.message,
     });

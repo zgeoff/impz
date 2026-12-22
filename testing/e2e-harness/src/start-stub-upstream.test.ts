@@ -45,7 +45,7 @@ test('it fails certificate verification for a client without its CA', async () =
 
   onTestFinished(() => upstream.stop());
 
-  expect(
+  await expect(
     fetch(`${upstream.origin}/user`, { headers: { authorization: 'Bearer token-a' } }),
   ).rejects.toMatchObject({ code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' });
 });

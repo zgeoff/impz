@@ -73,7 +73,7 @@ test('it fails with the stderr of a fetch that fails', async () => {
 
   updateEnv('PATH', ociFetch.path);
 
-  expect(
+  await expect(
     readOciConfig('registry.test/builder@sha256:1', new AbortController().signal, runCommand),
   ).rejects.toThrowWithMessage(
     Error,
@@ -91,7 +91,7 @@ test('it refuses a digest that is not a sha256 digest', async () => {
 
   updateEnv('PATH', ociFetch.path);
 
-  expect(
+  await expect(
     readOciConfig('registry.test/builder@sha256:1', new AbortController().signal, runCommand),
   ).rejects.toMatchObject({
     issues: expect.arrayContaining([expect.objectContaining({ path: ['digest'] })]),
@@ -114,7 +114,7 @@ test('it ends the fetch with the reason of the signal that stops it', async () =
 
   stop.abort(new Error('the limit passed'));
 
-  expect(reading).rejects.toThrowWithMessage(Error, 'the limit passed');
+  await expect(reading).rejects.toThrowWithMessage(Error, 'the limit passed');
 });
 
 test('it reads the architecture of the platform manifest oci-fetch resolved', async () => {

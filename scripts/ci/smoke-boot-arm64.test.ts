@@ -251,7 +251,7 @@ test('it fails when a panic comes late, just before QEMU exits with status 0', (
     [
       ctx.ext4Line,
       ctx.fatalLine,
-      'sleep 0.3',
+      'until grep -q "ok: the console shows" "$GITHUB_STEP_SUMMARY"; do :; done',
       'echo "Kernel panic - not syncing: Attempted to kill init!"',
     ].join('\n'),
   );

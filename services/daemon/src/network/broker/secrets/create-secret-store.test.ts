@@ -450,7 +450,7 @@ test.each([
     oauth,
   });
 
-  expect(added).rejects.toMatchObject({
+  await expect(added).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     data: { issues: expect.toPartiallyContain({ path: ['oauth', field] }) },
   });
@@ -511,7 +511,7 @@ test.each([
   const input = { name: 'api', value: 'fake-value-1', ...binding };
   const added = ctx.uncheckedClient.secrets.add(input);
 
-  expect(added).rejects.toMatchObject({
+  await expect(added).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     data: { issues: expect.toPartiallyContain(issue) },
   });
@@ -532,7 +532,7 @@ test('it sends nothing to the token endpoint for a refused oauth secret', async 
     oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
   });
 
-  expect(added).rejects.toMatchObject({
+  await expect(added).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     data: { issues: expect.toPartiallyContain({ path: ['rules'] }) },
   });
@@ -612,7 +612,7 @@ test.each([
     oauth: config,
   });
 
-  expect(
+  await expect(
     ctx.client.secrets.add({
       name: 'codex',
       kind: 'oauth',
@@ -778,7 +778,7 @@ test('it refuses a refresh of a secret that is not oauth', async () => {
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_x' });
 
-  expect(ctx.client.secrets.refresh({ name: 'gh' })).rejects.toMatchObject({
+  await expect(ctx.client.secrets.refresh({ name: 'gh' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'secret gh is not an oauth or github-app secret',
   });
@@ -787,7 +787,7 @@ test('it refuses a refresh of a secret that is not oauth', async () => {
 test('it refuses a refresh of a secret that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.secrets.refresh({ name: 'nothing' })).rejects.toMatchObject({
+  await expect(ctx.client.secrets.refresh({ name: 'nothing' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'secret', name: 'nothing' },
   });
@@ -931,7 +931,7 @@ test('it holds a delete behind a refresh under way, then removes the secret', as
 
   gate.resolve();
 
-  expect(refreshing).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(refreshing).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   await deleting;
 
@@ -981,7 +981,7 @@ test('it answers not found for a secret deleted outside the lock during its refr
 
   gate.resolve();
 
-  expect(refreshing).rejects.toMatchObject({
+  await expect(refreshing).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'secret', name: 'codex' },
   });
@@ -1127,7 +1127,7 @@ test('it refuses a changed binding without rebind and changes nothing', async ()
     replace: true,
   });
 
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'secret', name: 'api', reason: 'binding_changed' },
   });
@@ -1190,7 +1190,7 @@ test('it refuses another upstream without rebind', async () => {
     rules: [buildMockBrokerRule({ host: 'svc.imp.internal', upstream: 'http://172.17.0.1:18081' })],
   });
 
-  expect(
+  await expect(
     ctx.client.secrets.add({
       name: 'api',
       kind: 'custom',
@@ -1213,7 +1213,7 @@ test('it refuses dropping the upstream without rebind', async () => {
     rules: [buildMockBrokerRule({ host: 'svc.imp.internal', upstream: 'http://172.17.0.1:18081' })],
   });
 
-  expect(
+  await expect(
     ctx.client.secrets.add({
       name: 'api',
       kind: 'custom',
@@ -1417,7 +1417,7 @@ test('it removes its new file and keeps the old value when a replace fails to co
     replace: true,
   });
 
-  expect(replaced).rejects.toSatisfy(
+  await expect(replaced).rejects.toSatisfy(
     (thrown: unknown) => thrown instanceof Error && !String(thrown).includes('v2'),
   );
 
@@ -1587,7 +1587,7 @@ test('it refuses a secret that asks for identity while impd has no issuer, and s
     rules: [buildMockBrokerRule({ host: 'tasks.imp.internal', identity: true })],
   });
 
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: expect.stringContaining('IMP_IDENTITY_ISSUER'),
   });
@@ -1655,7 +1655,7 @@ test('it refuses to turn identity on with a replace that keeps the grants', asyn
     rules: [buildMockBrokerRule({ host: 'tasks.imp.internal' })],
   });
 
-  expect(
+  await expect(
     ctx.client.secrets.add({
       name: 'tasks',
       kind: 'static',
@@ -1676,7 +1676,7 @@ test('it refuses to turn identity off with a replace that keeps the grants', asy
     rules: [buildMockBrokerRule({ host: 'tasks.imp.internal', identity: true })],
   });
 
-  expect(
+  await expect(
     ctx.client.secrets.add({
       name: 'tasks',
       kind: 'static',
@@ -1747,7 +1747,7 @@ test('it keeps the grants on a replace that leaves identity as it was', async ()
 test('it refuses a rule whose header is imp-identity', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.client.secrets.add({
       name: 'tasks',
       kind: 'static',
@@ -1767,9 +1767,7 @@ test('#addSecret refuses a caller whose token row is gone, and leaves no secret 
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([adding]);
+  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const stored = await readSecret(ctx.db, 'gh');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
@@ -1793,9 +1791,7 @@ test('#addSecret writes no value file until the caller check has passed', async 
     },
   );
 
-  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([adding]);
+  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   expect(seen).toStrictEqual([[]]);
 });
@@ -1835,9 +1831,7 @@ test('#addSecret refuses a replacement whose credential is gone, and keeps the o
     () => Promise.reject(buildCredentialGoneError()),
   );
 
-  expect(replacing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([replacing]);
+  await expect(replacing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const after = await readSecret(ctx.db, 'gh');
   const files = await readdir(join(ctx.dataDir, 'secrets'));
@@ -1873,9 +1867,7 @@ test('#refreshSecret refuses a caller whose credential went while it waited for 
 
   const refreshing = ctx.impd.broker.refreshSecret('codex', guard);
 
-  expect(refreshing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refreshing]);
+  await expect(refreshing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   expect(tokens.requests).toHaveLength(sentBefore);
 });

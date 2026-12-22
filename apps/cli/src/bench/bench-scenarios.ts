@@ -1,4 +1,5 @@
 import type { Imp, ImpChangeReason } from '@impz/api';
+import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { ImpClient } from '../config/create-imp-client';
 import { pickCreatedName } from './pick-created-name';
@@ -146,10 +147,9 @@ async function createImp(subject: BenchSubject): Promise<Imp> {
 
     return created;
   } catch (error) {
-    const isNameHeld = await readImp(subject.client, subject.name).then(
-      (imp) => imp !== null,
-      () => false,
-    );
+    const holder = await toSettledResult(readImp(subject.client, subject.name));
+
+    const isNameHeld = holder.status === 'fulfilled' && holder.value !== null;
 
     match(pickCreatedName({ error, isNameHeld }))
       .with('leftover', () => subject.leftovers.add(subject.name))

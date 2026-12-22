@@ -79,7 +79,7 @@ test('it serves nothing outside the prefix', async () => {
 test('it names a url where nothing listens', async () => {
   const ctx = await setupTest();
 
-  expect(fetch(ctx.served.closedUrl)).rejects.toThrow();
+  await expect(fetch(ctx.served.closedUrl)).rejects.toThrow();
 });
 
 test('it exits 0 on SIGTERM and leaves only its output in its temp dir', async () => {

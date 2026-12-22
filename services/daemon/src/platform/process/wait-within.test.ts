@@ -25,8 +25,8 @@ test('it resolves false at the deadline of the timer it is passed', async () => 
   expect(isSettled).toBeFalse();
 });
 
-test('it passes the rejection of the promise on', () => {
+test('it passes the rejection of the promise on', async () => {
   const failed = Promise.reject(new Error('boom'));
 
-  expect(waitWithin(failed, 50)).rejects.toThrowWithMessage(Error, 'boom');
+  await expect(waitWithin(failed, 50)).rejects.toThrowWithMessage(Error, 'boom');
 });

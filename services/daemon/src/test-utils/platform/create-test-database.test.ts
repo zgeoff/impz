@@ -7,13 +7,13 @@ import { createTestDatabase } from './create-test-database';
 test('it opens a migrated database that holds no images', async () => {
   const testDatabase = await createTestDatabase();
 
-  expect(listImages(testDatabase.db)).resolves.toStrictEqual([]);
+  await expect(listImages(testDatabase.db)).resolves.toStrictEqual([]);
 });
 
 test('it opens a migrated database that holds no imps', async () => {
   const testDatabase = await createTestDatabase();
 
-  expect(listImps(testDatabase.db)).resolves.toStrictEqual([]);
+  await expect(listImps(testDatabase.db)).resolves.toStrictEqual([]);
 });
 
 test('it opens a fresh database on each call', async () => {
@@ -31,7 +31,7 @@ test('it closes the database when the test finishes', async () => {
   const testDatabase = await createTestDatabase();
 
   // runs after the helper's own close
-  onTestFinished(() => {
-    expect(listImages(testDatabase.db)).rejects.toThrow('driver has already been destroyed');
+  onTestFinished(async () => {
+    await expect(listImages(testDatabase.db)).rejects.toThrow('driver has already been destroyed');
   });
 });

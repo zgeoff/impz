@@ -135,7 +135,7 @@ test('#runOnHostBuild passes on a current impd’s refusal of a context director
     { isTTY: false, write: () => {} },
   );
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining(
       'build context /nonexistent/ctx does not exist on the impd host',
@@ -240,7 +240,7 @@ test('#runImageAdd rejects when impd faults by ending the stream before it answe
     { isTTY: false, write: () => {} },
   );
 
-  expect(adding).rejects.toThrowWithMessage(
+  await expect(adding).rejects.toThrowWithMessage(
     Error,
     'impd ended the stream before it answered the image',
   );

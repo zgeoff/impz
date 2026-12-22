@@ -37,7 +37,7 @@ test('#backups.run ends at its 24 hour deadline when impd sends no answer', asyn
 
   expect(pendingMs).toBe(86_400_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to backups.run in 24 hours',
   });
@@ -59,7 +59,7 @@ test('#backups.restore ends at its 24 hour deadline when impd sends no answer', 
 
   expect(pendingMs).toBe(86_400_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to backups.restore in 24 hours',
   });
@@ -79,7 +79,7 @@ test('#backups.check ends at its 24 hour deadline when impd sends no answer', as
 
   expect(pendingMs).toBe(86_400_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to backups.check in 24 hours',
   });
@@ -99,7 +99,7 @@ test('#images.add ends at its 6 hour deadline when impd sends no answer', async 
 
   expect(pendingMs).toBe(21_600_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to images.add in 6 hours',
   });
@@ -119,7 +119,7 @@ test('#images.build ends at its 6 hour deadline when impd sends no answer', asyn
 
   expect(pendingMs).toBe(21_600_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to images.build in 6 hours',
   });
@@ -139,7 +139,7 @@ test('#system.gc ends at its one hour deadline when impd sends no answer', async
 
   expect(pendingMs).toBe(3_600_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to system.gc in an hour',
   });
@@ -159,7 +159,7 @@ test('#moves.abort ends at its one hour deadline when impd sends no answer', asy
 
   expect(pendingMs).toBe(3_600_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to moves.abort in an hour',
   });
@@ -179,7 +179,7 @@ test('#moves.send ends at its 6 hour deadline when impd sends no answer', async 
 
   expect(pendingMs).toBe(21_600_000);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to moves.send in 6 hours',
   });
@@ -242,7 +242,7 @@ test('#backups.run ends at its deadline in a runtime without AbortSignal.any', a
 
   expect('any' in AbortSignal).toBe(false);
 
-  expect(call).rejects.toMatchObject({
+  await expect(call).rejects.toMatchObject({
     name: 'TimeoutError',
     message: 'impd sent no answer to backups.run in 24 hours',
   });
@@ -270,7 +270,7 @@ test('#backups.run ends when its caller aborts in a runtime without AbortSignal.
 
   caller.abort();
 
-  expect(call).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(call).rejects.toMatchObject({ name: 'AbortError' });
 
   await ctx.origin.longGone;
 });
@@ -318,5 +318,6 @@ test('#imps.list starts no deadline of its own', async () => {
   caller.abort();
 
   expect(pending).toBe(0);
-  expect(call).rejects.toThrow();
+
+  await expect(call).rejects.toThrow();
 });

@@ -139,9 +139,7 @@ test('#trust the same name and key with another URL refuses with CONFLICT, and k
 
   const trusting = ctx.client.hosts.trust({ name: 'cobalt', key, url: 'http://100.64.0.8:7070' });
 
-  expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  await Promise.allSettled([trusting]);
+  await expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const rows = await ctx.client.hosts.list();
 
@@ -158,9 +156,7 @@ test.each([
 
   const trusting = ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey(), url });
 
-  expect(trusting).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-
-  await Promise.allSettled([trusting]);
+  await expect(trusting).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
   const rows = await ctx.client.hosts.list();
 
@@ -176,9 +172,7 @@ test('#trust refuses another key under a trusted name with CONFLICT, and keeps t
 
   const trusting = ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
 
-  expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  await Promise.allSettled([trusting]);
+  await expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const rows = await ctx.client.hosts.list();
 
@@ -194,9 +188,7 @@ test('#trust refuses a name whose stored keys cannot be read with CONFLICT, and 
 
   const trusting = ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
 
-  expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  await Promise.allSettled([trusting]);
+  await expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const rows = await ctx.client.hosts.list();
 
@@ -210,7 +202,7 @@ test('#trust refuses a trusted issuer under another name with CONFLICT', async (
 
   await ctx.client.hosts.trust({ name: 'cobalt', key });
 
-  expect(ctx.client.hosts.trust({ name: 'copper', key })).rejects.toMatchObject({
+  await expect(ctx.client.hosts.trust({ name: 'copper', key })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -219,7 +211,7 @@ test('#trust refuses this host’s own key with BAD_REQUEST', async () => {
   const ctx = await setupTest();
   const own = await ctx.client.hosts.readKey();
 
-  expect(ctx.client.hosts.trust({ name: 'self', key: own.key })).rejects.toMatchObject({
+  await expect(ctx.client.hosts.trust({ name: 'self', key: own.key })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -241,9 +233,7 @@ test.each([
     key: { ...buildMockHostKey(), ...change },
   });
 
-  expect(trusting).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-
-  await Promise.allSettled([trusting]);
+  await expect(trusting).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
   const rows = await ctx.client.hosts.list();
 
@@ -264,7 +254,9 @@ test('#untrust removes the row', async () => {
 test('#untrust answers NOT_FOUND for a name that is not trusted', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.hosts.untrust({ name: 'cobalt' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(ctx.client.hosts.untrust({ name: 'cobalt' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
 });
 
 test('#list sorts the rows by name', async () => {
@@ -385,11 +377,9 @@ test('#checkTrust answers a token that may move one imp and may not list the hos
 
   const listing = caller.hosts.list();
 
-  expect(listing).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(listing).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
-  expect(caller.hosts.checkTrust({ issuer: key.kid, thumbprint })).resolves.toStrictEqual({
+  await expect(caller.hosts.checkTrust({ issuer: key.kid, thumbprint })).resolves.toStrictEqual({
     trust: 'trusted',
   });
-
-  await Promise.allSettled([listing]);
 });

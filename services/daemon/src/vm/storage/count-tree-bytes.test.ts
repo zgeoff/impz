@@ -25,7 +25,8 @@ test('it counts the blocks of every file in the tree, less a 512-byte block each
 
   expect(motd).toBeGreaterThanOrEqual(10_000);
   expect(sources).toBeGreaterThanOrEqual(70_000);
-  expect(countTreeBytes(ctx.directoryPath)).resolves.toBe(motd + sources - 2 * 512);
+
+  await expect(countTreeBytes(ctx.directoryPath)).resolves.toBe(motd + sources - 2 * 512);
 });
 
 test('it counts an empty file as 0', async () => {
@@ -33,7 +34,7 @@ test('it counts an empty file as 0', async () => {
 
   writeFileSync(join(ctx.directoryPath, 'empty'), '');
 
-  expect(countTreeBytes(ctx.directoryPath)).resolves.toBe(0);
+  await expect(countTreeBytes(ctx.directoryPath)).resolves.toBe(0);
 });
 
 test('it counts a hard-linked file once', async () => {
@@ -42,7 +43,7 @@ test('it counts a hard-linked file once', async () => {
   writeFileSync(join(ctx.directoryPath, 'busybox'), 'z'.repeat(50_000));
   linkSync(join(ctx.directoryPath, 'busybox'), join(ctx.directoryPath, 'sh'));
 
-  expect(countTreeBytes(ctx.directoryPath)).resolves.toBe(
+  await expect(countTreeBytes(ctx.directoryPath)).resolves.toBe(
     statSync(join(ctx.directoryPath, 'busybox')).blocks * 512 - 512,
   );
 });
@@ -57,11 +58,11 @@ test('it never counts the target of a symlink', async () => {
   symlinkSync(join(outside, 'big'), join(ctx.directoryPath, 'tree', 'big'));
   symlinkSync(outside, join(ctx.directoryPath, 'tree', 'elsewhere'));
 
-  expect(countTreeBytes(join(ctx.directoryPath, 'tree'))).resolves.toBe(0);
+  await expect(countTreeBytes(join(ctx.directoryPath, 'tree'))).resolves.toBe(0);
 });
 
 test('it counts a tree that does not exist yet as 0', async () => {
   const ctx = await setupTest();
 
-  expect(countTreeBytes(join(ctx.directoryPath, 'root'))).resolves.toBe(0);
+  await expect(countTreeBytes(join(ctx.directoryPath, 'root'))).resolves.toBe(0);
 });

@@ -45,9 +45,7 @@ test('#installSetDrive refuses a drive that hashes to another sha256 and leaves 
     createHash('sha256').update('drive bytes').digest('hex'),
   );
 
-  expect(installing).rejects.toThrow('the system drive does not match its sha256');
-
-  await Promise.allSettled([installing]);
+  await expect(installing).rejects.toThrow('the system drive does not match its sha256');
 
   expect(existsSync(to)).toBe(false);
 });

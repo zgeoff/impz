@@ -180,7 +180,8 @@ test('it ends as failed with the refusal of a listen impd refused', async () => 
   const end = await forward.ended;
 
   expect(end).toStrictEqual({ kind: 'failed', code: 'LISTEN_FAILED', message: 'address in use' });
-  expect(forward.listening).rejects.toThrowWithMessage(Error, 'address in use');
+
+  await expect(forward.listening).rejects.toThrowWithMessage(Error, 'address in use');
 });
 
 test('it ends as stopped on stop', async () => {

@@ -92,7 +92,7 @@ test('it creates a grant with the filter of the program', async () => {
 test('it fails a create for an imp that does not exist, with impd error', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.provider.create(buildUrn('Grant', 'worker-relay'), { imp: 'missing', secret: 'relay-key' }),
   ).rejects.toThrow('grants.add with NOT_FOUND');
 });
@@ -108,7 +108,7 @@ test('it refuses a grant when the secret was rebound since the plan', async () =
     rebind: true,
   });
 
-  expect(
+  await expect(
     ctx.provider.create(buildUrn('Grant', 'worker-relay'), {
       imp: 'worker',
       secret: { name: 'relay-key', generation: ctx.generation },
@@ -324,11 +324,11 @@ test('it deletes the grant, and succeeds when the grant or its imp is gone', asy
 
   expect(grants).toStrictEqual([]);
 
-  expect(
+  await expect(
     ctx.provider.delete('worker/relay-key', buildUrn('Grant', 'worker-relay'), created.outs),
   ).resolves.toBeUndefined();
 
-  expect(
+  await expect(
     ctx.provider.delete('missing/relay-key', buildUrn('Grant', 'worker-relay'), created.outs),
   ).resolves.toBeUndefined();
 });
@@ -486,7 +486,7 @@ test('it updates a grant whose scope changes', async () => {
 test('it refuses a scope on an impd from before grant scopes, and sends nothing', async () => {
   const ctx = await setupTest({ features: { grantScopes: false } });
 
-  expect(
+  await expect(
     ctx.provider.create(buildUrn('Grant', 'worker-app'), {
       imp: 'worker',
       secret: 'relay-key',

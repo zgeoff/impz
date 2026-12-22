@@ -21,7 +21,7 @@ export const ExposeInputSchema = z
     user: BasicUserSchema.optional(),
   })
   .refine((input) => input.auth === 'basic' || input.user === undefined, {
-    message: 'only basic auth takes a user',
+    error: 'only basic auth takes a user',
     path: ['user'],
   });
 

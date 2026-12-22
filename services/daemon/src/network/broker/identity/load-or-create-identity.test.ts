@@ -109,7 +109,7 @@ test('it signs a token that its own document verifies, for the imp and the audie
   const identity = ctx.load();
   const token = identity.mintToken(ctx.imp, 'tasks.imp.internal');
 
-  expect(ctx.verify(token, identity.readDocument())).resolves.toStrictEqual({
+  await expect(ctx.verify(token, identity.readDocument())).resolves.toStrictEqual({
     issuer: 'imp-host-a',
     id: ctx.imp.id,
     name: ctx.imp.name,
@@ -315,7 +315,7 @@ test('it signs a token that its verifier accepts when the clock crosses the swit
 
   const token = identity.mintToken(ctx.imp, 'tasks.imp.internal');
 
-  expect(ctx.verify(token, document, switchAt)).resolves.toStrictEqual({
+  await expect(ctx.verify(token, document, switchAt)).resolves.toStrictEqual({
     issuer: 'imp-host-a',
     id: ctx.imp.id,
     name: ctx.imp.name,
@@ -388,7 +388,7 @@ test('it refuses, for a service with the old document, a token of the new key be
 
   const token = identity.mintToken(ctx.imp, 'tasks.imp.internal');
 
-  expect(ctx.verify(token, oldDocument, switchAt)).resolves.toBeNull();
+  await expect(ctx.verify(token, oldDocument, switchAt)).resolves.toBeNull();
 });
 
 test('it accepts, for a service with the staged document, the old key until 55 seconds after the switch and the new key throughout', async () => {

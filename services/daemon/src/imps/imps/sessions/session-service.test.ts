@@ -387,7 +387,7 @@ test('it refuses a kill of a session the agent lacks as NOT_FOUND', async () => 
     stack: ctx.stack,
   });
 
-  expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
+  await expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'session', name: 'main' },
   });
@@ -405,7 +405,7 @@ test('it refuses a kill on an agent from before sessions as AGENT_OUTDATED', asy
     stack: ctx.stack,
   });
 
-  expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
+  await expect(ctx.client.sessions.kill({ name: 'dev', session: 'main' })).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
     cause: { response: { status: 409 } },
   });
@@ -414,7 +414,7 @@ test('it refuses a kill on an agent from before sessions as AGENT_OUTDATED', asy
 test('it refuses a list of an unknown imp as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.sessions.list({ name: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.sessions.list({ name: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp', name: 'nope' },
   });
@@ -533,9 +533,7 @@ test('#removeSessionLogs refuses a caller whose guard fails once the imp is read
     Promise.reject(buildCredentialGoneError()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 });
 
 test('#removeSessionLogs runs its guard after it finds the imp, so an unknown imp is not found', async () => {
@@ -544,9 +542,7 @@ test('#removeSessionLogs runs its guard after it finds the imp, so an unknown im
   const guard = mock(() => Promise.reject(buildCredentialGoneError()));
   const removing = ctx.impd.imps.removeSessionLogs({ kind: 'name', name: 'nobody' }, {}, guard);
 
-  expect(removing).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  await Promise.allSettled([removing]);
+  await expect(removing).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   expect(guard).not.toHaveBeenCalled();
 });

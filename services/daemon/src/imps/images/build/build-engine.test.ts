@@ -37,12 +37,12 @@ test('#readPlatform reads the engine platform as containerd names it', async () 
   expect(platform).toBe('linux/arm64');
 });
 
-test('#readPlatform fails to read the platform of an engine that does not answer', () => {
+test('#readPlatform fails to read the platform of an engine that does not answer', async () => {
   const engine = createBuildEngine(() =>
     Promise.resolve({ exitCode: 1, stdout: '', stderr: 'Cannot connect to the Docker daemon\n' }),
   );
 
-  expect(engine.readPlatform(new AbortController().signal)).rejects.toThrowWithMessage(
+  await expect(engine.readPlatform(new AbortController().signal)).rejects.toThrowWithMessage(
     Error,
     'docker version: Cannot connect to the Docker daemon',
   );
@@ -60,18 +60,20 @@ test('#readPlatform fails to read a version answer that names no platform', asyn
     runCommand(argv, { env: { PATH: docker.path }, signal }),
   );
 
-  expect(engine.readPlatform(new AbortController().signal)).rejects.toThrowWithMessage(
+  await expect(engine.readPlatform(new AbortController().signal)).rejects.toThrowWithMessage(
     Error,
     /expected string, received null/v,
   );
 });
 
-test('#readPlatform refuses to read the platform once its signal aborted', () => {
+test('#readPlatform refuses to read the platform once its signal aborted', async () => {
   const engine = createBuildEngine(() =>
     Promise.resolve({ exitCode: 0, stdout: '"linux" "amd64"\n', stderr: '' }),
   );
 
-  expect(engine.readPlatform(AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(engine.readPlatform(AbortSignal.abort())).rejects.toMatchObject({
+    name: 'AbortError',
+  });
 });
 
 test('#loadImage reads an image the engine has without a pull', async () => {
@@ -153,7 +155,7 @@ test('#loadImage refuses an image whose pull fails as the client BAD_REQUEST', a
     runCommand(argv, { env: { PATH: docker.path }, signal }),
   );
 
-  expect(
+  await expect(
     engine.loadImage({ ref: 'mnt.test/x:1', use: 'COPY --from' }, new AbortController().signal),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -180,7 +182,7 @@ test('#loadImage keeps the last 4000 characters of a failed pull', async () => {
     runCommand(argv, { env: { PATH: docker.path }, signal }),
   );
 
-  expect(
+  await expect(
     engine.loadImage({ ref: 'a:1', use: 'FROM' }, new AbortController().signal),
   ).rejects.toMatchObject({
     message: `FROM a:1: the pull failed: ${'x'.repeat(3994)}denied`,
@@ -199,7 +201,7 @@ test('#loadImage fails an image the engine still lacks after its pull', async ()
     runCommand(argv, { env: { PATH: docker.path }, signal }),
   );
 
-  expect(
+  await expect(
     engine.loadImage({ ref: 'a:1', use: 'FROM' }, new AbortController().signal),
   ).rejects.toThrowWithMessage(Error, 'docker image inspect a:1 failed after its pull');
 });
@@ -268,7 +270,7 @@ test('#loadFrontend fails a frontend whose pull fails as BAD_GATEWAY', async () 
     runCommand(argv, { env: { PATH: docker.path }, signal }),
   );
 
-  expect(engine.loadFrontend(new AbortController().signal)).rejects.toMatchObject({
+  await expect(engine.loadFrontend(new AbortController().signal)).rejects.toMatchObject({
     code: 'BAD_GATEWAY',
     message: `the Dockerfile frontend ${DOCKERFILE_FRONTEND}: the pull failed: no route to host`,
   });

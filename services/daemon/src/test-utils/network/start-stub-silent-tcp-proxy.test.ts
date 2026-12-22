@@ -195,6 +195,6 @@ test('it stops listening and drops its connections when the test finishes', asyn
       probe.once('error', reject);
     });
 
-    expect(connected).rejects.toThrow('ECONNREFUSED');
+    await expect(connected).rejects.toThrow('ECONNREFUSED');
   });
 });

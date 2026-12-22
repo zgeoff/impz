@@ -6,9 +6,9 @@ import {
   GenericExpressionNode,
   IdentifierNode,
   LiteralNode,
-  SqliteDialect,
   UnionExpressionNode,
   generate,
+  getDialect,
 } from 'kysely-codegen';
 import type { PostprocessFunction } from 'kysely-codegen';
 import { openDatabase } from './open-database';
@@ -85,7 +85,7 @@ export async function dumpSchema(): Promise<string> {
   try {
     const body = await generate({
       db,
-      dialect: new SqliteDialect(),
+      dialect: getDialect('sqlite'),
       customImports: CUSTOM_IMPORTS,
       overrides: { columns: COLUMN_OVERRIDES },
       postprocess: normalizePrimaryKeys,

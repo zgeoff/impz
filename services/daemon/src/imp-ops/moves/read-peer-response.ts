@@ -40,6 +40,6 @@ export async function readPeerResponse(
   return new Response(bytes, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers,
+    headers: [...response.headers],
   });
 }

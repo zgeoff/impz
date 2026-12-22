@@ -264,7 +264,9 @@ test('it stops accepting connections once closed', async () => {
     client.once('error', resolve);
   });
 
-  expect(failed).resolves.toMatchObject({ code: expect.toBeOneOf(['ENOENT', 'ECONNREFUSED']) });
+  await expect(failed).resolves.toMatchObject({
+    code: expect.toBeOneOf(['ENOENT', 'ECONNREFUSED']),
+  });
 });
 
 test('it closes when the test finishes', async () => {
@@ -312,7 +314,9 @@ test('it closes when the stack it was given is released', async () => {
     client.once('error', resolve);
   });
 
-  expect(failed).resolves.toMatchObject({ code: expect.toBeOneOf(['ENOENT', 'ECONNREFUSED']) });
+  await expect(failed).resolves.toMatchObject({
+    code: expect.toBeOneOf(['ENOENT', 'ECONNREFUSED']),
+  });
 });
 
 test('it leaves its close to the stack it was given, not the test’s end', async () => {

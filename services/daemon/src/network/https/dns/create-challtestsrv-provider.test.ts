@@ -55,7 +55,7 @@ test('it clears every TXT value of the name to remove one', async () => {
   });
 });
 
-test('it rejects a command the management API refuses, naming the command and status', () => {
+test('it rejects a command the management API refuses, naming the command and status', async () => {
   network.use(
     http.post(
       'http://challtestsrv.test:8055/set-txt',
@@ -65,7 +65,7 @@ test('it rejects a command the management API refuses, naming the command and st
 
   const provider = createChalltestsrvProvider('http://challtestsrv.test:8055', fetch);
 
-  expect(provider.addTxt('_acme-challenge.imp.test', 'v')).rejects.toThrowWithMessage(
+  await expect(provider.addTxt('_acme-challenge.imp.test', 'v')).rejects.toThrowWithMessage(
     Error,
     'challtestsrv /set-txt: 400',
   );

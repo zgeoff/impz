@@ -85,7 +85,7 @@ test('it refuses an add of a name it has as SERVICE_EXISTS', async () => {
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
   await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
 
-  expect(
+  await expect(
     sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false),
   ).rejects.toMatchObject({
     code: 'SERVICE_EXISTS',
@@ -98,7 +98,9 @@ test('it refuses an op it does not know as UNKNOWN_OP', async () => {
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  expect(sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'thaw' })).rejects.toMatchObject({
+  await expect(
+    sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'thaw' }),
+  ).rejects.toMatchObject({
     code: 'UNKNOWN_OP',
   });
 });
@@ -118,7 +120,7 @@ test('it refuses an argv of bad as BAD_REQUEST', async () => {
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  expect(
+  await expect(
     sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['bad'] }, false),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
@@ -128,7 +130,7 @@ test('it refuses a remove of a service it lacks as NO_SERVICE', async () => {
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  expect(sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
+  await expect(sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
     code: 'NO_SERVICE',
   });
 });
@@ -152,7 +154,7 @@ test('it refuses a remove of a service that left only its log as NO_SERVICE', as
 
   agent.writeLog('web', 'one\n');
 
-  expect(sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
+  await expect(sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
     code: 'NO_SERVICE',
     message: 'NO_SERVICE: no service web',
   });
@@ -208,7 +210,7 @@ test('it refuses a restart of a service that left only its log as NO_SERVICE', a
 
   agent.writeLog('web', 'one\n');
 
-  expect(sendServicesRestart(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
+  await expect(sendServicesRestart(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
     code: 'NO_SERVICE',
     message: 'NO_SERVICE: no service web',
   });
@@ -256,7 +258,7 @@ test('it refuses an add with UNKNOWN_OP as an agent from before the services API
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: false });
 
-  expect(
+  await expect(
     sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
@@ -267,7 +269,7 @@ test('it refuses a list as INTERNAL while the list fails', async () => {
 
   agent.failing.list = true;
 
-  expect(sendServicesList(dialStubAgent(ctx.vsockPath))).rejects.toMatchObject({
+  await expect(sendServicesList(dialStubAgent(ctx.vsockPath))).rejects.toMatchObject({
     code: 'INTERNAL',
   });
 });
@@ -397,7 +399,7 @@ test('it refuses a log call for more than 100000 lines as BAD_REQUEST', async ()
 
   agent.writeLog('web', 'one\n');
 
-  expect(
+  await expect(
     openServiceLogStream(dialStubAgent(ctx.vsockPath), {
       service: 'web',
       lines: 100_001,
@@ -411,7 +413,7 @@ test('it refuses a log call for a name with no service and no log as NO_SERVICE'
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  expect(
+  await expect(
     openServiceLogStream(dialStubAgent(ctx.vsockPath), {
       service: 'web',
       lines: 100,
@@ -465,7 +467,7 @@ test('it takes no request once closed', async () => {
 
   agent.close();
 
-  expect(sendServicesList(dialStubAgent(ctx.vsockPath))).rejects.toThrow();
+  await expect(sendServicesList(dialStubAgent(ctx.vsockPath))).rejects.toThrow();
 });
 
 test('it sends what a write adds to an open follow', async () => {
@@ -540,7 +542,7 @@ test('it refuses a log open as INTERNAL while the opens fail', async () => {
 
   agent.failing.logs = true;
 
-  expect(
+  await expect(
     openServiceLogStream(dialStubAgent(ctx.vsockPath), {
       service: 'web',
       lines: 100,

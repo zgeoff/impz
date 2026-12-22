@@ -71,5 +71,5 @@ test('it rejects with the open’s failure', async () => {
     ctx.client.forwardOut('127.0.0.1', 50_000, '127.0.0.1', 80, done);
   });
 
-  expect(opened).rejects.toThrowWithMessage(Error, '(SSH) Channel open failure: ');
+  await expect(opened).rejects.toThrowWithMessage(Error, '(SSH) Channel open failure: ');
 });

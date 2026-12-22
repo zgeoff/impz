@@ -42,5 +42,5 @@ test('it refuses a ticket kind that is neither stream nor set', async () => {
      VALUES ('t1', 'aa', 'web', 1, 1, 2, 'other')`,
   );
 
-  expect(insert).rejects.toThrow();
+  await expect(insert).rejects.toThrow();
 });

@@ -301,7 +301,7 @@ test('it rejects a read past the end of the log', async () => {
     expect(logs.listLogs(imp)[0]?.logEnd).toBe(11);
   });
 
-  expect(
+  await expect(
     logs.readLog(imp, { session: 'main', executionGeneration: 'a'.repeat(32), from: 12 }),
   ).rejects.toMatchObject({ code: 'INVALID_RESUME', data: { end: 11, bufferStart: 0 } });
 });
@@ -329,7 +329,7 @@ test('it rejects a read of a generation it holds no log of', async () => {
     logs.forgetImp(imp.id);
   });
 
-  expect(
+  await expect(
     logs.readLog(imp, { session: 'main', executionGeneration: 'b'.repeat(32), from: 0 }),
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
@@ -1889,7 +1889,7 @@ test.each([
     logs.forgetImp(imp.id);
   });
 
-  expect(
+  await expect(
     logs.readLog(imp, { session: 'main', executionGeneration: generation, from: 0 }),
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
@@ -4996,7 +4996,7 @@ test('#removeLogs deletes a log whose close failed', async () => {
 
   logs.removeLogs(imp, { session: 'main' });
 
-  expect(
+  await expect(
     logs.readLog(imp, { session: 'main', executionGeneration: 'a'.repeat(32), from: 0 }),
   ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });

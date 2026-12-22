@@ -143,7 +143,7 @@ test('it refuses each listen after refuseListens with its error', async () => {
 
   agent.refuseListens({ code: 'LISTEN_FAILED', message: 'port 9000 is in use in the imp' });
 
-  expect(
+  await expect(
     openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 9000 }),
   ).rejects.toMatchObject({
     code: 'LISTEN_FAILED',
@@ -158,7 +158,7 @@ test('it ends a call of another op without an answer', async () => {
 
   await startStubAgent(ctx.vsockPath, agent.readFrame);
 
-  expect(
+  await expect(
     openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:22' }),
   ).rejects.toThrowWithMessage(Error, 'agent closed the dial connection before it answered');
 });

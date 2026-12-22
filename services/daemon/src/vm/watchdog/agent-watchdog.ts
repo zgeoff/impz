@@ -1,3 +1,5 @@
+import { getErrorMessage } from '@impz/shared';
+import { createBackgroundWork } from '@zgeoff/std';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -30,6 +32,14 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
   const recoveries = new Map<string, number[]>();
 
   const running = createSingleFlight<void>();
+
+  const background = createBackgroundWork({
+    onError: (error, impName) => {
+      getImpdLogger('imps')
+        .with({ imp: impName })
+        .warning('the watchdog check failed: {error}', { error: getErrorMessage(error) });
+    },
+  });
 
   const findNextRecovery = (id: string): number | null => {
     const recent = (recoveries.get(id) ?? []).filter((at) => at > deps.now() - HOUR_MS);
@@ -141,7 +151,7 @@ export function createAgentWatchdog(deps: AgentWatchdogDeps): AgentWatchdog {
         return;
       }
 
-      void running.run(imp.id, () => checkSilence(imp, since));
+      background.run(imp.name, () => running.run(imp.id, () => checkSilence(imp, since)));
     },
 
     forget: removeSilence,

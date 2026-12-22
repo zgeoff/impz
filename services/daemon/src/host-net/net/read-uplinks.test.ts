@@ -109,13 +109,13 @@ test.each([
   },
 );
 
-test('#readConnectedPrefixes fails when ip fails', () => {
+test('#readConnectedPrefixes fails when ip fails', async () => {
   const ip = buildStubIpCommand({
     outputs: { 'ip -4 route show': '172.17.0.0/16 dev eth0 proto kernel scope link\n' },
     failures: { 'ip -4 -o addr': 'Cannot open netlink socket' },
   });
 
-  expect(readConnectedPrefixes('ipv4', ip.runChecked)).rejects.toThrowWithMessage(
+  await expect(readConnectedPrefixes('ipv4', ip.runChecked)).rejects.toThrowWithMessage(
     Error,
     'ip -4 -o addr show exited 2: Cannot open netlink socket',
   );

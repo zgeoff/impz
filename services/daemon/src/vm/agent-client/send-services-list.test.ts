@@ -21,7 +21,7 @@ test('#openServiceLogStream names the guest and the log start when the agent nev
 
   await startStubAgent(ctx.vsockPath, () => {});
 
-  expect(
+  await expect(
     openServiceLogStream(
       dialStubAgent(ctx.vsockPath),
       { service: 'web', lines: 10, follow: false },

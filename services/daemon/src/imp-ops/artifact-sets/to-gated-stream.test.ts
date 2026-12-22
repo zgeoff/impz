@@ -21,9 +21,7 @@ test('it cancels its source when the source runs past the blob length', async ()
 
   const read = new Response(toGatedStream(blob, source)).arrayBuffer();
 
-  expect(read).rejects.toThrow('runs past its length of 4 bytes');
-
-  await read.catch(() => {});
+  await expect(read).rejects.toThrow('runs past its length of 4 bytes');
 
   expect(cancelled).toStrictEqual(['cancelled']);
 });
@@ -62,7 +60,7 @@ test('it cancels its source at once when the reader cancels while the gate waits
   expect(cancelled).toStrictEqual(['cancelled']);
 });
 
-test('it errors with the length violation when cancelling its source rejects', () => {
+test('it errors with the length violation when cancelling its source rejects', async () => {
   const source = new ReadableStream<Uint8Array>({
     pull: (controller) => {
       controller.enqueue(new Uint8Array(8));
@@ -78,5 +76,5 @@ test('it errors with the length violation when cancelling its source rejects', (
 
   const read = new Response(toGatedStream(blob, source)).arrayBuffer();
 
-  expect(read).rejects.toThrow('runs past its length of 4 bytes');
+  await expect(read).rejects.toThrow('runs past its length of 4 bytes');
 });

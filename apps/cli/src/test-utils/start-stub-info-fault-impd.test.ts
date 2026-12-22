@@ -3,7 +3,7 @@ import { startStubInfoFaultImpd } from './start-stub-info-fault-impd';
 
 test.each([['system/features'], ['system/info']])(
   'it drops the connection of a %s call before any answer',
-  (procedure) => {
+  async (procedure) => {
     const stack = new AsyncDisposableStack();
 
     onTestFinished(() => stack.disposeAsync());
@@ -15,7 +15,8 @@ test.each([['system/features'], ['system/info']])(
     const impd = startStubInfoFaultImpd(stack, inner);
     const answer = fetch(`${impd.url}/rpc/${procedure}`, { method: 'POST' });
 
-    expect(answer).rejects.toThrow();
+    await expect(answer).rejects.toThrow();
+
     expect(inner).not.toHaveBeenCalled();
     expect(impd.calls).toStrictEqual([procedure]);
   },
@@ -46,5 +47,5 @@ test('it stops listening once the stack is released', async () => {
 
   await stack.disposeAsync();
 
-  expect(fetch(`${impd.url}/rpc/tokens/list`, { method: 'POST' })).rejects.toThrow();
+  await expect(fetch(`${impd.url}/rpc/tokens/list`, { method: 'POST' })).rejects.toThrow();
 });

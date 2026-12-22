@@ -48,10 +48,10 @@ test('#buildImageRuntimeConfig maps a null Env to no environment', () => {
   expect(buildImageRuntimeConfig({ Env: null })).toStrictEqual({ env: [], workdir: '', user: '' });
 });
 
-test('#buildImageRuntimeConfig refuses an OCI config whose Env is not a list of strings', () => {
+test('#buildImageRuntimeConfig refuses an OCI config whose Env is not a list of strings', async () => {
   const building = Promise.try(() => buildImageRuntimeConfig({ Env: 'A=1' }));
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     issues: expect.toPartiallyContain({ path: ['Env'], code: 'invalid_type' }),
   });
 });

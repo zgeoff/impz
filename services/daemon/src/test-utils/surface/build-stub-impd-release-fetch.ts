@@ -101,7 +101,7 @@ async function removeEvents(response: Response, types: readonly string[]): Promi
 
   return new Response(events.join('\n\n'), {
     status: response.status,
-    headers: response.headers,
+    headers: [...response.headers],
   });
 }
 

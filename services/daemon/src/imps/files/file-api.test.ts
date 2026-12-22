@@ -93,7 +93,7 @@ test('it refuses a path outside the rule before it reaches the agent', async () 
     stack: ctx.stack,
   });
 
-  expect(
+  await expect(
     ctx.client.files.write({ name: 'dev', path: '../etc/passwd', content: 'x' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
@@ -116,7 +116,7 @@ test('it refuses a write to a full tree as BAD_REQUEST with the agent’s reason
 
   agent.full.isFull = true;
 
-  expect(
+  await expect(
     ctx.client.files.write({ name: 'dev', path: 'notes/today.json', content: '{}' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'the read-only files are full' });
 });
@@ -135,7 +135,7 @@ test('it refuses a write on an agent from before the read-only files as AGENT_OU
     stack: ctx.stack,
   });
 
-  expect(
+  await expect(
     ctx.client.files.write({ name: 'dev', path: 'notes/today.json', content: '{}' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 
@@ -183,7 +183,7 @@ test('it refuses a read-scope token’s write as FORBIDDEN', async () => {
 
   const read = ctx.buildClient(token.secret);
 
-  expect(
+  await expect(
     read.files.write({ name: 'dev', path: 'notes/today.json', content: '{}' }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 

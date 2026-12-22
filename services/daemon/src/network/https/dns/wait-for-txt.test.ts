@@ -66,7 +66,7 @@ test('it counts a failed lookup as missing and resolves once the value answers',
   expect(wait).toHaveBeenCalledOnce();
 });
 
-test('it names the nameserver that still lacks a value when time runs out', () => {
+test('it names the nameserver that still lacks a value when time runs out', async () => {
   const clock = createFakeClock();
   const advancing = buildAdvancingClock(clock);
 
@@ -80,7 +80,7 @@ test('it names the nameserver that still lacks a value when time runs out', () =
       server === 'ns2' ? Promise.reject(new Error('ENOTFOUND')) : Promise.resolve(['a']),
   });
 
-  expect(waiting).rejects.toThrowWithMessage(
+  await expect(waiting).rejects.toThrowWithMessage(
     Error,
     'the TXT record _acme-challenge.x did not reach nameserver ns2 within 20s',
   );
@@ -109,7 +109,7 @@ test('it gives up at the deadline and not before', async () => {
   expect(rounds).toStrictEqual([0, 5000, 10_000, 15_000, 20_000]);
 });
 
-test('it rejects at once when the nameservers have no address', () => {
+test('it rejects at once when the nameservers have no address', async () => {
   const clock = createFakeClock();
 
   const waiting = waitForTxt(['ns1', 'ns2'], '_acme-challenge.x', ['a'], {
@@ -119,7 +119,7 @@ test('it rejects at once when the nameservers have no address', () => {
     readTxt: () => Promise.resolve(['a']),
   });
 
-  expect(waiting).rejects.toThrowWithMessage(
+  await expect(waiting).rejects.toThrowWithMessage(
     Error,
     'no address for the nameservers of _acme-challenge.x: ns1, ns2',
   );

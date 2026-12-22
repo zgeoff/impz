@@ -56,7 +56,7 @@ test('it turns away an imp past its connection cap with 503', async () => {
     address: '127.0.0.2',
   });
 
-  expect(second.reply).resolves.toBe(
+  await expect(second.reply).resolves.toBe(
     'HTTP/1.1 503 Service Unavailable\r\ncontent-type: text/plain\r\ncontent-length: 42\r\nconnection: close\r\n\r\ntoo many broker connections from this imp\n',
   );
 });
@@ -102,7 +102,7 @@ test('it cuts off a client whose time to finish its head runs out mid-head', asy
   guest.write('CONNECT github.com:443 HTTP/1.1\r\n');
   deadline.abort();
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it cuts off a client whose time is up before its head is read', async () => {
@@ -134,7 +134,7 @@ test('it cuts off a client whose time is up before its head is read', async () =
 
   guest.write('CONNECT github.com:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it gives a client 10 seconds to send its head', async () => {
@@ -203,7 +203,7 @@ test('it cuts off a head past the size limit', async () => {
 
   guest.write(`CONNECT github.com:443 HTTP/1.1\r\nx-pad: ${'a'.repeat(9000)}`);
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it closes a connection from a slot with no imp', async () => {
@@ -228,7 +228,7 @@ test('it closes a connection from a slot with no imp', async () => {
 
   guest.write('CONNECT github.com:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it closes a connection whose imp row changed while its head came', async () => {
@@ -268,7 +268,7 @@ test('it closes a connection whose imp row changed while its head came', async (
 
   guest.write('CONNECT host.test:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it refuses a tunnel to a target the check refuses with a 403 that says why', async () => {
@@ -305,7 +305,7 @@ test('it refuses a tunnel to a target the check refuses with a 403 that says why
 
   guest.write('CONNECT inside.test:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe(
+  await expect(guest.reply).resolves.toBe(
     'HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\ncontent-length: 63\r\nconnection: close\r\n\r\ninside.test resolves to 10.0.0.1, which a tunnel may not reach\n',
   );
 });
@@ -380,7 +380,7 @@ test('it answers 502 when resolving the target fails for another reason', async 
 
   guest.write('CONNECT host.test:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe(
+  await expect(guest.reply).resolves.toBe(
     'HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain\r\ncontent-length: 32\r\nconnection: close\r\n\r\ngetaddrinfo ENOTFOUND host.test\n',
   );
 });
@@ -415,7 +415,7 @@ test('it answers 502 when the tunnel target refuses the connection', async () =>
 
   guest.write('CONNECT host.test:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe(
+  await expect(guest.reply).resolves.toBe(
     'HTTP/1.1 502 Bad Gateway\r\ncontent-type: text/plain\r\ncontent-length: 18\r\nconnection: close\r\n\r\ncould not connect\n',
   );
 });
@@ -845,7 +845,7 @@ test('it closes a connection from a slot whose lease is not open, though the slo
 
   guest.write('CONNECT host.test:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it closes a connection from an address that holds no lease', async () => {
@@ -952,7 +952,7 @@ test('it closes a granted connection whose lease retires while its terminator op
 
   guest.write('CONNECT api.github.com:443 HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it opens the terminator of a granted host under the lease of its connection', async () => {
@@ -1173,7 +1173,7 @@ test('it gives the next lease of a slot none of the connection cap of the last',
 
   next.write('CONNECT host.test:22 HTTP/1.1\r\n\r\nGET / HTTP/1.1\r\nHost: host.test\r\n\r\n');
 
-  expect(next.reply).resolves.toBe(
+  await expect(next.reply).resolves.toBe(
     'HTTP/1.1 200 Connection Established\r\n\r\nHTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\ntunnel',
   );
 });
@@ -1270,7 +1270,7 @@ test('#drainSource closes the established tunnel of the address and returns once
 
   await front.drainSource('127.0.0.2');
 
-  expect(guest.reply).resolves.toBe('HTTP/1.1 200 Connection Established\r\n\r\n');
+  await expect(guest.reply).resolves.toBe('HTTP/1.1 200 Connection Established\r\n\r\n');
 });
 
 test('#drainSource fails when its deadline passes before the listener accepts the drain connection', async () => {
@@ -1289,7 +1289,7 @@ test('#drainSource fails when its deadline passes before the listener accepts th
 
   ctx.stack.defer(() => front.stop());
 
-  expect(front.drainSource('127.0.0.2')).rejects.toThrow(/in time/v);
+  await expect(front.drainSource('127.0.0.2')).rejects.toThrow(/in time/v);
 });
 
 test('it stamps a refused audit row with the time of the clock', async () => {

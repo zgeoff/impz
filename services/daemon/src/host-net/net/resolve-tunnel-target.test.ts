@@ -49,8 +49,8 @@ test('it dials the first address of a name whose answers all pass', async () => 
   expect(target).toBe('140.82.112.3');
 });
 
-test('it refuses a name with any refused answer', () => {
-  expect(
+test('it refuses a name with any refused answer', async () => {
+  await expect(
     resolveTunnelTarget('rebind.test', {
       resolve: () => Promise.resolve(['140.82.112.3', '127.0.0.1']),
       readHostAddresses: () => new Set(['203.0.114.7', '10.66.0.1']),
@@ -63,8 +63,8 @@ test('it refuses a name with any refused answer', () => {
   );
 });
 
-test('it refuses a name with no answer', () => {
-  expect(
+test('it refuses a name with no answer', async () => {
+  await expect(
     resolveTunnelTarget('none.test', {
       resolve: () => Promise.resolve([]),
       readHostAddresses: () => new Set(['203.0.114.7', '10.66.0.1']),
@@ -74,8 +74,8 @@ test('it refuses a name with no answer', () => {
   ).rejects.toThrowWithMessage(TunnelRefusedError, 'none.test has no address a tunnel may dial');
 });
 
-test("it refuses the host's own IP literal without DNS", () => {
-  expect(
+test("it refuses the host's own IP literal without DNS", async () => {
+  await expect(
     resolveTunnelTarget('203.0.114.7', {
       readHostAddresses: () => new Set(['203.0.114.7', '10.66.0.1']),
       isRefused: () => false,
@@ -107,8 +107,8 @@ test('it resolves a name through the system resolver', async () => {
   expect(target).toBe('127.0.0.1');
 });
 
-test("it refuses the host's own interface address by default", () => {
-  expect(
+test("it refuses the host's own interface address by default", async () => {
+  await expect(
     resolveTunnelTarget('::1', { isRefused: () => false, hasIPv6: true }),
   ).rejects.toThrowWithMessage(
     TunnelRefusedError,
@@ -134,16 +134,16 @@ test.each([
 test.each([
   ['93.184.216.34', 'eth0'],
   ['2606:4700::1', 'eth1'],
-])("it lets a public imp's tunnel to %s leave by uplink %s", (address, dev) => {
-  expect(
+])("it lets a public imp's tunnel to %s leave by uplink %s", async (address, dev) => {
+  await expect(
     requireUplinkRoute('a.example', address, { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.resolve(dev),
     ),
   ).resolves.toBeUndefined();
 });
 
-test("it refuses a public imp's IPv4 tunnel that leaves by another interface", () => {
-  expect(
+test("it refuses a public imp's IPv4 tunnel that leaves by another interface", async () => {
+  await expect(
     requireUplinkRoute('b.example', '44.0.0.9', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.resolve('wg0'),
     ),
@@ -153,8 +153,8 @@ test("it refuses a public imp's IPv4 tunnel that leaves by another interface", (
   );
 });
 
-test("it refuses a public imp's IPv6 tunnel that leaves by the IPv4 uplink", () => {
-  expect(
+test("it refuses a public imp's IPv6 tunnel that leaves by the IPv4 uplink", async () => {
+  await expect(
     requireUplinkRoute('c.example', '2606:4700::2', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.resolve('eth0'),
     ),
@@ -164,8 +164,8 @@ test("it refuses a public imp's IPv6 tunnel that leaves by the IPv4 uplink", () 
   );
 });
 
-test("it refuses a public imp's tunnel whose route cannot be read", () => {
-  expect(
+test("it refuses a public imp's tunnel whose route cannot be read", async () => {
+  await expect(
     requireUplinkRoute('d.example', '203.0.113.9', { ipv4: ['eth0'], ipv6: ['eth1'] }, () =>
       Promise.reject(new Error('RTNETLINK answers: Network is unreachable')),
     ),

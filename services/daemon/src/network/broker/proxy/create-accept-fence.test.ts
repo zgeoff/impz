@@ -47,7 +47,7 @@ test('#flush returns once the listener notes the drain connection by its address
 
   ctx.fence.noteAccepted(socket.remoteAddress, socket.remotePort);
 
-  expect(flushed).resolves.toBeUndefined();
+  await expect(flushed).resolves.toBeUndefined();
 });
 
 test('#flush keeps waiting when a connection from another address has the same port', async () => {
@@ -59,5 +59,5 @@ test('#flush keeps waiting when a connection from another address has the same p
 
   ctx.fence.noteAccepted('127.0.0.2', socket.remotePort);
 
-  expect(flushed).rejects.toThrow(/in time/v);
+  await expect(flushed).rejects.toThrow(/in time/v);
 });

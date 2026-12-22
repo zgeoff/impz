@@ -2203,7 +2203,7 @@ test('it ends a 2026-07-28 call unanswered when what its caller authenticated wi
   ends.abort();
   ctx.gate.release();
 
-  expect(call).rejects.toThrow();
+  await expect(call).rejects.toThrow();
 });
 
 test('it waits at close for a 2026-07-28 create whose request the client aborted', async () => {

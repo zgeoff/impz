@@ -53,7 +53,7 @@ test('it waits the interval between retries', async () => {
   expect(waits).toStrictEqual([25, 25]);
 });
 
-test('it names what it waited for and the last failure once the deadline passes', () => {
+test('it names what it waited for and the last failure once the deadline passes', async () => {
   const clock = { nowMs: 1000 };
   let attempts = 0;
 
@@ -75,7 +75,7 @@ test('it names what it waited for and the last failure once the deadline passes'
     },
   );
 
-  expect(pending).rejects.toThrowWithMessage(
+  await expect(pending).rejects.toThrowWithMessage(
     Error,
     'timed out after 60 ms waiting for the flaky thing: attempt 3 failed',
   );

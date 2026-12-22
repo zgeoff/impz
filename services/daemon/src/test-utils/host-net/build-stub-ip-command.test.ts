@@ -80,28 +80,28 @@ test('it prints the output given for a whole argv', async () => {
   expect(stdout).toBe('default via 172.17.0.1 dev eth0\n');
 });
 
-test('it rejects a read it was given no output for', () => {
+test('it rejects a read it was given no output for', async () => {
   const ip = buildStubIpCommand({ outputs: { 'ip -4 route show': '' } });
 
-  expect(ip.run(['ip', '-4', 'route', 'show', 'default'])).rejects.toThrowWithMessage(
+  await expect(ip.run(['ip', '-4', 'route', 'show', 'default'])).rejects.toThrowWithMessage(
     Error,
     'stub ip: no model for ip -4 route show default',
   );
 });
 
-test('it rejects a command it does not model', () => {
+test('it rejects a command it does not model', async () => {
   const ip = buildStubIpCommand();
 
-  expect(ip.run(['ip', 'route', 'flush', 'table', 'main'])).rejects.toThrowWithMessage(
+  await expect(ip.run(['ip', 'route', 'flush', 'table', 'main'])).rejects.toThrowWithMessage(
     Error,
     'stub ip: no model for ip route flush table main',
   );
 });
 
-test('it throws the stderr from runChecked on a failure', () => {
+test('it throws the stderr from runChecked on a failure', async () => {
   const ip = buildStubIpCommand({ failures: { 'ip -4 route': 'Cannot open netlink socket' } });
 
-  expect(ip.runChecked(['ip', '-4', 'route', 'show'])).rejects.toThrowWithMessage(
+  await expect(ip.runChecked(['ip', '-4', 'route', 'show'])).rejects.toThrowWithMessage(
     Error,
     'ip -4 route show exited 2: Cannot open netlink socket',
   );

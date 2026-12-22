@@ -78,7 +78,7 @@ const ExecInput = z
     waitSeconds: Wait,
   })
   .refine((input) => (input.command === undefined) !== (input.argv === undefined), {
-    message: 'give either command or argv',
+    error: 'give either command or argv',
   });
 
 export const EXEC_TOOL: Tool = defineTool({

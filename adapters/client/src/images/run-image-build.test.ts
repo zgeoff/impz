@@ -68,9 +68,9 @@ test('it throws PAYLOAD_TOO_LARGE for a context over the limit impd keeps', asyn
 
   const building = client.createImage('big', context, { size: 1024 ** 3 + 1 });
 
-  expect(building).rejects.toBeInstanceOf(ORPCError);
+  await expect(building).rejects.toBeInstanceOf(ORPCError);
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'PAYLOAD_TOO_LARGE',
     cause: { response: { status: 413 } },
   });
@@ -85,7 +85,7 @@ test('it throws BAD_REQUEST for a Dockerfile outside the context', async () => {
 
   const client = createImpClient({ url: host.url, token: ctx.rootToken });
 
-  expect(
+  await expect(
     client.createImage('web', new Blob(['tar']), { dockerfile: '../Dockerfile' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST', cause: { response: { status: 400 } } });
 });
@@ -99,7 +99,7 @@ test('it throws UNAUTHORIZED for a wrong token', async () => {
 
   const client = createImpClient({ url: host.url, token: 'wrong' });
 
-  expect(client.createImage('web', new Blob(['tar']))).rejects.toMatchObject({
+  await expect(client.createImage('web', new Blob(['tar']))).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
   });
@@ -446,10 +446,7 @@ test('it stops the build when the caller aborts the stream', async () => {
 
   caller.abort();
 
-  const outcome = await building.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(building).rejects.toMatchObject({ name: 'AbortError' });
 
   const closed = await waitFor(() => {
     expect(build.closed).toBeTrue();
@@ -459,7 +456,6 @@ test('it stops the build when the caller aborts the stream', async () => {
 
   const images = await client.images.list();
 
-  expect(outcome).toMatchObject({ name: 'AbortError' });
   expect(closed).toBeTrue();
   expect(images.map((image) => image.name)).toStrictEqual(['imp-builder']);
 });
@@ -542,19 +538,14 @@ test('it throws the ORPCError that ends the stream', async () => {
   const client = createImpClient({ url: host.url, token: ctx.rootToken });
   const building = client.createImage('web', new Blob([tar]));
 
-  const failure: unknown = await building.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(building).rejects.toBeInstanceOf(ORPCError);
 
-  expect(failure).toBeInstanceOf(ORPCError);
-
-  expect(failure).toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.toInclude('the Dockerfile: no such file: note'),
   });
 
-  expect(readErrorStatus(failure)).toBe(400);
+  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 400);
 });
 
 test('it stops waiting on the feature check when the caller aborts', async () => {
@@ -570,12 +561,7 @@ test('it stops waiting on the feature check when the caller aborts', async () =>
 
   caller.abort();
 
-  const outcome = await building.then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(outcome).toMatchObject({ name: 'AbortError' });
+  await expect(building).rejects.toMatchObject({ name: 'AbortError' });
 });
 
 test('it throws INTERNAL_SERVER_ERROR with the status of an upload failure that names no code', async () => {
@@ -594,15 +580,11 @@ test('it throws INTERNAL_SERVER_ERROR with the status of an upload failure that 
   );
 
   const client = createImpClient({ url: 'http://impd.test/', token: ctx.rootToken });
+  const building = client.createImage('web', new Blob(['tar']));
 
-  const outcome = await client.createImage('web', new Blob(['tar'])).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(building).rejects.toBeInstanceOf(ORPCError);
 
-  expect(outcome).toBeInstanceOf(ORPCError);
-
-  expect(outcome).toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
     cause: { response: { status: 502 } },
     message: 'impd answered 502 to the build context upload',
@@ -624,15 +606,11 @@ test('it throws UNAUTHORIZED for an upload refused with a 401 that names no code
   );
 
   const client = createImpClient({ url: 'http://impd.test/', token: ctx.rootToken });
+  const building = client.createImage('web', new Blob(['tar']));
 
-  const outcome = await client.createImage('web', new Blob(['tar'])).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(building).rejects.toBeInstanceOf(ORPCError);
 
-  expect(outcome).toBeInstanceOf(ORPCError);
-
-  expect(outcome).toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
     message: 'impd answered 401 to the build context upload',
@@ -662,15 +640,11 @@ test('it refuses to upload to an impd without the build context upload', async (
   );
 
   const client = createImpClient({ url: 'http://impd.test/', token: ctx.rootToken });
+  const building = client.createImage('web', new Blob(['tar']));
 
-  const outcome = await client.createImage('web', new Blob(['tar'])).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(building).rejects.toBeInstanceOf(MissingFeatureError);
 
-  expect(outcome).toBeInstanceOf(MissingFeatureError);
-
-  expect(outcome).toMatchObject({
+  await expect(building).rejects.toMatchObject({
     message:
       'this impd has no build context upload and would answer the upload with not found; nothing was changed',
   });

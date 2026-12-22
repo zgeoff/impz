@@ -20,6 +20,7 @@ import {
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
 
@@ -214,10 +215,10 @@ test('it stops the command a grant runs when the grant is revoked, then answers 
 
   await runImp('oauth', 'grant', 'rm', grant.id);
 
-  const answered = await call.then(
-    (response) => JSON.stringify(response.body).includes('"result"'),
-    () => false,
-  );
+  const settled = await toSettledResult(call);
+
+  const answered =
+    settled.status === 'fulfilled' && JSON.stringify(settled.value.body).includes('"result"');
 
   const elapsedMs = Date.now() - started;
 

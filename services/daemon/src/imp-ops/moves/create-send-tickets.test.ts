@@ -243,12 +243,10 @@ test('it refuses a ticket that does not exist with the no-such-ticket reason', a
     new Request('http://sender.test/move/send/ask', { headers: buildTicketHeader('t9.secret') }),
   );
 
-  expect(checking).rejects.toMatchObject({
+  await expect(checking).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     data: { reason: 'no-such-ticket' },
   });
-
-  await Promise.allSettled([checking]);
 });
 
 test('it refuses a ticket with a wrong secret without the no-such-ticket reason', async () => {
@@ -258,9 +256,7 @@ test('it refuses a ticket with a wrong secret without the no-such-ticket reason'
     new Request('http://sender.test/move/send/ask', { headers: buildTicketHeader('t1.wrong') }),
   );
 
-  expect(checking).rejects.toMatchObject({ code: 'UNAUTHORIZED', data: undefined });
-
-  await Promise.allSettled([checking]);
+  await expect(checking).rejects.toMatchObject({ code: 'UNAUTHORIZED', data: undefined });
 });
 
 test('it refuses an accept before the receiver has fetched the set', async () => {
@@ -269,9 +265,7 @@ test('it refuses an accept before the receiver has fetched the set', async () =>
 
   const accepting = ctx.peer.tickets.calls.accept(checked);
 
-  expect(accepting).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  await Promise.allSettled([accepting]);
+  await expect(accepting).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('it leaves the ticket accepted when a kill lands between the two writes of an accept', async () => {
@@ -285,9 +279,7 @@ test('it leaves the ticket accepted when a kill lands between the two writes of 
 
   const accepting = ctx.peer.tickets.calls.accept(checked);
 
-  expect(accepting).rejects.toThrow();
-
-  await Promise.allSettled([accepting]);
+  await expect(accepting).rejects.toThrow();
 
   const ticket = await ctx.readTicket();
 
@@ -308,9 +300,8 @@ test('it answers moved to an ask after that kill, and moves the ticket to commit
 
   const accepting = ctx.peer.tickets.calls.accept(checked);
 
-  expect(accepting).rejects.toThrow();
+  await expect(accepting).rejects.toThrow();
 
-  await Promise.allSettled([accepting]);
   await ctx.revive('kill_at_committed');
 
   const answer = await ctx.peer.tickets.calls.ask(checked);
@@ -334,9 +325,8 @@ test('it finishes a done that a kill cut after its mark, and still answers ask w
 
   const finishing = ctx.peer.tickets.calls.done(checked);
 
-  expect(finishing).rejects.toThrow();
+  await expect(finishing).rejects.toThrow();
 
-  await Promise.allSettled([finishing]);
   await ctx.revive('kill_at_imp_removal');
   await ctx.peer.tickets.recover();
 
@@ -372,9 +362,7 @@ test('it finishes a done that a kill cut after the removal, before it was marked
 
   const finishing = ctx.peer.tickets.calls.done(checked);
 
-  expect(finishing).rejects.toThrow();
-
-  await Promise.allSettled([finishing]);
+  await expect(finishing).rejects.toThrow();
 
   const cut = await ctx.readTicket();
 
@@ -472,9 +460,7 @@ test('it refuses with GONE an accept whose ticket expires before it settles the 
 
   const accepting = ctx.peer.tickets.calls.accept(checked);
 
-  expect(accepting).rejects.toMatchObject({ code: 'GONE' });
-
-  await Promise.allSettled([accepting]);
+  await expect(accepting).rejects.toMatchObject({ code: 'GONE' });
 
   const ticket = await ctx.readTicket();
 
@@ -495,9 +481,7 @@ test('it refuses with GONE an accept whose fetched ticket expires before the out
 
   const accepting = ctx.peer.tickets.calls.accept(checked);
 
-  expect(accepting).rejects.toMatchObject({ code: 'GONE' });
-
-  await Promise.allSettled([accepting]);
+  await expect(accepting).rejects.toMatchObject({ code: 'GONE' });
 
   const ticket = await ctx.readTicket();
   const imp = await ctx.readImp();
@@ -602,9 +586,7 @@ test.each([{ call: 'accept' as const }, { call: 'abort' as const }])(
 
     await holding;
 
-    expect(calling).rejects.toMatchObject({ code: 'GONE' });
-
-    await Promise.allSettled([calling]);
+    await expect(calling).rejects.toMatchObject({ code: 'GONE' });
 
     const ticket = await ctx.readTicket();
     const imp = await ctx.readImp();
@@ -853,9 +835,7 @@ test('it rolls back a done whose final write marks no ticket and keeps its set',
 
   const finishing = ctx.peer.tickets.calls.done(checked);
 
-  expect(finishing).rejects.toThrow();
-
-  await Promise.allSettled([finishing]);
+  await expect(finishing).rejects.toThrow();
 
   const ticket = await ctx.readTicket();
   const sets = await ctx.readSets();
@@ -877,9 +857,7 @@ test('it rolls back a read whose insert writes no row', async () => {
 
   const recording = ctx.peer.tickets.calls.recordRead('t1', ctx.memDigest);
 
-  expect(recording).rejects.toThrow();
-
-  await Promise.allSettled([recording]);
+  await expect(recording).rejects.toThrow();
 });
 
 test('it records a repeated read once and does not fail', async () => {
@@ -906,9 +884,7 @@ test('it keeps a ticket open when the delete of its set index writes no row', as
 
   const expiring = ctx.peer.tickets.expire();
 
-  expect(expiring).rejects.toThrow();
-
-  await Promise.allSettled([expiring]);
+  await expect(expiring).rejects.toThrow();
 
   const outcomes = await ctx.readOutcomes();
   const imp = await ctx.readImp();
@@ -954,9 +930,7 @@ test("it refuses with GONE the receiver's abort when the ticket expires before t
 
   const aborting = ctx.peer.tickets.calls.abort(checked);
 
-  expect(aborting).rejects.toMatchObject({ code: 'GONE' });
-
-  await Promise.allSettled([aborting]);
+  await expect(aborting).rejects.toMatchObject({ code: 'GONE' });
 
   const outcomes = await ctx.readOutcomes();
   const imp = await ctx.readImp();

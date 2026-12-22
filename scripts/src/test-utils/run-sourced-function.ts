@@ -9,7 +9,8 @@ interface SourcedFunctionCall {
 }
 
 export interface SourcedFunctionResult {
-  readonly exitCode: number;
+  // null when a signal ended the shell
+  readonly exitCode: number | null;
   readonly stdout: string;
   readonly stderr: string;
 }

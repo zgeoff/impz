@@ -54,7 +54,7 @@ test('it fails the stream of a blob that the registry lacks', async () => {
 
   const stream = await ctx.repository.openBlob(ctx.blob, ctx.signal);
 
-  expect(new Response(stream).text()).rejects.toThrow(
+  await expect(new Response(stream).text()).rejects.toThrow(
     `the registry has no blob ${ctx.blob.digest}`,
   );
 });
@@ -99,7 +99,7 @@ test.each([
   ]);
 });
 
-test('it refuses an index name that cannot be a tag', () => {
+test('it refuses an index name that cannot be a tag', async () => {
   const ctx = setupTest();
 
   const writing = ctx.repository.putIndex(
@@ -114,7 +114,7 @@ test('it refuses an index name that cannot be a tag', () => {
     'set:test',
   );
 
-  expect(writing).rejects.toThrow('cannot name a registry tag');
+  await expect(writing).rejects.toThrow('cannot name a registry tag');
 });
 
 test('it ends the oci-fetch process of an index read that stalls when the operation aborts', async () => {
@@ -133,7 +133,7 @@ test('it ends the oci-fetch process of an index read that stalls when the operat
 
   controller.abort();
 
-  expect(reading).rejects.toThrow('oci-fetch index-get exited');
+  await expect(reading).rejects.toThrow('oci-fetch index-get exited');
 
   await waitFor(() => {
     expect(() => process.kill(pid, 0)).toThrow();
@@ -159,7 +159,7 @@ test('it ends the oci-fetch process of a blob that stalls mid-stream when the op
 
   controller.abort();
 
-  expect(reading).rejects.toThrow('oci-fetch blob-get exited');
+  await expect(reading).rejects.toThrow('oci-fetch blob-get exited');
 
   await waitFor(() => {
     expect(() => process.kill(pid, 0)).toThrow();

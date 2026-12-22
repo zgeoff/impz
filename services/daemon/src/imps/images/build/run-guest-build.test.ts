@@ -433,7 +433,8 @@ test('#writeGuestTar ends the export exec at the byte cap', async () => {
     countTreeBytes,
   });
 
-  expect(writing).rejects.toBeInstanceOf(ImageLimitError);
+  await expect(writing).rejects.toBeInstanceOf(ImageLimitError);
+
   expect(builder.guest.runs.at(-1)?.closed).toBeTrue();
 });
 
@@ -619,7 +620,7 @@ test('#writeGuestTar ends an export that stalls past a limit', async () => {
     countTreeBytes,
   });
 
-  expect(writing).rejects.toThrowWithMessage(
+  await expect(writing).rejects.toThrowWithMessage(
     ImageLimitError,
     "the built image's filesystem is over 1 files (IMP_BUILD_IMAGE_MAX_FILES)",
   );
@@ -657,7 +658,7 @@ test('#writeGuestTar ends an export that sends nothing for its idle limit', asyn
 
   fireNextTimer(timers);
 
-  expect(writing).rejects.toThrowWithMessage(
+  await expect(writing).rejects.toThrowWithMessage(
     Error,
     'docker export in the builder sent nothing in 120 s',
   );
@@ -685,7 +686,8 @@ test("#writeGuestTar refuses a builder's config that is not one JSON object", as
     countTreeBytes,
   });
 
-  expect(writing).rejects.toThrowWithMessage(Error, /expected record/v);
+  await expect(writing).rejects.toThrowWithMessage(Error, /expected record/v);
+
   expect(builder.guest.runs).toHaveLength(1);
 });
 
@@ -781,7 +783,7 @@ test('#runGuestBuild sends the context to the build as its stdin', async () => {
     signal: new AbortController().signal,
   });
 
-  expect(stdin.promise).resolves.toBe('the context');
+  await expect(stdin.promise).resolves.toBe('the context');
 });
 
 test('#runGuestBuild sends each line of the plain progress and its step to the output', async () => {
@@ -858,7 +860,7 @@ test('#runGuestBuild fails a build with the last 8000 characters of its log', as
 
   writeFileSync(join(ctx.directoryPath, 'context.tar'), 'the context');
 
-  expect(
+  await expect(
     runGuestBuild(createGuestExec(guest.open), {
       tarPath: join(ctx.directoryPath, 'context.tar'),
       dockerfile: 'Dockerfile',
@@ -891,14 +893,14 @@ test('#loadGuestImage pulls the ref for the platform, tags it and gives its regi
   ]);
 });
 
-test('#loadGuestImage refuses a ref whose pull in the builder fails as BAD_REQUEST', () => {
+test('#loadGuestImage refuses a ref whose pull in the builder fails as BAD_REQUEST', async () => {
   const builder = buildStubImageBuilder({
     exported: [],
     repoDigest: `sha256:${'b'.repeat(64)}`,
     onPull: () => ({ code: 1, stderr: 'manifest unknown\n' }),
   });
 
-  expect(
+  await expect(
     loadGuestImage(createGuestExec(builder.guest.open), {
       ref: 'busybox:9',
       platform: 'linux/amd64',
@@ -910,14 +912,14 @@ test('#loadGuestImage refuses a ref whose pull in the builder fails as BAD_REQUE
   });
 });
 
-test('#loadGuestImage keeps the last 4000 characters of a long pull failure', () => {
+test('#loadGuestImage keeps the last 4000 characters of a long pull failure', async () => {
   const builder = buildStubImageBuilder({
     exported: [],
     repoDigest: `sha256:${'b'.repeat(64)}`,
     onPull: () => ({ code: 1, stderr: `${'x'.repeat(5000)}denied\n` }),
   });
 
-  expect(
+  await expect(
     loadGuestImage(createGuestExec(builder.guest.open), {
       ref: 'busybox:9',
       platform: 'linux/amd64',
@@ -929,7 +931,7 @@ test('#loadGuestImage keeps the last 4000 characters of a long pull failure', ()
   });
 });
 
-test("#loadGuestImage refuses a ref the registry denies to the builder's engine", () => {
+test("#loadGuestImage refuses a ref the registry denies to the builder's engine", async () => {
   const builder = buildStubImageBuilder({
     exported: [],
     repoDigest: `sha256:${'b'.repeat(64)}`,
@@ -940,7 +942,7 @@ test("#loadGuestImage refuses a ref the registry denies to the builder's engine"
     }),
   });
 
-  expect(
+  await expect(
     loadGuestImage(createGuestExec(builder.guest.open), {
       ref: 'private/x:1',
       platform: 'linux/amd64',
@@ -953,7 +955,7 @@ test("#loadGuestImage refuses a ref the registry denies to the builder's engine"
   });
 });
 
-test("#loadGuestImage refuses a ref whose registry the builder's engine cannot reach", () => {
+test("#loadGuestImage refuses a ref whose registry the builder's engine cannot reach", async () => {
   const builder = buildStubImageBuilder({
     exported: [],
     repoDigest: `sha256:${'b'.repeat(64)}`,
@@ -964,7 +966,7 @@ test("#loadGuestImage refuses a ref whose registry the builder's engine cannot r
     }),
   });
 
-  expect(
+  await expect(
     loadGuestImage(createGuestExec(builder.guest.open), {
       ref: 'localhost:5320/x:1',
       platform: 'linux/amd64',
@@ -977,14 +979,14 @@ test("#loadGuestImage refuses a ref whose registry the builder's engine cannot r
   });
 });
 
-test('#loadGuestImage fails when the inspect after the pull exits non-zero', () => {
+test('#loadGuestImage fails when the inspect after the pull exits non-zero', async () => {
   const builder = buildStubImageBuilder({
     exported: [],
     repoDigest: `sha256:${'b'.repeat(64)}`,
     failures: { pin: 'No such image: busybox:1.37' },
   });
 
-  expect(
+  await expect(
     loadGuestImage(createGuestExec(builder.guest.open), {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
@@ -996,14 +998,14 @@ test('#loadGuestImage fails when the inspect after the pull exits non-zero', () 
   );
 });
 
-test('#loadGuestImage refuses an image the builder pulled for another platform', () => {
+test('#loadGuestImage refuses an image the builder pulled for another platform', async () => {
   const builder = buildStubImageBuilder({
     exported: [],
     repoDigest: `sha256:${'b'.repeat(64)}`,
     architecture: 'aarch64',
   });
 
-  expect(
+  await expect(
     loadGuestImage(createGuestExec(builder.guest.open), {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',
@@ -1015,14 +1017,14 @@ test('#loadGuestImage refuses an image the builder pulled for another platform',
   });
 });
 
-test('#loadGuestImage fails when the tag in the builder exits non-zero', () => {
+test('#loadGuestImage fails when the tag in the builder exits non-zero', async () => {
   const builder = buildStubImageBuilder({
     exported: [],
     repoDigest: `sha256:${'b'.repeat(64)}`,
     failures: { tag: 'no space left on device' },
   });
 
-  expect(
+  await expect(
     loadGuestImage(createGuestExec(builder.guest.open), {
       ref: 'busybox:1.37',
       platform: 'linux/amd64',

@@ -45,14 +45,16 @@ test('it keeps modes and symlinks and reads the total from the first entry', asy
   expect(warn).not.toHaveBeenCalled();
   expect(progress.setTotal).toHaveBeenCalledExactlyOnceWith(5);
   expect(progress.add).toHaveBeenCalledExactlyOnceWith(5);
-  expect(readFile(join(destination, 'proj', 'run'), 'utf8')).resolves.toBe('hello');
+
+  await expect(readFile(join(destination, 'proj', 'run'), 'utf8')).resolves.toBe('hello');
 
   const runStats = await stat(join(destination, 'proj', 'run'));
   const projStats = await stat(join(destination, 'proj'));
 
   expect(runStats.mode & 0o777).toBe(0o755);
   expect(projStats.mode & 0o777).toBe(0o750);
-  expect(readlink(join(destination, 'proj', 'link'))).resolves.toBe('run');
+
+  await expect(readlink(join(destination, 'proj', 'link'))).resolves.toBe('run');
 });
 
 test('it gives the top entry the name of a dest that is not a directory', async () => {
@@ -78,7 +80,7 @@ test('it gives the top entry the name of a dest that is not a directory', async 
   await extractor.write(archive);
   await extractor.end();
 
-  expect(readFile(destination, 'utf8')).resolves.toBe('log');
+  await expect(readFile(destination, 'utf8')).resolves.toBe('log');
 });
 
 test('it refuses names that leave the copy and extracts the rest', async () => {
@@ -118,8 +120,8 @@ test('it refuses names that leave the copy and extracts the rest', async () => {
     ["other/escape: outside the copy's top src"],
   ]);
 
-  expect(readFile(join(destination, 'src', 'ok'), 'utf8')).resolves.toBe('fine');
-  expect(lstat(join(destination, 'escape'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(readFile(join(destination, 'src', 'ok'), 'utf8')).resolves.toBe('fine');
+  await expect(lstat(join(destination, 'escape'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('it refuses an entry with an empty name inside the copy', async () => {
@@ -184,8 +186,9 @@ test('it refuses a file written through a symlink from the same archive', async 
   const refused = await extractor.end();
 
   expect(refused).toBe(1);
-  expect(lstat(join(outside, 'planted'))).rejects.toMatchObject({ code: 'ENOENT' });
-  expect(readlink(join(destination, 'src', 'link'))).resolves.toBe(outside);
+
+  await expect(lstat(join(outside, 'planted'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(readlink(join(destination, 'src', 'link'))).resolves.toBe(outside);
 });
 
 test('it never writes through a symlink already on this machine', async () => {
@@ -224,7 +227,7 @@ test('it never writes through a symlink already on this machine', async () => {
     `src/sub/planted: under ${join(destination, 'src', 'sub')}, which is not a directory`,
   );
 
-  expect(lstat(join(outside, 'planted'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(lstat(join(outside, 'planted'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('it refuses the copy when its destination is a symlink', async () => {
@@ -254,12 +257,12 @@ test('it refuses the copy when its destination is a symlink', async () => {
 
   await extractor.write(archive);
 
-  expect(extractor.end()).rejects.toThrowWithMessage(
+  await expect(extractor.end()).rejects.toThrowWithMessage(
     Error,
     `${join(destination, 'src')} is a symlink; the copy will not go through it`,
   );
 
-  expect(lstat(join(outside, 'planted'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(lstat(join(outside, 'planted'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('it refuses an entry whose parent the archive never made', async () => {
@@ -324,7 +327,8 @@ test('it links a hard link inside the copy and drops setuid', async () => {
   const refused = await extractor.end();
 
   expect(refused).toBe(0);
-  expect(readFile(join(destination, 'src', 'b'), 'utf8')).resolves.toBe('same');
+
+  await expect(readFile(join(destination, 'src', 'b'), 'utf8')).resolves.toBe('same');
 
   const linked = await stat(join(destination, 'src', 'a'));
 
@@ -364,7 +368,7 @@ test('it refuses a hard link to a name outside the copy', async () => {
     'src/c: a hard link to etc/passwd, outside the copy',
   );
 
-  expect(lstat(join(destination, 'src', 'c'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(lstat(join(destination, 'src', 'c'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('it refuses a hard link to a directory', async () => {
@@ -397,7 +401,8 @@ test('it refuses a hard link to a directory', async () => {
 
   expect(refused).toBe(1);
   expect(warn).toHaveBeenCalledExactlyOnceWith('src/c: a hard link to src/sub, not a file');
-  expect(lstat(join(destination, 'src', 'c'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+  await expect(lstat(join(destination, 'src', 'c'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('it skips a device with a warning', async () => {
@@ -429,7 +434,8 @@ test('it skips a device with a warning', async () => {
 
   expect(refused).toBe(0);
   expect(warn).toHaveBeenCalledExactlyOnceWith('src/null: not a file, directory or link; skipped');
-  expect(lstat(join(destination, 'src', 'null'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+  await expect(lstat(join(destination, 'src', 'null'))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('it fails the copy when the imp sends an empty archive', async () => {
@@ -448,7 +454,7 @@ test('it fails the copy when the imp sends an empty archive', async () => {
 
   await extractor.write(archive);
 
-  expect(extractor.end()).rejects.toThrowWithMessage(Error, 'the imp sent an empty archive');
+  await expect(extractor.end()).rejects.toThrowWithMessage(Error, 'the imp sent an empty archive');
 });
 
 test('it resolves a write past the extract buffer once the extract took it', async () => {
@@ -499,5 +505,5 @@ test('it wakes a waiting write when the extract fails', async () => {
 
   await extractor.write(archive);
 
-  expect(extractor.end()).rejects.toThrowWithMessage(Error, 'a name with ".."');
+  await expect(extractor.end()).rejects.toThrowWithMessage(Error, 'a name with ".."');
 });

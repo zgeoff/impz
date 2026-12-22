@@ -108,7 +108,7 @@ test('it refuses a path that exists already', async () => {
 
   writeFileSync(join(ctx.directoryPath, 'context.tar'), 'old');
 
-  expect(writeContextTar([], join(ctx.directoryPath, 'context.tar'))).rejects.toMatchObject({
+  await expect(writeContextTar([], join(ctx.directoryPath, 'context.tar'))).rejects.toMatchObject({
     code: 'EEXIST',
   });
 });

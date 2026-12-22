@@ -43,7 +43,7 @@ test('it builds a template migrated up to the migration it names', async () => {
   expect(names).toStrictEqual(['001_create_initial_schema', '002_add_imp_http_port']);
 });
 
-test('it closes the template database when a migration fails', () => {
+test('it closes the template database when a migration fails', async () => {
   const ctx = setupTest();
 
   const copied = copyMigratedTemplate(
@@ -52,7 +52,7 @@ test('it closes the template database when a migration fails', () => {
     ctx.dependencies,
   );
 
-  expect(copied).rejects.toThrow('999_unknown');
+  await expect(copied).rejects.toThrow('999_unknown');
 
   // Linux still lists a removed file that a descriptor holds open
   const descriptors = Bun.spawnSync(['ls', '-l', `/proc/${String(process.pid)}/fd`]);

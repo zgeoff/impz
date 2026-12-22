@@ -58,12 +58,12 @@ test('it shrinks a target longer than the source', async () => {
   expect(readFileSync(ctx.target, 'utf8')).toBe('short');
 });
 
-test('it closes the source when the target will not open', () => {
+test('it closes the source when the target will not open', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.source, 'data');
 
-  expect(writeChangedBlocks(ctx.source, ctx.target)).rejects.toThrow('ENOENT');
+  await expect(writeChangedBlocks(ctx.source, ctx.target)).rejects.toThrow('ENOENT');
 
   const open = Bun.spawnSync(['find', `/proc/${String(process.pid)}/fd`, '-lname', ctx.source]);
 

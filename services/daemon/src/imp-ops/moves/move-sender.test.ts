@@ -141,9 +141,7 @@ test('it refuses an abort of an imp whose ticket has moved, and keeps the copy m
 
   const aborting = ctx.sourceApp.client.moves.abort({ name: 'dev' });
 
-  expect(aborting).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  await Promise.allSettled([aborting]);
+  await expect(aborting).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const imp = await readImpByName(ctx.source.db, 'dev');
 
@@ -172,9 +170,8 @@ test('it keeps a moved mark that no ticket holds after a restart, refuses a star
 
   const starting = ctx.sourceApp.client.imps.start({ name: 'dev' });
 
-  expect(starting).rejects.toMatchObject({ code: 'MOVING' });
+  await expect(starting).rejects.toMatchObject({ code: 'MOVING' });
 
-  await Promise.allSettled([starting]);
   await ctx.sourceApp.client.moves.abort({ name: 'dev' });
 
   const started = await ctx.sourceApp.client.imps.start({ name: 'dev' });
@@ -191,9 +188,7 @@ test('#abort refuses a caller whose guard fails, and leaves the imp marked', asy
     Promise.reject(buildCredentialGoneError()),
   );
 
-  expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([aborting]);
+  await expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const listed = await ctx.sourceApp.client.imps.get({ name: 'dev' });
 
@@ -222,7 +217,7 @@ test('it refuses a start of a marked imp with MOVING and a retry after 30 s', as
 
   await ctx.markImp();
 
-  expect(ctx.sourceApp.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.sourceApp.client.imps.start({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
     cause: { response: { status: 409 } },
     data: { retryAfterS: 30 },
@@ -234,7 +229,7 @@ test('it refuses a destroy of a marked imp with MOVING and a retry after 30 s', 
 
   await ctx.markImp();
 
-  expect(ctx.sourceApp.client.imps.destroy({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.sourceApp.client.imps.destroy({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
     cause: { response: { status: 409 } },
     data: { retryAfterS: 30 },
@@ -246,7 +241,7 @@ test('it refuses a disk resize of a marked imp with MOVING and a retry after 30 
 
   await ctx.markImp();
 
-  expect(
+  await expect(
     ctx.sourceApp.client.imps.resizeDisk({ name: 'dev', diskMib: 2048 }),
   ).rejects.toMatchObject({
     code: 'MOVING',
@@ -260,7 +255,7 @@ test('it refuses a checkpoint of a marked imp with MOVING and a retry after 30 s
 
   await ctx.markImp();
 
-  expect(ctx.sourceApp.client.checkpoints.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.sourceApp.client.checkpoints.create({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
     cause: { response: { status: 409 } },
     data: { retryAfterS: 30 },
@@ -272,7 +267,7 @@ test('it refuses a lease acquire on a marked imp with MOVING', async () => {
 
   await ctx.markImp();
 
-  expect(
+  await expect(
     ctx.sourceApp.client.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({ code: 'MOVING' });
 });
@@ -282,7 +277,7 @@ test('it refuses a lease renew on a marked imp with MOVING', async () => {
 
   await ctx.markImp();
 
-  expect(
+  await expect(
     ctx.sourceApp.client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({ code: 'MOVING' });
 });
@@ -292,7 +287,9 @@ test('it refuses a lease release on a marked imp with MOVING', async () => {
 
   await ctx.markImp();
 
-  expect(ctx.sourceApp.client.leases.release({ name: 'dev', label: 'job' })).rejects.toMatchObject({
+  await expect(
+    ctx.sourceApp.client.leases.release({ name: 'dev', label: 'job' }),
+  ).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -302,7 +299,7 @@ test('it refuses a hold on a marked imp with MOVING', async () => {
 
   await ctx.markImp();
 
-  expect(ctx.sourceApp.client.imps.hold({ name: 'dev', seconds: 60 })).rejects.toMatchObject({
+  await expect(ctx.sourceApp.client.imps.hold({ name: 'dev', seconds: 60 })).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -331,7 +328,7 @@ test('it refuses an unexpose of a marked imp', async () => {
 
   await ctx.markImp();
 
-  expect(ctx.sourceApp.client.imps.unexpose({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.sourceApp.client.imps.unexpose({ name: 'dev' })).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -359,9 +356,7 @@ test('it refuses to move a public imp, and leaves it unmarked', async () => {
 
   const moving = ctx.runMove('dev');
 
-  expect(moving).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-
-  await Promise.allSettled([moving]);
+  await expect(moving).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   const imp = await readImpByName(ctx.source.db, 'dev');
 

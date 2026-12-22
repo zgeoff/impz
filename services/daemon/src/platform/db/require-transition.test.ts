@@ -107,12 +107,12 @@ test('#requireTransition passes an allowed transition', () => {
   }).not.toThrow();
 });
 
-test('#requireTransition throws INVALID_STATE with the states that lead to the target', () => {
+test('#requireTransition throws INVALID_STATE with the states that lead to the target', async () => {
   const refusal = Promise.try(() => {
     requireTransition('stopped', 'sleeping', 'sleep');
   });
 
-  expect(refusal).rejects.toStrictEqual(
+  await expect(refusal).rejects.toStrictEqual(
     new ImpdError('INVALID_STATE', {
       message: 'cannot sleep an imp that is stopped (allowed: running)',
       data: { state: 'stopped', allowed: ['running'] },

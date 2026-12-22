@@ -20,12 +20,12 @@ test('#runForwardRulesList reads the FORWARD chain as iptables prints it', async
   expect(rules).toBe('-P FORWARD ACCEPT\n');
 });
 
-test('#runForwardRulesList rejects with the exit code and what iptables said', () => {
+test('#runForwardRulesList rejects with the exit code and what iptables said', async () => {
   const rules = runForwardRulesList(() =>
     Promise.resolve({ exitCode: 4, stdout: '', stderr: 'iptables: Permission denied.\n' }),
   );
 
-  expect(rules).rejects.toThrow(
+  await expect(rules).rejects.toThrow(
     new Error('iptables -S FORWARD exited 4: iptables: Permission denied.'),
   );
 });
@@ -60,12 +60,12 @@ test('#runPairFlush takes a direction with no flows as done, and goes on to the 
   ]);
 });
 
-test('#runPairFlush rejects with the direction that failed', () => {
+test('#runPairFlush rejects with the direction that failed', async () => {
   const flush = runPairFlush('10.66.0.2', '10.66.0.6', () =>
     Promise.resolve({ exitCode: 1, stdout: '', stderr: 'Operation not permitted\n' }),
   );
 
-  expect(flush).rejects.toThrow(
+  await expect(flush).rejects.toThrow(
     new Error('conntrack -D -s 10.66.0.2 -d 10.66.0.6 exited 1: Operation not permitted'),
   );
 });
@@ -97,7 +97,7 @@ test('#runConntrackFlush names the IPv6 family for an IPv6 guest address', async
   ]);
 });
 
-test('#runConntrackFlush takes a guest with no flows as done', () => {
+test('#runConntrackFlush takes a guest with no flows as done', async () => {
   const flush = runConntrackFlush('10.66.0.2', () =>
     Promise.resolve({
       exitCode: 1,
@@ -106,15 +106,15 @@ test('#runConntrackFlush takes a guest with no flows as done', () => {
     }),
   );
 
-  expect(flush).resolves.toBeUndefined();
+  await expect(flush).resolves.toBeUndefined();
 });
 
-test('#runConntrackFlush rejects with the exit code and what conntrack said', () => {
+test('#runConntrackFlush rejects with the exit code and what conntrack said', async () => {
   const flush = runConntrackFlush('10.66.0.2', () =>
     Promise.resolve({ exitCode: 2, stdout: '', stderr: 'conntrack: command not found\n' }),
   );
 
-  expect(flush).rejects.toThrow(
+  await expect(flush).rejects.toThrow(
     new Error('conntrack -D -s 10.66.0.2 exited 2: conntrack: command not found'),
   );
 });

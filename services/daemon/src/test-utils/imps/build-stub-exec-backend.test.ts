@@ -15,19 +15,18 @@ test('it opens an exec to the stream it was given, in the imp of ID imp- and the
   ]);
 });
 
-test('it rejects an exec with the error it was given', () => {
+test('it rejects an exec with the error it was given', async () => {
   const stub = buildStubExecBackend({ exec: new Error('dev is stopped') });
 
-  expect(stub.backend.openExec('dev', { argv: ['sh'], tty: false })).rejects.toThrowWithMessage(
-    Error,
-    'dev is stopped',
-  );
+  await expect(
+    stub.backend.openExec('dev', { argv: ['sh'], tty: false }),
+  ).rejects.toThrowWithMessage(Error, 'dev is stopped');
 });
 
-test('it rejects an exec it was given nothing for as INVALID_STATE for a stopped imp', () => {
+test('it rejects an exec it was given nothing for as INVALID_STATE for a stopped imp', async () => {
   const stub = buildStubExecBackend();
 
-  expect(stub.backend.openExec('dev', { argv: ['sh'], tty: false })).rejects.toMatchObject({
+  await expect(stub.backend.openExec('dev', { argv: ['sh'], tty: false })).rejects.toMatchObject({
     code: 'INVALID_STATE',
     message: 'cannot attach without a wake to an imp that is stopped (allowed: running)',
     data: { state: 'stopped', allowed: ['running'], coldBoots: [] },
@@ -44,10 +43,10 @@ test('it opens an attach to the stream it was given and records the open', async
   expect(stub.opens).toStrictEqual([{ kind: 'attach', name: 'dev', request: { session: 'main' } }]);
 });
 
-test('it rejects an attach it was given nothing for as INVALID_STATE for a stopped imp', () => {
+test('it rejects an attach it was given nothing for as INVALID_STATE for a stopped imp', async () => {
   const stub = buildStubExecBackend();
 
-  expect(stub.backend.openAttach('dev', { session: 'main' })).rejects.toMatchObject({
+  await expect(stub.backend.openAttach('dev', { session: 'main' })).rejects.toMatchObject({
     code: 'INVALID_STATE',
     message: 'cannot attach without a wake to an imp that is stopped (allowed: running)',
     data: { state: 'stopped', allowed: ['running'], coldBoots: [] },

@@ -128,7 +128,7 @@ test('it refuses a vCPU count change on a running imp', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.imps.update({ name: 'dev', vcpus: 4 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.update({ name: 'dev', vcpus: 4 })).rejects.toMatchObject({
     code: 'INVALID_STATE',
   });
 });
@@ -151,7 +151,7 @@ test('it refuses a limit above the host cores', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.imps.update({ name: 'dev', cpuLimit: 5 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.update({ name: 'dev', cpuLimit: 5 })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -162,7 +162,7 @@ test('it refuses a limit below a tenth of a core', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.imps.update({ name: 'dev', cpuLimit: 0.05 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.update({ name: 'dev', cpuLimit: 0.05 })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -173,7 +173,7 @@ test('it refuses a weight of zero', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.imps.update({ name: 'dev', cpuWeight: 0 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.update({ name: 'dev', cpuWeight: 0 })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -284,7 +284,7 @@ test('it refuses to start a jailed VM without its cgroup, and says why', async (
 
   await ctx.createTestImage('ubuntu');
 
-  expect(ctx.imps.createImp({ name: 'dev' })).rejects.toStrictEqual(new NoJailCgroupError());
+  await expect(ctx.imps.createImp({ name: 'dev' })).rejects.toStrictEqual(new NoJailCgroupError());
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -319,7 +319,7 @@ test('it leaves a jailed imp asleep, with its memory, when its cgroup cannot be 
   rmSync(groupDir, { recursive: true, force: true });
   writeFileSync(groupDir, '');
 
-  expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toStrictEqual(
+  await expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toStrictEqual(
     new NoJailCgroupError(),
   );
 

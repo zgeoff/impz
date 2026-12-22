@@ -51,7 +51,7 @@ test('it refuses a docker command that fails, with its arguments, exit code and 
 
   updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
 
-  expect(runDocker(['network', 'rm', 'imp-wt-acme'])).rejects.toThrowWithMessage(
+  await expect(runDocker(['network', 'rm', 'imp-wt-acme'])).rejects.toThrowWithMessage(
     Error,
     'docker network rm imp-wt-acme exited 3: no such network',
   );
@@ -66,7 +66,7 @@ test('it names the standard output of a failed docker command that wrote no erro
 
   updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
 
-  expect(runDocker(['start', 'imp-wt-pebble'])).rejects.toThrowWithMessage(
+  await expect(runDocker(['start', 'imp-wt-pebble'])).rejects.toThrowWithMessage(
     Error,
     'docker start imp-wt-pebble exited 1: half done',
   );

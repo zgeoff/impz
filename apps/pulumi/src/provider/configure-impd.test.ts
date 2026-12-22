@@ -37,7 +37,7 @@ test('it falls back to IMP_TOKEN for a token the config leaves out', async () =>
 test('it refuses a provider with no url, whatever IMP_URL holds', async () => {
   const ctx = await setupTest();
 
-  expect(configureImpd({ token: ctx.token }, { IMP_URL: ctx.impd.url })).rejects.toThrow(
+  await expect(configureImpd({ token: ctx.token }, { IMP_URL: ctx.impd.url })).rejects.toThrow(
     "set the provider's url",
   );
 });
@@ -45,13 +45,13 @@ test('it refuses a provider with no url, whatever IMP_URL holds', async () => {
 test('it refuses a provider with no token', async () => {
   const ctx = await setupTest();
 
-  expect(configureImpd({ url: ctx.impd.url }, {})).rejects.toThrow('IMP_TOKEN');
+  await expect(configureImpd({ url: ctx.impd.url }, {})).rejects.toThrow('IMP_TOKEN');
 });
 
 test('it refuses an impd that does not report secret generations', async () => {
   const ctx = await setupTest({ features: { secretGenerations: false } });
 
-  expect(configureImpd({ url: ctx.impd.url, token: ctx.token }, {})).rejects.toThrow(
+  await expect(configureImpd({ url: ctx.impd.url, token: ctx.token }, {})).rejects.toThrow(
     'secretGenerations',
   );
 });
@@ -65,7 +65,7 @@ test('it refuses a token that reaches only some imps', async () => {
     imps: ['build-*'],
   });
 
-  expect(configureImpd({ url: ctx.impd.url, token: limited.secret }, {})).rejects.toThrow(
+  await expect(configureImpd({ url: ctx.impd.url, token: limited.secret }, {})).rejects.toThrow(
     'some imps',
   );
 });
@@ -78,7 +78,7 @@ test('it refuses a token whose grants manage only one project', async () => {
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
-  expect(configureImpd({ url: ctx.impd.url, token: limited.secret }, {})).rejects.toThrow(
+  await expect(configureImpd({ url: ctx.impd.url, token: limited.secret }, {})).rejects.toThrow(
     'some imps',
   );
 });
@@ -91,7 +91,7 @@ test('it accepts a token whose only grant is manage on every imp', async () => {
     grants: [{ scope: 'manage', on: 'all' }],
   });
 
-  expect(configureImpd({ url: ctx.impd.url, token: wide.secret }, {})).resolves.toBeDefined();
+  await expect(configureImpd({ url: ctx.impd.url, token: wide.secret }, {})).resolves.toBeDefined();
 });
 
 test('it stays unconfigured and calls nothing while the config is unknown in a preview', async () => {

@@ -56,6 +56,7 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   // rate, and a faster burst can outrun it.
   const fillStarted = performance.now();
 
+  // rate: at most 30 MiB a second, which impd's memory margin covers: a faster fill can outrun it
   const filled = await runShellInImp(
     name,
     'mkdir -p /mnt/fill && mount -t tmpfs -o size=900m tmpfs /mnt/fill && ' +
@@ -101,6 +102,7 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   // (the suite sets impd's shrink delay to 10 s). It crosses the grow mark only near its end.
   const secondFillStarted = new Date();
 
+  // rate: at most 30 MiB a second, which impd's memory margin covers: a faster fill can outrun it
   await runShellInImp(
     name,
     'i=0; while [ $i -lt 10 ]; do dd if=/dev/zero of=/mnt/fill/$i bs=1M count=30 2>/dev/null; i=$((i+1)); sleep 1; done',

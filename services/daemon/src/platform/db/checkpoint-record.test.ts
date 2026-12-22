@@ -106,7 +106,7 @@ test('#adoptCheckpoint rejects a duplicate label on one imp', async () => {
 
   await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }));
 
-  expect(
+  await expect(
     adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'clean' })),
   ).rejects.toThrowWithMessage(Error, /UNIQUE constraint failed/u);
 });

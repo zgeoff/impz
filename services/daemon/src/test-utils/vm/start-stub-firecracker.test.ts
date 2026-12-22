@@ -138,7 +138,8 @@ test('it connects to the page handler on a load from a UFFD backend', async () =
   });
 
   expect(response.status).toBe(204);
-  expect(connected.promise).resolves.toBeNull();
+
+  await expect(connected.promise).resolves.toBeNull();
 });
 
 test('it fails a load from a UFFD backend with no page handler', async () => {

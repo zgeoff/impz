@@ -73,7 +73,7 @@ test('it stops sleeping imps for a rejected admit once a sleep fails', async () 
 
   ctx.fake.queue('sleep', 'ok', 'fail');
 
-  expect(
+  await expect(
     ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
@@ -127,7 +127,7 @@ test('it stops sleeping imps for a rejected admit once the lock of a victim is t
 
   sleeping.release();
 
-  expect(admitting).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  await expect(admitting).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   unlock.resolve();
 

@@ -18,7 +18,9 @@ async function setupTest() {
 test('it answers a request to the origin of impd from the real impd', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.system.info()).rejects.toMatchObject({ cause: { response: { status: 401 } } });
+  await expect(ctx.client.system.info()).rejects.toMatchObject({
+    cause: { response: { status: 401 } },
+  });
 });
 
 test('it sends the session cookie that impd set back to impd', async () => {
@@ -37,7 +39,7 @@ test('it stops sending the session cookie once impd clears it', async () => {
   await ctx.dashboardImpd.logIn();
   await ctx.client.auth.logout();
 
-  expect(ctx.client.tokens.whoami()).rejects.toMatchObject({
+  await expect(ctx.client.tokens.whoami()).rejects.toMatchObject({
     cause: { response: { status: 401 } },
   });
 });
@@ -77,13 +79,13 @@ test('it fails the open event streams at a drop', async () => {
 
   ctx.dashboardImpd.dropEventStreams();
 
-  expect(Array.fromAsync(events)).rejects.toThrow();
+  await expect(Array.fromAsync(events)).rejects.toThrow();
 });
 
 test('it refuses a login with a token impd does not know', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.dashboardImpd.logIn('imp_nobody.secret')).rejects.toMatchObject({
+  await expect(ctx.dashboardImpd.logIn('imp_nobody.secret')).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
   });

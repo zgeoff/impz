@@ -1,5 +1,6 @@
 import type { Operation, OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -302,28 +303,22 @@ async function withTemplateCleanup<T>(
       throw error;
     }
 
-    const closeFailure = await deps.operation.undoClaim({ operationId, params }).then(
-      () => null,
-      (closeError: unknown) => closeError,
+    const close = await toSettledResult(deps.operation.undoClaim({ operationId, params }));
+
+    const stop = await toSettledResult(
+      deps.operation.stopGroup(buildFirecrackerHandle(params.vmId), operationId),
     );
 
-    const stopFailure = await deps.operation
-      .stopGroup(buildFirecrackerHandle(params.vmId), operationId)
-      .then(
-        () => null,
-        (stopError: unknown) => stopError,
-      );
-
-    const survivor = stopFailure === null ? null : deps.operation.findSurvivor(operationId);
+    const survivor = stop.status === 'fulfilled' ? null : deps.operation.findSurvivor(operationId);
 
     if (survivor !== null && survivor !== undefined) {
       throw survivor;
     }
 
-    if (closeFailure !== null) {
+    if (close.status === 'rejected') {
       throw new AggregateError(
-        [error, closeFailure],
-        `${getErrorMessage(error)}; the lease that the claim opened did not close: ${getErrorMessage(closeFailure)}`,
+        [error, close.reason],
+        `${getErrorMessage(error)}; the lease that the claim opened did not close: ${getErrorMessage(close.reason)}`,
         { cause: error },
       );
     }

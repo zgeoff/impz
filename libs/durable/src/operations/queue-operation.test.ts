@@ -88,7 +88,8 @@ test('it writes nothing when the caller’s transaction rolls back', async () =>
     await ctx.readEvents(),
   ];
 
-  expect(write).rejects.toThrowWithMessage(Error, /the domain write failed/u);
+  await expect(write).rejects.toThrowWithMessage(Error, /the domain write failed/u);
+
   expect(rows).toStrictEqual([[], [], { kind: 'events', events: [] }]);
 });
 

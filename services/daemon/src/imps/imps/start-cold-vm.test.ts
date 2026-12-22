@@ -465,7 +465,8 @@ test('it fails a create whose clone fails before any restore', async () => {
 
   const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
 
-  expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+
   expect(ctx.fake.restorePlans).toBeEmpty();
 });
 
@@ -480,26 +481,26 @@ test('it keeps the template through more failed clones than turn a key off', asy
 
   ctx.disk.setCloneFailing(true);
 
-  const secondFailure = await ctx.client.imps
-    .create({ name: 'second', vcpus: 1, memoryMib: 256 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  const thirdFailure = await ctx.client.imps
-    .create({ name: 'third', vcpus: 1, memoryMib: 256 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.client.imps.create({ name: 'third', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  const fourthFailure = await ctx.client.imps
-    .create({ name: 'fourth', vcpus: 1, memoryMib: 256 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.client.imps.create({ name: 'fourth', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
   const second = await readImpByName(ctx.db, 'second');
   const third = await readImpByName(ctx.db, 'third');
@@ -512,21 +513,6 @@ test('it keeps the template through more failed clones than turn a key off', asy
   await ctx.client.imps.create({ name: 'fifth', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
-
-  expect(secondFailure).toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
-  });
-
-  expect(thirdFailure).toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
-  });
-
-  expect(fourthFailure).toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
-  });
 
   expect(second?.error).toBe('clone failed: no space');
   expect(third?.error).toBe('clone failed: no space');
@@ -552,26 +538,26 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
 
   ctx.disk.setCloneEmpty(true);
 
-  const secondFailure = await ctx.client.imps
-    .create({ name: 'second', vcpus: 1, memoryMib: 256 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  const thirdFailure = await ctx.client.imps
-    .create({ name: 'third', vcpus: 1, memoryMib: 256 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.client.imps.create({ name: 'third', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  const fourthFailure = await ctx.client.imps
-    .create({ name: 'fourth', vcpus: 1, memoryMib: 256 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.client.imps.create({ name: 'fourth', vcpus: 1, memoryMib: 256 }),
+  ).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
   const second = await readImpByName(ctx.db, 'second');
   const third = await readImpByName(ctx.db, 'third');
@@ -582,21 +568,6 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
   await ctx.client.imps.create({ name: 'fifth', vcpus: 1, memoryMib: 256 });
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
-
-  expect(secondFailure).toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
-  });
-
-  expect(thirdFailure).toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
-  });
-
-  expect(fourthFailure).toMatchObject({
-    code: 'INTERNAL_SERVER_ERROR',
-    message: 'Internal server error',
-  });
 
   invariant(second);
   invariant(third);

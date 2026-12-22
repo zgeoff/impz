@@ -41,11 +41,12 @@ test('it records the socket and the method of each call, in order', async () => 
   expect(calls).toStrictEqual([`${ctx.apiSocket} pause`, `${ctx.apiSocket} resume`]);
 });
 
-test('it records a call that fails', () => {
+test('it records a call that fails', async () => {
   const ctx = setupTest();
   const calls: string[] = [];
   const client = makeRecordingFirecrackerClient(calls)(ctx.apiSocket);
 
-  expect(client.readVersion()).rejects.toThrow();
+  await expect(client.readVersion()).rejects.toThrow();
+
   expect(calls).toStrictEqual([`${ctx.apiSocket} readVersion`]);
 });

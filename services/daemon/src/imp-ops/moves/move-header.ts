@@ -100,7 +100,7 @@ const ImpSchema = z
   .refine(
     (imp) => imp.project === undefined || imp.project === null || isProjectImpName(imp.name),
     {
-      message: 'a name in a project is 3 or more characters with no doubled hyphen',
+      error: 'a name in a project is 3 or more characters with no doubled hyphen',
       path: ['name'],
     },
   )

@@ -141,8 +141,8 @@ test('#runCommand rejects with the agent code of a command that cannot start', a
 
   const running = ctx.client.run('dev', ['nope']);
 
-  expect(running).rejects.toBeInstanceOf(ExecError);
-  expect(running).rejects.toMatchObject({ code: 'EXEC_FAILED' });
+  await expect(running).rejects.toBeInstanceOf(ExecError);
+  await expect(running).rejects.toMatchObject({ code: 'EXEC_FAILED' });
 });
 
 test('#runCommand rejects with NOT_FOUND for an imp that does not exist', async () => {
@@ -150,8 +150,8 @@ test('#runCommand rejects with NOT_FOUND for an imp that does not exist', async 
 
   const running = ctx.client.run('ghost', ['cat']);
 
-  expect(running).rejects.toBeInstanceOf(ORPCError);
-  expect(running).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(running).rejects.toBeInstanceOf(ORPCError);
+  await expect(running).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#openExec streams stdout as the command writes it', async () => {
@@ -226,7 +226,7 @@ test('#openExec rejects with RESTARTING when impd closes the session for a resta
 
   ctx.impd.api.closeExecSessions();
 
-  expect(handle.exit).rejects.toMatchObject({ code: 'RESTARTING' });
+  await expect(handle.exit).rejects.toMatchObject({ code: 'RESTARTING' });
 });
 
 test('#openExec ends the session and its streams on close', async () => {
@@ -248,7 +248,8 @@ test('#openExec ends the session and its streams on close', async () => {
 
   const rest = await handle.stdout.getReader().read();
 
-  expect(handle.exit).rejects.toMatchObject({ code: 'CLOSED' });
+  await expect(handle.exit).rejects.toMatchObject({ code: 'CLOSED' });
+
   expect(rest.done).toBeTrue();
 });
 
@@ -271,7 +272,7 @@ test('#openExec ends the session on an abort once the command runs', async () =>
 
   abort.abort();
 
-  expect(handle.exit).rejects.toMatchObject({ code: 'CLOSED' });
+  await expect(handle.exit).rejects.toMatchObject({ code: 'CLOSED' });
 });
 
 test('#openExec rejects with an AbortError for an abort during the connect', async () => {
@@ -293,8 +294,9 @@ test('#openExec rejects with an AbortError for an abort during the connect', asy
 
   const rest = await handle.stdout.getReader().read();
 
-  expect(handle.started).rejects.toMatchObject({ name: 'AbortError' });
-  expect(handle.exit).rejects.toBe(Bun.peek(handle.started));
+  await expect(handle.started).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(handle.exit).rejects.toBe(Bun.peek(handle.started));
+
   expect(rest.done).toBeTrue();
 });
 
@@ -316,7 +318,7 @@ test('#openExec rejects with the reason of an abort during the connect', async (
 
   abort.abort(reason);
 
-  expect(handle.exit).rejects.toBe(reason);
+  await expect(handle.exit).rejects.toBe(reason);
 });
 
 test('#openExec ends a session whose unread output passes maxUnreadBytes', async () => {
@@ -332,8 +334,8 @@ test('#openExec ends a session whose unread output passes maxUnreadBytes', async
 
   const handle = await ctx.client.openExec('dev', ['big'], { maxUnreadBytes: 64 * 1024 });
 
-  expect(handle.exit).rejects.toBeInstanceOf(ExecError);
-  expect(handle.exit).rejects.toMatchObject({ code: 'OUTPUT_OVERFLOW' });
+  await expect(handle.exit).rejects.toBeInstanceOf(ExecError);
+  await expect(handle.exit).rejects.toMatchObject({ code: 'OUTPUT_OVERFLOW' });
 });
 
 test('#openExec stops the command after a break out of the output loop and a cancelled stderr', async () => {
@@ -363,7 +365,8 @@ test('#openExec stops the command after a break out of the output loop and a can
   });
 
   expect(chunks).toStrictEqual([new TextEncoder().encode('tick')]);
-  expect(handle.exit).rejects.toMatchObject({ code: 'CLOSED' });
+
+  await expect(handle.exit).rejects.toMatchObject({ code: 'CLOSED' });
 });
 
 test('#openExec answers started and exit with the same promise on every read', async () => {
@@ -402,7 +405,7 @@ test('#openExec rejects a write after the exit with CLOSED', async () => {
 
   await handle.exit;
 
-  expect(handle.write('late')).rejects.toMatchObject({ code: 'CLOSED' });
+  await expect(handle.write('late')).rejects.toMatchObject({ code: 'CLOSED' });
 });
 
 test('#openExec does nothing when closing the stdin of a command that already exited', async () => {
@@ -420,7 +423,7 @@ test('#openExec does nothing when closing the stdin of a command that already ex
 
   await handle.exit;
 
-  expect(handle.closeStdin()).resolves.toBeUndefined();
+  await expect(handle.closeStdin()).resolves.toBeUndefined();
 });
 
 test('#openExec rejects a write after the session failed with why it failed', async () => {
@@ -442,7 +445,7 @@ test('#openExec rejects a write after the session failed with why it failed', as
 
   await handle.exit.catch(() => null);
 
-  expect(handle.write('late')).rejects.toMatchObject({ code: 'RESTARTING' });
+  await expect(handle.write('late')).rejects.toMatchObject({ code: 'RESTARTING' });
 });
 
 test('#openExec resolves a close of the stdin after the session failed', async () => {
@@ -464,7 +467,7 @@ test('#openExec resolves a close of the stdin after the session failed', async (
 
   await handle.exit.catch(() => null);
 
-  expect(handle.closeStdin()).resolves.toBeUndefined();
+  await expect(handle.closeStdin()).resolves.toBeUndefined();
 });
 
 test('#openExec passes a kill grace to the agent and reports that it kills the group', async () => {
@@ -583,9 +586,9 @@ test('#openExec starts nothing that requires anything on an impd without execReq
 
   const handle = await client.openExec('dev', ['tick'], { require: ['broker'] });
 
-  expect(handle.exit).rejects.toBeInstanceOf(ExecError);
+  await expect(handle.exit).rejects.toBeInstanceOf(ExecError);
 
-  expect(handle.exit).rejects.toMatchObject({
+  await expect(handle.exit).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     data: { reason: 'impd_outdated' },
   });
@@ -619,7 +622,7 @@ test('#openExec starts nothing that drops CAP_SYS_ADMIN on an impd without execD
 
   const handle = await client.openExec('dev', ['tick'], { dropSysAdmin: true });
 
-  expect(handle.exit).rejects.toMatchObject({
+  await expect(handle.exit).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     data: { reason: 'impd_outdated' },
   });
@@ -642,7 +645,8 @@ test('#openExec hands a start that drops CAP_SYS_ADMIN to impd, which refuses an
 
   const handle = await ctx.client.openExec('dev', ['tick'], { dropSysAdmin: true });
 
-  expect(handle.exit).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  await expect(handle.exit).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+
   expect(ctx.agent.requests).toStrictEqual([]);
 });
 
@@ -757,8 +761,12 @@ test('#openAttach streams the replay and rejects with DETACHED on a takeover', a
     ctx.agent.requests.map((request) => encodeAgentMessage(RequestSchema, request)),
   ).toStrictEqual([{ op: 'session.attach', session: 'main', cols: 80, rows: 24 }]);
 
-  expect(handle.exit).rejects.toBeInstanceOf(ExecError);
-  expect(handle.exit).rejects.toMatchObject({ code: 'DETACHED', data: { reason: 'taken_over' } });
+  await expect(handle.exit).rejects.toBeInstanceOf(ExecError);
+
+  await expect(handle.exit).rejects.toMatchObject({
+    code: 'DETACHED',
+    data: { reason: 'taken_over' },
+  });
 });
 
 test('#openAttach resumes at its place in the output and gives the offset at the exit', async () => {
@@ -820,8 +828,8 @@ test('#openAttach rejects a session that is not there as a NoSessionError withou
 
   const handle = await ctx.client.openAttach('dev', 'gone');
 
-  expect(handle.exit).rejects.toBeInstanceOf(NoSessionError);
-  expect(handle.exit).rejects.toMatchObject({ code: 'NO_SESSION', data: undefined });
+  await expect(handle.exit).rejects.toBeInstanceOf(NoSessionError);
+  await expect(handle.exit).rejects.toMatchObject({ code: 'NO_SESSION', data: undefined });
 });
 
 test('#openAttach rejects a session that ended as a NoSessionError with its data', async () => {
@@ -837,9 +845,9 @@ test('#openAttach rejects a session that ended as a NoSessionError with its data
 
   const handle = await ctx.client.openAttach('dev', 'ended');
 
-  expect(handle.exit).rejects.toBeInstanceOf(NoSessionError);
+  await expect(handle.exit).rejects.toBeInstanceOf(NoSessionError);
 
-  expect(handle.exit).rejects.toMatchObject({
+  await expect(handle.exit).rejects.toMatchObject({
     data: {
       bootId: STUB_BOOT_ID,
       coldBoots: [{ cause: expect.toBeString() }],
@@ -863,9 +871,9 @@ test('#openAttach rejects an attach without a wake to a sleeping imp as an Inval
 
   const handle = await ctx.client.openAttach('dev', 'main', { wake: false });
 
-  expect(handle.exit).rejects.toBeInstanceOf(InvalidStateError);
+  await expect(handle.exit).rejects.toBeInstanceOf(InvalidStateError);
 
-  expect(handle.exit).rejects.toMatchObject({
+  await expect(handle.exit).rejects.toMatchObject({
     data: { state: 'sleeping', allowed: ['running'], coldBoots: expect.toBeArray() },
   });
 });
@@ -885,6 +893,6 @@ test('#openAttach rejects a resume past the end as an InvalidResumeError with it
 
   const handle = await ctx.client.openAttach('dev', 'main', { resumeFrom });
 
-  expect(handle.exit).rejects.toBeInstanceOf(InvalidResumeError);
-  expect(handle.exit).rejects.toMatchObject({ data: { end: 100, bufferStart: 0 } });
+  await expect(handle.exit).rejects.toBeInstanceOf(InvalidResumeError);
+  await expect(handle.exit).rejects.toMatchObject({ data: { end: 100, bufferStart: 0 } });
 });

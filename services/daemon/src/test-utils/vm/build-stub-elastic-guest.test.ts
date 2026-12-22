@@ -92,7 +92,7 @@ test.each([
   ['part of a block', 255],
   ['past the region', 1026],
   ['below nothing', -2],
-])('it refuses a request for %s as Firecracker does', (_label, mib) => {
+])('it refuses a request for %s as Firecracker does', async (_label, mib) => {
   const stub = buildStubElasticGuest({
     baseMib: 512,
     usedMib: 600,
@@ -102,7 +102,9 @@ test.each([
     stepMib: 200,
   });
 
-  expect(stub.vm.requestPluggedMib(buildImpPaths('/data', 'dev'), mib)).rejects.toThrowWithMessage(
+  await expect(
+    stub.vm.requestPluggedMib(buildImpPaths('/data', 'dev'), mib),
+  ).rejects.toThrowWithMessage(
     Error,
     `firecracker PATCH /hotplug/memory: 400 requested size ${String(mib)} MiB is not whole blocks within the region`,
   );

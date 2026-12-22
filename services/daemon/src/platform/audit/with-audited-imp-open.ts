@@ -1,3 +1,4 @@
+import { toSettledResult } from '@zgeoff/std';
 import type { ImpRecord } from '../db/list-imps';
 import type { ImpTarget } from '../db/read-imp-by-target';
 import type { AuditActor, Principal } from '../principal/types';
@@ -32,29 +33,28 @@ export async function withAuditedImpOpen<T>(
 ): Promise<T> {
   const startedAt = deps.now();
 
-  const read = await deps.readImp(call.name).then(
-    (imp) => ({ imp, failure: null }),
-    (error: unknown) => ({ imp: undefined, failure: { error } }),
-  );
+  const read = await toSettledResult(deps.readImp(call.name));
+
+  const imp = read.status === 'fulfilled' ? read.value : undefined;
 
   const audited = {
     procedure: call.procedure,
     actor: call.actor,
-    imp: toAuditedImp(call.name, read.imp),
+    imp: toAuditedImp(call.name, imp),
     startedAt,
   };
 
   return withAuditedOpen(deps.audit, audited, async () => {
-    if (read.failure !== null) {
-      throw read.failure.error;
+    if (read.status === 'rejected') {
+      throw read.reason;
     }
 
     const target: ImpTarget =
-      read.imp === undefined
+      imp === undefined
         ? { kind: 'none', name: call.name }
         : {
             kind: 'resolved',
-            imp: read.imp,
+            imp,
             ...(call.caller !== undefined && { caller: call.caller }),
           };
 

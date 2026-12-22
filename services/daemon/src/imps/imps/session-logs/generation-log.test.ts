@@ -314,7 +314,7 @@ test('it rejects an append whose new segment would reach the disk reserve', asyn
 
   await log.append(new TextEncoder().encode('0123456789'));
 
-  expect(log.append(new TextEncoder().encode('more'))).rejects.toBe(full);
+  await expect(log.append(new TextEncoder().encode('more'))).rejects.toBe(full);
 });
 
 test('it records the stop and keeps the written segments when the log stops for a full disk', async () => {
@@ -548,7 +548,7 @@ test('it rejects an append whose segment opened while the log was abandoned', as
   log.abandon();
   room.resolve(undefined);
 
-  expect(appending).rejects.toThrowWithMessage(Error, 'session log: abandoned');
+  await expect(appending).rejects.toThrowWithMessage(Error, 'session log: abandoned');
 });
 
 test('it ends the log on disk with every byte when a finish that failed runs again', async () => {

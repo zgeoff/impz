@@ -127,7 +127,7 @@ test('it stops the listener of an imp the database lost', async () => {
 
   await proxy.syncListeners();
 
-  expect(fetch(`http://127.0.0.1:${String(port)}/`)).rejects.toThrow();
+  await expect(fetch(`http://127.0.0.1:${String(port)}/`)).rejects.toThrow();
 });
 
 test('it keeps the dashboard session cookie from an imp over HTTP', async () => {

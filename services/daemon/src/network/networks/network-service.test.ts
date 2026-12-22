@@ -79,7 +79,7 @@ test('it refuses a network whose name is taken with CONFLICT', async () => {
 
   await ctx.client.networks.create({ name: 'lab' });
 
-  expect(ctx.client.networks.create({ name: 'lab' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.create({ name: 'lab' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -90,7 +90,7 @@ test('it refuses a join to a network that does not exist with NOT_FOUND', async 
   await ctx.createTestImage('base');
   await ctx.client.imps.create({ name: 'web' });
 
-  expect(ctx.client.networks.join({ network: 'nope', name: 'web' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.join({ network: 'nope', name: 'web' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'network', name: 'nope' },
   });
@@ -101,7 +101,7 @@ test('it refuses a join of an imp that does not exist with NOT_FOUND', async () 
 
   await ctx.client.networks.create({ name: 'lab' });
 
-  expect(ctx.client.networks.join({ network: 'lab', name: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.join({ network: 'lab', name: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp', name: 'nope' },
   });
@@ -112,7 +112,7 @@ test('it refuses a leave of an imp that does not exist with NOT_FOUND', async ()
 
   await ctx.client.networks.create({ name: 'lab' });
 
-  expect(ctx.client.networks.leave({ network: 'lab', name: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.leave({ network: 'lab', name: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp', name: 'nope' },
   });
@@ -121,7 +121,7 @@ test('it refuses a leave of an imp that does not exist with NOT_FOUND', async ()
 test('it refuses a delete of a network that does not exist with NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.networks.delete({ name: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.delete({ name: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'network', name: 'nope' },
   });
@@ -217,7 +217,7 @@ test('it leaves no imp when a create names a network that does not exist', async
 
   const refused = ctx.client.imps.create({ name: 'api', networks: ['nope'] });
 
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'network', name: 'nope' },
   });
@@ -236,7 +236,7 @@ test('it refuses a create on a network to a token limited to some imps, even for
 
   const limited = ctx.buildClient(created.secret);
 
-  expect(limited.imps.create({ name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject({
+  await expect(limited.imps.create({ name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 
@@ -273,7 +273,7 @@ test('it refuses a join to an exec token limited to some imps', async () => {
 
   const limited = ctx.buildClient(created.secret);
 
-  expect(limited.networks.join({ network: 'lab', name: 'dev-a' })).rejects.toMatchObject({
+  await expect(limited.networks.join({ network: 'lab', name: 'dev-a' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 
@@ -293,7 +293,7 @@ test('it refuses a join of an imp outside the patterns of a token as not found',
 
   const limited = ctx.buildClient(created.secret);
 
-  expect(limited.networks.join({ network: 'lab', name: 'prod-a' })).rejects.toMatchObject({
+  await expect(limited.networks.join({ network: 'lab', name: 'prod-a' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -320,7 +320,7 @@ test('it puts the membership back when nft refuses a leave’s table', async () 
 
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
-  expect(ctx.client.networks.leave({ network: 'lab', name: 'db' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.leave({ network: 'lab', name: 'db' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -341,7 +341,7 @@ test('it puts back every member, the latest join included, when nft refuses a de
 
   ctx.nft.refuse({ reason: 'Error: Could not process rule', times: 1 });
 
-  expect(ctx.client.networks.delete({ name: 'lab' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.delete({ name: 'lab' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -589,7 +589,7 @@ test('it warns once for each of the networks a policy change mixes', async () =>
 test('it refuses warnings for an imp that does not exist with NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.networks.warnings({ name: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.warnings({ name: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp', name: 'nope' },
   });
@@ -645,7 +645,7 @@ test('it refuses a join of an imp a move marked with MOVING', async () => {
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
-  expect(ctx.client.networks.join({ network: 'lab', name: 'web' })).rejects.toMatchObject({
+  await expect(ctx.client.networks.join({ network: 'lab', name: 'web' })).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -693,9 +693,7 @@ test('#createNetwork refuses a caller whose token row is gone, and makes no netw
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([creating]);
+  await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const listed = await ctx.client.networks.list();
 
@@ -747,9 +745,7 @@ test('#removeNetwork refuses a caller whose token row is gone, and keeps the net
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const listed = await ctx.client.networks.list();
 
@@ -860,9 +856,7 @@ test('#joinNetwork refuses a caller whose token was removed, and adds no member'
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const joining = networks.joinNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
 
-  expect(joining).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([joining]);
+  await expect(joining).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const lab = await ctx.client.networks.list();
 
@@ -886,9 +880,7 @@ test('#leaveNetwork refuses a caller whose token was removed, and keeps the memb
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const leaving = networks.leaveNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
 
-  expect(leaving).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([leaving]);
+  await expect(leaving).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const lab = await ctx.client.networks.list();
 

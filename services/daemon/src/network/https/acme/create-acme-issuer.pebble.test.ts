@@ -154,7 +154,7 @@ test('it rejects an untrusted ACME server in words, not as an axios crash', asyn
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
   });
 
-  expect(issue('imp.test')).rejects.toThrowWithMessage(
+  await expect(issue('imp.test')).rejects.toThrowWithMessage(
     Error,
     `cannot reach the ACME server at ${ctx.pebble.directoryUrl}: unable to verify the first certificate`,
   );
@@ -172,7 +172,7 @@ test('it rejects an ACME directory that answers with an error status', async () 
     dns: createChalltestsrvProvider(ctx.pebble.challtestsrvUrl, fetch),
   });
 
-  expect(issue('imp.test')).rejects.toThrowWithMessage(
+  await expect(issue('imp.test')).rejects.toThrowWithMessage(
     Error,
     `cannot reach the ACME server at ${ctx.pebble.directoryUrl}-missing: HTTP 404`,
   );
@@ -200,7 +200,7 @@ test('it rejects with the DNS provider reason, and no token, when the provider r
 
   const issued = issue('imp.test');
 
-  expect(issued).rejects.toThrowWithMessage(
+  await expect(issued).rejects.toThrowWithMessage(
     Error,
     'Cloudflare GET /zones: 403 Invalid access token',
   );

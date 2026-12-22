@@ -162,7 +162,7 @@ test('it writes the imp disk as the template rootfs', async () => {
   const image = await ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
   const rootfs = await ctx.storage.openPart(image.storageKey, 'disk');
 
-  expect(readFile(rootfs, 'utf8')).resolves.toBe('tools installed');
+  await expect(readFile(rootfs, 'utf8')).resolves.toBe('tools installed');
 });
 
 test('it copies the source image config into the template', async () => {
@@ -182,7 +182,7 @@ test('it copies the source image config into the template', async () => {
 
   const configPath = join(dirname(rootfs), 'config.json');
 
-  expect(readFile(configPath, 'utf8')).resolves.toBe('{"User":"dev"}');
+  await expect(readFile(configPath, 'utf8')).resolves.toBe('{"User":"dev"}');
 });
 
 test('it wakes a sleeping imp and freezes it before the clone', async () => {
@@ -236,7 +236,7 @@ test('it refuses a template of an imp that is still being created', async () => 
 
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
-  expect(creating).rejects.toMatchObject({
+  await expect(creating).rejects.toMatchObject({
     code: 'INVALID_STATE',
     message: 'cannot template an imp that is creating (allowed: running, sleeping, stopped, error)',
   });
@@ -255,7 +255,7 @@ test('it refuses a template of an imp created with backup off, since every backu
 
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'chat' }, 'tools');
 
-  expect(creating).rejects.toMatchObject({
+  await expect(creating).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message:
       'imp chat is left out of backups (created with backup off): a template of it would put its disk in every backup',
@@ -267,7 +267,7 @@ test('it refuses the builders image name for a template', async () => {
 
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, BUILDER_IMAGE);
 
-  expect(creating).rejects.toMatchObject({
+  await expect(creating).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: `the image name ${BUILDER_IMAGE} is impd's, for its image builders; pick another`,
   });
@@ -290,7 +290,7 @@ test('it gives an imp from a template the template disk', async () => {
 
   const copy = await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
 
-  expect(readFile(buildImpPaths(ctx.dataDir, copy.id).disk, 'utf8')).resolves.toBe('golden');
+  await expect(readFile(buildImpPaths(ctx.dataDir, copy.id).disk, 'utf8')).resolves.toBe('golden');
 });
 
 test('it boots an imp from a template with an identity reset', async () => {
@@ -552,7 +552,7 @@ test('it refuses a template over the name of a docker image', async () => {
 
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'base');
 
-  expect(creating).rejects.toMatchObject({
+  await expect(creating).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'image base is a docker image; give the template a name of its own',
   });
@@ -572,7 +572,7 @@ test('it refuses a docker image add over the name of a template', async () => {
 
   const adding = ctx.impd.images.addImage('ubuntu:24.04', 'tools');
 
-  expect(adding).rejects.toMatchObject({
+  await expect(adding).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'image tools is a template; make it again from an imp, or pick another name',
   });
@@ -592,7 +592,7 @@ test('it refuses an imp disk smaller than its template disk', async () => {
 
   const creating = ctx.impd.imps.createImp({ name: 'small', image: 'tools', diskMib: 32 });
 
-  expect(creating).rejects.toMatchObject({
+  await expect(creating).rejects.toMatchObject({
     message: "a disk of 32.0 MiB is smaller than template tools's disk (64.0 MiB)",
   });
 });
@@ -629,7 +629,7 @@ test('it refuses to remove a template an imp uses', async () => {
 
   const removing = ctx.impd.images.removeImage('tools');
 
-  expect(removing).rejects.toMatchObject({
+  await expect(removing).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'image tools is used by 1 imp(s)',
   });
@@ -798,9 +798,8 @@ test('it thaws an imp whose clone fails while it is frozen', async () => {
   const before = ctx.events.length;
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
-  await creating.catch(() => {});
+  await expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
 
-  expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
   expect(ctx.events.slice(before)).toStrictEqual(['freeze', 'thaw']);
 });
 
@@ -824,7 +823,8 @@ test('it leaves no template image when the clone fails', async () => {
 
   const tools = await readImageByName(ctx.db, 'tools');
 
-  expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
+
   expect(tools).toBeUndefined();
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
@@ -844,7 +844,7 @@ test('it fails with the clone error when the clone fails', async () => {
 
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
-  expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
 test('it removes the cloned disk and rethrows when the image row fails to write', async () => {
@@ -867,7 +867,8 @@ test('it removes the cloned disk and rethrows when the image row fails to write'
 
   const creating = ctx.impd.templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
 
-  expect(creating).rejects.toThrowWithMessage(Error, /template rows refused/u);
+  await expect(creating).rejects.toThrowWithMessage(Error, /template rows refused/u);
+
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
@@ -892,9 +893,7 @@ test('it refuses a template of an imp read before its name moved to another imp,
     'tools',
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  await Promise.allSettled([creating]);
+  await expect(creating).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   expect(ctx.events.slice(start)).toStrictEqual([]);
 });

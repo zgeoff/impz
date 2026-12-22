@@ -76,7 +76,8 @@ test('it leaves no event row when the caller’s transaction rolls back', async 
 
   const rows = await ctx.db.selectFrom('events').selectAll().execute();
 
-  expect(write).rejects.toThrowWithMessage(Error, /the domain write failed/u);
+  await expect(write).rejects.toThrowWithMessage(Error, /the domain write failed/u);
+
   expect(rows).toStrictEqual([]);
 });
 

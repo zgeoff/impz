@@ -24,7 +24,7 @@ export function makeStubImpdWithNewReason(
       )
       .pipeThrough(new TextEncoderStream());
 
-    return new Response(body, { status: response.status, headers: response.headers });
+    return new Response(body, { status: response.status, headers: [...response.headers] });
   };
 }
 

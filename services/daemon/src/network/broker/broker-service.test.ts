@@ -185,7 +185,7 @@ test.each([['../etc'], ['a/b'], ['.hidden'], ['Upper'], ['']])(
   async (name) => {
     const ctx = await setupTest();
 
-    expect(
+    await expect(
       ctx.client.secrets.add({ name, kind: 'github', value: 'ghp_SECRETVALUE0123456789' }),
     ).rejects.toMatchObject({
       code: 'BAD_REQUEST',
@@ -197,7 +197,7 @@ test.each([['../etc'], ['a/b'], ['.hidden'], ['Upper'], ['']])(
 test('it rejects a value that could split a header', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'a\r\nx-evil: 1' }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -208,7 +208,7 @@ test('it rejects a value that could split a header', async () => {
 test('it rejects a static secret with an empty rule list', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.client.secrets.add({
       name: 'api',
       kind: 'static',
@@ -228,7 +228,7 @@ test('it refuses a taken name without replace and keeps the stored value', async
 
   const taken = ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'other' });
 
-  expect(taken).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(taken).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const secret = await readSecret(ctx.db, 'gh');
 
@@ -269,7 +269,7 @@ test('it keeps the value out of the error and the log when its write fails', asy
     value: 'ghp_SECRETVALUE0123456789',
   });
 
-  expect(added).rejects.toSatisfy(
+  await expect(added).rejects.toSatisfy(
     (thrown: unknown) =>
       thrown instanceof Error &&
       !`${String(thrown)} ${JSON.stringify(thrown)}`.includes('ghp_SECRETVALUE0123456789'),
@@ -291,7 +291,7 @@ test('it keeps the value out of the API’s error and impd’s log when its writ
     value: 'ghp_SECRETVALUE0123456789',
   });
 
-  expect(added).rejects.toSatisfy(
+  await expect(added).rejects.toSatisfy(
     (thrown: unknown) =>
       thrown instanceof Error &&
       !`${String(thrown)} ${JSON.stringify(thrown)}`.includes('ghp_SECRETVALUE0123456789'),
@@ -313,7 +313,7 @@ test('it logs a failed write in the API’s log without the value', async () => 
     value: 'ghp_SECRETVALUE0123456789',
   });
 
-  expect(added).rejects.toThrow();
+  await expect(added).rejects.toThrow();
 
   const logged = ctx.rpcFailures.map((failure) => Bun.inspect(failure));
 
@@ -334,7 +334,7 @@ test('it leaves no row behind when the value cannot be written', async () => {
     value: 'ghp_SECRETVALUE0123456789',
   });
 
-  expect(added).rejects.toThrow();
+  await expect(added).rejects.toThrow();
 
   const left = await ctx.client.secrets.list();
 
@@ -346,7 +346,7 @@ test('it rejects a grant to an imp that does not exist', async () => {
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
-  expect(ctx.client.grants.add({ name: 'nope', secret: 'gh' })).rejects.toMatchObject({
+  await expect(ctx.client.grants.add({ name: 'nope', secret: 'gh' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp' },
   });
@@ -358,7 +358,7 @@ test('it rejects a grant of a secret that does not exist', async () => {
   await ctx.createTestImage('base');
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.grants.add({ name: 'dev', secret: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.grants.add({ name: 'dev', secret: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'secret' },
   });
@@ -380,7 +380,7 @@ test('it rejects a second credential for a host the imp already has one for', as
 
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
-  expect(ctx.client.grants.add({ name: 'dev', secret: 'gh-api' })).rejects.toMatchObject({
+  await expect(ctx.client.grants.add({ name: 'dev', secret: 'gh-api' })).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'secret gh already gives dev a credential for api.github.com',
   });
@@ -393,7 +393,7 @@ test('it rejects a revoke of a grant that is not there', async () => {
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
-  expect(ctx.client.grants.delete({ name: 'dev', secret: 'gh' })).rejects.toMatchObject({
+  await expect(ctx.client.grants.delete({ name: 'dev', secret: 'gh' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'grant' },
   });
@@ -411,7 +411,9 @@ test('it refuses a revoke on an imp that is moving', async () => {
 
   await updateImpMove(ctx.db, dev.id, 'receiving');
 
-  expect(ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'gh')).rejects.toMatchObject({
+  await expect(
+    ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'gh'),
+  ).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -443,7 +445,7 @@ test('it refuses a grant of a github-app secret without a scope, and names the s
 
   await ctx.createScopedApp();
 
-  expect(ctx.client.grants.add({ name: 'dev', secret: 'app' })).rejects.toMatchObject({
+  await expect(ctx.client.grants.add({ name: 'dev', secret: 'app' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringMatching(/scope.*--repos/u),
   });
@@ -458,7 +460,7 @@ test('it refuses a scope on a secret of another kind, naming the scope’s kind 
 
   await ctx.createScopedApp();
 
-  expect(
+  await expect(
     ctx.client.grants.add({
       name: 'dev',
       secret: 'gh',
@@ -475,7 +477,7 @@ test('it refuses a repo name with its owner, and says to give the owner in owner
 
   await ctx.createScopedApp();
 
-  expect(
+  await expect(
     ctx.client.grants.add({
       name: 'dev',
       secret: 'app',
@@ -499,7 +501,7 @@ test.each([
 
   await ctx.createScopedApp();
 
-  expect(ctx.client.grants.add({ name: 'dev', secret: 'app', scope })).rejects.toMatchObject({
+  await expect(ctx.client.grants.add({ name: 'dev', secret: 'app', scope })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -516,7 +518,7 @@ test('it refuses a scope with a field it does not define', async () => {
     extra: true,
   } as const;
 
-  expect(ctx.client.grants.add({ name: 'dev', secret: 'app', scope })).rejects.toMatchObject({
+  await expect(ctx.client.grants.add({ name: 'dev', secret: 'app', scope })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -526,7 +528,7 @@ test('it refuses an empty list of repos', async () => {
 
   await ctx.createScopedApp();
 
-  expect(
+  await expect(
     ctx.client.grants.add({
       name: 'dev',
       secret: 'app',
@@ -743,7 +745,9 @@ test('it refuses a grant whose filter names neither methods nor paths', async ()
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
 
-  expect(ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: {} })).rejects.toMatchObject({
+  await expect(
+    ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: {} }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -1899,7 +1903,7 @@ test('it keeps the old value and makes no new file when a replace clashes', asyn
     replace: true,
   });
 
-  expect(clash).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(clash).rejects.toMatchObject({ code: 'CONFLICT' });
 
   invariant(before);
 

@@ -103,5 +103,5 @@ test.each([
     leaseId: 'lease-2',
   });
 
-  expect(second).rejects.toThrow();
+  await expect(second).rejects.toThrow();
 });

@@ -29,7 +29,7 @@ test('it refuses a token other than its root token', async () => {
 
   const reading = createImpClient({ url: host.url, token: 'other-token' }).system.info();
 
-  expect(reading).rejects.toMatchObject({
+  await expect(reading).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
   });
@@ -86,9 +86,9 @@ test('it closes its listener and removes its data dir with the stack', async () 
   await ctx.stack.disposeAsync();
 
   // a newer Bun gives a refused connection its errno name
-  expect(fetch(`${host.url}/health`)).rejects.toMatchObject({
+  await expect(fetch(`${host.url}/health`)).rejects.toMatchObject({
     code: expect.toBeOneOf(['ConnectionRefused', 'ECONNREFUSED']),
   });
 
-  expect(stat(host.dataDir)).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(stat(host.dataDir)).rejects.toMatchObject({ code: 'ENOENT' });
 });

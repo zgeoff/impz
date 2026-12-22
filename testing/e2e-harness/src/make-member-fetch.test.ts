@@ -69,14 +69,14 @@ test('it gives the status, headers and body of an error response', async () => {
   expect(body).toBe('{"json":{"code":"FORBIDDEN"}}\r\n\r\n');
 });
 
-test('it fails when the member’s nc reaches no server', () => {
+test('it fails when the member’s nc reaches no server', async () => {
   const ctx = setupTest();
 
   ctx.runCommand.mockResolvedValue({ exitCode: 1, stdout: '', stderr: 'nc: timed out\n' });
 
   const send = makeMemberFetch('imp-e2e-a-ts-member', { runCommand: ctx.runCommand });
 
-  expect(
+  await expect(
     send(new Request('http://100.64.0.7:7070/rpc/imps/stop', { method: 'POST', body: '{}' })),
   ).rejects.toThrowWithMessage(
     Error,
@@ -84,14 +84,14 @@ test('it fails when the member’s nc reaches no server', () => {
   );
 });
 
-test('it fails on output that holds no HTTP response', () => {
+test('it fails on output that holds no HTTP response', async () => {
   const ctx = setupTest();
 
   ctx.runCommand.mockResolvedValue({ exitCode: 0, stdout: '', stderr: '' });
 
   const send = makeMemberFetch('imp-e2e-a-ts-member', { runCommand: ctx.runCommand });
 
-  expect(
+  await expect(
     send(new Request('http://100.64.0.7:7070/rpc/imps/stop', { method: 'POST', body: '{}' })),
   ).rejects.toThrowWithMessage(Error, 'no HTTP response: ');
 });

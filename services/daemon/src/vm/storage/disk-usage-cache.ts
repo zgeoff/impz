@@ -90,7 +90,9 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
 
   const runOnePass = async (): Promise<void> => {
     if (state.running !== null) {
-      return state.running;
+      await state.running;
+
+      return;
     }
 
     state.running = readUsagePass();

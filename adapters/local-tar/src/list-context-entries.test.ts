@@ -141,7 +141,7 @@ test('it rejects a context with no Dockerfile', async () => {
 
   await createStubTree(ctx.root, { 'app.js': '' });
 
-  expect(listContextEntries(ctx.root, 'Dockerfile')).rejects.toThrowWithMessage(
+  await expect(listContextEntries(ctx.root, 'Dockerfile')).rejects.toThrowWithMessage(
     MissingDockerfileError,
     `there is no Dockerfile in ${ctx.root}`,
   );

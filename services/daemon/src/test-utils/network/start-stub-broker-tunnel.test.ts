@@ -100,7 +100,7 @@ test('it rejects established with the reply when the front refuses', async () =>
 
   tunnel.sendHead();
 
-  expect(tunnel.established).rejects.toThrow('HTTP/1.1 403 Forbidden');
+  await expect(tunnel.established).rejects.toThrow('HTTP/1.1 403 Forbidden');
 });
 
 test('it reports closed once the front ends the connection', async () => {

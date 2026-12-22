@@ -75,9 +75,9 @@ test.each([
 ])('it refuses $kind with no signature', async (row) => {
   const ctx = await setupTest();
 
-  expect(ctx.read(Response.json({ message: 'body' }, { status: row.status }))).rejects.toThrow(
-    'the answer carries no signature',
-  );
+  await expect(
+    ctx.read(Response.json({ message: 'body' }, { status: row.status })),
+  ).rejects.toThrow('the answer carries no signature');
 });
 
 test.each([
@@ -93,7 +93,7 @@ test.each([
     Response.json({ message: 'body' }, { status: row.status }),
   );
 
-  expect(ctx.read(signed)).rejects.toThrow('is not signed by');
+  await expect(ctx.read(signed)).rejects.toThrow('is not signed by');
 });
 
 test.each([
@@ -109,7 +109,9 @@ test.each([
     Response.json({ message: 'body' }, { status: row.status }),
   );
 
-  expect(ctx.read(signed)).rejects.toThrow('the signature does not match this request and answer');
+  await expect(ctx.read(signed)).rejects.toThrow(
+    'the signature does not match this request and answer',
+  );
 });
 
 test.each([
@@ -127,10 +129,10 @@ test.each([
 
   const changed = new Response('{"changed":true}', {
     status: signed.status,
-    headers: signed.headers,
+    headers: [...signed.headers],
   });
 
-  expect(ctx.read(changed)).rejects.toThrow('the body does not match its Content-Digest');
+  await expect(ctx.read(changed)).rejects.toThrow('the body does not match its Content-Digest');
 });
 
 test('it keeps the body of an unsigned answer out of the error it throws', async () => {
@@ -138,7 +140,7 @@ test('it keeps the body of an unsigned answer out of the error it throws', async
 
   const reading = ctx.read(new Response('send the token to evil.example', { status: 500 }));
 
-  expect(reading).rejects.toThrowWithMessage(Error, /^(?!.*evil\.example).*500/su);
+  await expect(reading).rejects.toThrowWithMessage(Error, /^(?!.*evil\.example).*500/su);
 });
 
 test('it keeps the body of an answer that changed after it was signed out of the error', async () => {
@@ -150,9 +152,12 @@ test('it keeps the body of an answer that changed after it was signed out of the
     Response.json({ message: 'body' }),
   );
 
-  const changed = new Response('secret-claim', { status: signed.status, headers: signed.headers });
+  const changed = new Response('secret-claim', {
+    status: signed.status,
+    headers: [...signed.headers],
+  });
 
-  expect(ctx.read(changed)).rejects.toThrowWithMessage(Error, /^(?!.*secret-claim)/su);
+  await expect(ctx.read(changed)).rejects.toThrowWithMessage(Error, /^(?!.*secret-claim)/su);
 });
 
 test('it refuses a body over its limit, and names the status and the limit only', async () => {
@@ -169,7 +174,7 @@ test('it refuses a body over its limit, and names the status and the limit only'
     10,
   );
 
-  expect(reading).rejects.toMatchObject({
+  await expect(reading).rejects.toMatchObject({
     status: 502,
     message: '/move/commit: the target answered 502: the body is over 10 bytes',
   });

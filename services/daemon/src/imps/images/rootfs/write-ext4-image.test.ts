@@ -189,7 +189,7 @@ test('it refuses to set a user attribute whose name has a newline', async () => 
     buildTarArchive([{ name: 'note', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'x\n' }]),
   );
 
-  expect(
+  await expect(
     writeExt4Image(
       ctx.tarPath,
       ctx.image,
@@ -245,7 +245,7 @@ test('it refuses to restore a hard link whose name has a newline', async () => {
 
   writeFileSync(ctx.tarPath, buildTarArchive([]));
 
-  expect(
+  await expect(
     writeExt4Image(
       ctx.tarPath,
       ctx.image,

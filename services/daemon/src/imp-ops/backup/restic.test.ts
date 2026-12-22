@@ -99,7 +99,7 @@ test('#setupRepository leaves a repository that exists', async () => {
   ]);
 });
 
-test('#setupRepository rejects a repository restic cannot read', () => {
+test('#setupRepository rejects a repository restic cannot read', async () => {
   const runner = buildStubResticRunner([
     { exitCode: 1, stdout: '', stderr: 'Fatal: wrong password' },
   ]);
@@ -111,7 +111,7 @@ test('#setupRepository rejects a repository restic cannot read', () => {
     run: runner.run,
   });
 
-  expect(restic.setupRepository()).rejects.toThrowWithMessage(
+  await expect(restic.setupRepository()).rejects.toThrowWithMessage(
     ResticError,
     'restic cat config exited 1: Fatal: wrong password',
   );
@@ -185,7 +185,7 @@ test('#restore restores a snapshot’s dir sparsely, limited to the includes', a
   ]);
 });
 
-test('#check reports the last line of restic’s output when it fails', () => {
+test('#check reports the last line of restic’s output when it fails', async () => {
   const runner = buildStubResticRunner([
     {
       exitCode: 1,
@@ -201,13 +201,13 @@ test('#check reports the last line of restic’s output when it fails', () => {
     run: runner.run,
   });
 
-  expect(restic.check('1/5')).rejects.toThrowWithMessage(
+  await expect(restic.check('1/5')).rejects.toThrowWithMessage(
     ResticError,
     'restic check exited 1: Fatal: pack 9f2c: ciphertext verification failed',
   );
 });
 
-test('#prune names the lock holder from plain output, without the unlock hint', () => {
+test('#prune names the lock holder from plain output, without the unlock hint', async () => {
   const runner = buildStubResticRunner([
     {
       exitCode: 11,
@@ -224,13 +224,13 @@ test('#prune names the lock holder from plain output, without the unlock hint', 
     run: runner.run,
   });
 
-  expect(restic.prune()).rejects.toThrowWithMessage(
+  await expect(restic.prune()).rejects.toThrowWithMessage(
     ResticError,
     'restic prune exited 11: unable to create lock in backend: repository is already locked exclusively by PID 1292 on imp-zfs by root',
   );
 });
 
-test('#listSnapshots names the lock holder from --json output, without the unlock hint', () => {
+test('#listSnapshots names the lock holder from --json output, without the unlock hint', async () => {
   const runner = buildStubResticRunner([
     {
       exitCode: 11,
@@ -251,13 +251,13 @@ test('#listSnapshots names the lock holder from --json output, without the unloc
     run: runner.run,
   });
 
-  expect(restic.listSnapshots()).rejects.toThrowWithMessage(
+  await expect(restic.listSnapshots()).rejects.toThrowWithMessage(
     ResticError,
     'restic snapshots exited 11: unable to create lock in backend: repository is already locked exclusively by PID 1292 on imp-zfs by root',
   );
 });
 
-test('#prune names the lock holder past the line --retry-lock prints while it waits', () => {
+test('#prune names the lock holder past the line --retry-lock prints while it waits', async () => {
   // restic 0.19.1's text, with the line it can print first while it waits
   const runner = buildStubResticRunner([
     {
@@ -280,7 +280,7 @@ test('#prune names the lock holder past the line --retry-lock prints while it wa
     run: runner.run,
   });
 
-  expect(restic.prune()).rejects.toThrowWithMessage(
+  await expect(restic.prune()).rejects.toThrowWithMessage(
     ResticError,
     'restic prune exited 11: unable to create lock in backend: repository is already locked exclusively by PID 40 on 78a6135f8901 by root (UID 0, GID 0)',
   );
@@ -298,7 +298,7 @@ test('#isResticLocked reports a plain error that names exit 11 as not locked', (
   expect(isResticLocked(new Error('restic prune exited 11'))).toBeFalse();
 });
 
-test('#restore rejects a snapshot that is gone as NOT_FOUND', () => {
+test('#restore rejects a snapshot that is gone as NOT_FOUND', async () => {
   const runner = buildStubResticRunner([
     {
       exitCode: 1,
@@ -314,12 +314,12 @@ test('#restore rejects a snapshot that is gone as NOT_FOUND', () => {
     run: runner.run,
   });
 
-  expect(
+  await expect(
     restic.restore('deadbeef', '/data/backup/tree', '/data/backup/x', []),
   ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'backup deadbeef not found' });
 });
 
-test('#dump rejects a snapshot that is gone as NOT_FOUND', () => {
+test('#dump rejects a snapshot that is gone as NOT_FOUND', async () => {
   const runner = buildStubResticRunner([
     {
       exitCode: 1,
@@ -335,13 +335,13 @@ test('#dump rejects a snapshot that is gone as NOT_FOUND', () => {
     run: runner.run,
   });
 
-  expect(restic.dump('deadbeef', '/data/backup/tree/manifest.json')).rejects.toMatchObject({
+  await expect(restic.dump('deadbeef', '/data/backup/tree/manifest.json')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'backup deadbeef not found',
   });
 });
 
-test('#dump rejects another restic failure as a ResticError', () => {
+test('#dump rejects another restic failure as a ResticError', async () => {
   const runner = buildStubResticRunner([
     { exitCode: 1, stdout: '', stderr: 'Fatal: unable to open config file\n' },
   ]);
@@ -353,7 +353,7 @@ test('#dump rejects another restic failure as a ResticError', () => {
     run: runner.run,
   });
 
-  expect(restic.dump('a1b2c3', '/data/backup/tree/manifest.json')).rejects.toThrowWithMessage(
+  await expect(restic.dump('a1b2c3', '/data/backup/tree/manifest.json')).rejects.toThrowWithMessage(
     ResticError,
     'restic dump exited 1: Fatal: unable to open config file',
   );
@@ -544,7 +544,7 @@ test('#prune rejects as locked when its wait for the lock runs out', async () =>
 
   runner.stopWaits();
 
-  expect(pruned).rejects.toSatisfy(isResticLocked);
+  await expect(pruned).rejects.toSatisfy(isResticLocked);
 });
 
 test('#parseSnapshots lists snapshots oldest first and reads no tags as none', () => {
@@ -573,8 +573,8 @@ test('#parseSnapshots reads empty output as no snapshots', () => {
   expect(parseSnapshots('')).toStrictEqual([]);
 });
 
-test('#parseBackupSummary rejects backup output without a summary', () => {
-  expect(
+test('#parseBackupSummary rejects backup output without a summary', async () => {
+  await expect(
     Promise.try(() =>
       parseBackupSummary(
         '{"message_type":"status","snapshot_id":"4f1c","files_new":1,"files_changed":2,"files_unmodified":3,"data_added":512}\n',

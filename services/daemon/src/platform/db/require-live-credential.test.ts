@@ -47,7 +47,7 @@ test('#requireLiveCredential refuses a token whose row was removed with UNAUTHOR
     revokedBy: [token.id],
   });
 
-  expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     message: 'the token behind this call was removed',
   });
@@ -67,7 +67,7 @@ test('#requireLiveCredential refuses a token past its expiry with FORBIDDEN', as
     display: 'ci',
   });
 
-  expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'token ci has expired',
   });
@@ -88,7 +88,7 @@ test('#requireLiveCredential refuses an ssh key whose row was removed while its 
     revokedBy: [token.id, key.id],
   });
 
-  expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
@@ -102,7 +102,7 @@ test('#requireLiveCredential refuses an oauth grant whose user row is gone', asy
     revokedBy: ['grant-gone'],
   });
 
-  expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
+  await expect(requireLiveCredential(ctx.db, principal, 1000)).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
@@ -112,5 +112,7 @@ test('#requireLiveCredential keeps a caller with no row live', async () => {
 
   const principal = buildMockPrincipal({ kind: 'tailnet', revokedBy: [] });
 
-  expect(requireLiveCredential(ctx.db, principal, 1000)).resolves.toMatchObject({ nowMs: 1000 });
+  await expect(requireLiveCredential(ctx.db, principal, 1000)).resolves.toMatchObject({
+    nowMs: 1000,
+  });
 });

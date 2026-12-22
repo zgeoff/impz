@@ -77,7 +77,7 @@ test('it serves the API on a loopback port', async () => {
 test('it refuses a client whose token impd never issued', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.buildClient('unknown-token').imps.list({})).rejects.toMatchObject({
+  await expect(ctx.buildClient('unknown-token').imps.list({})).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
@@ -89,7 +89,7 @@ test('it records an unexpected RPC failure in the harness', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -103,7 +103,7 @@ test('it logs an unexpected RPC failure to the harness log', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -117,7 +117,7 @@ test('it logs an unexpected RPC failure to the harness log', async () => {
 test('it records no failure the API returns as an expected error', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.imps.get({ name: 'missing' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.get({ name: 'missing' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 
@@ -200,7 +200,7 @@ test('it has its database closed by the stack', async () => {
 
   await ctx.stack.disposeAsync();
 
-  expect(listImps(ctx.db)).rejects.toThrow();
+  await expect(listImps(ctx.db)).rejects.toThrow();
 });
 
 test('it keeps a data dir the caller passed', async () => {
@@ -229,19 +229,17 @@ test('it has its data dir removed by the stack after a setup step throws', async
 
   const seen: string[] = [];
 
-  const failure = await startTestImpd(stack, {
-    createStorage: (dataDir) => {
-      seen.push(dataDir);
-      throw new Error('no storage');
-    },
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    startTestImpd(stack, {
+      createStorage: (dataDir) => {
+        seen.push(dataDir);
+        throw new Error('no storage');
+      },
+    }),
+  ).rejects.toMatchObject({ message: 'no storage' });
 
   await stack.disposeAsync();
 
-  expect(failure).toMatchObject({ message: 'no storage' });
   expect(seen.map((dataDir) => existsSync(dataDir))).toStrictEqual([false]);
 });
 
@@ -529,7 +527,7 @@ test('it reads the disk space a test boundary gives', async () => {
 
   await harness.createTestImage('ubuntu');
 
-  expect(harness.client.imps.create({ name: 'dev', image: 'ubuntu' })).rejects.toMatchObject({
+  await expect(harness.client.imps.create({ name: 'dev', image: 'ubuntu' })).rejects.toMatchObject({
     code: 'DISK_FULL',
   });
 });

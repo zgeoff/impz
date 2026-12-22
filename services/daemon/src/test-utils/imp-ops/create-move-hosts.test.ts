@@ -55,7 +55,7 @@ test('#setupMoveHosts moves an imp from the target back to the source', async ()
   expect(status).toStrictEqual({ ticketId: expect.any(String), phase: 'committed' });
   expect(back.state).toBe('stopped');
 
-  expect(hosts.targetApp.client.imps.get({ name: 'dev' })).rejects.toMatchObject({
+  await expect(hosts.targetApp.client.imps.get({ name: 'dev' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -115,7 +115,7 @@ test('#setupMoveHosts sends the request a hook forwards in place of the one sent
   await hosts.sourceApp.client.imps.stop({ name: 'dev' });
 
   // the target answers the forwarded request's path as no step it knows
-  expect(hosts.runMove('dev')).rejects.toThrow(/does not take moves over sets/u);
+  await expect(hosts.runMove('dev')).rejects.toThrow(/does not take moves over sets/u);
 });
 
 test('#setupMoveHosts reports the target warm facts on both hosts when shared', async () => {

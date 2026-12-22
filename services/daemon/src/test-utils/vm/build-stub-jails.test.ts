@@ -63,10 +63,10 @@ test('it notes whether the disk is there when it takes the disk', () => {
   expect(stub.notes).toStrictEqual(['own disk=true']);
 });
 
-test('it rejects a prepare when no command was given', () => {
+test('it rejects a prepare when no command was given', async () => {
   const stub = buildStubJails();
 
-  expect(
+  await expect(
     stub.jails.prepareBuild({
       id: 'tpl',
       user: { uid: 900_001, gid: 900_001 },
@@ -84,12 +84,12 @@ test('it rejects a prepare when no command was given', () => {
   ).rejects.toThrowWithMessage(Error, 'no jail command given');
 });
 
-test('it rejects each prepare once told to refuse them', () => {
+test('it rejects each prepare once told to refuse them', async () => {
   const stub = buildStubJails({ argv: [] });
 
   stub.refusePrepare(new Error('mount --rbind: no space'));
 
-  expect(
+  await expect(
     stub.jails.prepare({
       impId: 'i1',
       user: { uid: 900_001, gid: 900_001 },
@@ -113,12 +113,12 @@ test('it throws from each seal once told to refuse them, after noting it', () =>
   expect(stub.notes).toStrictEqual(['seal']);
 });
 
-test('it rejects each release once told to refuse them, after noting it', () => {
+test('it rejects each release once told to refuse them, after noting it', async () => {
   const stub = buildStubJails();
 
   stub.refuseRelease(new Error('uid 900000 still runs processes'));
 
-  expect(stub.jails.release('i1')).rejects.toThrowWithMessage(
+  await expect(stub.jails.release('i1')).rejects.toThrowWithMessage(
     Error,
     'uid 900000 still runs processes',
   );

@@ -153,5 +153,5 @@ test('it stops listening once the stack is released', async () => {
 
   await ctx.stack.disposeAsync();
 
-  expect(fetch(`${ctx.proxy.url}/rpc/system/info`, { method: 'POST' })).rejects.toThrow();
+  await expect(fetch(`${ctx.proxy.url}/rpc/system/info`, { method: 'POST' })).rejects.toThrow();
 });

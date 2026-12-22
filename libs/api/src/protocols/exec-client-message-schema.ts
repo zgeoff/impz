@@ -77,19 +77,19 @@ export const ExecStartMessageSchema = z
     dropSysAdmin: z.boolean().optional(),
   })
   .refine((start) => start.session === undefined || start.tty, {
-    message: 'a session needs a tty',
+    error: 'a session needs a tty',
     path: ['tty'],
   })
   .refine((start) => start.resumeFrom === undefined || start.session !== undefined, {
-    message: 'only a session resumes',
+    error: 'only a session resumes',
     path: ['resumeFrom'],
   })
   .refine((start) => start.log !== true || start.session !== undefined, {
-    message: 'only a session keeps a log',
+    error: 'only a session keeps a log',
     path: ['log'],
   })
   .refine((start) => start.killGraceMs === undefined || !start.tty, {
-    message: 'a tty exec takes no kill grace',
+    error: 'a tty exec takes no kill grace',
     path: ['killGraceMs'],
   })
   .refine(
@@ -99,12 +99,12 @@ export const ExecStartMessageSchema = z
         start.session === undefined &&
         start.env === undefined &&
         start.cwd === undefined),
-    { message: 'a tool takes no tty, session, env or cwd', path: ['tool'] },
+    { error: 'a tool takes no tty, session, env or cwd', path: ['tool'] },
   )
   .refine(
     (start) => start.outer !== true || (start.tool === undefined && start.session === undefined),
     {
-      message: 'an outer exec takes no tool or session',
+      error: 'an outer exec takes no tool or session',
       path: ['outer'],
     },
   )
@@ -113,11 +113,11 @@ export const ExecStartMessageSchema = z
       start.require === undefined ||
       start.require.length === 0 ||
       (start.tool === undefined && start.outer !== true),
-    { message: 'a tool or an outer exec takes no require', path: ['require'] },
+    { error: 'a tool or an outer exec takes no require', path: ['require'] },
   )
   .refine(
     (start) => start.dropSysAdmin !== true || (start.tool === undefined && start.outer !== true),
-    { message: 'a tool or an outer exec cannot drop CAP_SYS_ADMIN', path: ['dropSysAdmin'] },
+    { error: 'a tool or an outer exec cannot drop CAP_SYS_ADMIN', path: ['dropSysAdmin'] },
   );
 
 export const ExecAttachMessageSchema = z.object({

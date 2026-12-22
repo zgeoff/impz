@@ -161,7 +161,7 @@ function keepVerified(
   return new Response(body, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers,
+    headers: [...response.headers],
   });
 }
 
@@ -212,7 +212,7 @@ function holdUntilDone(
   return new Response(held, {
     status: response.status,
     statusText: response.statusText,
-    headers: response.headers,
+    headers: [...response.headers],
   });
 }
 

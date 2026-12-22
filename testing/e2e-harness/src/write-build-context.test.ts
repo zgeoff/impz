@@ -88,7 +88,7 @@ test('#runRawBuild throws impd’s refusal of another token', async () => {
   const apiUrl = await ctx.startImpd(builder);
   const directoryPath = await writeBuildContext(ctx.root, 'ctx', 'FROM busybox:1.37\n');
 
-  expect(
+  await expect(
     runRawBuild({
       apiUrl,
       token: 'imp_wrong',
@@ -110,7 +110,7 @@ test('#runRawBuild throws with tar’s reason when a named file is missing', asy
   const apiUrl = await ctx.startImpd(builder);
   const directoryPath = await writeBuildContext(ctx.root, 'ctx', 'FROM busybox:1.37\n');
 
-  expect(
+  await expect(
     runRawBuild({
       apiUrl,
       token: ctx.rootToken,

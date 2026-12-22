@@ -39,16 +39,16 @@ test('it hands what the test writes to stderr to the reader of the handle', asyn
   expect(output).toBe('oops');
 });
 
-test('it settles the exit with the given one', () => {
+test('it settles the exit with the given one', async () => {
   const stub = buildStubExecHandle({ exit: Promise.resolve({ code: 3, signal: null }) });
 
-  expect(stub.handle.exit).resolves.toStrictEqual({ code: 3, signal: null });
+  await expect(stub.handle.exit).resolves.toStrictEqual({ code: 3, signal: null });
 });
 
-test('it reports a started login shell', () => {
+test('it reports a started login shell', async () => {
   const stub = buildStubExecHandle({ exit: new Promise(() => {}) });
 
-  expect(stub.handle.started).resolves.toStrictEqual({
+  await expect(stub.handle.started).resolves.toStrictEqual({
     pid: 1,
     session: null,
     created: true,

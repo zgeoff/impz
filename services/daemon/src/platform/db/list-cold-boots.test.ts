@@ -224,7 +224,7 @@ test('it answers an attach that boots a crashed imp with NO_SESSION and its cold
 
   await ctx.client.imps.get({ name: 'dev' });
 
-  expect(ctx.imps.openAttach('dev', { session: 'main' })).rejects.toMatchObject({
+  await expect(ctx.imps.openAttach('dev', { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
       bootId: '22222222-2222-4222-8222-222222222222',
@@ -241,7 +241,7 @@ test('it refuses an attach without wake to a stopped imp, with its cold boots', 
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.stop({ name: 'dev' });
 
-  expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toMatchObject({
+  await expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toMatchObject({
     code: 'INVALID_STATE',
     data: { state: 'stopped', allowed: ['running'], coldBoots: [{ cause: 'start' }] },
   });
@@ -254,7 +254,8 @@ test('it boots nothing for an attach without wake to a stopped imp', async () =>
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.stop({ name: 'dev' });
 
-  expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toThrow();
+  await expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toThrow();
+
   expect(ctx.fake.boots).toHaveLength(1);
 });
 
@@ -265,7 +266,7 @@ test('it refuses an attach without wake to a sleeping imp, and wakes nothing', a
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toMatchObject({
+  await expect(ctx.imps.openAttach('dev', { session: 'main', wake: false })).rejects.toMatchObject({
     code: 'INVALID_STATE',
     data: { state: 'sleeping' },
   });
@@ -371,7 +372,7 @@ test('it keeps the data of a resume error the agent sends', async () => {
     stack: ctx.stack,
   });
 
-  expect(
+  await expect(
     ctx.imps.openAttach('dev', {
       session: 'main',
       resumeFrom: { executionGeneration: 'c'.repeat(32), offset: 9 },

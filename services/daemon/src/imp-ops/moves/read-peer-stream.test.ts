@@ -62,9 +62,7 @@ test('it refuses an answer signed for another blob than the request named', asyn
 
   const reading = ctx.read(ctx.sign('the blob', 'ab'.repeat(32)));
 
-  expect(reading).rejects.toThrow('not signed for the blob');
-
-  await Promise.allSettled([reading]);
+  await expect(reading).rejects.toThrow('not signed for the blob');
 });
 
 test('it refuses an answer with no signature', async () => {
@@ -72,7 +70,5 @@ test('it refuses an answer with no signature', async () => {
 
   const reading = ctx.read(new Response('the blob'));
 
-  expect(reading).rejects.toThrow('the answer carries no signature');
-
-  await Promise.allSettled([reading]);
+  await expect(reading).rejects.toThrow('the answer carries no signature');
 });

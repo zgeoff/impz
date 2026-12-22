@@ -113,7 +113,7 @@ test.each([
 
     const browser = await ctx.signIn(made.secret);
 
-    expect(browser.grants.add({ name, secret })).rejects.toMatchObject(expected);
+    await expect(browser.grants.add({ name, secret })).rejects.toMatchObject(expected);
   },
 );
 
@@ -133,7 +133,7 @@ test('it refuses the dashboard session of a token that may grant a fork', async 
 
   const browser = await ctx.signIn(made.secret);
 
-  expect(browser.imps.fork({ source: 'dev-a', name: 'dev-b' })).rejects.toMatchObject({
+  await expect(browser.imps.fork({ source: 'dev-a', name: 'dev-b' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: null },
   });
@@ -241,7 +241,7 @@ test('#grants.add refuses a manage-on-all token that was removed after the acces
     { context: { principal: removed, ends: null }, path: ['grants', 'add'] },
   );
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const left = await ctx.client.grants.list({ name: 'dev-a' });
 
@@ -298,9 +298,7 @@ test('#grants.add refuses an SSH key removed after the handler began, and grants
     { context: { principal: removed, ends: null }, path: ['grants', 'add'] },
   );
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refused]);
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const left = await ctx.client.grants.list({ name: 'dev-a' });
 

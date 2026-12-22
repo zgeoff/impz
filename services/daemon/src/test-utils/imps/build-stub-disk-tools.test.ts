@@ -42,7 +42,7 @@ test('it records each finished clone by its target', async () => {
   expect(tools.clones).toStrictEqual([join(ctx.directoryPath, 'disk.ext4')]);
 });
 
-test('it fails a clone while clones are set to fail, and writes nothing', () => {
+test('it fails a clone while clones are set to fail, and writes nothing', async () => {
   const ctx = setupTest();
   const tools = buildStubDiskTools();
 
@@ -55,7 +55,8 @@ test('it fails a clone while clones are set to fail, and writes nothing', () => 
     join(ctx.directoryPath, 'disk.ext4'),
   );
 
-  expect(cloning).rejects.toThrowWithMessage(Error, 'clone failed: no space');
+  await expect(cloning).rejects.toThrowWithMessage(Error, 'clone failed: no space');
+
   expect(existsSync(join(ctx.directoryPath, 'disk.ext4'))).toBeFalse();
 });
 

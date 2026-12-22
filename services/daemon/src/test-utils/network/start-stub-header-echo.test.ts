@@ -98,5 +98,5 @@ test('it stops answering once its stack is released', async () => {
 
   await stack.disposeAsync();
 
-  expect(fetch(`http://127.0.0.1:${String(echo.port)}/`)).rejects.toThrow();
+  await expect(fetch(`http://127.0.0.1:${String(echo.port)}/`)).rejects.toThrow();
 });
