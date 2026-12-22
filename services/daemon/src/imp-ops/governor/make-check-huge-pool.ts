@@ -11,6 +11,13 @@ interface PoolGuest {
   readonly hugePagesMib: number;
 }
 
+// a guest that is not awake, and whose VM outlived its stop
+export interface PoolSurvivor {
+  readonly id: string;
+  readonly handle: VmHandle | undefined;
+  readonly hugePagesMib: number;
+}
+
 interface PoolRefusal {
   readonly impId: string;
   readonly name: string;
@@ -26,8 +33,7 @@ interface CheckHugePoolDeps {
   // admitted guests on 2 MiB pages that are not awake yet, by imp
   readonly pendingHugePages: Map<string, number>;
 
-  // the charges of guests that are not awake and whose VM outlived its stop, by imp
-  readonly survivors: ReadonlyMap<string, number>;
+  readonly survivors: ReadonlyMap<string, PoolSurvivor>;
   readonly onRefused: (refusal: PoolRefusal) => void;
 }
 
@@ -54,7 +60,7 @@ export function makeCheckHugePool(
 
     // A guest listed with no charge may be one whose page type could not be recorded, so what
     // admission charged it stays until its VM exits.
-    const onPages = awake
+    const awakeOnPages = awake
       .map((imp) => ({
         id: imp.id,
         handle: imp.handle,
@@ -65,6 +71,12 @@ export function makeCheckHugePool(
     for (const imp of awake.filter((listedImp) => listedImp.hugePagesMib > 0)) {
       pendingHugePages.delete(imp.id);
     }
+
+    const survivors = [...deps.survivors.values()].filter(
+      (survivor) => !listed.some((imp) => imp.id === survivor.id) && survivor.id !== request.id,
+    );
+
+    const onPages = [...awakeOnPages, ...survivors];
 
     const counted = new Set([request.id, ...onPages.map((imp) => imp.id)]);
 
@@ -101,9 +113,7 @@ export function makeCheckHugePool(
         hugePagesMib: imp.hugePagesMib,
         heldMib: held[index] ?? 0,
       })),
-      pendingMib: [...new Map([...deps.survivors, ...pendingHugePages])]
-        .filter(([id]) => !counted.has(id))
-        .map(([, mib]) => mib),
+      pendingMib: [...pendingHugePages].filter(([id]) => !counted.has(id)).map(([, mib]) => mib),
       requested: { hugePagesMib, heldMib: ownHeldMib },
       keptMib: kept?.mib ?? 0,
     });

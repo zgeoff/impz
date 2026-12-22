@@ -30,7 +30,7 @@ export async function writeForkedSourceFailure(
       .with({ imp: source.name })
       .warning('could not stop the VM after a failed fork: {message}', { message });
 
-    context.admission.holdPool(source.id);
+    context.admission.holdPool(source.id, handle);
 
     await parts.updateState(source, {
       reason: 'failed',

@@ -12,6 +12,7 @@ import type { PriorityRam } from '../../vm/vm-config';
 import { createPoolCommitments } from './create-pool-commitments';
 import type { PoolCommitments } from './create-pool-commitments';
 import { makeCheckHugePool } from './make-check-huge-pool';
+import type { PoolSurvivor } from './make-check-huge-pool';
 
 interface PoolImp {
   readonly id: string;
@@ -60,7 +61,7 @@ export interface PoolClaims<Imp extends PoolImp> {
   readonly guardGrow: (impId: string, admit: () => Promise<boolean>) => Promise<boolean>;
   readonly commitPool: (request: PoolCommitRequest, isPriority: boolean) => Promise<void>;
   readonly settlePool: (request: PoolSettleRequest) => Promise<void>;
-  readonly holdPool: (impId: string) => boolean;
+  readonly holdPool: (impId: string, handle: VmHandle | null) => boolean;
   readonly release: (impId: string) => void;
 }
 
@@ -70,7 +71,7 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
   const lock = createPrioritySemaphore(1);
   const commitments = createPoolCommitments(deps.host.poolCap);
 
-  const survivors = new Map<string, number>();
+  const survivors = new Map<string, PoolSurvivor>();
 
   const applyCommitment = (imp: Imp): Imp => ({
     ...imp,
@@ -222,14 +223,14 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
       });
     },
 
-    holdPool: (impId) => {
+    holdPool: (impId, handle) => {
       const mib = commitments.read(impId);
 
       if (mib === null) {
         return false;
       }
 
-      survivors.set(impId, mib);
+      survivors.set(impId, { id: impId, handle: handle ?? undefined, hugePagesMib: mib });
 
       return true;
     },

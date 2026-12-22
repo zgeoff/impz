@@ -41,7 +41,7 @@ export function buildDeferredAdmission(): DeferredAdmission {
       release: (id) => {
         requireGovernor().release(id);
       },
-      holdPool: (id) => requireGovernor().holdPool(id),
+      holdPool: (id, handle) => requireGovernor().holdPool(id, handle),
       commitPool: (request) => requireGovernor().commitPool(request),
       settlePool: (request) => requireGovernor().settlePool(request),
     },

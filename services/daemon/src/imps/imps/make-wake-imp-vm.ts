@@ -19,6 +19,7 @@ import { buildPlacement } from './build-placement';
 import { checkMergeFlag } from './check-merge-flag';
 import { dialImpAgent } from './dial-imp-agent';
 import { dropSleepMemory } from './drop-sleep-memory';
+import { findImpHandle } from './find-imp-handle';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
@@ -198,7 +199,10 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         }
 
         // a survivor may still run, so it keeps its pool charge and cap until a stop ends it
-        if (!(error instanceof VmSurvivedError && context.admission.holdPool(imp.id))) {
+        if (!(
+          error instanceof VmSurvivedError &&
+          context.admission.holdPool(imp.id, findImpHandle(error))
+        )) {
           context.admission.release(imp.id);
         }
 

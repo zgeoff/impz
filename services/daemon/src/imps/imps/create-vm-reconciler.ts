@@ -242,7 +242,7 @@ export function createVmReconciler(
 
       const isStopped = await stopOrphan(imp.name, vm);
 
-      if (isStopped || !context.admission.holdPool(imp.id)) {
+      if (isStopped || !context.admission.holdPool(imp.id, vm.handle)) {
         context.admission.release(imp.id);
       }
 

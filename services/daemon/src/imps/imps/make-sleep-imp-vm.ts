@@ -176,7 +176,7 @@ export function makeSleepImpVm(
           .with({ imp: imp.name })
           .warning('could not stop the VM after a failed sleep: {message}', { message });
 
-        context.admission.holdPool(imp.id);
+        context.admission.holdPool(imp.id, handle);
 
         await updateState(imp, {
           reason: 'failed',

@@ -2944,6 +2944,42 @@ test('it keeps the promise of a shrunk guest whose pool pages cannot be counted'
   expect(host.poolCaps).toStrictEqual(new Map([['dev', 512]]));
 });
 
+test('it counts once the pages that a VM which outlived its stop still holds', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['stuck', 'x'],
+    awake: [{ id: 'stuck', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 512, freeMib: 256 },
+    isPoolCapped: true,
+  });
+
+  const held = new Map([['stuck', 256]]);
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readMappedMib: () => Promise.resolve(null),
+        readPool: () => ({ totalMib: 512, freeMib: 256 }),
+        readHugetlbMib: (vm) => Promise.resolve(held.get(vm.vmId) ?? 0),
+      },
+    },
+  });
+
+  const handle = buildFirecrackerHandle('stuck');
+
+  await governor.settlePool({ id: 'stuck', handle, baseMib: 256, pluggedMib: 0, requestedMib: 0 });
+
+  governor.holdPool('stuck', handle);
+
+  host.findImp('stuck').awake = false;
+
+  expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 256, hugePagesMib: 256 }),
+  ).resolves.toBeUndefined();
+});
+
 test('it charges a guest whose VM outlived its stop until the release', async () => {
   const host = createStubGovernedHost({
     budgetMib: 4000,
@@ -2963,7 +2999,7 @@ test('it charges a guest whose VM outlived its stop until the release', async ()
     requestedMib: 0,
   });
 
-  const isHeld = governor.holdPool('stuck');
+  const isHeld = governor.holdPool('stuck', buildFirecrackerHandle('stuck'));
 
   // an imp in error is not awake
   host.findImp('stuck').awake = false;

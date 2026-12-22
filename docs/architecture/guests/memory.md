@@ -67,8 +67,8 @@ ordinary budget.
   memory plugged, impd first charges the pool memory that the VM has mapped readable, or the base
   and whole hot-plug region where that is unknown or the guest is still moving blocks. If the pool
   has no room, the sleep or the fork fails and the imp keeps running.
-- **Failed stop.** A VM that outlives its stop may still run, so its charge and its cap stay until a
-  later stop ends it.
+- **Failed stop.** A capped VM that outlives its stop may still run, so its charge and its cap stay
+  until a later stop ends it.
 - **Wake.** impd charges the base plus the plugged size saved with the snapshot, or the maximum when
   no size is saved.
 - **Restart.** impd reads each running guest's plugged and requested sizes, and the pool pages it
