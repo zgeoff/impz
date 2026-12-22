@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildErrorPage } from '../proxy/build-error-page';
 import type { ProxyListenOptions, ProxyRoute } from '../proxy/wake-proxy';
@@ -176,7 +177,8 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
 
         if (old !== null && fresh !== null) {
           listeners.tls = fresh;
-          void old.stop(false);
+
+          ignoreRejection(stopListener(old, false), 'stopListener logs the failure');
         }
 
         startMissing(address);
@@ -185,8 +187,9 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
     setAddresses: (addresses) => {
       for (const [address, listeners] of byAddress) {
         if (!addresses.includes(address)) {
-          void listeners.tls?.stop(true);
-          void listeners.redirect?.stop(true);
+          ignoreRejection(stopListener(listeners.tls, true), 'stopListener logs the failure');
+          ignoreRejection(stopListener(listeners.redirect, true), 'stopListener logs the failure');
+
           byAddress.delete(address);
         }
       }
@@ -247,4 +250,14 @@ function buildRedirect(
 
 function buildHostname(route: DomainRoute, names: DomainNames): string {
   return route.kind === 'api' ? names.apiHost : `${route.label}.${names.domain}`;
+}
+
+async function stopListener(listener: Listener | null, closesActive: boolean): Promise<void> {
+  try {
+    await listener?.stop(closesActive);
+  } catch (error) {
+    getImpdLogger('https').warning('cannot stop a listener: {error}', {
+      error: getErrorMessage(error),
+    });
+  }
 }
