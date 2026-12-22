@@ -66,14 +66,14 @@ export async function writeStreamedTar(
   const stopExport = new AbortController();
 
   // the write, flush or close of the file to fail, which is the cause whatever else then fails
-  const failed: { write?: unknown } = {};
+  const failed: { write?: Error } = {};
 
   const runSinkWrite = async (task: () => Promise<void>) => {
     try {
       await task();
     } catch (error) {
-      failed.write = error;
-      throw error;
+      failed.write = error instanceof Error ? error : new Error(String(error), { cause: error });
+      throw failed.write;
     }
   };
 

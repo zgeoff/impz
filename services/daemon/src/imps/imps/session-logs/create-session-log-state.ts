@@ -119,7 +119,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   };
 
   const waitForCloses = async (impId: string): Promise<void> => {
-    await Promise.allSettled(closes.get(impId) ?? []);
+    await Promise.allSettled(closes.get(impId) ?? new Set<Promise<void>>());
   };
 
   const runLoad = (impId: string, life: number, load: () => Promise<void>): Promise<void> => {
