@@ -54,6 +54,10 @@ test fails. For more examples, see the [testing guide](../../docs/guides/testing
 
 - **[Daemon tests](../../docs/guides/testing.md#control-the-test-daemon):** Test the impd API and
   imp lifecycle in a Bun process.
+- **[Commands](../../docs/guides/testing.md#run-commands):** Answer the commands your client runs in
+  an imp with a handler.
+- **[Image adds](../../docs/guides/testing.md#add-images):** Add an image from a stubbed reference,
+  with no registry.
 - **[Fault injection](../../docs/guides/testing.md#inject-faults):** Test how your client handles
   failed requests and broken connections.
 - **[Test identity tokens](../../docs/guides/testing.md#sign-an-identity-token):** Test your
