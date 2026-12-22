@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync, statSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { IdentityTrustDocument } from '@impz/api';
@@ -286,6 +286,35 @@ test('it warns of a switch that its timer cannot make, and keeps the old key', a
 
   expect(readFileSync(join(ctx.directory, 'key.pem'), 'utf8')).toBe(oldPem);
   expect(ctx.tickers.readDelays()).toStrictEqual({});
+});
+
+test('it signs with the new key when its timer switches but cannot delete the switch time', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+  const identity = ctx.load();
+  const switchAt = ctx.startSeconds + 600;
+
+  identity.stageKey(switchAt);
+
+  const newKeys = identity.readDocument().keys.slice(1);
+
+  // a folder in the place of the file fails its delete
+  await rm(join(ctx.directory, 'next.json'));
+  await mkdir(join(ctx.directory, 'next.json'));
+
+  ctx.clock.nowMs = switchAt * 1000;
+
+  await ctx.tickers.fire('identity-key-switch');
+
+  const token = identity.mintToken(ctx.imp, 'tasks.imp.internal');
+
+  expect(ctx.decodeHeader(token)['kid']).toBe(newKeys[0]?.kid);
+  expect(identity.readDocument().keys).toStrictEqual(newKeys);
+
+  expect(logs).toStrictEqual([
+    expect.toStartWith('WARNING impd.broker could not delete the time of a finished key switch: '),
+  ]);
 });
 
 test('it waits for the switch time in a timer that ends at that time', async () => {

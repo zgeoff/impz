@@ -84,10 +84,20 @@ export function loadOrCreateIdentity(deps: Readonly<IdentityDeps>): Identity {
     }
 
     renameSync(paths.next, paths.key);
-    rmSync(paths.nextTime, { force: true });
 
+    // the rename made the switch, so a failure below must not leave the old key in use
     state.current = state.next.key;
     state.next = null;
+
+    // the next stage writes over a time left behind, and the next start deletes it
+    try {
+      rmSync(paths.nextTime, { force: true });
+    } catch (error) {
+      getImpdLogger('broker').warning(
+        'could not delete the time of a finished key switch: {error}',
+        { error: getErrorMessage(error) },
+      );
+    }
   };
 
   const scheduleSwitch = (): void => {
