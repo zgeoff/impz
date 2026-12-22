@@ -50,8 +50,7 @@ async function main(): Promise<void> {
 const PUSH_TRIES = 3;
 
 // docker push gives up on some passing registry errors, such as "unknown blob" for a layer it has
-// just uploaded, and a new push succeeds. Returns what the push printed, or null once it has failed
-// for good.
+// just uploaded, and a new push succeeds.
 async function runPush(ref: string, retryDelayMs: number): Promise<string | null> {
   for (let attempt = 1; ; attempt += 1) {
     const result = await $`docker push ${ref}`.nothrow().quiet();
@@ -66,8 +65,8 @@ async function runPush(ref: string, retryDelayMs: number): Promise<string | null
       return stdout;
     }
 
-    // a workflow command ends at its first newline
-    const error = stderr.trim().replaceAll('\n', ' ') || `exit ${result.exitCode}`;
+    // a workflow command ends at its first newline or carriage return
+    const error = stderr.trim().replaceAll(/[\r\n]+/gu, ' ') || `exit ${result.exitCode}`;
 
     console.log(`::warning::try ${attempt} of ${PUSH_TRIES} to push ${ref} failed: ${error}`);
 

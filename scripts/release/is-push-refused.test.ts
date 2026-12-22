@@ -13,6 +13,7 @@ test.each([
 
 test.each([
   ['unknown blob\n'],
+  ['unauthorized: authentication required\n'],
   ['received unexpected HTTP status: 502 Bad Gateway\n'],
   ['Get "https://ghcr.io/v2/": net/http: TLS handshake timeout\n'],
   ['unexpected EOF\n'],

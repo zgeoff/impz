@@ -155,7 +155,7 @@ test('it fails with the last error, outputting nothing, when every try fails', a
   createStubBin(ctx.directoryPath, 'docker', {
     answers: [
       { args: ['push'], exitCode: 1, stderr: 'unknown blob\n' },
-      { args: ['push'], exitCode: 1, stderr: 'unknown blob\n' },
+      { args: ['push'], exitCode: 1, stderr: 'received unexpected HTTP status: 502\r\n' },
       { args: ['push'], exitCode: 1, stderr: 'unexpected EOF\n' },
     ],
   });
@@ -175,9 +175,13 @@ test('it fails with the last error, outputting nothing, when every try fails', a
 
   expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
     exitCode: 1,
-    stdout: expect.stringContaining(
-      '::error::the push of ghcr.io/zgeoff/imp-base:2.0.1 failed: unexpected EOF\n',
-    ),
+    stdout: [
+      '::warning::try 1 of 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed: unknown blob',
+      '::warning::try 2 of 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed: received unexpected HTTP status: 502',
+      '::warning::try 3 of 3 to push ghcr.io/zgeoff/imp-base:2.0.1 failed: unexpected EOF',
+      '::error::the push of ghcr.io/zgeoff/imp-base:2.0.1 failed: unexpected EOF',
+      '',
+    ].join('\n'),
   });
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
