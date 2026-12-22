@@ -1,5 +1,31 @@
 # Changelog
 
+## [9.0.0-rc.5](https://github.com/zgeoff/impz/compare/v9.0.0-rc.4...v9.0.0-rc.5) (2026-12-22)
+
+### Features
+
+- **daemon:** charge an elastic pool imp for the memory it has
+  ([#1512](https://github.com/zgeoff/impz/issues/1512))
+  ([9f52d45](https://github.com/zgeoff/impz/commit/9f52d4505619e52136e1929c1e330b2b4326a515))
+- **daemon:** run elastic imps on the pool behind a setting
+  ([#1510](https://github.com/zgeoff/impz/issues/1510))
+  ([03072a6](https://github.com/zgeoff/impz/commit/03072a6a92ac2acbea8658aa0be2b1171e31a94e))
+
+### Bug Fixes
+
+- **daemon:** keep a lost write from ending impd
+  ([#1509](https://github.com/zgeoff/impz/issues/1509))
+  ([d845f1b](https://github.com/zgeoff/impz/commit/d845f1bffc7c39dfc2866d9fa9bd24c927ced996))
+- **pulumi:** accept an old installation id in a refresh's inputs
+  ([#1491](https://github.com/zgeoff/impz/issues/1491))
+  ([70ba7c9](https://github.com/zgeoff/impz/commit/70ba7c94019b43b92c643313e5f7364bd5a2b68a))
+
+### Performance Improvements
+
+- cut real waits and repeated boot work from unit tests
+  ([#1497](https://github.com/zgeoff/impz/issues/1497))
+  ([8ee99f8](https://github.com/zgeoff/impz/commit/8ee99f8ccf60bccc00fdf3b26e2899a8d9b3bd8f))
+
 ## [9.0.0-rc.4](https://github.com/zgeoff/impz/compare/v9.0.0-rc.3...v9.0.0-rc.4) (2026-12-19)
 
 ### Bug Fixes
