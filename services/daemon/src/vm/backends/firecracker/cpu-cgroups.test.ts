@@ -563,3 +563,51 @@ test('#remove forgets a hot-plugged size, so the next start gets its memory', as
     String(1280 * 1024 * 1024),
   );
 });
+
+test('#setPoolMib caps the pool pages of a VM, and lifts the cap', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory hugetlb\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+
+  const limit = join(ctx.root, 'imps', 'dev', 'hugetlb.2MB.max');
+
+  cgroups.setPoolMib('dev', 384);
+
+  const capped = readFileSync(limit, 'utf8');
+
+  cgroups.setPoolMib('dev', null);
+
+  expect({ capped, lifted: readFileSync(limit, 'utf8') }).toStrictEqual({
+    capped: '402653184',
+    lifted: 'max',
+  });
+});
+
+test('#setup writes the pool cap that was set before the VM had a cgroup', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+
+  cgroups.setPoolMib('dev', 256);
+  cgroups.setup('dev', { limit: null, weight: 100 }, 256);
+
+  expect(readFileSync(join(ctx.root, 'imps', 'dev', 'hugetlb.2MB.max'), 'utf8')).toBe('268435456');
+});
+
+test('#setPoolMib takes no cap on a host with no hugetlb controller', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu memory\n');
+
+  const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
+  const isCapped = cgroups.setPoolMib('dev', 256);
+
+  expect(isCapped).toBeFalse();
+  expect(cgroups.isPoolCapEnforced).toBeFalse();
+});

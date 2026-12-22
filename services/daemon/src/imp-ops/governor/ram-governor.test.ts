@@ -2420,3 +2420,305 @@ test('it counts once the pages that an awake guest with no recorded page type ho
     }),
   ).resolves.toBeUndefined();
 });
+
+test('it refuses a boot the pages that a grow of an elastic pool imp claimed at the same time', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['grower', 'x'],
+    awake: [{ id: 'grower', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 768, freeMib: 512 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'grower',
+    handle: buildFirecrackerHandle('grower'),
+  });
+
+  const [grown, booted] = await Promise.allSettled([
+    governor.admitGrow({
+      id: 'grower',
+      name: 'grower',
+      mib: 260,
+      pool: { baseMib: 256, toPluggedMib: 256 },
+    }),
+    governor.admit({
+      id: 'x',
+      name: 'x',
+      reserveMib: 64,
+      memoryMib: 384,
+      hugePagesMib: 384,
+    }),
+  ]);
+
+  expect(grown).toStrictEqual({ status: 'fulfilled', value: true });
+  expect(booted).toMatchObject({ status: 'rejected', reason: { code: 'RAM_BUDGET_EXCEEDED' } });
+  expect(host.poolCaps).toStrictEqual(new Map([['grower', 512]]));
+});
+
+test('it gives the last pool pages to one of two grows that ask at once, and sleeps no imp', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['a', 'b'],
+    awake: [
+      { id: 'a', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 },
+      { id: 'b', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 },
+    ],
+    hugePool: { totalMib: 768, freeMib: 256 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'a',
+    handle: buildFirecrackerHandle('a'),
+  });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'b',
+    handle: buildFirecrackerHandle('b'),
+  });
+
+  const grown = await Promise.all(
+    ['a', 'b'].map((id) =>
+      governor.admitGrow({ id, name: id, mib: 260, pool: { baseMib: 256, toPluggedMib: 256 } }),
+    ),
+  );
+
+  expect(grown).toStrictEqual([true, false]);
+  expect(host.sleepCalls).toBeEmpty();
+});
+
+test('it takes spare memory from idle pool imps before it refuses a grow, and grows once one gives pages back', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['grower', 'idle'],
+    awake: [
+      { id: 'grower', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 },
+      { id: 'idle', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 512 },
+    ],
+    hugePool: { totalMib: 768, freeMib: 0 },
+    isPoolCapped: true,
+  });
+
+  const reclaimed: string[] = [];
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    reclaimPool: (excludeId) => {
+      reclaimed.push(excludeId);
+
+      return Promise.resolve(0);
+    },
+  });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'grower',
+    handle: buildFirecrackerHandle('grower'),
+  });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 256,
+    requestedMib: 256,
+    id: 'idle',
+    handle: buildFirecrackerHandle('idle'),
+  });
+
+  const grow = {
+    id: 'grower',
+    name: 'grower',
+    mib: 260,
+    pool: { baseMib: 256, toPluggedMib: 256 },
+  };
+
+  const refused = await governor.admitGrow(grow);
+
+  host.findImp('idle').hugetlbMib = 256;
+
+  Object.assign(host.deps.host.hugePages ?? {}, {
+    readPool: () => ({ totalMib: 768, freeMib: 256 }),
+  });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'idle',
+    handle: buildFirecrackerHandle('idle'),
+  });
+
+  const grown = await governor.admitGrow(grow);
+
+  expect({ refused, grown, reclaimed }).toStrictEqual({
+    refused: false,
+    grown: true,
+    reclaimed: ['grower'],
+  });
+});
+
+test("it counts a priority imp's promise against the priority share, and keeps a grow out of the rest of it", async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['vip', 'grower'],
+    awake: [
+      { id: 'vip', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 },
+      { id: 'grower', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 },
+    ],
+    hugePool: { totalMib: 1024, freeMib: 512 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({ ...host.deps, priority: { mib: 512, patterns: ['vip'] } });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'vip',
+    handle: buildFirecrackerHandle('vip'),
+  });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'grower',
+    handle: buildFirecrackerHandle('grower'),
+  });
+
+  // the vip's promise of 256 and the 256 kept beside it leave 512
+  const tooFar = await governor.admitGrow({
+    id: 'grower',
+    name: 'grower',
+    mib: 520,
+    pool: { baseMib: 256, toPluggedMib: 512 },
+  });
+
+  const within = await governor.admitGrow({
+    id: 'grower',
+    name: 'grower',
+    mib: 260,
+    pool: { baseMib: 256, toPluggedMib: 256 },
+  });
+
+  expect({ tooFar, within }).toStrictEqual({ tooFar: false, within: true });
+});
+
+test('it counts a running elastic pool imp at its maximum until it reads it', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['unread', 'x'],
+    awake: [{ id: 'unread', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1536, freeMib: 1280 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+  const boot = { id: 'x', name: 'x', reserveMib: 64, memoryMib: 768, hugePagesMib: 768 };
+
+  const before = await governor.admit(boot).then(
+    () => 'admitted',
+    () => 'refused',
+  );
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'unread',
+    handle: buildFirecrackerHandle('unread'),
+  });
+
+  const after = await governor.admit(boot).then(
+    () => 'admitted',
+    () => 'refused',
+  );
+
+  expect({ before, after }).toStrictEqual({ before: 'refused', after: 'admitted' });
+});
+
+test('it charges an elastic pool imp its maximum on a host that cannot cap its pool pages', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['a', 'b'],
+    awake: [],
+    hugePool: { totalMib: 1024, freeMib: 1024 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+  const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };
+
+  await governor.admit({ ...boot, id: 'a', name: 'a' });
+
+  expect(governor.admit({ ...boot, id: 'b', name: 'b' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
+});
+
+test('it refuses the charge of a full snapshot that the pool has no room for, and keeps the promise', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['dev'],
+    awake: [{ id: 'dev', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 512, freeMib: 256 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'dev',
+    handle: buildFirecrackerHandle('dev'),
+  });
+
+  const refused = await governor.commitPool({ id: 'dev', name: 'dev', mib: 1024 }).then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(refused).toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  expect(host.poolCaps).toStrictEqual(new Map([['dev', 256]]));
+});
+
+test('it raises the cap of an elastic pool imp to all a full snapshot may read', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['dev'],
+    awake: [{ id: 'dev', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 1024, freeMib: 768 },
+    isPoolCapped: true,
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.settlePool({
+    baseMib: 256,
+    pluggedMib: 0,
+    requestedMib: 0,
+    id: 'dev',
+    handle: buildFirecrackerHandle('dev'),
+  });
+
+  await governor.commitPool({ id: 'dev', name: 'dev', mib: 1024 });
+
+  expect(host.poolCaps).toStrictEqual(new Map([['dev', 1024]]));
+});

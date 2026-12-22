@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { createPoolCommitments } from '../../imp-ops/governor/create-pool-commitments';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockElasticImp } from '../../test-utils/vm/build-mock-elastic-imp';
 import { buildStubGuestMemory } from '../../test-utils/vm/build-stub-guest-memory';
@@ -124,8 +125,44 @@ function setupTest() {
     return { guest, controller, tickSwapping, tickWith, tickAfterTrickle };
   };
 
+  // a guest on the pool that is low on memory, and a record of what the controller told the pool
+  const setupPoolGrow = () => {
+    const imp = buildMockElasticImp({
+      id: 'dev',
+      name: 'dev',
+      memoryMib: 512,
+      maxMemoryMib: 1536,
+      agentVersion: '0.17.0',
+    });
+
+    imps.push({ ...imp, isOnPool: true });
+
+    const guest = guests.addGuest(imp.handle, { usedMib: 500 });
+    const calls: string[] = [];
+    const requests: unknown[] = [];
+
+    const controllerDeps: MemoryControllerDeps = {
+      ...deps,
+      readRamMib: () => Promise.resolve(400),
+      admitGrow: (request) => {
+        requests.push(request);
+
+        return Promise.resolve(true);
+      },
+      keepGrow: (id) => {
+        calls.push(`keep ${id}`);
+      },
+      releaseGrow: (id) => {
+        calls.push(`release ${id}`);
+      },
+    };
+
+    return { guest, calls, requests, controllerDeps };
+  };
+
   return {
     deps,
+    setupPoolGrow,
     setupSwapImp,
     guests,
     imps,
@@ -1852,4 +1889,113 @@ test('it stops an unplug at the size the guest holds when the guest starts to sw
   await swap.controller.runTick();
 
   expect(ctx.guests.requests).toStrictEqual([900]);
+});
+
+test('it asks to grow a pool guest with its base and the size it will have plugged', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+  const controller = createMemoryController(pool.controllerDeps);
+
+  await controller.runTick();
+
+  expect(pool.requests).toStrictEqual([
+    { id: 'dev', name: 'dev', mib: 260, pool: { baseMib: 512, toPluggedMib: 256 } },
+  ]);
+
+  expect(pool.calls).toStrictEqual(['keep dev']);
+});
+
+test('it keeps the pool pages of a grow whose plug reply is lost and whose guest cannot be read', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+
+  pool.guest.isAnswerLost = true;
+  pool.guest.lostReadsAfterRequest = 1;
+
+  const controller = createMemoryController(pool.controllerDeps);
+
+  await controller.runTick();
+
+  expect(pool.calls).toStrictEqual(['keep dev']);
+});
+
+test('it gives back the pool pages of a grow whose plug never reached the guest', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+
+  // the guest refuses the size, so its requested size never moves
+  pool.guest.regionMib = 0;
+
+  const controller = createMemoryController(pool.controllerDeps);
+
+  await controller.runTick();
+
+  expect(pool.calls).toStrictEqual(['release dev']);
+});
+
+test('it backs a refused grow of a pool guest off, and logs each refusal once', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+  const admitGrow = mock(() => Promise.resolve(false));
+  const controller = createMemoryController({ ...pool.controllerDeps, admitGrow });
+
+  await controller.runTick();
+  await controller.runTick();
+
+  ctx.advance(10_000);
+
+  await controller.runTick();
+
+  const line =
+    'INFO impd.imps imp=dev memory low (12 MiB free), and the huge page pool or the RAM budget has no room to grow it from 512 to 768 MiB';
+
+  expect(admitGrow).toHaveBeenCalledTimes(2);
+  expect(ctx.logs).toStrictEqual([line, line]);
+});
+
+test('it settles the pool charge of a plug that stalled at what the guest has plugged', async () => {
+  const ctx = setupTest();
+  const pool = ctx.setupPoolGrow();
+  const commitments = createPoolCommitments({ setMib: () => true });
+
+  commitments.write('dev', 512);
+
+  const controller = createMemoryController({
+    ...pool.controllerDeps,
+    admitGrow: (request) =>
+      Promise.resolve(commitments.grow(request.id, 512 + (request.pool?.toPluggedMib ?? 0))),
+    keepGrow: commitments.keepGrow,
+    releaseGrow: commitments.releaseGrow,
+    pool: {
+      isStale: commitments.isStale,
+      settle: (request) => {
+        commitments.settle(request.id, { ...request, heldMib: 0 });
+
+        return Promise.resolve();
+      },
+    },
+  });
+
+  // the guest plugs half the step and no more
+  pool.guest.pluggedOnReads = [0, 128, 128, 128];
+
+  await controller.runTick();
+
+  const granted = commitments.read('dev');
+
+  await controller.runTick();
+
+  ctx.advance(2000);
+
+  // the stall asks for the plugged size, which the next tick settles at
+  await controller.runTick();
+
+  pool.guest.isSlow = true;
+
+  await controller.runTick();
+
+  expect({ granted, settled: commitments.read('dev') }).toStrictEqual({
+    granted: 768,
+    settled: 640,
+  });
 });
