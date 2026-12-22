@@ -2323,3 +2323,29 @@ test('it counts once the pages that an awake guest gives back while the pool is 
     governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
+
+test('it keeps the pool charge of an awake guest whose page type was never recorded', async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['unrecorded', 'x'],
+    awake: [],
+    hugePool: { totalMib: 768, freeMib: 768 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  await governor.admit({
+    id: 'unrecorded',
+    name: 'unrecorded',
+    reserveMib: 64,
+    memoryMib: 512,
+    hugePagesMib: 512,
+  });
+
+  // awake, and listed with no pool charge, as when the write of its page type failed
+  host.markAdmitted('unrecorded');
+
+  expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 512, hugePagesMib: 512 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});

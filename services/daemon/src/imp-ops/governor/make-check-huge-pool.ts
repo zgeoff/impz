@@ -40,12 +40,14 @@ export function makeCheckHugePool(
 
     // A VM that resumes holds some of its pages already, which the free count leaves out.
     const ownHandle = listed.find((imp) => imp.id === request.id)?.handle ?? request.handle;
+    const onPages = awake.filter((imp) => imp.hugePagesMib > 0);
 
-    for (const imp of awake) {
+    // A guest listed with no charge may be one whose page type could not be recorded, so what
+    // admission charged it stays until its VM exits.
+    for (const imp of onPages) {
       pendingHugePages.delete(imp.id);
     }
 
-    const onPages = awake.filter((imp) => imp.hugePagesMib > 0);
     const handles = [ownHandle, ...onPages.map((imp) => imp.handle)];
 
     const readHeld = (): Promise<number[]> =>
