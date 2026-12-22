@@ -2898,15 +2898,14 @@ test('it takes the promise of a grow back when the check of the RAM throws', asy
     requestedMib: 0,
   });
 
-  const growing = governor.admitGrow({
-    id: 'dev',
-    name: 'dev',
-    mib: 260,
-    pool: { baseMib: 256, toPluggedMib: 256 },
-  });
+  const grow = { id: 'dev', name: 'dev', mib: 260, pool: { baseMib: 256, toPluggedMib: 256 } };
 
-  await expect(growing).rejects.toThrow('cannot read the RAM');
+  const thrown = await governor.admitGrow(grow).then(
+    () => null,
+    (error: unknown) => error,
+  );
 
+  expect(thrown).toStrictEqual(new Error('cannot read the RAM'));
   expect(host.poolCaps).toStrictEqual(new Map([['dev', 256]]));
 });
 
