@@ -160,8 +160,9 @@ export async function writeStreamedTar(
         await growHold();
 
         scanner.add(chunk);
-        void sink.write(chunk);
 
+        // a large write reports its failure on its own promise, and flush still resolves
+        await sink.write(chunk);
         await sink.flush();
         await tar.stdin.write(chunk);
         await tar.stdin.flush();
