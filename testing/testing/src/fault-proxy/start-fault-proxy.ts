@@ -10,10 +10,12 @@ import type {
   FaultHandle,
   RawFault,
   RecordedCall,
+  RecordedRequest,
 } from '../types';
 import { buildFaultResponse } from './build-fault-response';
 import { buildSystemAnswer } from './build-system-answer';
 import { createFaultRules } from './fault-rules';
+import type { FaultAction } from './fault-rules';
 import { findProcedure } from './find-procedure';
 import { createOpenGate } from './open-gate';
 import { parseRpcInput } from './parse-rpc-input';
@@ -23,6 +25,9 @@ export interface FaultProxyOptions {
   readonly version?: string;
   readonly features?: Readonly<Record<string, boolean>>;
 
+  // what system.info reports, in place of impd's own answer
+  readonly isEgressEnforced?: boolean;
+
   // awaited before an images/add reaches impd
   readonly prepareImageAdd?: () => Promise<void>;
 }
@@ -30,12 +35,13 @@ export interface FaultProxyOptions {
 export interface FaultProxy {
   readonly url: string;
   readonly calls: RecordedCall[];
+  readonly requests: readonly RecordedRequest[];
   readonly fail: (
-    procedure: string,
+    target: string,
     answer: DefinedFault | RawFault,
     options?: FailOptions,
   ) => FaultHandle;
-  readonly stall: (procedure: string) => FaultHandle;
+  readonly stall: (target: string) => FaultHandle;
   readonly clearFaults: () => void;
   readonly dropConnections: () => void;
   readonly freeze: () => void;
@@ -43,6 +49,9 @@ export interface FaultProxy {
   readonly refuseExec: (error: ExecRefusal) => void;
   readonly closeTunnels: (code: number, reason: string) => void;
 }
+
+// a record whose body the proxy fills as it reads it
+type PendingRecord = Omit<RecordedRequest, 'body'> & { body: string };
 
 type UpstreamEvent =
   | { readonly kind: 'message'; readonly data: string | ArrayBuffer }
@@ -94,6 +103,20 @@ export async function startFaultProxy(
   const rules = createFaultRules();
   const gate = createOpenGate();
   const calls: RecordedCall[] = [];
+  const requests: PendingRecord[] = [];
+
+  const recordRequest = (request: Request): PendingRecord => {
+    const record: PendingRecord = {
+      method: request.method,
+      path: new URL(request.url).pathname,
+      authorization: request.headers.get('authorization'),
+      body: '',
+    };
+
+    requests.push(record);
+
+    return record;
+  };
 
   const flights = new Set<Flight>();
   const sockets = new Set<ServerWebSocket<SocketData>>();
@@ -109,27 +132,30 @@ export async function startFaultProxy(
     const url = new URL(request.url);
 
     const procedure = findProcedure(url.pathname);
+    const record = recordRequest(request);
 
     // an oRPC call's body is read whole, so the proxy can decode its input; any other body streams
     const bytes = procedure === null ? null : await request.arrayBuffer();
     const buffered = bytes === null ? null : new Uint8Array(bytes);
+    const input = readInput(request, buffered);
 
-    if (procedure !== null && buffered !== null) {
-      const input = parseRpcInput(request.headers.get('content-type'), buffered);
+    if (buffered !== null) {
+      record.body = new TextDecoder().decode(buffered);
+    }
 
-      calls.push({ procedure, input, authorization: request.headers.get('authorization') });
+    if (procedure !== null) {
+      calls.push({ procedure, input, authorization: record.authorization });
+    }
 
-      const action = rules.take(procedure, input);
+    const targets = procedure === null ? [url.pathname] : [url.pathname, procedure];
+    const action = rules.take(targets, input);
 
-      if (action?.kind === 'stall') {
-        return new Promise<Response>(() => {});
+    if (action !== null) {
+      if (buffered === null) {
+        record.body = await request.text();
       }
 
-      if (action?.kind === 'answer') {
-        await gate.wait();
-
-        return buildFaultResponse(action.answer);
-      }
+      return answerFault(action);
     }
 
     await gate.wait();
@@ -142,7 +168,7 @@ export async function startFaultProxy(
 
     headers.delete('host');
 
-    const body = buffered ?? request.body;
+    const body = buffered ?? recordBody(request.body, record);
     const hasBody = body !== null && (!(body instanceof Uint8Array) || body.byteLength > 0);
 
     const target = new URL(`${url.pathname}${url.search}`, options.impdUrl);
@@ -165,7 +191,9 @@ export async function startFaultProxy(
       procedure !== null &&
       SYSTEM_PROCEDURES.has(procedure) &&
       upstream.ok &&
-      (options.version !== undefined || options.features !== undefined);
+      (options.version !== undefined ||
+        options.features !== undefined ||
+        options.isEgressEnforced !== undefined);
 
     if (isSystemAnswer) {
       const answer = await upstream.text();
@@ -210,6 +238,16 @@ export async function startFaultProxy(
     return new Response(relayed, { status: upstream.status, headers: [...answerHeaders] });
   };
 
+  const answerFault = async (action: Readonly<FaultAction>): Promise<Response> => {
+    if (action.kind === 'stall') {
+      return new Promise<Response>(() => {});
+    }
+
+    await gate.wait();
+
+    return buildFaultResponse(action.answer);
+  };
+
   const answerRequest = async (request: Request, flight: Flight): Promise<Response> => {
     try {
       return await relayRequest(request, flight);
@@ -247,6 +285,14 @@ export async function startFaultProxy(
     }
 
     const url = new URL(request.url);
+
+    recordRequest(request);
+
+    const action = rules.take([url.pathname], undefined);
+
+    if (action !== null) {
+      return answerFault(action);
+    }
 
     const headers: Record<string, string> = {};
 
@@ -466,9 +512,10 @@ export async function startFaultProxy(
   return {
     url: `http://127.0.0.1:${String(frontAddress.port)}`,
     calls,
-    fail: (procedure, answer, failOptions) =>
-      rules.add(procedure, { kind: 'answer', answer }, failOptions),
-    stall: (procedure) => rules.add(procedure, { kind: 'stall' }),
+    requests,
+    fail: (target, answer, failOptions) =>
+      rules.add(target, { kind: 'answer', answer }, failOptions),
+    stall: (target) => rules.add(target, { kind: 'stall' }),
     clearFaults: () => {
       rules.clear();
     },
@@ -531,6 +578,34 @@ export async function startFaultProxy(
       }
     },
   };
+}
+
+function readInput(request: Request, buffered: Uint8Array | null): unknown {
+  return buffered === null
+    ? undefined
+    : parseRpcInput(request.headers.get('content-type'), buffered);
+}
+
+// the body unchanged, with each chunk's text added to the record as it passes
+function recordBody(
+  body: ReadableStream<Uint8Array> | null,
+  record: PendingRecord,
+): ReadableStream<Uint8Array> | null {
+  if (body === null) {
+    return null;
+  }
+
+  const decoder = new TextDecoder();
+
+  return body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform: (chunk, controller) => {
+        record.body += decoder.decode(chunk, { stream: true });
+
+        controller.enqueue(chunk);
+      },
+    }),
+  );
 }
 
 // a stream with no pipe left stops reading, so its bytes wait in the socket until the next pipe

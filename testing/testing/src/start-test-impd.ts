@@ -36,6 +36,9 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
       prepareImageAdd: harness.seedBuilderImage,
       ...(options.version !== undefined && { version: options.version }),
       ...(options.features !== undefined && { features: options.features }),
+      ...(options.isEgressEnforced !== undefined && {
+        isEgressEnforced: options.isEgressEnforced,
+      }),
     });
 
     const client = createImpClient({ url: proxy.url, token: TEST_TOKEN });
@@ -56,6 +59,7 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
       refuseExec: proxy.refuseExec,
       closeTunnels: proxy.closeTunnels,
       calls: proxy.calls,
+      requests: proxy.requests,
       seedImage: async (name) => {
         await harness.createTestImage(name);
       },

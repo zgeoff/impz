@@ -14,6 +14,9 @@ export interface TestImpdOptions {
 
   // the guest that every imp gets when it is created
   readonly guest?: TestGuestOptions;
+
+  // what system.info reports for egress enforcement; impd's own answer when left out
+  readonly isEgressEnforced?: boolean;
 }
 
 export interface TestGuestOptions {
@@ -113,6 +116,20 @@ export interface RecordedCall {
   readonly authorization: string | null;
 }
 
+// an HTTP request or a WebSocket upgrade that reached the proxy
+export interface RecordedRequest {
+  readonly method: string;
+
+  // the URL's path, with no query
+  readonly path: string;
+
+  // the Authorization header as the client sent it
+  readonly authorization: string | null;
+
+  // the body as text, filled as the proxy passes it on to impd
+  readonly body: string;
+}
+
 export interface TestImpd {
   // the fault proxy's API on a loopback port, for a client the test builds itself
   readonly url: string;
@@ -128,15 +145,16 @@ export interface TestImpd {
   readonly fireTicker: (label: string) => Promise<void>;
   readonly stop: () => Promise<void>;
 
-  // answers the next calls to a procedure, such as `imps/sleep`, with a fault in place of impd
+  // answers the next calls to a procedure, such as `imps/sleep`, or the next requests to a path,
+  // such as `/health`, with a fault in place of impd
   readonly fail: (
-    procedure: string,
+    target: string,
     answer: DefinedFault | RawFault,
     options?: FailOptions,
   ) => FaultHandle;
 
   // leaves matching calls with no answer until the client aborts or the test stops impd
-  readonly stall: (procedure: string) => FaultHandle;
+  readonly stall: (target: string) => FaultHandle;
   readonly clearFaults: () => void;
 
   // destroys every open socket at once, with no close frame
@@ -154,6 +172,9 @@ export interface TestImpd {
 
   // each oRPC call the proxy forwarded or faulted, in order; the array grows as calls arrive
   readonly calls: readonly RecordedCall[];
+
+  // each request the proxy received, in order; the array grows as requests arrive
+  readonly requests: readonly RecordedRequest[];
 }
 
 export interface StubImage {

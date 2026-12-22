@@ -8,6 +8,7 @@ export type {
   FaultHandle,
   RawFault,
   RecordedCall,
+  RecordedRequest,
   StubImage,
   TestExec,
   TestExecHandler,
