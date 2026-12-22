@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { buildConnectProbe } from '@impz/e2e-harness/build-connect-probe';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
@@ -48,10 +49,9 @@ test('it gives a new imp the fixed inside link, keeps it across a sleep and a wa
 
   const woken = await readLink();
 
-  // busybox nc stops at the end of its stdin, so the sleep holds it open for the answer
   const status = await runShellInImp(
     name,
-    String.raw`(printf 'CONNECT example.org:443 HTTP/1.1\r\nHost: example.org:443\r\n\r\n'; sleep 3) | nc -w 5 10.0.0.1 7081 | head -n 1 | cut -d ' ' -f 2`,
+    buildConnectProbe({ proxyHost: '10.0.0.1', target: 'example.org:443' }),
   );
 
   expect(first.address).toBe('10.0.0.2/30');

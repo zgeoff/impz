@@ -136,11 +136,17 @@ test('it gives up waiting after 50 checks 0.1 s apart and still exits 0', () => 
 
   expect(result.exitCode).toBe(0);
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath)).split('\n')).toStrictEqual([
-    'ps -C tailscaled -o stat=',
-    'tailscale --socket=/var/run/tailscale/tailscaled.sock logout',
-    'pkill -x tailscaled',
-    ...Array.from({ length: 50 }, () => ['ps -C tailscaled -o stat=', 'sleep 0.1']).flat(),
-    '',
+  const calls = readStubCalls(ctx.directoryPath).map((call) => ({
+    name: call.name,
+    argv: call.argv,
+  }));
+
+  const check = { name: 'ps', argv: ['-C', 'tailscaled', '-o', 'stat='] };
+
+  expect(calls).toStrictEqual([
+    check,
+    { name: 'tailscale', argv: ['--socket=/var/run/tailscale/tailscaled.sock', 'logout'] },
+    { name: 'pkill', argv: ['-x', 'tailscaled'] },
+    ...Array.from({ length: 50 }, () => [check, { name: 'sleep', argv: ['0.1'] }]).flat(),
   ]);
 });

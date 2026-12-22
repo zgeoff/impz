@@ -336,7 +336,16 @@ test('it restarts impd a second after it exits on its own', () => {
     stderr: 'entrypoint: impd exited with 7; restarting in 1s\n',
   });
 
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toEndWith('impd \nsleep 1\nimpd \n');
+  const calls = readStubCalls(ctx.directoryPath).map((call) => ({
+    name: call.name,
+    argv: call.argv,
+  }));
+
+  expect(calls.slice(-3)).toStrictEqual([
+    { name: 'impd', argv: [] },
+    { name: 'sleep', argv: ['1'] },
+    { name: 'impd', argv: [] },
+  ]);
 });
 
 test('it stops the running impd and exits 0 on SIGTERM', async () => {
