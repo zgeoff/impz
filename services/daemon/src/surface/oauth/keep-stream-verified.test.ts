@@ -1,4 +1,5 @@
-import { expect, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
+import { setImmediate } from 'node:timers/promises';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -109,4 +110,27 @@ test('#keepStreamVerified stops checking once its source fails', async () => {
     outcome: { status: 'rejected', reason: expect.toBeObject() },
     pending: null,
   });
+});
+
+test('#keepStreamVerified ends the stream when its source fails to cancel', async () => {
+  const clock = createFakeClock();
+  const cancel = mock(() => Promise.reject(new Error('the source is gone')));
+
+  const stream = keepStreamVerified(new ReadableStream<Uint8Array>({ cancel }), {
+    probeToken: () => Promise.resolve(false),
+    everyMs: 600_000,
+    startTimer: clock.schedule,
+  });
+
+  const read = new Response(stream).text();
+
+  clock.advance(600_000);
+
+  const text = await read;
+
+  // bun fails the test on a rejection that nothing handled by now
+  await setImmediate();
+
+  expect(text).toBe('');
+  expect(cancel).toHaveBeenCalledOnce();
 });

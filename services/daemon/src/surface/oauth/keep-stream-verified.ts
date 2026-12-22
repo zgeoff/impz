@@ -42,7 +42,8 @@ export function keepStreamVerified(
               stop();
 
               controller.close();
-              void reader.cancel();
+
+              ignoreRejection(reader.cancel(), 'the stream has ended for its reader already');
             }),
             'a failed check counts as an invalid token, which closes the stream',
           );
