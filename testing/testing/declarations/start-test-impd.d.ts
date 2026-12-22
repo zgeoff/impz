@@ -16,7 +16,6 @@ export interface StandInImpd {
     };
   };
   readonly readGuestImpName: (impId: string) => Promise<string | null>;
-  readonly seedBuilderImage: () => Promise<void>;
   readonly stubImage: (ref: string, image: Readonly<{ digest: string }>) => void;
   readonly tickers: { readonly fire: (label: string) => Promise<void> };
   readonly createTestImage: (name: string) => Promise<unknown>;
