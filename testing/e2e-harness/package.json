@@ -15,6 +15,7 @@
     "@impz/scripts": "workspace:*",
     "@impz/shared": "workspace:*",
     "@zgeoff/mcp-auth": "catalog:",
+    "@zgeoff/std": "catalog:",
     "dns-packet": "catalog:",
     "ssh2": "catalog:",
     "tiny-invariant": "catalog:",

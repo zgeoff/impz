@@ -1,6 +1,8 @@
 import { connect } from 'node:net';
 import type { Socket } from 'node:net';
+import { createTestBackground } from '@impz/daemon/test-utils/platform/create-test-background';
 import { startImp } from './run-imp';
+import { stopOutputReader } from './stop-output-reader';
 import { waitFor } from './wait-for';
 
 export const PAGE = 'e2e-tiny-ok\n';
@@ -23,9 +25,10 @@ export async function startProxy(name: string, ...specs: readonly string[]): Pro
 
   const stderr = { text: '' };
   const stdout = { text: '' };
+  const reader = createTestBackground();
 
-  void readOutput(subprocess.stderr, stderr);
-  void readOutput(subprocess.stdout, stdout);
+  reader.run('read the output of impz', () => readOutput(subprocess.stderr, stderr));
+  reader.run('read the output of impz', () => readOutput(subprocess.stdout, stdout));
 
   const ports = await waitFor('impz proxy to listen', () => {
     const found = [...stdout.text.matchAll(/forwarding localhost:(?<port>\d+) ->/gv)];
@@ -40,10 +43,14 @@ export async function startProxy(name: string, ...specs: readonly string[]): Pro
   return {
     ports,
     readStderr: () => stderr.text,
-    stop: () => {
+    stop: async () => {
       subprocess.kill('SIGINT');
 
-      return subprocess.exited;
+      const code = await subprocess.exited;
+
+      await stopOutputReader(reader);
+
+      return code;
     },
   };
 }
@@ -84,9 +91,10 @@ export async function startReverse(
 
   const stderr = { text: '' };
   const stdout = { text: '' };
+  const reader = createTestBackground();
 
-  void readOutput(subprocess.stderr, stderr);
-  void readOutput(subprocess.stdout, stdout);
+  reader.run('read the output of impz', () => readOutput(subprocess.stderr, stderr));
+  reader.run('read the output of impz', () => readOutput(subprocess.stdout, stdout));
 
   const guests = await waitFor('impz proxy --reverse to listen', () => {
     const found = parseReverseForwards(stdout.text);
@@ -101,20 +109,32 @@ export async function startReverse(
   return {
     guests,
     readStderr: () => stderr.text,
-    stop: () => {
+    stop: async () => {
       subprocess.kill('SIGINT');
 
-      return subprocess.exited;
+      const code = await subprocess.exited;
+
+      await stopOutputReader(reader);
+
+      return code;
     },
   };
 }
 
-export function readText(stream: ReadableStream<Uint8Array>): { readonly read: () => string } {
+export interface RunningRead {
+  readonly read: () => string;
+
+  // Waits for the rest of the stream, so end the child that writes it first.
+  readonly stop: () => Promise<void>;
+}
+
+export function readText(stream: ReadableStream<Uint8Array>): RunningRead {
   const sink = { text: '' };
+  const reader = createTestBackground();
 
-  void readOutput(stream, sink);
+  reader.run('read the output of a child', () => readOutput(stream, sink));
 
-  return { read: () => sink.text };
+  return { read: () => sink.text, stop: () => stopOutputReader(reader) };
 }
 
 export function sendRequest(port: number, body: string): Promise<string> {

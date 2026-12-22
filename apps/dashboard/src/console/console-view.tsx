@@ -2,6 +2,7 @@ import '@xterm/xterm/css/xterm.css';
 import { useNavigate } from '@tanstack/react-router';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
+import { ignoreRejection } from '@zgeoff/std';
 import { useEffect, useRef, useState } from 'react';
 import { P, match } from 'ts-pattern';
 import { Button } from '../button/button';
@@ -106,7 +107,10 @@ function ConsoleSession(props: ConsoleSessionProps) {
       }
     };
 
-    void startConnection();
+    ignoreRejection(
+      startConnection(),
+      'startConnection shows its failure, and the router keeps the errors of a navigation',
+    );
 
     return () => {
       abort.abort();

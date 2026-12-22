@@ -1,4 +1,5 @@
 import type { AgentExecRequest, ExecEvent, ExecStream } from '../../vm/agent-client/exec-stream';
+import { createTestBackground } from '../platform/create-test-background';
 
 interface StubExecGuestOptions {
   readonly oldAgent?: boolean;
@@ -186,7 +187,7 @@ function createShellStream(
       stream.emit({ type: 'exit', code: 0, signal: 0 });
     };
 
-    void runWait();
+    createTestBackground().run('wait as the guest', runWait);
   }
 
   if (verb === 'kill') {

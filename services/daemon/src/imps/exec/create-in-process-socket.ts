@@ -1,5 +1,6 @@
 import type { ExecSocket } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ExecPeer } from './exec-session';
 
@@ -83,7 +84,7 @@ export function createInProcessSocket(
   };
 
   queueMicrotask(() => {
-    void openServer();
+    ignoreRejection(openServer(), 'acceptOrRefuse logs a failure and refuses the socket');
   });
 
   const handleIncoming = (message: unknown): void => {

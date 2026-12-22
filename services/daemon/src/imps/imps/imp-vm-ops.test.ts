@@ -4,7 +4,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { systemClock, toSettledResult } from '@zgeoff/std';
+import { ignoreRejection, systemClock, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
@@ -2619,7 +2619,10 @@ test.each([
 
     await ctx.client.imps.sleep({ name: 'dev' });
 
-    void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+    ignoreRejection(
+      ctx.client.imps.wake({ name: 'dev' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await killer.stopped;
 
@@ -2660,7 +2663,10 @@ test('it counts the pool pages that a loaded VM holds once when it replays a wak
   await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -2691,7 +2697,10 @@ test('it keeps an imp asleep with its memory when the RAM budget refuses a wake 
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -2727,7 +2736,11 @@ test('it takes the memory off its tag again when a replayed wake resumes a guest
   const slept = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
 
   invariant(slept);
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -2912,7 +2925,10 @@ test('it wakes an imp that a restart cut, beside a running elastic pool imp coun
   await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -3018,7 +3034,10 @@ test('it starts and recovers a cut wake beside an imp whose VM is gone and whose
   await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 

@@ -7,6 +7,7 @@ import {
   TunnelClientMessageSchema,
 } from '@impz/api';
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
+import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { createCountedLimit } from '../../platform/process/counted-limit';
@@ -210,7 +211,7 @@ export function createTunnelSession(
     state.phase = 'open';
 
     send({ type: 'opened' });
-    void runTunnel(stream);
+    ignoreRejection(runTunnel(stream), 'a failure closes the tunnel as lost');
   };
 
   const allocateTunnel = (name: string, impId: string): (() => void) => {
@@ -309,7 +310,7 @@ export function createTunnelSession(
     state.phase = 'listening';
 
     send({ type: 'listening', listener: listener.id, path: listener.path, port: listener.port });
-    void runForward(impId, listener);
+    ignoreRejection(runForward(impId, listener), 'a failure closes the forward as lost');
   };
 
   const handleControl = (message: unknown): void => {
@@ -360,21 +361,27 @@ export function createTunnelSession(
       .with({ type: 'open' }, (open) => {
         const target: DialTarget = { network: 'tcp', address: `127.0.0.1:${String(open.port)}` };
 
-        void openTunnel(
-          open.name,
-          (impId) => allocateTunnel(open.name, impId),
-          (impId) => backend.openDial(impId, target),
+        ignoreRejection(
+          openTunnel(
+            open.name,
+            (impId) => allocateTunnel(open.name, impId),
+            (impId) => backend.openDial(impId, target),
+          ),
+          'the client gets the error of a failed open',
         );
       })
       .with({ type: 'accept' }, (accept) => {
-        void openTunnel(
-          accept.name,
-          (impId) => allocateRelay(accept.name, accept.listener, impId),
-          (impId) => backend.openAccept(impId, accept.listener, accept.connection),
+        ignoreRejection(
+          openTunnel(
+            accept.name,
+            (impId) => allocateRelay(accept.name, accept.listener, impId),
+            (impId) => backend.openAccept(impId, accept.listener, accept.connection),
+          ),
+          'the client gets the error of a failed open',
         );
       })
       .with({ type: 'listen' }, (listen) => {
-        void openForward(listen);
+        ignoreRejection(openForward(listen), 'the client gets the error of a failed open');
       })
       .exhaustive();
   };

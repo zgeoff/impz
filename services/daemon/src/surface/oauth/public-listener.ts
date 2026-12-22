@@ -1,4 +1,5 @@
 import { MCP_PATH } from '@impz/api';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { PublicMcpConfig } from '../../identity/oauth/public-mcp-config';
@@ -194,7 +195,7 @@ function holdUntilDone(
   release: () => void,
 ): Response {
   if (callEnd !== null) {
-    void waitThenRelease(callEnd, release);
+    ignoreRejection(waitThenRelease(callEnd, release), 'the end of a call only ever resolves');
   } else if (response.body === null) {
     release();
 

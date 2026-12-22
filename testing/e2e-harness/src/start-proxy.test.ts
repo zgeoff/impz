@@ -46,6 +46,8 @@ test('#readText gives what the stream sent so far', async () => {
     return collected.read();
   });
 
+  await collected.stop();
+
   expect(text).toBe('Allocated port 1');
 });
 

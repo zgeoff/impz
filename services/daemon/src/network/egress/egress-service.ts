@@ -1,6 +1,7 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import type { GuestAttribution } from '../../host-net/attribution/types';
 import type { SlotLease } from '../../host-net/leases/types';
 import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
@@ -501,11 +502,11 @@ export function createEgressService(deps: EgressDeps): EgressService {
       );
 
       state.stopSweep = repeat(() => {
-        void runLoggedSweep();
+        ignoreRejection(runLoggedSweep(), 'runLoggedSweep logs the failure');
       }, SWEEP_MS);
 
       for (const slot of state.slots.keys()) {
-        void resolveExactNames(slot);
+        ignoreRejection(resolveExactNames(slot), 'resolveExactNames logs each failure');
       }
     },
 
@@ -540,7 +541,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
         await applyTable();
 
-        void resolveExactNames(slot);
+        ignoreRejection(resolveExactNames(slot), 'resolveExactNames logs each failure');
       }),
 
     refreshTable: tryApplyTable,

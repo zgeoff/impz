@@ -1,5 +1,6 @@
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import type { McpServer } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { createCallRegistry } from '../create-call-registry';
 import type { CallRegistry } from '../create-call-registry';
 import type { McpCaller } from '../create-caller-auth';
@@ -75,7 +76,7 @@ export function createLegacySessions(options: Readonly<LegacySessionsOptions>) {
           return false;
         }
 
-        void stopSession(evicted);
+        ignoreRejection(stopSession(evicted), 'the close of a session never rejects');
       }
     }
 
@@ -101,7 +102,7 @@ export function createLegacySessions(options: Readonly<LegacySessionsOptions>) {
         const state = sessions.get(id);
 
         if (state !== undefined) {
-          void stopSession(state);
+          ignoreRejection(stopSession(state), 'the close of a session never rejects');
         }
       };
 
@@ -146,12 +147,15 @@ export function createLegacySessions(options: Readonly<LegacySessionsOptions>) {
 
       state.busy += 1;
 
-      void (async () => {
-        await ended;
+      ignoreRejection(
+        (async () => {
+          await ended;
 
-        state.busy -= 1;
-        state.lastUsedAt = options.now();
-      })();
+          state.busy -= 1;
+          state.lastUsedAt = options.now();
+        })(),
+        'the end of a call only ever resolves',
+      );
     },
     end: stopSession,
 
@@ -160,7 +164,7 @@ export function createLegacySessions(options: Readonly<LegacySessionsOptions>) {
 
       for (const state of sessions.values()) {
         if (state.busy === 0 && state.lastUsedAt < cutoff) {
-          void stopSession(state);
+          ignoreRejection(stopSession(state), 'the close of a session never rejects');
         }
       }
     },

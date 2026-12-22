@@ -1,3 +1,5 @@
+import { ignoreRejection } from '@zgeoff/std';
+
 export interface AckSender {
   readonly countReceived: (bytes: number) => number;
   readonly sendAcks: (waitForDrain: () => Promise<void>) => void;
@@ -35,7 +37,7 @@ export function createAckSender(
     },
     sendAcks: (waitForDrain) => {
       if (!state.acking) {
-        void runAcks(waitForDrain);
+        ignoreRejection(runAcks(waitForDrain), 'the drains only ever resolve');
       }
     },
   };

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import { readServePorts } from '../../host-net/net/read-serve-ports';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
@@ -60,7 +61,10 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
   // caller learns when the record is not written yet.
   const unsubscribe = options.db.log.subscribe((event) => {
     if (event.ev === 'ImpRemoved' && event.imp.publicAuth !== null) {
-      void service.updatePublicRecords();
+      ignoreRejection(
+        service.updatePublicRecords(),
+        'updatePublicRecords logs the failure and keeps it in the records status',
+      );
     }
   });
 
@@ -68,7 +72,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
     ...service,
     start: () => {
       if (options.dnsToken !== null) {
-        void checkDnsToken(options.dnsToken);
+        ignoreRejection(checkDnsToken(options.dnsToken), 'checkDnsToken logs the failure');
       }
 
       service.start();

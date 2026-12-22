@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -399,7 +400,10 @@ test.each([
       withTransaction: ctx.makeCut(step, state),
     });
 
-    void cut.sets.fetchSet(ctx.request);
+    ignoreRejection(
+      cut.sets.fetchSet(ctx.request),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await waitFor(async () => {
       const [operation] = await readOperationsOfKind(ctx.peer.target.db, ARTIFACT_FETCH_KIND);

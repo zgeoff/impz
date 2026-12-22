@@ -1,4 +1,6 @@
 import { formatImpRef } from '@impz/api';
+import type { BackgroundWork } from '@zgeoff/std';
+import { ignoreRejection } from '@zgeoff/std';
 import type { Connection, ServerChannel } from 'ssh2';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -26,6 +28,7 @@ interface AgentForwardingDeps {
   // the principal that logged in, whose credential each open of the imp checks is still live
   readonly caller?: Readonly<Principal> | undefined;
   readonly backend: Pick<SshBackend, 'requireRunning' | 'openListener' | 'openAccept'>;
+  readonly background: Pick<BackgroundWork, 'run'>;
 }
 
 async function stopListenerWhenOpen(listening: Promise<GuestListener>): Promise<void> {
@@ -60,7 +63,10 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     state.generation += 1;
 
     if (listening !== null) {
-      void stopListenerWhenOpen(listening);
+      ignoreRejection(
+        stopListenerWhenOpen(listening),
+        'readSocket awaits the same listener, and gets its failure',
+      );
     }
   };
 
@@ -168,7 +174,9 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
       throw new Error('the SSH connection closed');
     }
 
-    void runListener(listener, generation);
+    deps.background.run('relay the agent connections of a guest', () =>
+      runListener(listener, generation),
+    );
 
     return listener;
   };

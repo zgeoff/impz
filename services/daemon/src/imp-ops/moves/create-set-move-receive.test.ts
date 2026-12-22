@@ -16,7 +16,7 @@ import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { toSettledResult } from '@zgeoff/std';
+import { ignoreRejection, toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -1913,7 +1913,10 @@ test('it fails the receive at its settle, with no retry, when its staged copy be
     return forward();
   });
 
-  void Promise.allSettled([ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer })]);
+  ignoreRejection(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+    'the test reads the outcome of the move from the database',
+  );
 
   await waitFor(async () => {
     const operation = await ctx.target.db
@@ -2887,7 +2890,10 @@ test('it removes the link, identity, memory and slot of a warm move that fails b
 
   const created = await ctx.createSleeping('dev');
 
-  void Promise.allSettled([ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer })]);
+  ignoreRejection(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+    'the test reads the outcome of the move from the database',
+  );
 
   await killer.stopped;
 
@@ -2970,7 +2976,10 @@ test.each(
 
     const created = await ctx[row.seed]('dev');
 
-    void ctx.sendMove('dev');
+    ignoreRejection(
+      ctx.sendMove('dev'),
+      'the test reads the outcome of the move from the database',
+    );
 
     await killer.stopped;
 
@@ -2999,7 +3008,7 @@ test('it finishes the move when impd restarts after the outcome of the accept wa
 
   const created = await ctx.createStopped('dev');
 
-  void ctx.sendMove('dev');
+  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
 
   await killer.stopped;
 
@@ -3038,7 +3047,7 @@ test('it commits the ticket on the ask after a restart that cut the accept, and 
 
   const created = await ctx.createStopped('dev');
 
-  void ctx.sendMove('dev');
+  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
 
   await accepted.stopped;
 
@@ -3078,7 +3087,8 @@ test('it frees the imp and drops the copy when impd restarts after the outcome o
   const created = await ctx.createStopped('dev');
 
   ctx.updateOpenedTicket({ name: 'renamed' });
-  void ctx.sendMove('dev');
+
+  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
 
   await killer.stopped;
 
@@ -3137,7 +3147,7 @@ test.each([
 
   const created = await ctx.createStopped('dev');
 
-  void ctx.sendMove('dev');
+  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
 
   await accepted.stopped;
 
@@ -3400,7 +3410,7 @@ test('it reports the ticket and the sender of the staged imp in the status of it
 
   await ctx.createStopped('dev');
 
-  void ctx.sendMove('dev');
+  ignoreRejection(ctx.sendMove('dev'), 'the move stays parked while the test reads its status');
 
   await parked;
 
@@ -3677,7 +3687,7 @@ test('it removes the staged imp after a restart when the first removal of a fail
 
   await ctx.sourceApp.client.checkpoints.create({ name: 'dev' });
 
-  void ctx.sendMove('dev');
+  ignoreRejection(ctx.sendMove('dev'), 'the test reads the outcome of the move from the database');
 
   await waitFor(() => {
     expect(logs).toSatisfyAny((line: string) => line.includes('the undo of step create'));

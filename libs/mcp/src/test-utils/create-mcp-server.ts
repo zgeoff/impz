@@ -1,5 +1,6 @@
 import { deserializeMessage, isJSONRPCRequest } from '@modelcontextprotocol/server';
 import type { McpServer, RequestId, Transport } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { buildClockAfter } from '../after';
 import { createCallRegistry } from '../create-call-registry';
 import { createCallerAuth } from '../create-caller-auth';
@@ -27,20 +28,19 @@ export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpSer
 
   const transport: Transport = {
     start: () => Promise.resolve(),
-    send: (message, sendOptions) => {
-      const isResponse = !('method' in message);
-      const id = isResponse ? message.id : sendOptions?.relatedRequestId;
+    send: (message, sendOptions) =>
+      Promise.try(() => {
+        const isResponse = !('method' in message);
+        const id = isResponse ? message.id : sendOptions?.relatedRequestId;
 
-      if (id !== undefined && id !== null) {
-        replies.get(id)?.(JSON.stringify(message));
-      }
+        if (id !== undefined && id !== null) {
+          replies.get(id)?.(JSON.stringify(message));
+        }
 
-      if (isResponse && id !== undefined && id !== null) {
-        waiting.get(id)?.pop()?.();
-      }
-
-      return Promise.resolve();
-    },
+        if (isResponse && id !== undefined && id !== null) {
+          waiting.get(id)?.pop()?.();
+        }
+      }),
     close: () => {
       transport.onclose?.();
 
@@ -82,11 +82,14 @@ export function createMcpServer(options: Readonly<ImpServerOptions>): TestMcpSer
       // the receive.
       const authInfo = createCallerAuth(context, {
         onCallEnd: () => {
-          void (async () => {
-            await waitForMicrotasks();
+          ignoreRejection(
+            (async () => {
+              await waitForMicrotasks();
 
-            answered.resolve();
-          })();
+              answered.resolve();
+            })(),
+            'the wait for microtasks never rejects',
+          );
         },
       });
 

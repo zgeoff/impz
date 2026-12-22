@@ -44,7 +44,12 @@ import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import { createTailnetAccess } from './create-tailnet-access';
-import { createWriteWork } from './create-write-work';
+import {
+  createImpdBackground,
+  createWriteWork,
+  stopBackground,
+  stopOperations,
+} from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
@@ -71,6 +76,9 @@ export async function createImpd(config: Config, boundaries: Readonly<ImpdBounda
 }
 
 export type Impd = Awaited<ReturnType<typeof createImpd>>;
+
+// within the 10 s that a step of the stop gets, so the names of unfinished work reach the log
+const STOP_WRITES_MAX_MS = 9000;
 
 async function startImpdParts(
   config: Config,
@@ -158,8 +166,11 @@ async function startImpdParts(
       zfs: { isKernelOopsed: kernelOops.isOopsed },
     });
 
+  const background = createImpdBackground();
+
   const deps: ImpdDeps = {
     ...boundaries,
+    background,
     db,
     rootToken: boundaries.rootToken ?? token(config.dataDir),
     storage,
@@ -239,7 +250,11 @@ async function startImpdParts(
   const governor = governed.governor;
 
   plan.imps = imps;
-  plan.operations = governed.operations;
+
+  plan.operations = {
+    stop: () => stopOperations(governed.operations, background),
+  };
+
   leaseView.network = imps.guestNetwork;
 
   registerLeaseDrains({
@@ -271,7 +286,7 @@ async function startImpdParts(
 
       moveWaits.stop();
 
-      await writeWork.stop();
+      await stopBackground(writeWork, STOP_WRITES_MAX_MS);
     },
   };
 
@@ -341,7 +356,7 @@ async function startImpdParts(
       });
     }
 
-    void imps.bootTemplates?.lockKept();
+    background.run('lock the kept boot templates', () => imps.bootTemplates?.lockKept());
   });
 
   // runs before anything can boot or sleep an imp, so the set of drives in use holds still
@@ -446,7 +461,7 @@ async function startImpdParts(
       },
       onCommitted: () => {
         diskUsage.requestRefresh();
-        void tailnetNames?.trySync();
+        background.run('sync the tailnet names', () => tailnetNames?.trySync());
       },
     },
   );

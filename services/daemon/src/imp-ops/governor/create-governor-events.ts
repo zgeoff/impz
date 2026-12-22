@@ -1,3 +1,4 @@
+import type { BackgroundWork } from '@zgeoff/std';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { AdmissionRequest } from '../../vm/imps-contract/ram-admission';
 
@@ -16,13 +17,16 @@ interface GovernorEventsDeps {
   readonly budgetMib: number;
   readonly now: () => number;
   readonly events?: Pick<ImpEventLog, 'write'> | undefined;
+  readonly background: Pick<BackgroundWork, 'run'>;
 }
 
 export function createGovernorEvents(deps: GovernorEventsDeps) {
   const emitDecision = (decision: GovernorDecision): void => {
-    void deps.events?.write(
-      { ev: 'GovernorDecision', budgetMib: deps.budgetMib, ...decision },
-      deps.now(),
+    deps.background.run('record a governor decision', () =>
+      deps.events?.write(
+        { ev: 'GovernorDecision', budgetMib: deps.budgetMib, ...decision },
+        deps.now(),
+      ),
     );
   };
 

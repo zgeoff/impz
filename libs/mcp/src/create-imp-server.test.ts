@@ -9,6 +9,7 @@ import {
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { INVALID_PARAMS, METHOD_NOT_FOUND } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
@@ -664,14 +665,17 @@ test('it runs a call that reuses the id of a call cancelled while its arguments 
 
   // The SDK sends a cancelled call no answer, and a refused call never
   // starts, so nothing resolves this receive.
-  void server.receive(
-    JSON.stringify({
-      jsonrpc: '2.0',
-      id: 7,
-      method: 'tools/call',
-      params: { name: 'imp_list', arguments: { outer: true } },
-    }),
-    context,
+  ignoreRejection(
+    server.receive(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { name: 'imp_list', arguments: { outer: true } },
+      }),
+      context,
+    ),
+    'nothing answers a cancelled call, so this never settles',
   );
 
   await server.receive(
@@ -965,6 +969,44 @@ test('it stops reporting progress for a cancelled call', async () => {
         message: expect.stringMatching(/^still running after \d+ s$/u),
       },
     },
+  ]);
+});
+
+test('it answers a call whose progress the client hung up on', async () => {
+  const ctx = await setupTest();
+
+  ctx.gate.arm();
+
+  const call = ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 9,
+      method: 'tools/call',
+      params: { name: 'imp_list', arguments: {}, _meta: { progressToken: 'p' } },
+    }),
+    {
+      reply: (message) => {
+        if (message.includes('notifications/progress')) {
+          throw new Error('the client hung up');
+        }
+
+        ctx.reply(message);
+      },
+      client: ctx.client,
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  await ctx.gate.reached;
+
+  ctx.repeat.tick(1000);
+  ctx.gate.release();
+
+  await call;
+
+  expect(ctx.sent).toStrictEqual([
+    { jsonrpc: '2.0', id: 9, result: expect.objectContaining({ isError: false }) },
   ]);
 });
 

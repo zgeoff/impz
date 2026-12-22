@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, truncateSync, writeFileSync
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { withContext } from '@logtape/logtape';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
@@ -333,7 +334,11 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     const files = await readFiles(key, artifact);
 
     invariant(files, `the boot template ${key} was committed and is not whole`);
-    void templateLocks.lock(files);
+
+    ignoreRejection(
+      templateLocks.lock(files),
+      'the lock logs its own failure, and stop waits for it',
+    );
 
     return files;
   };
@@ -454,7 +459,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       if (record.misses >= MIN_MISSES && now() >= record.retryAt) {
         // the build serves every imp of the shape, so its lines leave out the imp whose boot
         // started it, which LogTape's implicit context would otherwise add
-        void runStart(shape);
+        ignoreRejection(runStart(shape), 'a failed build is already logged, and stop waits for it');
       }
 
       return null;

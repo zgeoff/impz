@@ -1,3 +1,5 @@
+import { ignoreRejection } from '@zgeoff/std';
+
 export interface TeedResponse {
   readonly response: Response;
   readonly firstChunk: Promise<Error | null>;
@@ -23,7 +25,7 @@ async function readFirstChunk(
     const first = await reader.read();
 
     // a branch of a tee resolves its cancel only once the other branch cancels too
-    void reader.cancel();
+    ignoreRejection(reader.cancel(), 'the first chunk is all that the test reads');
 
     return first.done ? new Error('the stream ended before its first chunk') : null;
   } catch (error) {

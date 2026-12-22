@@ -8,6 +8,7 @@ import {
   isLegacyRequest,
 } from '@modelcontextprotocol/server';
 import type { AuthInfo, RequestId } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import { buildClockAfter } from '../after';
 import { createCallRegistry } from '../create-call-registry';
 import { createCallerAuth, findCallerAuth } from '../create-caller-auth';
@@ -90,11 +91,14 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
 
     running.add(ended.promise);
 
-    void (async () => {
-      await ended.promise;
+    ignoreRejection(
+      (async () => {
+        await ended.promise;
 
-      running.delete(ended.promise);
-    })();
+        running.delete(ended.promise);
+      })(),
+      'the end of a call only ever resolves',
+    );
 
     const exchange: Exchange = {
       authInfo: createCallerAuth(principal, {
@@ -186,13 +190,16 @@ export function createHttpTransport(options: Readonly<HttpTransportOptions>): Ht
       // open until the session ends.
       const ended = exchange.ended.promise;
 
-      void (async () => {
-        await ended;
-        await waitForMicrotasks();
+      ignoreRejection(
+        (async () => {
+          await ended;
+          await waitForMicrotasks();
 
-        ids.delete(id);
-        session.transport.closeSSEStream(id);
-      })();
+          ids.delete(id);
+          session.transport.closeSSEStream(id);
+        })(),
+        'the end of a call only ever resolves',
+      );
     }
 
     const response = await session.transport.handleRequest(request, {

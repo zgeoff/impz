@@ -6,6 +6,7 @@ import { readOperationsOfKind } from '@impz/durable';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readNextBootCause } from '../../platform/db/list-cold-boots';
@@ -1018,7 +1019,10 @@ test.each([
 
     await ctx.prepareShape();
 
-    void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+    ignoreRejection(
+      ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await killer.stopped;
 
@@ -1173,7 +1177,10 @@ test.each([
 
     const claimsBefore = ctx.fake.restores.length;
 
-    void Promise.allSettled([ctx.client.imps.start({ name: 'second' })]);
+    ignoreRejection(
+      ctx.client.imps.start({ name: 'second' }),
+      'the test replaces impd during this call, and reads what the next impd finds',
+    );
 
     await killer.stopped;
 
@@ -1243,7 +1250,10 @@ test('it fails a creating imp whose template restore is cut after its claim answ
 
   const hold = ctx.fake.holdCall('claimParkedGuest', 'after');
 
-  void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+  ignoreRejection(
+    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await hold.reached;
 
@@ -1295,7 +1305,10 @@ test('it fails the restore of a stopped imp cut after its claim answered and bef
 
   const hold = ctx.fake.holdCall('claimParkedGuest', 'after');
 
-  void Promise.allSettled([ctx.client.imps.start({ name: 'second' })]);
+  ignoreRejection(
+    ctx.client.imps.start({ name: 'second' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await hold.reached;
 
@@ -1344,7 +1357,10 @@ test('it fails a template restore that a restart cut before its launch, and laun
 
   await ctx.prepareShape();
 
-  void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+  ignoreRejection(
+    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -1602,7 +1618,10 @@ test('it shuts the lease that a template restore opened, and stops the VM, when 
 
   const hold = ctx.fake.holdCall('waitForGuest', 'before');
 
-  void Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+  ignoreRejection(
+    ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await hold.reached;
 
@@ -1680,7 +1699,10 @@ test('it stops the VM that a wake fallback restored, and stops the still-sleepin
   const ctx = await setupTest({ wrapDatabase: killer.wrap });
   const impId = await sleepOnIncompatibleMemory(ctx);
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'second' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'second' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 

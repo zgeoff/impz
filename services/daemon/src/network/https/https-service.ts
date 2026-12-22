@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { PublicImp } from '../../platform/db/read-public-imp';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -273,9 +274,13 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
         );
       }
 
-      void runLogged('addresses', updateAddresses);
-      void runLogged('renewal', runRenewal);
-      void updatePublicRecords();
+      ignoreRejection(runLogged('addresses', updateAddresses), 'runLogged logs the failure');
+      ignoreRejection(runLogged('renewal', runRenewal), 'runLogged logs the failure');
+
+      ignoreRejection(
+        updatePublicRecords(),
+        'updatePublicRecords logs the failure and keeps it in the records status',
+      );
 
       tickers.push(
         startTask('https renewal', RENEW_INTERVAL_MS, runRenewal),

@@ -2,6 +2,7 @@ import { hasScope } from '@impz/api';
 import type { Scope } from '@impz/api';
 import { McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import type { ServerContext } from '@modelcontextprotocol/server';
+import { ignoreRejection } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import { buildClockAfter } from './after';
 import type { After } from './after';
@@ -189,14 +190,17 @@ function startProgress(ctx: ServerContext, options: Readonly<ProgressOptions>): 
 
     const seconds = Math.round((options.clock.now() - started) / 1000);
 
-    void ctx.mcpReq.notify({
-      method: 'notifications/progress',
-      params: {
-        progressToken: token,
-        progress,
-        message: `still running after ${String(seconds)} s`,
-      },
-    });
+    ignoreRejection(
+      ctx.mcpReq.notify({
+        method: 'notifications/progress',
+        params: {
+          progressToken: token,
+          progress,
+          message: `still running after ${String(seconds)} s`,
+        },
+      }),
+      'a client that hung up waits for no progress',
+    );
   });
 
   const stop = (): void => {

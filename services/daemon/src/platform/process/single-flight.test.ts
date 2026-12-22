@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { createSingleFlight } from './single-flight';
 
 test('it joins a call to the run in flight for its key', async () => {
@@ -74,7 +75,10 @@ test('it frees a key whose task throws before it returns a promise', async () =>
 test('it lists the keys with a run in flight', async () => {
   const flight = createSingleFlight<number>();
 
-  void flight.run('a', () => new Promise(() => {}));
+  ignoreRejection(
+    flight.run('a', () => new Promise(() => {})),
+    'the run never settles',
+  );
 
   await flight.run('b', () => Promise.resolve(1));
 

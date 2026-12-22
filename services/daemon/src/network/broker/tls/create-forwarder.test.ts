@@ -455,8 +455,7 @@ test('it records an audit row with the bytes read when the guest hangs up mid-bo
   const reader = response.body.getReader();
 
   await reader.read();
-
-  void reader.cancel();
+  await reader.cancel();
 
   expect(audits).toStrictEqual([
     {
@@ -599,8 +598,8 @@ test('it warns nothing when the guest hangs up mid-body', async () => {
   const reader = response.body.getReader();
 
   await reader.read();
+  await reader.cancel();
 
-  void reader.cancel();
   expect(warning).not.toHaveBeenCalled();
 });
 

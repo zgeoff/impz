@@ -3,6 +3,7 @@ import { copyFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
@@ -714,7 +715,10 @@ test('it never loads the memory of a fork when a restart with jails off resumes 
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'copy' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'copy' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -763,7 +767,10 @@ test('it clears the pending identity reset of a fork whose claim committed befor
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'copy' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'copy' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 
@@ -820,7 +827,10 @@ test('it patches the drive of a fork before the guest resumes when a restart cut
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
-  void Promise.allSettled([ctx.client.imps.wake({ name: 'copy' })]);
+  ignoreRejection(
+    ctx.client.imps.wake({ name: 'copy' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await killer.stopped;
 

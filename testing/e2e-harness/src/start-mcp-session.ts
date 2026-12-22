@@ -1,8 +1,10 @@
 import { join } from 'node:path';
+import { createTestBackground } from '@impz/daemon/test-utils/platform/create-test-background';
 import { readLines } from '@impz/shared';
 import * as z from 'zod';
 import { REPO_ROOT, instance } from './instance';
 import { readImpEnv } from './run-imp';
+import { stopOutputReader } from './stop-output-reader';
 import { waitFor } from './wait-for';
 
 const IMP_SCRIPT = join(REPO_ROOT, 'scripts', 'impz');
@@ -41,21 +43,23 @@ export async function startMcpSession(args: readonly string[]): Promise<McpSessi
 
   const responses = new Map<unknown, unknown>();
 
-  void (async () => {
+  const reader = createTestBackground();
+
+  reader.run('read the answers of the MCP server', async () => {
     for await (const line of readLines(subprocess.stdout)) {
       const message = MessageSchema.parse(JSON.parse(line));
 
       responses.set(message.id, message);
     }
-  })();
+  });
 
   let nextId = 1;
 
-  const sendRequest = (method: string, params: unknown): Promise<unknown> => {
+  const sendRequest = async (method: string, params: unknown): Promise<unknown> => {
     const id = nextId++;
 
-    void subprocess.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-    void subprocess.stdin.flush();
+    await subprocess.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
+    await subprocess.stdin.flush();
 
     return waitFor(
       `the response to ${method}`,
@@ -87,7 +91,11 @@ export async function startMcpSession(args: readonly string[]): Promise<McpSessi
     close: async () => {
       await subprocess.stdin.end();
 
-      return subprocess.exited;
+      const code = await subprocess.exited;
+
+      await stopOutputReader(reader);
+
+      return code;
     },
   };
 }

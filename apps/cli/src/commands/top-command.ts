@@ -1,6 +1,7 @@
 import { watchEvents } from '@impz/client';
 import type { Imp } from '@impz/client';
 import { formatBytes, formatDuration } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { jsonArg, nameArg } from '../args/name-arg';
 import { cpuLimitArg, cpuWeightArg, readCpuArgs } from '../args/read-cpu-args';
 import { labelArg, projectArg, readPlacementArgs } from '../args/read-placement-args';
@@ -161,7 +162,7 @@ export const topCommand = defineCommand({
         }
       };
 
-      void watchRefreshes();
+      ignoreRejection(watchRefreshes(), 'the timer still refreshes the table');
 
       for (let listed = imps; ; listed = await client.imps.list()) {
         process.stdout.write(`\u001B[H\u001B[2J${formatTop(listed)}\n`);

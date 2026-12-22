@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { buildDevLayout } from '@impz/scripts/lib/build-dev-layout';
 import type { ContainerCLI } from '@impz/scripts/lib/build-dev-layout';
 import { readDevCheckout } from '@impz/scripts/lib/read-dev-checkout';
+import { ignoreRejection } from '@zgeoff/std';
 import * as z from 'zod';
 import { CommandTimeoutError } from './command-timeout-error';
 import { config } from './config';
@@ -176,7 +177,13 @@ async function readStreamText(
 
   const decoder = new TextDecoder();
 
-  signal.addEventListener('abort', () => void reader.cancel(), { once: true });
+  signal.addEventListener(
+    'abort',
+    () => {
+      ignoreRejection(reader.cancel(), 'the read below ends with the cancel');
+    },
+    { once: true },
+  );
 
   const chunks: string[] = [];
 

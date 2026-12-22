@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import type { SessionInfo } from '@impz/agent-protocol';
 import type { PreviousGeneration, ResumeFrom, SessionLog, SessionLogRead } from '@impz/api';
 import { PreviousGenerationSchema } from '@impz/api';
+import { ignoreRejection } from '@zgeoff/std';
 import * as z from 'zod';
 import { openTapStream } from '../../../vm/agent-client/exec-stream';
 import type { ExecStream } from '../../../vm/agent-client/exec-stream';
@@ -407,15 +408,18 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
       }
     };
 
-    void (async () => {
-      try {
-        await task(emitLookDone);
-      } catch (error) {
-        ctx.printError(imp, error);
-      } finally {
-        emitLookDone();
-      }
-    })();
+    ignoreRejection(
+      (async () => {
+        try {
+          await task(emitLookDone);
+        } catch (error) {
+          ctx.printError(imp, error);
+        } finally {
+          emitLookDone();
+        }
+      })(),
+      'printError logs the failure',
+    );
   };
 
   // Never rejects: a stop of the imp does not wait for this, and nothing else handles it.

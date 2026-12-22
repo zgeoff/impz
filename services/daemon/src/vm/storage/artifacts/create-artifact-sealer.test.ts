@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { runCommand } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactInvariantBreaks } from '../../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
@@ -422,7 +423,10 @@ test('it seals an artifact that a restart cut while it hashed, and leaves no str
     return ctx.stop();
   });
 
-  void cut();
+  ignoreRejection(
+    cut(),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await reached.promise;
 

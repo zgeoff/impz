@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import type { After } from '../after';
 import {
   createOutputCollector,
@@ -103,30 +104,33 @@ export function createCommandStore(after: After) {
     commands.set(id, command);
     ends?.addEventListener('abort', revoke, { once: true });
 
-    void (async () => {
-      try {
-        const result = await input.run(abort.signal, output.push, (impID) => {
-          command.impID = impID;
-        });
+    ignoreRejection(
+      (async () => {
+        try {
+          const result = await input.run(abort.signal, output.push, (impID) => {
+            command.impID = impID;
+          });
 
-        command.status = formatExit(result);
-      } catch (error) {
-        command.status = 'Stopped.';
+          command.status = formatExit(result);
+        } catch (error) {
+          command.status = 'Stopped.';
 
-        if (!abort.signal.aborted) {
-          command.failure =
-            error instanceof Error
-              ? error
-              : new Error('Command failed unexpectedly.', { cause: error });
+          if (!abort.signal.aborted) {
+            command.failure =
+              error instanceof Error
+                ? error
+                : new Error('Command failed unexpectedly.', { cause: error });
+          }
+        } finally {
+          if (commands.has(id)) {
+            cancelExpiry = after(RETENTION_MS, forget);
+          }
+
+          done.resolve();
         }
-      } finally {
-        if (commands.has(id)) {
-          cancelExpiry = after(RETENTION_MS, forget);
-        }
-
-        done.resolve();
-      }
-    })();
+      })(),
+      'the command keeps its failure for the next read of its output',
+    );
 
     return command;
   };

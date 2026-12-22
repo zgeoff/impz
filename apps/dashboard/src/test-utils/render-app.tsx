@@ -12,7 +12,7 @@ export function renderApp(path = '/') {
   const router = buildRouter(createMemoryHistory({ initialEntries: [`/ui${path}`] }));
 
   const queryClient = buildQueryClient(() => {
-    void router.navigate({ to: '/login' });
+    router.navigate({ to: '/login' });
   });
 
   const rendered = render(

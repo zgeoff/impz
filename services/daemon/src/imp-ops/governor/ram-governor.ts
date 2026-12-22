@@ -1,3 +1,4 @@
+import type { BackgroundWork } from '@zgeoff/std';
 import type { LockFreeSleep } from '../../imps/imps/lock-free-sleep';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -70,6 +71,7 @@ export interface RamGovernorDeps {
   readonly readDiskFullError?: () => Error | null;
   readonly now: () => number;
   readonly events?: Pick<ImpEventLog, 'write'>;
+  readonly background: Pick<BackgroundWork, 'run'>;
   readonly reclaim?: (excludeId: string | null) => Promise<number>;
 
   // unplugs spare memory from idle guests on the pool, for a grow that the pool has no room for
@@ -104,11 +106,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
   // admitted guests on 2 MiB pages that are not awake yet, by imp
   const pendingHugePages = new Map<string, number>();
 
-  const governorEvents = createGovernorEvents({
-    budgetMib: deps.budgetMib,
-    now,
-    events: deps.events,
-  });
+  const governorEvents = createGovernorEvents(deps);
 
   const readBudgets = (): Budgets =>
     buildBudgets(deps.budgetMib, deps.host.hugePages?.readPool() ?? null);

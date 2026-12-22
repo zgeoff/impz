@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { parseBackupSummary, parseSnapshots } from '../../imp-ops/backup/restic';
 import { buildStubResticLockRunner } from './build-stub-restic-lock-runner';
@@ -6,7 +7,10 @@ import { buildStubResticLockRunner } from './build-stub-restic-lock-runner';
 test('it refuses a command without --retry-lock that meets an exclusive lock', async () => {
   const runner = buildStubResticLockRunner();
 
-  void runner.run(['restic', 'prune', '--quiet']);
+  ignoreRejection(
+    runner.run(['restic', 'prune', '--quiet']),
+    'the test asserts on the events of the runner',
+  );
 
   onTestFinished(() => {
     runner.stopAll();
@@ -65,7 +69,10 @@ test('it starts a waiting --retry-lock command once the lock holder ends', async
 test('it exits 11 from a --retry-lock wait that runs out while the lock is held', async () => {
   const runner = buildStubResticLockRunner();
 
-  void runner.run(['restic', '--retry-lock', '2m', 'backup', '--json', '/tree']);
+  ignoreRejection(
+    runner.run(['restic', '--retry-lock', '2m', 'backup', '--json', '/tree']),
+    'the test asserts on the events of the runner',
+  );
 
   onTestFinished(() => {
     runner.stopAll();
@@ -93,8 +100,15 @@ test('it exits 11 from a --retry-lock wait that runs out while the lock is held'
 test('it runs unlock while another command holds the lock alone', async () => {
   const runner = buildStubResticLockRunner();
 
-  void runner.run(['restic', '--retry-lock', '2m', 'prune', '--quiet']);
-  void runner.run(['restic', '--retry-lock', '2m', 'unlock', '--quiet']);
+  ignoreRejection(
+    runner.run(['restic', '--retry-lock', '2m', 'prune', '--quiet']),
+    'the test asserts on the events of the runner',
+  );
+
+  ignoreRejection(
+    runner.run(['restic', '--retry-lock', '2m', 'unlock', '--quiet']),
+    'the test asserts on the events of the runner',
+  );
 
   onTestFinished(() => {
     runner.stopAll();
@@ -108,8 +122,15 @@ test('it runs unlock while another command holds the lock alone', async () => {
 test('it runs shared commands together', async () => {
   const runner = buildStubResticLockRunner();
 
-  void runner.run(['restic', 'backup', '--json', '/tree']);
-  void runner.run(['restic', 'restore', '--quiet', 'a1:/tree']);
+  ignoreRejection(
+    runner.run(['restic', 'backup', '--json', '/tree']),
+    'the test asserts on the events of the runner',
+  );
+
+  ignoreRejection(
+    runner.run(['restic', 'restore', '--quiet', 'a1:/tree']),
+    'the test asserts on the events of the runner',
+  );
 
   onTestFinished(() => {
     runner.stopAll();
@@ -123,8 +144,15 @@ test('it runs shared commands together', async () => {
 test('it runs a --no-lock command while another holds the lock alone', async () => {
   const runner = buildStubResticLockRunner();
 
-  void runner.run(['restic', 'prune', '--quiet']);
-  void runner.run(['restic', 'snapshots', '--no-lock', '--json']);
+  ignoreRejection(
+    runner.run(['restic', 'prune', '--quiet']),
+    'the test asserts on the events of the runner',
+  );
+
+  ignoreRejection(
+    runner.run(['restic', 'snapshots', '--no-lock', '--json']),
+    'the test asserts on the events of the runner',
+  );
 
   onTestFinished(() => {
     runner.stopAll();
@@ -185,7 +213,10 @@ test('it refuses to stop a command that does not run', () => {
 test('it refuses a second run of a command that still runs', async () => {
   const runner = buildStubResticLockRunner();
 
-  void runner.run(['restic', 'backup', '--json', '/tree']);
+  ignoreRejection(
+    runner.run(['restic', 'backup', '--json', '/tree']),
+    'the test asserts on the events of the runner',
+  );
 
   onTestFinished(() => {
     runner.stopAll();

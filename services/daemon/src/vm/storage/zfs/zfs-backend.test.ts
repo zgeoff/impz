@@ -17,6 +17,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createStreamRunner, runCommand } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import type { CommandRunner } from '../../../platform/process/command-runner';
 import { runChecked } from '../../../platform/process/run-checked';
@@ -5004,7 +5005,11 @@ test('#streams.receive cancels the stream it was given at once when zfs recv fai
 
         await reader.read();
 
-        void reader.read();
+        ignoreRejection(
+          reader.read(),
+          'the write fails on the next line, which is what the test asserts on',
+        );
+
         throw new Error('cannot receive: out of space');
       },
     },

@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import type { StartTimer } from '../../platform/process/start-timer';
 
 interface StreamCheck {
@@ -26,22 +27,26 @@ export function keepStreamVerified(
     start: (controller) => {
       const arm = () => {
         state.cancelTimer = check.startTimer(() => {
-          void readTokenCheck(check, (isValid) => {
-            if (state.isEnded) {
-              return;
-            }
+          ignoreRejection(
+            readTokenCheck(check, (isValid) => {
+              if (state.isEnded) {
+                return;
+              }
 
-            if (isValid) {
-              arm();
+              if (isValid) {
+                arm();
 
-              return;
-            }
+                return;
+              }
 
-            stop();
+              stop();
 
-            controller.close();
-            void reader.cancel();
-          });
+              controller.close();
+
+              ignoreRejection(reader.cancel(), 'the stream has ended for its reader already');
+            }),
+            'a failed check counts as an invalid token, which closes the stream',
+          );
         }, check.everyMs);
       };
 

@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import type { AgentExecRequest, ExecStream } from '../../../vm/agent-client/exec-stream';
@@ -151,7 +152,10 @@ async function openUntilAborted(
     return await Promise.race([opening, aborted.promise]);
   } catch (error) {
     if (signal.aborted) {
-      void closeOnceOpen(opening);
+      ignoreRejection(
+        closeOnceOpen(opening),
+        'the caller already has the abort that ended the wait',
+      );
     }
 
     throw error;

@@ -2,6 +2,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import type { Server } from 'bun';
 import type { AgentExecRequest, ExecEvent, ExecStream } from '../../vm/agent-client/exec-stream';
+import { createTestBackground } from '../platform/create-test-background';
 
 const PREFIX = '/impd';
 
@@ -10,7 +11,7 @@ const stack = new AsyncDisposableStack();
 const served = await startOrRelease();
 
 process.on('SIGTERM', () => {
-  void stopAndExit();
+  createTestBackground().run('stop the stub impd', stopAndExit);
 });
 
 console.log(JSON.stringify(served));

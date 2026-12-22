@@ -148,7 +148,7 @@ export async function startImpdListeners(
 
   // not awaited, so a Tailscale API or tailscaled outage never holds up impd
   runStep('tailnet-names', () => {
-    void parts.tailnetNames?.trySync();
+    deps.background.run('sync the tailnet names', () => parts.tailnetNames?.trySync());
   });
 
   const brokerPort = await runStep('broker', async () => {
@@ -168,6 +168,7 @@ export async function startImpdListeners(
       tokens: parts.access.tokens,
       revocations: parts.access.revocations,
       audit: parts.audit,
+      background: deps.background,
       now: deps.clock.now,
     }),
   );

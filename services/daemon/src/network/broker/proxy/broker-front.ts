@@ -3,6 +3,7 @@ import type { Server, Socket } from 'node:net';
 import { pipeline } from 'node:stream';
 import type { AuditRefusal, EgressMode } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import type { GuestAttribution } from '../../../host-net/attribution/types';
 import type { GuestNetwork, SlotLease } from '../../../host-net/leases/types';
 import { TunnelRefusedError } from '../../../host-net/net/resolve-tunnel-target';
@@ -84,7 +85,11 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
     });
 
     socket.on('error', () => {});
-    void handleConnection(socket, deps, open, tunnels);
+
+    ignoreRejection(
+      handleConnection(socket, deps, open, tunnels),
+      'handleConnection logs the failure and closes the socket',
+    );
   });
 
   const ready = Promise.withResolvers<BrokerFront>();

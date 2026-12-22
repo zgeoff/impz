@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import { formatImpRef } from '@impz/api';
+import type { BackgroundWork } from '@zgeoff/std';
 import type { Connection, ServerChannel } from 'ssh2';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -54,6 +55,7 @@ interface RemoteForwardingDeps {
   // the principal that logged in, whose credential each open of the imp checks is still live
   readonly caller?: Readonly<Principal> | undefined;
   readonly backend: Pick<SshBackend, 'openListener' | 'openAccept'>;
+  readonly background: Pick<BackgroundWork, 'run'>;
   readonly awake: Promise<void>;
 }
 
@@ -226,7 +228,7 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
         accept?.();
       }
 
-      void runForward(request, forward, port);
+      deps.background.run('relay a remote ssh forward', () => runForward(request, forward, port));
     },
     cancel: (request, accept, reject) => {
       const key = buildKey(request);

@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { buildExitError } from '../../platform/process/build-exit-error';
 import type { SpawnProcess } from '../../platform/process/types';
 
@@ -71,7 +72,7 @@ export function createNftWriter(run: NftRunner): (script: string) => Promise<voi
     queue.push({ script, resolve: done.resolve, reject: done.reject });
 
     if (!state.running) {
-      void drain();
+      ignoreRejection(drain(), 'a failure rejects the promise of each script in the batch');
     }
 
     return done.promise;

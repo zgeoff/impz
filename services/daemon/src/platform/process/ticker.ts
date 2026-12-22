@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { ignoreRejection } from '@zgeoff/std';
 import { getImpdLogger } from './get-impd-logger';
 
 export interface Ticker {
@@ -85,7 +86,7 @@ function startRuntimeTimer(
   durationMs: number,
 ): () => void {
   const handle = setTimeout(() => {
-    void run();
+    ignoreRejection(run(), 'runTick logs the failure of its task');
   }, durationMs);
 
   return () => {

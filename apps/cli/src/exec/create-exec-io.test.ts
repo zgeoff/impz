@@ -27,7 +27,7 @@ import {
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
-import { systemClock } from '@zgeoff/std';
+import { ignoreRejection, systemClock } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
@@ -755,23 +755,26 @@ test('it pauses stdin while the socket buffers more than the high-water mark', a
     socket: null,
   };
 
-  void runExec(
-    { host: null, name: 'box', argv: ['cmd'], tty: false },
-    {
-      ...ctx.io,
-      connect: (url, headers) => {
-        const stub = buildStubCongestedSocket(new WebSocket(url, { headers: { ...headers } }));
+  ignoreRejection(
+    runExec(
+      { host: null, name: 'box', argv: ['cmd'], tty: false },
+      {
+        ...ctx.io,
+        connect: (url, headers) => {
+          const stub = buildStubCongestedSocket(new WebSocket(url, { headers: { ...headers } }));
 
-        // the CLI is still running when the test ends; its socket goes first
-        ctx.stack.defer(() => {
-          stub.socket.close();
-        });
+          // the CLI is still running when the test ends; its socket goes first
+          ctx.stack.defer(() => {
+            stub.socket.close();
+          });
 
-        congested.socket = stub;
+          congested.socket = stub;
 
-        return stub.socket;
+          return stub.socket;
+        },
       },
-    },
+    ),
+    'the run is still going when the test ends',
   );
 
   await waitFor(() => {
@@ -1975,9 +1978,12 @@ test('#createExecIO gives up on attaching again once the clock of the command io
     terminal.stdin.write(Uint8Array.of(0x1d));
   });
 
-  void (async () => {
-    finished.code = await exiting;
-  })();
+  ignoreRejection(
+    (async () => {
+      finished.code = await exiting;
+    })(),
+    'the test asserts on the code that the exit sets',
+  );
 
   await waitFor(() => {
     expect(clock.countPending()).toBe(1);

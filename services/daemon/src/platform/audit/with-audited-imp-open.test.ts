@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { readErrorCode } from '../../surface/read-error-code';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
+import { createTestBackground } from '../../test-utils/platform/create-test-background';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { listApiCalls } from '../db/list-api-calls';
 import type { ImpTarget } from '../db/read-imp-by-target';
@@ -11,7 +12,12 @@ import { withAuditedImpOpen } from './with-audited-imp-open';
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const audit = createApiAudit({ db: database.db, now: () => 10, readErrorCode });
+  const audit = createApiAudit({
+    background: createTestBackground(),
+    db: database.db,
+    now: () => 10,
+    readErrorCode,
+  });
 
   return {
     audit,

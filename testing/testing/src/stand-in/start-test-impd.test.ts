@@ -12,6 +12,7 @@ import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backen
 import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
 import { buildStubFetch } from '@impz/daemon/test-utils/network/build-stub-fetch';
 import { runCommand } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatRunPrefix } from './platform/format-run-prefix';
@@ -306,7 +307,11 @@ test('it parks a boot the replaced impd had hung, so the boot never finishes', a
   await ctx.createTestImage('ubuntu');
 
   ctx.fake.queue('boot', 'hang');
-  void Promise.allSettled([ctx.imps.createImp({ name: 'dev' })]);
+
+  ignoreRejection(
+    ctx.imps.createImp({ name: 'dev' }),
+    'the test replaces impd during this call, and reads what the next impd finds',
+  );
 
   await waitFor(() => {
     expect(ctx.fake.countHungCalls()).toBe(1);

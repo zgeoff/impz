@@ -7,6 +7,7 @@ import {
   readOpenOperations,
 } from '@impz/durable';
 import { buildTimeSortedIds } from '@impz/shared/test-utils/build-time-sorted-ids';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { sql } from 'kysely';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -108,7 +109,10 @@ async function setupTest(
 test('it rolls back the write of the transaction it dies at, before its commit', async () => {
   const ctx = await setupTest('before-commit');
 
-  void ctx.queueTidy();
+  ignoreRejection(
+    ctx.queueTidy(),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.killer.stopped;
 
@@ -118,7 +122,10 @@ test('it rolls back the write of the transaction it dies at, before its commit',
 test('it keeps the write of the transaction it dies at, after its commit', async () => {
   const ctx = await setupTest('after-commit');
 
-  void ctx.queueTidy();
+  ignoreRejection(
+    ctx.queueTidy(),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.killer.stopped;
 
@@ -130,7 +137,10 @@ test('it keeps the write of the transaction it dies at, after its commit', async
 test('it hands an impd that starts after the death the plain database', async () => {
   const ctx = await setupTest('after-commit');
 
-  void ctx.queueTidy();
+  ignoreRejection(
+    ctx.queueTidy(),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.killer.stopped;
 
@@ -140,7 +150,10 @@ test('it hands an impd that starts after the death the plain database', async ()
 test('it counts the transactions that write an operation', async () => {
   const ctx = await setupTest('after-commit');
 
-  void ctx.queueTidy();
+  ignoreRejection(
+    ctx.queueTidy(),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.killer.stopped;
 
@@ -176,7 +189,10 @@ test('it counts no write to another table when a value of that write is the name
 test('it counts a write to the table it names', async () => {
   const ctx = await setupTest('before-commit', { table: 'operations' });
 
-  void ctx.queueTidy();
+  ignoreRejection(
+    ctx.queueTidy(),
+    'the killer hangs this call at its cut, and the test reads what is left',
+  );
 
   await ctx.killer.stopped;
 

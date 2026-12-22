@@ -7,6 +7,7 @@ import {
 } from '@impz/api';
 import type { TunnelClientMessage, TunnelServerMessage } from '@impz/api';
 import { P, match } from 'ts-pattern';
+import { ignoreRejection } from '../connection/ignore-rejection';
 import { resolveImpdWebSocketUrl } from '../connection/resolve-impd-web-socket-url';
 import { parseTunnelServerMessage } from './parse-tunnel-server-message';
 
@@ -112,7 +113,17 @@ export function openForwardTunnel(options: Readonly<ForwardTunnelOptions>): Forw
   };
 
   const sendAck = async (data: Uint8Array): Promise<void> => {
-    await options.onData(data);
+    try {
+      await options.onData(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      ws.close(TUNNEL_CLOSE_NORMAL, 'local delivery failed');
+
+      stopTunnel({ kind: 'failed', code: null, message });
+
+      return;
+    }
 
     sendText({ type: 'ack', bytes: data.byteLength });
   };
@@ -155,7 +166,10 @@ export function openForwardTunnel(options: Readonly<ForwardTunnelOptions>): Forw
     }
 
     if (event.data instanceof ArrayBuffer) {
-      void sendAck(new Uint8Array(event.data));
+      ignoreRejection(
+        sendAck(new Uint8Array(event.data)),
+        'a failure to take the data ends the tunnel as failed',
+      );
 
       return;
     }

@@ -335,9 +335,12 @@ test('it forwards a port and a unix socket in the imp to this machine with ssh -
     `${name}@${SSH_HOST}`,
   ]);
 
-  ctx.stack.defer(() => forward.stop());
-
   const log = readText(forward.childProcess.stderr);
+
+  ctx.stack.defer(async () => {
+    await forward.stop();
+    await log.stop();
+  });
 
   const port = await waitFor('ssh to allocate the port', () => {
     const allocated = /Allocated port (?<port>\d+) for remote forward/v.exec(log.read());

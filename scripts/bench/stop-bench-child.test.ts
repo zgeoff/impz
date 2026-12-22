@@ -53,7 +53,7 @@ test('it lets a child remove what it made outside the run folder', async () => {
 import { mkdirSync, rmSync } from 'node:fs';
 mkdirSync(${JSON.stringify(leftover)});
 process.stdout.write('{"ready":true}\\n');
-for await (const chunk of Bun.stdin.stream()) { void chunk; }
+for await (const _ of Bun.stdin.stream()) {}
 rmSync(${JSON.stringify(leftover)}, { recursive: true });
 `);
 

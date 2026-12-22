@@ -1,4 +1,5 @@
 import { dirname } from 'node:path';
+import { ignoreRejection } from '@zgeoff/std';
 import { buildExitError } from '../../../platform/process/build-exit-error';
 import type { CommandResult, CommandRunner } from '../../../platform/process/command-runner';
 import type { StartTimer } from '../../../platform/process/start-timer';
@@ -131,7 +132,7 @@ export async function writeStreamedTar(
     }
   };
 
-  void waitForTar();
+  ignoreRejection(waitForTar(), 'tar.exited never rejects, and the abort carries a bad exit code');
 
   const assertWithinLimits = () => {
     if (listed.unreadable !== undefined) {

@@ -1,6 +1,7 @@
 import type { ImpEvent } from '@impz/client';
 import { watchEvents } from '@impz/client';
 import { useQueryClient } from '@tanstack/react-query';
+import { ignoreRejection } from '@zgeoff/std';
 import { useEffect } from 'react';
 import { isUnauthorized } from './build-query-client';
 import { useImpd } from './impd';
@@ -61,7 +62,10 @@ export function useImpdEvents(): void {
       }
     };
 
-    void watchUntilUnmounted();
+    ignoreRejection(
+      watchUntilUnmounted(),
+      "the queries' own 401 sends the browser to the login page",
+    );
 
     return () => {
       controller.abort();

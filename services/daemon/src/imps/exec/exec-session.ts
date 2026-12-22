@@ -10,6 +10,7 @@ import {
   encodeExecFrame,
 } from '@impz/api';
 import type { DetachReason, ExecChannel, ExecServerMessage, SessionOutput } from '@impz/api';
+import { ignoreRejection } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -326,7 +327,10 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
           ...(control.wake !== undefined && { wake: control.wake }),
         };
 
-        void runStream(() => backend.openAttach(control.name, request));
+        ignoreRejection(
+          runStream(() => backend.openAttach(control.name, request)),
+          'runStream sends a failed open to the client',
+        );
 
         return;
       }
@@ -336,7 +340,11 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
         const feature = TOOL_FEATURES[control.tool];
 
         state.tool = true;
-        void runStream(() => backend.openExec(control.name, request, feature));
+
+        ignoreRejection(
+          runStream(() => backend.openExec(control.name, request, feature)),
+          'runStream sends a failed open to the client',
+        );
 
         return;
       }
@@ -363,7 +371,10 @@ export function createExecSession(peer: ExecPeer, backend: ExecBackend): ExecSes
 
       const feature = control.outer === true ? 'outer-exec' : undefined;
 
-      void runStream(() => backend.openExec(control.name, request, feature));
+      ignoreRejection(
+        runStream(() => backend.openExec(control.name, request, feature)),
+        'runStream sends a failed open to the client',
+      );
 
       return;
     }

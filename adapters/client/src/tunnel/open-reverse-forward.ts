@@ -8,6 +8,7 @@ import {
 } from '@impz/api';
 import type { TunnelClientMessage, TunnelListen, TunnelServerMessage } from '@impz/api';
 import { P, match } from 'ts-pattern';
+import { ignoreRejection } from '../connection/ignore-rejection';
 import { resolveImpdWebSocketUrl } from '../connection/resolve-impd-web-socket-url';
 import { parseTunnelServerMessage } from './parse-tunnel-server-message';
 
@@ -75,15 +76,7 @@ export function openReverseForward(options: Readonly<ReverseForwardOptions>): Re
 
   const state = { listener: '', done: false };
 
-  const waitForListening = async (): Promise<void> => {
-    try {
-      await listening.promise;
-    } catch {
-      // the end says why
-    }
-  };
-
-  void waitForListening();
+  ignoreRejection(listening.promise, 'the end of the forward says why it never listened');
 
   const stopForward = (end: ReverseForwardEnd): void => {
     if (state.done) {
@@ -227,7 +220,15 @@ function openRelay(
   };
 
   const sendAck = async (data: Uint8Array): Promise<void> => {
-    await handlers.onData(data);
+    try {
+      await handlers.onData(data);
+    } catch {
+      ws.close(TUNNEL_CLOSE_NORMAL, 'local delivery failed');
+
+      stopRelay(true);
+
+      return;
+    }
 
     sendText({ type: 'ack', bytes: data.byteLength });
   };
@@ -270,8 +271,15 @@ function openRelay(
   });
 
   ws.addEventListener('message', (event) => {
+    if (state.done) {
+      return;
+    }
+
     if (event.data instanceof ArrayBuffer) {
-      void sendAck(new Uint8Array(event.data));
+      ignoreRejection(
+        sendAck(new Uint8Array(event.data)),
+        'a failure to take the data closes the relay as lost',
+      );
 
       return;
     }

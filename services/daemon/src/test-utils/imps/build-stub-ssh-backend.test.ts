@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildMockImpRecord } from './build-mock-imp-record';
 import { buildStubSshBackend } from './build-stub-ssh-backend';
@@ -491,7 +492,12 @@ test('it counts a held listen before it opens', () => {
   ssh.putImp(buildMockImpRecord({ name: 'box' }));
 
   ssh.stub.listenGate = Promise.withResolvers<void>().promise;
-  void ssh.backend.openListener('box', { network: 'ssh-agent' }, 'ssh');
+
+  ignoreRejection(
+    ssh.backend.openListener('box', { network: 'ssh-agent' }, 'ssh'),
+    'the gate never opens, so the listen never settles',
+  );
+
   expect(ssh.stub.listenCalls).toBe(1);
   expect(ssh.listeners).toStrictEqual([]);
 });

@@ -51,11 +51,33 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
   const exited = Promise.withResolvers<ExecOutcome>();
   const waiter: AckWaiter = { wake: null };
   const state = { unacked: 0, done: false };
+  const outputFailed = Promise.withResolvers<void>();
+
+  // a tool can exit while the caller still writes its last output
+  const output: { written: Promise<unknown>; error: Error | null } = {
+    written: Promise.resolve(),
+    error: null,
+  };
 
   ws.binaryType = 'arraybuffer';
 
   const sendStdoutAck = async (data: Uint8Array): Promise<void> => {
-    await options.onStdout(data);
+    if (output.error !== null) {
+      return;
+    }
+
+    try {
+      await options.onStdout(data);
+    } catch (error) {
+      output.error ??= error instanceof Error ? error : new Error(String(error));
+
+      stopWithError(output.error);
+
+      outputFailed.resolve();
+      ws.close();
+
+      return;
+    }
 
     if (data.byteLength > 0 && ws.readyState === WebSocket.OPEN) {
       const ack: ExecClientMessage = { type: 'stdout_ack', bytes: data.byteLength };
@@ -113,7 +135,7 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
       const frame = decodeExecFrame(new Uint8Array(event.data));
 
       if (frame.channel === EXEC_CHANNELS.stdout) {
-        void sendStdoutAck(frame.data);
+        output.written = Promise.all([output.written, sendStdoutAck(frame.data)]);
       } else if (frame.channel === EXEC_CHANNELS.stderr) {
         options.onStderr(frame.data);
       }
@@ -179,6 +201,13 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
 
       if ('error' in outcome) {
         throw outcome.error;
+      }
+
+      // one failed write settles this, even while another never ends
+      await Promise.race([output.written, outputFailed.promise]);
+
+      if (output.error !== null) {
+        throw output.error;
       }
 
       return outcome.code;

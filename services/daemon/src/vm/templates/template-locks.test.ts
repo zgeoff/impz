@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -22,7 +23,10 @@ test('it counts the memory of a lock still in progress', async () => {
     logger: getImpdLogger('boot'),
   });
 
-  void locks.lock({ key: 'k1', buildId: 'b1', memFile: '/data/templates/k1/mem' });
+  ignoreRejection(
+    locks.lock({ key: 'k1', buildId: 'b1', memFile: '/data/templates/k1/mem' }),
+    'the test asserts on the size of a lock that is still pending',
+  );
 
   await sized.promise;
 
@@ -76,7 +80,11 @@ test('it lets a lock size up to a tenth of the RAM budget', () => {
     logger: getImpdLogger('boot'),
   });
 
-  void locks.lock({ key: 'k1', buildId: 'b1', memFile: '/data/templates/k1/mem' });
+  ignoreRejection(
+    locks.lock({ key: 'k1', buildId: 'b1', memFile: '/data/templates/k1/mem' }),
+    'the test asserts on the size of a lock that is still pending',
+  );
+
   const onSized = lockMemory.mock.calls[0]?.[1];
 
   invariant(onSized);

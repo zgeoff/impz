@@ -1,3 +1,4 @@
+import { ignoreRejection } from '@zgeoff/std';
 import type { TerminalConnection, TerminalSize } from './terminal-source';
 
 interface Disposable {
@@ -48,11 +49,11 @@ export function setupTerminalBridge(
     }
   };
 
-  void readToScreen();
+  ignoreRejection(readToScreen(), 'the end of the connection says why the output stopped');
 
   const listeners = [
     screen.onData((data) => {
-      void sendKey(data);
+      ignoreRejection(sendKey(data), 'the end of the connection says why a key went nowhere');
     }),
     screen.onResize((size) => {
       connection.resize(size);
@@ -64,6 +65,9 @@ export function setupTerminalBridge(
       listener.dispose();
     }
 
-    void stopReading();
+    ignoreRejection(
+      stopReading(),
+      'the stream may have ended already, which leaves nothing to cancel',
+    );
   };
 }

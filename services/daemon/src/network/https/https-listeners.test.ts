@@ -1566,3 +1566,31 @@ test('it redirects plain http on the API host to https on the API host', async (
   expect(response.status).toBe(308);
   expect(response.headers.get('location')).toBe(`https://dash.imp.test:${String(ports.https)}/ui/`);
 });
+
+test('it warns of a listener that fails to stop, and takes the new addresses', async () => {
+  const logs = captureImpdLogs();
+
+  const listeners = createHttpsListeners({
+    proxy: {
+      startListener: () => ({
+        port: 8443,
+        stop: () => Promise.reject(new Error('the socket is stuck')),
+      }),
+    },
+    domain: 'imp.test',
+    apiHost: 'imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: { kind: 'tailnet' },
+  });
+
+  listeners.setAddresses(['127.0.0.1']);
+  listeners.setCertificate({ keyPem: '', chainPem: '' });
+  listeners.setAddresses([]);
+
+  await waitFor(() => {
+    expect(logs).toContain('WARNING impd.https cannot stop a listener: the socket is stuck');
+  });
+
+  expect(listeners.readPorts()).toStrictEqual({ https: null, http: null });
+});

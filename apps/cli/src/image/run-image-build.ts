@@ -8,6 +8,7 @@ import {
   writeLocalEntries,
 } from '@impz/local-tar';
 import type { LocalEntry } from '@impz/local-tar';
+import { ignoreRejection } from '@zgeoff/std';
 import { UsageError } from '../cli/usage-error';
 import type { ImpClient } from '../config/create-imp-client';
 import { createCopyProgress } from '../cp/copy-progress';
@@ -49,7 +50,10 @@ export function createContextStream(
     }
   };
 
-  void writeEntries();
+  ignoreRejection(
+    writeEntries(),
+    'the abort carries a failure into the stream that the upload reads',
+  );
 
   return pipe.readable;
 }

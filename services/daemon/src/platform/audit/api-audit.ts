@@ -1,6 +1,7 @@
 import { parseImpRef } from '@impz/api';
 import type { ApiCall, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { BackgroundWork } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { listApiCalls, writeApiCall } from '../db/list-api-calls';
 import type { ImpRecord } from '../db/list-imps';
@@ -57,6 +58,7 @@ export interface ApiAudit {
 }
 
 interface ApiAuditDeps {
+  readonly background: Pick<BackgroundWork, 'run'>;
   readonly db: ImpDatabase;
   readonly now: () => number;
   readonly readErrorCode: (failure: unknown) => string;
@@ -65,7 +67,7 @@ interface ApiAuditDeps {
 export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
   return {
     record: (call, failure) => {
-      void writeCall(deps, call, failure);
+      deps.background.run('record an API call', () => writeCall(deps, call, failure));
     },
     listCalls: (imp, limit, isVisible) => listApiCalls(deps.db, imp, limit, isVisible),
   };

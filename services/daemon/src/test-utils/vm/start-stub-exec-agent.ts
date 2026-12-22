@@ -14,6 +14,7 @@ import {
 import type { AgentFrame, Request } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { AgentExecRequest, ExecEvent, ExecStream } from '../../vm/agent-client/exec-stream';
+import { createTestBackground } from '../platform/create-test-background';
 
 interface StubExecTarget {
   readonly openExec: (name: string, request: Readonly<AgentExecRequest>) => Promise<ExecStream>;
@@ -22,12 +23,14 @@ interface StubExecTarget {
 export function startStubExecAgent(path: string, guest: StubExecTarget) {
   const streams = new WeakMap<Socket, Promise<ExecStream>>();
 
+  const background = createTestBackground();
+
   return startStubAgent(path, (socket, request, frames) => {
     const pending = streams.get(socket);
     const last = frames.at(-1);
 
     if (pending !== undefined && last !== undefined && frames.length > 1) {
-      void sendInput(pending, last);
+      background.run('send the input of an exec', () => sendInput(pending, last));
 
       return;
     }
@@ -59,10 +62,12 @@ export function startStubExecAgent(path: string, guest: StubExecTarget) {
     streams.set(socket, opening);
 
     socket.once('close', () => {
-      void stopStream(opening);
+      background.run('stop an exec', () => stopStream(opening));
     });
 
-    void sendEvents(socket, opening, readKillGraceMs(parsed));
+    background.run('send the events of an exec', () =>
+      sendEvents(socket, opening, readKillGraceMs(parsed)),
+    );
   });
 }
 

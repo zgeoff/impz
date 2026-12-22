@@ -1,6 +1,7 @@
 import { CONSOLE_SHELL } from '@impz/api';
 import type { ExecRequirement, ImpContract, ResumeFrom } from '@impz/api';
 import type { RouterContractClient } from '@orpc/contract';
+import { ignoreRejection } from '../connection/ignore-rejection';
 import { ExecError } from './exec-error';
 import { openExecSession } from './open-exec-session';
 import type {
@@ -233,7 +234,7 @@ async function openHandle(
     abort?.addEventListener('abort', stopForAbort, { once: true });
   }
 
-  void waitForOutcome();
+  ignoreRejection(waitForOutcome(), 'the outcome of a session never rejects');
 
   const handle = createHandle(session, {
     started: started.promise,
@@ -390,17 +391,21 @@ function createHandle(session: ExecSession, parts: Readonly<HandleParts>): ExecH
   const startedPromise = waitForStart();
   const exitPromise = waitForExit();
 
-  void waitIgnoringRejection(startedPromise);
-  void waitIgnoringRejection(exitPromise);
+  ignoreRejection(startedPromise, 'the caller reads the rejection itself');
+  ignoreRejection(exitPromise, 'the caller reads the rejection itself');
+
   const end: { error: Error | null } = { error: null };
 
-  void (async () => {
-    const result = await parts.ended;
+  ignoreRejection(
+    (async () => {
+      const result = await parts.ended;
 
-    if ('error' in result) {
-      end.error = result.error;
-    }
-  })();
+      if ('error' in result) {
+        end.error = result.error;
+      }
+    })(),
+    'parts.ended resolves with a failure and never rejects',
+  );
 
   const requireOpen = (): void => {
     if (!parts.isEnded()) {
@@ -428,14 +433,6 @@ function createHandle(session: ExecSession, parts: Readonly<HandleParts>): ExecH
     }
   };
 
-  const sendKey = async (key: string): Promise<void> => {
-    try {
-      await write(key);
-    } catch {
-      // the exit promise reports why
-    }
-  };
-
   return {
     started: startedPromise,
     stdout: parts.streams[0],
@@ -458,19 +455,11 @@ function createHandle(session: ExecSession, parts: Readonly<HandleParts>): ExecH
       if (key === undefined) {
         session.sendSignal(signal);
       } else {
-        void sendKey(key);
+        ignoreRejection(write(key), 'the exit promise reports why a key went nowhere');
       }
     },
     close: parts.stopSession,
   };
-}
-
-async function waitIgnoringRejection(promise: Promise<unknown>): Promise<void> {
-  try {
-    await promise;
-  } catch {
-    // the caller reads the rejection itself
-  }
 }
 
 async function readAll(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {

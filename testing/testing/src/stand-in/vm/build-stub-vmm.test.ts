@@ -8,6 +8,7 @@ import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
 import { buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { buildMockGuestLink } from '@impz/daemon/test-utils/vm/build-mock-guest-link';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import { STUB_AGENT_VERSION, StubVmError, buildStubBootId, buildStubVmm } from './build-stub-vmm';
 import type { VmCallMoment } from './build-stub-vmm';
@@ -1489,33 +1490,36 @@ test('#buildStubVmm settles the parked-build signal once a template build of a r
   const snapshot = buildSnapshotPaths(join(ctx.directoryPath, 'templates', 'shape-1'));
   const hold = ctx.fake.hold('template');
 
-  void ctx.runner.createTemplateVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    kernelPath: '/images/vmlinux',
-    systemDrivePath: '/images/system.ext4',
-    bootArgs: 'console=ttyS0',
-    vcpus: 2,
-    memoryMib: 1024,
-    hugePages: 'None',
-    workDir: join(ctx.directoryPath, 'build'),
-    paths: {
-      runDir: join(ctx.directoryPath, 'build', 'run'),
-      apiSocket: join(ctx.directoryPath, 'build', 'run', 'api.sock'),
-      vsockSocket: join(ctx.directoryPath, 'build', 'run', 'vsock.sock'),
-      logFile: join(ctx.directoryPath, 'build', 'run', 'firecracker.log'),
-      pidFile: join(ctx.directoryPath, 'build', 'run', 'pid'),
-    },
-    placeholderPath: join(ctx.directoryPath, 'build', 'placeholder.ext4'),
-    tap: 'imptpl0',
-    guestMac: '06:00:0a:64:00:02',
-    jailId: 'template-1',
-    jail: null,
-    cgroup: null,
-    minGuestUptimeMs: 0,
-    snapshotDir: snapshot.snapshotDir,
-    vmstate: snapshot.vmstate,
-    memFile: snapshot.memFile,
-  });
+  ignoreRejection(
+    ctx.runner.createTemplateVm({
+      firecrackerBin: '/usr/bin/firecracker',
+      kernelPath: '/images/vmlinux',
+      systemDrivePath: '/images/system.ext4',
+      bootArgs: 'console=ttyS0',
+      vcpus: 2,
+      memoryMib: 1024,
+      hugePages: 'None',
+      workDir: join(ctx.directoryPath, 'build'),
+      paths: {
+        runDir: join(ctx.directoryPath, 'build', 'run'),
+        apiSocket: join(ctx.directoryPath, 'build', 'run', 'api.sock'),
+        vsockSocket: join(ctx.directoryPath, 'build', 'run', 'vsock.sock'),
+        logFile: join(ctx.directoryPath, 'build', 'run', 'firecracker.log'),
+        pidFile: join(ctx.directoryPath, 'build', 'run', 'pid'),
+      },
+      placeholderPath: join(ctx.directoryPath, 'build', 'placeholder.ext4'),
+      tap: 'imptpl0',
+      guestMac: '06:00:0a:64:00:02',
+      jailId: 'template-1',
+      jail: null,
+      cgroup: null,
+      minGuestUptimeMs: 0,
+      snapshotDir: snapshot.snapshotDir,
+      vmstate: snapshot.vmstate,
+      memFile: snapshot.memFile,
+    }),
+    'a parked call never settles',
+  );
 
   await hold.reached;
 
@@ -1559,7 +1563,8 @@ test('#buildStubVmm leaves the parked-build signal pending for a template build 
   });
 
   ctx.fake.startGeneration();
-  void ctx.runner.probeAgentReady(ctx.paths);
+
+  ignoreRejection(ctx.runner.probeAgentReady(ctx.paths), 'a parked call never settles');
 
   await waitFor(() => {
     expect(ctx.fake.countParkedCalls()).toBe(1);

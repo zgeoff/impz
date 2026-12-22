@@ -2,6 +2,7 @@ import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
 import { parseImpRef } from '@impz/api';
 import type { ImpAttributes } from '@impz/api';
+import type { BackgroundWork } from '@zgeoff/std';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
 import { createAgentForwarding } from '../../imps/ssh/agent-forwarding';
@@ -51,6 +52,7 @@ export interface SshGatewayDeps {
   readonly hostKey: string;
   readonly keys: LoginKeys;
   readonly backend: SshBackend;
+  readonly background: Pick<BackgroundWork, 'run'>;
   readonly readRevocation: (id: string | null) => AbortSignal | null;
   readonly now: () => number;
   readonly limits?: Partial<SshGatewayLimits>;
@@ -239,7 +241,7 @@ function handleClient(options: HandleClientOptions, deps: SshGatewayDeps): void 
   };
 
   client.on('authentication', (ctx) => {
-    void handleAuthentication(ctx);
+    deps.background.run('check an ssh login', () => handleAuthentication(ctx));
   });
 
   client.on('ready', () => {
@@ -328,6 +330,7 @@ function handleLogin(
 ): void {
   const imp = granted.imp;
   const backend = deps.backend;
+  const background = deps.background;
   const release = backend.tracker.open(imp.id, 'ssh');
 
   const wakeImp = async (): Promise<void> => {
@@ -354,14 +357,22 @@ function handleLogin(
     }
   };
 
-  void printWakeFailure();
-  const agent = createAgentForwarding({ client, imp, caller: granted.principal, backend });
+  background.run('wake an imp for ssh', printWakeFailure);
+
+  const agent = createAgentForwarding({
+    client,
+    imp,
+    caller: granted.principal,
+    backend,
+    background,
+  });
 
   const remote = createRemoteForwarding({
     client,
     imp,
     caller: granted.principal,
     backend,
+    background,
     awake,
   });
 
@@ -370,6 +381,7 @@ function handleLogin(
     actor: { kind: granted.principal.kind, display: granted.principal.display },
     caller: granted.principal,
     backend,
+    background,
     awake,
     sshEnv,
     agent,
@@ -387,7 +399,7 @@ function handleLogin(
 
     agent.stop();
     remote.stop();
-    void updateLastActive();
+    background.run('record the end of an ssh connection', updateLastActive);
   });
 
   client.on('session', (accept) => {
@@ -395,11 +407,15 @@ function handleLogin(
   });
 
   client.on('tcpip', (accept, reject, request) => {
-    void handleForward(accept, reject, resolveTcpTarget(request.destIP, request.destPort), context);
+    background.run('forward an ssh tcp channel', () =>
+      handleForward(accept, reject, resolveTcpTarget(request.destIP, request.destPort), context),
+    );
   });
 
   client.on('openssh.streamlocal', (accept, reject, request) => {
-    void handleForward(accept, reject, resolveSocketTarget(request.socketPath), context);
+    background.run('forward an ssh socket channel', () =>
+      handleForward(accept, reject, resolveSocketTarget(request.socketPath), context),
+    );
   });
 
   client.on('request', (accept, reject, name, info) => {
@@ -408,7 +424,7 @@ function handleLogin(
     if (readIsCancel(name)) {
       remote.cancel(request, accept, reject);
     } else {
-      void remote.open(request, accept, reject);
+      background.run('open a remote ssh forward', () => remote.open(request, accept, reject));
     }
   });
 }

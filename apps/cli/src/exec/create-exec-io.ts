@@ -1,5 +1,6 @@
 import { openExecSession } from '@impz/client';
 import type { ExecRequirement, ExecSession, ExecSessionOptions } from '@impz/client';
+import { ignoreRejection } from '@zgeoff/std';
 import pRetry from 'p-retry';
 import type { CommandIO, CommandStdin } from '../cli/command-io';
 import { toSignalExitCode } from '../cli/to-signal-exit-code';
@@ -265,7 +266,7 @@ export function runExec(options: Readonly<ExecOptions>, io: ExecIo): Promise<num
       return;
     }
 
-    void waitAndResume();
+    ignoreRejection(waitAndResume(), 'waitForDrain never rejects');
   };
 
   const holdInput = (data: Uint8Array): void => {
@@ -452,7 +453,7 @@ export function runExec(options: Readonly<ExecOptions>, io: ExecIo): Promise<num
     }
   };
 
-  void waitForOutcome();
+  ignoreRejection(waitForOutcome(), 'a failure is printed and ends the session with its exit code');
 
   return done.promise;
 }

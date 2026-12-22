@@ -9,6 +9,7 @@ import {
   createImage,
 } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildStubBackoffClock } from '../test-utils/build-stub-backoff-clock';
 import { printEvents } from './events-command';
@@ -74,7 +75,7 @@ test('it prints only the named imp’s events, and reconnects after impd’s con
   });
 
   const print = mock<(line: string) => void>(() => {
-    void ctx.stopListener();
+    ignoreRejection(ctx.stopListener(), 'the test awaits the end of the listener that this stops');
   });
 
   const printing = printEvents(
@@ -162,7 +163,10 @@ test('it prints every imp’s events when no imp is named', async () => {
       lines.push(line);
 
       if (lines.length === 2) {
-        void ctx.stopListener();
+        ignoreRejection(
+          ctx.stopListener(),
+          'the test awaits the end of the listener that this stops',
+        );
       }
     },
   );
@@ -202,7 +206,11 @@ test('it starts the count and the backoff again after a stream that lasted', asy
           const stream = await live.events.stream();
 
           backoff.advance(20_000);
-          void ctx.stopListener();
+
+          ignoreRejection(
+            ctx.stopListener(),
+            'the test awaits the end of the listener that this stops',
+          );
 
           return stream;
         },

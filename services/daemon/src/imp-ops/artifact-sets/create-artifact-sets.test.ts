@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -773,13 +774,16 @@ test.each([
       },
     });
 
-    void cut.sets.publishSet({
-      name: 'set-1',
-      repository: 'registry',
-      artifactIds: [image.id],
-      holder: 'pin:test',
-      annotations: {},
-    });
+    ignoreRejection(
+      cut.sets.publishSet({
+        name: 'set-1',
+        repository: 'registry',
+        artifactIds: [image.id],
+        holder: 'pin:test',
+        annotations: {},
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await waitFor(async () => {
       const [operation] = await readOperationsOfKind(ctx.source.db, ARTIFACT_PUBLISH_KIND);
@@ -834,12 +838,15 @@ test('it finishes a fetch that a restart cut while it streamed a blob, with no s
     },
   });
 
-  void cut.sets.fetchSet({
-    name: 'set-1',
-    repository: { kind: 'registry' },
-    holder: 'pin:fetched',
-    tags: 'keep',
-  });
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(() => {
     expect(ctx.target.readStoredKeys().some((key) => key.startsWith('fetch-'))).toBe(true);
@@ -960,12 +967,15 @@ test('it undoes a fetch that a restart cut while it streamed when the set is gon
     },
   });
 
-  void cut.sets.fetchSet({
-    name: 'set-1',
-    repository: { kind: 'registry' },
-    holder: 'pin:fetched',
-    tags: 'keep',
-  });
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(() => {
     expect(ctx.target.readStoredKeys().some((key) => key.startsWith('fetch-'))).toBe(true);
@@ -1006,12 +1016,15 @@ test('it undoes a fetch that a restart cut when the restarted host has no regist
 
   const cut = ctx.target.createHost({ repositories: { registry: stopped } });
 
-  void cut.sets.fetchSet({
-    name: 'set-1',
-    repository: { kind: 'registry' },
-    holder: 'pin:fetched',
-    tags: 'keep',
-  });
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(() => {
     expect(ctx.target.readStoredKeys().some((key) => key.startsWith('fetch-'))).toBe(true);
@@ -1047,13 +1060,16 @@ test.each([
       withTransaction: ctx.makeCut(ctx.source, ARTIFACT_PUBLISH_KIND, step, state),
     });
 
-    void cut.sets.publishSet({
-      name: 'set-1',
-      repository: 'registry',
-      artifactIds: [image.id],
-      holder: 'pin:test',
-      annotations: {},
-    });
+    ignoreRejection(
+      cut.sets.publishSet({
+        name: 'set-1',
+        repository: 'registry',
+        artifactIds: [image.id],
+        holder: 'pin:test',
+        annotations: {},
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, step, state);
     await ctx.source.createHost({ repositories: ctx.repositories }).runner.recover();
@@ -1085,13 +1101,16 @@ test('it finishes a publish that a restart cut while it waited for a seal, and d
   // no seal pass ever runs on this host, so the publish waits in its seal step
   const cut = ctx.source.createHost({ repositories: ctx.repositories, triggerSeal: () => {} });
 
-  void cut.sets.publishSet({
-    name: 'set-1',
-    repository: 'registry',
-    artifactIds: [image.id],
-    holder: 'pin:test',
-    annotations: {},
-  });
+  ignoreRejection(
+    cut.sets.publishSet({
+      name: 'set-1',
+      repository: 'registry',
+      artifactIds: [image.id],
+      holder: 'pin:test',
+      annotations: {},
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, 'seal', 'running');
   await ctx.source.createHost({ repositories: ctx.repositories }).runner.recover();
@@ -1126,12 +1145,15 @@ test.each([
       withTransaction: ctx.makeCut(ctx.target, ARTIFACT_FETCH_KIND, step, state),
     });
 
-    void cut.sets.fetchSet({
-      name: 'set-1',
-      repository: { kind: 'registry' },
-      holder: 'pin:fetched',
-      tags: 'keep',
-    });
+    ignoreRejection(
+      cut.sets.fetchSet({
+        name: 'set-1',
+        repository: { kind: 'registry' },
+        holder: 'pin:fetched',
+        tags: 'keep',
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await ctx.waitForStep(ctx.target, ARTIFACT_FETCH_KIND, step, state);
     await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();
@@ -1171,12 +1193,15 @@ test('it commits a fetch that a restart cut after the move of its files and befo
     withTransaction: ctx.makeCutAfterMove(ctx.target, image.id),
   });
 
-  void cut.sets.fetchSet({
-    name: 'set-1',
-    repository: { kind: 'registry' },
-    holder: 'pin:fetched',
-    tags: 'keep',
-  });
+  ignoreRejection(
+    cut.sets.fetchSet({
+      name: 'set-1',
+      repository: { kind: 'registry' },
+      holder: 'pin:fetched',
+      tags: 'keep',
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await waitFor(() => {
     expect(ctx.target.readStoredKeys()).toContain(image.id);
@@ -1519,13 +1544,16 @@ test.each([
       withTransaction: ctx.makeCut(ctx.source, ARTIFACT_PUBLISH_KIND, step, state),
     });
 
-    void cut.sets.publishSet({
-      name: 'move/t1',
-      repository: 'registry',
-      artifactIds: [image.id],
-      holder: 'set:move/t1',
-      annotations: {},
-    });
+    ignoreRejection(
+      cut.sets.publishSet({
+        name: 'move/t1',
+        repository: 'registry',
+        artifactIds: [image.id],
+        holder: 'set:move/t1',
+        annotations: {},
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, step, state);
     await ctx.source.createHost({ repositories: ctx.repositories }).runner.recover();
@@ -1562,13 +1590,16 @@ test.each([
       withTransaction: ctx.makeCut(ctx.source, ARTIFACT_PUBLISH_KIND, step, state),
     });
 
-    void cut.sets.publishSet({
-      name: 'move/t1',
-      repository: 'registry',
-      artifactIds: [image.id],
-      holder: 'set:move/t1',
-      annotations: {},
-    });
+    ignoreRejection(
+      cut.sets.publishSet({
+        name: 'move/t1',
+        repository: 'registry',
+        artifactIds: [image.id],
+        holder: 'set:move/t1',
+        annotations: {},
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, step, state);
 
@@ -1615,13 +1646,16 @@ test('it ends a publish cancelled after its index was written with the set holde
     withTransaction: ctx.makeCut(ctx.source, ARTIFACT_PUBLISH_KIND, 'index', 'succeeded'),
   });
 
-  void cut.sets.publishSet({
-    name: 'move/t1',
-    repository: 'registry',
-    artifactIds: [image.id],
-    holder: 'set:move/t1',
-    annotations: {},
-  });
+  ignoreRejection(
+    cut.sets.publishSet({
+      name: 'move/t1',
+      repository: 'registry',
+      artifactIds: [image.id],
+      holder: 'set:move/t1',
+      annotations: {},
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, 'index', 'succeeded');
 
@@ -1656,13 +1690,16 @@ test('it holds the set holder from the end of the hold step, before any blob lea
     withTransaction: ctx.makeCut(ctx.source, ARTIFACT_PUBLISH_KIND, 'hold', 'succeeded'),
   });
 
-  void cut.sets.publishSet({
-    name: 'move/t1',
-    repository: 'registry',
-    artifactIds: [image.id],
-    holder: 'set:move/t1',
-    annotations: {},
-  });
+  ignoreRejection(
+    cut.sets.publishSet({
+      name: 'move/t1',
+      repository: 'registry',
+      artifactIds: [image.id],
+      holder: 'set:move/t1',
+      annotations: {},
+    }),
+    'the cut host never finishes this call, and the test reads what it left',
+  );
 
   await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, 'hold', 'succeeded');
 
@@ -1686,13 +1723,16 @@ test('it ends a publish as failed with the set holder when the restarted host ha
     withTransaction: ctx.makeCut(ctx.source, ARTIFACT_PUBLISH_KIND, 'upload', 'succeeded'),
   });
 
-  void cut.sets.publishSet({
-    name: 'move/t1',
-    repository: 'registry',
-    artifactIds: [image.id],
-    holder: 'set:move/t1',
-    annotations: {},
-  });
+  ignoreRejection(
+    cut.sets.publishSet({
+      name: 'move/t1',
+      repository: 'registry',
+      artifactIds: [image.id],
+      holder: 'set:move/t1',
+      annotations: {},
+    }),
+    'the cut host never finishes this call, and the test reads what recovery leaves',
+  );
 
   await ctx.waitForStep(ctx.source, ARTIFACT_PUBLISH_KIND, 'upload', 'succeeded');
   await ctx.source.createHost({ repositories: {} }).runner.recover();
@@ -1802,12 +1842,15 @@ test.each([
       withTransaction: ctx.makeCut(ctx.target, ARTIFACT_FETCH_KIND, step, state),
     });
 
-    void cut.sets.fetchSet({
-      name: 'set-1',
-      repository: { kind: 'registry' },
-      holder: 'pin:fetched',
-      tags: 'keep',
-    });
+    ignoreRejection(
+      cut.sets.fetchSet({
+        name: 'set-1',
+        repository: { kind: 'registry' },
+        holder: 'pin:fetched',
+        tags: 'keep',
+      }),
+      'the cut host never finishes this call, and the test reads what recovery leaves',
+    );
 
     await ctx.waitForStep(ctx.target, ARTIFACT_FETCH_KIND, step, state);
     await ctx.target.createHost({ repositories: ctx.repositories }).runner.recover();

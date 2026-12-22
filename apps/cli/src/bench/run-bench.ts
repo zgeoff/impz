@@ -1,6 +1,7 @@
 import type { Imp, ImpEvent, ImpEventDetail } from '@impz/api';
 import { ORPCError, requireFeatures } from '@impz/client';
 import type { watchEvents } from '@impz/client';
+import { ignoreRejection } from '@zgeoff/std';
 import type { ImpClient } from '../config/create-imp-client';
 import type { BenchResult } from './bench-report-schema';
 import type { BenchScenario, BenchSettings } from './bench-scenarios';
@@ -146,7 +147,10 @@ async function createEventLog(deps: Readonly<BenchDeps>): Promise<EventLog> {
     }
   };
 
-  void watch();
+  ignoreRejection(
+    watch(),
+    'a failure rejects the open, or lands in the log that the run throws from',
+  );
 
   await opened.promise;
 

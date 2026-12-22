@@ -6,6 +6,7 @@ import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { ignoreRejection } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 
@@ -209,11 +210,14 @@ test('it creates an imp through impd over stdio', async () => {
 
   const stdout = { text: '' };
 
-  void (async () => {
-    for await (const chunk of subprocess.stdout.pipeThrough(new TextDecoderStream())) {
-      stdout.text += chunk;
-    }
-  })();
+  ignoreRejection(
+    (async () => {
+      for await (const chunk of subprocess.stdout.pipeThrough(new TextDecoderStream())) {
+        stdout.text += chunk;
+      }
+    })(),
+    'the test asserts on the text read so far',
+  );
 
   await subprocess.stdin.write(
     `${JSON.stringify({
@@ -290,11 +294,14 @@ test('it runs a command in the guest over stdio', async () => {
 
   const stdout = { text: '' };
 
-  void (async () => {
-    for await (const chunk of subprocess.stdout.pipeThrough(new TextDecoderStream())) {
-      stdout.text += chunk;
-    }
-  })();
+  ignoreRejection(
+    (async () => {
+      for await (const chunk of subprocess.stdout.pipeThrough(new TextDecoderStream())) {
+        stdout.text += chunk;
+      }
+    })(),
+    'the test asserts on the text read so far',
+  );
 
   await subprocess.stdin.write(
     `${JSON.stringify({

@@ -1,5 +1,6 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
+import { ignoreRejection } from '@zgeoff/std';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { tapStream } from '../../../platform/process/tap-stream';
@@ -194,7 +195,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
         return response;
       }
 
-      void removeBody(response);
+      ignoreRejection(response.body?.cancel(), 'nothing reads the body of the refused call');
 
       const resent = await sendWith(renewed);
 
@@ -253,7 +254,7 @@ export function createForwarder(deps: ForwardDeps): (request: Request) => Promis
       return response;
     }
 
-    void removeBody(response);
+    ignoreRejection(response.body?.cancel(), 'nothing reads the body of the refused call');
 
     return sendWith(renewed);
   };
@@ -276,8 +277,3 @@ function countBytes(
 }
 
 // an upstream that hung up mid-body fails the cancel, and the body is discarded either way
-async function removeBody(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel();
-  } catch {}
-}

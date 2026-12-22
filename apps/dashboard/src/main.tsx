@@ -12,7 +12,7 @@ import { ImpdProvider, buildBrowserImpd } from './impd/impd';
 const impd = buildBrowserImpd(globalThis.location.origin);
 
 const queryClient = buildQueryClient(() => {
-  void router.navigate({ to: '/login' });
+  router.navigate({ to: '/login' });
 });
 
 const router = buildRouter();
