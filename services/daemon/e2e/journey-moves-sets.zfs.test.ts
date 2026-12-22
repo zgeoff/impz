@@ -236,6 +236,7 @@ test('it moves a sleeping imp over a set with its memory, and a process that was
 
   await waitForExec(name);
 
+  // rate: one count, then a 1 s pause, so the count soon rises on the target without a busy loop
   await runImp(
     'exec',
     name,

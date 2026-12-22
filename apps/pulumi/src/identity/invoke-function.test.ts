@@ -23,5 +23,5 @@ test('it returns the identity trust document of impd', async () => {
 test('it fails a call to a function that the provider does not have', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.provider.invoke('impz:index:getMissing', {})).rejects.toThrow('no function');
+  await expect(ctx.provider.invoke('impz:index:getMissing', {})).rejects.toThrow('no function');
 });

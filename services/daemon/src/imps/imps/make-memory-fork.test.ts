@@ -185,9 +185,9 @@ test.each([
   await ctx.client.imps.create({ name: 'dev', memoryMib: 6144 });
   await row.arrange(ctx);
 
-  expect(ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true })).rejects.toMatchObject(
-    { code: row.code },
-  );
+  await expect(
+    ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+  ).rejects.toMatchObject({ code: row.code });
 
   expect({
     copy: await readImpByName(ctx.db, 'copy'),
@@ -210,9 +210,9 @@ test.each([
 
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true })).rejects.toMatchObject(
-    { code: 'PRECONDITION_FAILED' },
-  );
+  await expect(
+    ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+  ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   const disk = await ctx.client.imps.fork({ source: 'dev', name: 'disk-copy' });
 
@@ -227,7 +227,7 @@ test('it refuses a memory fork of a checkpoint', async () => {
   await ctx.client.imps.create({ name: 'dev' });
   await ctx.client.checkpoints.create({ name: 'dev', label: 'one' });
 
-  expect(
+  await expect(
     ctx.client.imps.fork({ source: 'dev', name: 'copy', checkpoint: 'one', memory: true }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
@@ -283,7 +283,7 @@ test('it ends the open agent connections of a source when the disk clone fails a
 
   const forking = ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true });
 
-  expect(forking).rejects.toThrow();
+  await expect(forking).rejects.toThrow();
 
   await waitFor(() => {
     expect(connection.destroyed).toBe(true);
@@ -343,7 +343,9 @@ test('it ends the open agent connections of a source when the commit fails after
 
   const connection = await ctx.imps.dialImp(source).connect(1024);
 
-  expect(ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true })).rejects.toThrow();
+  await expect(
+    ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+  ).rejects.toThrow();
 
   await waitFor(() => {
     expect(connection.destroyed).toBe(true);
@@ -383,7 +385,7 @@ test('it keeps the open agent connections of a source when the fork fails before
 
   hold.release();
 
-  expect(forking).rejects.toThrow();
+  await expect(forking).rejects.toThrow();
 
   expect({
     isConnectionDestroyed: connection.destroyed,
@@ -401,7 +403,9 @@ test('it stops a source that its VM refuses to resume twice after a fork, and le
 
   ctx.fake.queue('guestResume', 'fail', 'fail');
 
-  expect(ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true })).rejects.toThrow();
+  await expect(
+    ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+  ).rejects.toThrow();
 
   expect({
     source: await ctx.readImpState('dev'),
@@ -420,7 +424,9 @@ test('it keeps a source running when its VM resumes on the second try after a fo
 
   ctx.fake.queue('guestResume', 'fail');
 
-  expect(ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true })).rejects.toThrow();
+  await expect(
+    ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true }),
+  ).rejects.toThrow();
 
   expect({
     source: await ctx.readImpState('dev'),
@@ -510,12 +516,8 @@ test('it takes a diff for the first fork of a woken source and a full snapshot f
 
   expect({
     snapshots: ctx.fake.snapshotTypes,
-    marker: await Bun.file(`${buildImpPaths(ctx.dataDir, created.id).snapshotDir}/mem.base-lost`)
-      .text()
-      .then(
-        (text) => text.length > 0,
-        () => false,
-      ),
+    marker:
+      Bun.file(`${buildImpPaths(ctx.dataDir, created.id).snapshotDir}/mem.base-lost`).size > 0,
   }).toStrictEqual({ snapshots: ['Full', 'Diff', 'Full', 'Full'], marker: true });
 });
 

@@ -93,7 +93,7 @@ test('it refuses one call with a defined error and lets the next reach impd', as
 
   const refused = ctx.impd.client.imps.sleep({ name: 'box' });
 
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'CONFLICT',
     cause: { response: { status: 409 } },
     message: 'busy',
@@ -121,7 +121,7 @@ test('it narrows a fault to the calls whose input the predicate accepts', async 
 
   const refused = ctx.impd.client.imps.sleep({ name: 'box' });
 
-  expect(refused).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(refused).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const slept = await ctx.impd.client.imps.sleep({ name: 'other' });
 
@@ -133,7 +133,7 @@ test('it answers a raw body that is no oRPC error', async () => {
 
   ctx.impd.fail('imps/list', { status: 500, body: { message: 'boom' } });
 
-  expect(ctx.impd.client.imps.list()).rejects.toMatchObject({
+  await expect(ctx.impd.client.imps.list()).rejects.toMatchObject({
     defined: false,
     cause: { response: { status: 500 } },
   });
@@ -221,7 +221,7 @@ test('it ends a call in flight when it drops connections', async () => {
 
   ctx.impd.dropConnections();
 
-  expect(call).rejects.toThrow();
+  await expect(call).rejects.toThrow();
 });
 
 test('it holds a call while frozen and answers it after thaw', async () => {
@@ -367,7 +367,7 @@ test('it ends a reverse forward with the code and reason it closes tunnels with'
 
   ctx.impd.closeTunnels(4001, 'tunnel gone');
 
-  expect(forward.ended).resolves.toStrictEqual({
+  await expect(forward.ended).resolves.toStrictEqual({
     kind: 'closed',
     code: 4001,
     reason: 'tunnel gone',
@@ -433,7 +433,8 @@ test('it holds an injected answer while frozen and sends it after thaw', async (
 
   await watched;
 
-  expect(call).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(call).rejects.toMatchObject({ code: 'CONFLICT' });
+
   expect([settledBeforeThaw, outcome.settled]).toStrictEqual([false, true]);
 });
 

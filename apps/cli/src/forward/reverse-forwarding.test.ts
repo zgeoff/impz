@@ -137,13 +137,13 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
     { writeNotice: () => {} },
   );
 
-  expect(starting).rejects.toThrowWithMessage(
+  await expect(starting).rejects.toThrowWithMessage(
     Error,
     'reverse forward to localhost:9000: LISTEN_FAILED: the directory /nope does not exist in the imp',
   );
 });
 
-test('it rejects a forward whose tunnel cannot reach impd', () => {
+test('it rejects a forward whose tunnel cannot reach impd', async () => {
   const starting = startReverseForward(
     { url: 'http://127.0.0.1:1', token: 'imp-token', host: null },
     'box',
@@ -151,7 +151,7 @@ test('it rejects a forward whose tunnel cannot reach impd', () => {
     { writeNotice: () => {} },
   );
 
-  expect(starting).rejects.toThrowWithMessage(
+  await expect(starting).rejects.toThrowWithMessage(
     Error,
     'reverse forward to localhost:9000: could not reach impd',
   );

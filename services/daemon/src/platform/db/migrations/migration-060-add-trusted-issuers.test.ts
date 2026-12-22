@@ -24,6 +24,6 @@ test('it keeps a name and an issuer to one row each', async () => {
 
   await runSql(db, insert, ['host:a', 'cobalt']);
 
-  expect(runSql(db, insert, ['host:b', 'cobalt'])).rejects.toThrow();
-  expect(runSql(db, insert, ['host:a', 'copper'])).rejects.toThrow();
+  await expect(runSql(db, insert, ['host:b', 'cobalt'])).rejects.toThrow();
+  await expect(runSql(db, insert, ['host:a', 'copper'])).rejects.toThrow();
 });

@@ -118,7 +118,7 @@ test('#readBuildContext rejects a context without the named Dockerfile', async (
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Containerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Containerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     'there is no Containerfile in the build context',
   );
@@ -136,7 +136,7 @@ test('#readBuildContext rejects a Dockerfile that is a directory', async () => {
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     'Dockerfile in the build context is a directory, not a file',
   );
@@ -154,7 +154,7 @@ test('#readBuildContext rejects a Dockerfile that is a symlink', async () => {
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     'Dockerfile in the build context is a symlink, not a file',
   );
@@ -169,7 +169,7 @@ test('#readBuildContext rejects a Dockerfile larger than the limit', async () =>
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     'Dockerfile in the build context is larger than 1024 bytes',
   );
@@ -187,7 +187,7 @@ test('#readBuildContext rejects two entries at one name', async () => {
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     'the build context has "Dockerfile" twice',
   );
@@ -206,7 +206,7 @@ test('#readBuildContext rejects an entry under a symlink', async () => {
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'sub/Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'sub/Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     'the build context entry "sub/Dockerfile" is under the symlink "sub"',
   );
@@ -225,7 +225,7 @@ test('#readBuildContext rejects an entry under a file', async () => {
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     'the build context entry "app/x" is under the file "app"',
   );
@@ -295,7 +295,7 @@ test.each([
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     message,
   );
@@ -310,7 +310,7 @@ test('#readBuildContext rejects a gzipped tar as not a tar', async () => {
 
   await Bun.write(input, gzipSync(bytes));
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     /^the build context is not a tar: /v,
   );
@@ -323,7 +323,7 @@ test('#readBuildContext rejects plain text as not a tar', async () => {
 
   await Bun.write(input, 'FROM evil/raw:1\n'.repeat(64));
 
-  expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
+  await expect(readBuildContext(input, 'Dockerfile', 1024)).rejects.toThrowWithMessage(
     BuildContextError,
     /^the build context is not a tar: /v,
   );
@@ -340,7 +340,7 @@ test('#readBuildContext rejects with the reason of a signal aborted before the r
 
   await Bun.write(input, bytes);
 
-  expect(readBuildContext(input, 'Dockerfile', 1024, AbortSignal.abort(reason))).rejects.toBe(
+  await expect(readBuildContext(input, 'Dockerfile', 1024, AbortSignal.abort(reason))).rejects.toBe(
     reason,
   );
 });
@@ -500,7 +500,7 @@ test('#writeBuildContext rejects a context whose Dockerfile differs from the one
 
   await Bun.write(input, bytes);
 
-  expect(
+  await expect(
     writeBuildContext({
       inputPath: input,
       outputPath: join(ctx.directoryPath, 'out.tar'),
@@ -559,7 +559,7 @@ test('#writeBuildContext rejects with the reason of a signal aborted during its 
 
   controller.abort(reason);
 
-  expect(writing).rejects.toBe(reason);
+  await expect(writing).rejects.toBe(reason);
 });
 
 test('#writeBuildContext rejects with an error of the text of a reason that is not an error', async () => {
@@ -606,7 +606,7 @@ test('#writeBuildContext rejects with an error of the text of a reason that is n
 
   controller.abort('the client went');
 
-  expect(writing).rejects.toThrowWithMessage(Error, 'the client went');
+  await expect(writing).rejects.toThrowWithMessage(Error, 'the client went');
 });
 
 test('#writeBuildContext rejects with the write failure as it is', async () => {

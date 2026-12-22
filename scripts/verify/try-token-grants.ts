@@ -1,5 +1,6 @@
 import { ORPCError, createImpClient } from '@impz/client';
 import type { Endpoints } from '@wringer/core';
+import { toSettledResult } from '@zgeoff/std';
 import { createRunClient } from './create-run-client.ts';
 import { parseRunEndpoints } from './run-endpoints.ts';
 
@@ -29,14 +30,14 @@ export async function tryTokenGrants(
   const holder = createImpClient({ url: parseRunEndpoints(endpoints).web, token: made.secret });
 
   const listed = await holder.imps.list();
-  const refusal = await holder.imps.get({ name: outside }).then(() => 'allowed', readCode);
+  const reached = await toSettledResult(holder.imps.get({ name: outside }));
 
   await operator.tokens.delete({ name: TOKEN_NAME });
 
   return {
     grants: made.token.grants ?? [],
     listed: listed.map((imp) => imp.name),
-    outside: refusal,
+    outside: reached.status === 'fulfilled' ? 'allowed' : readCode(reached.reason),
     deleted: true,
   };
 }

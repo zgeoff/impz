@@ -116,7 +116,7 @@ test('#setupSlot refuses a slot that the lease of another imp holds', async () =
     state: 'open',
   });
 
-  expect(refused).rejects.toThrow(/held by the lease of imp imp-a/u);
+  await expect(refused).rejects.toThrow(/held by the lease of imp imp-a/u);
 });
 
 test('#findLease skips a lease that is retiring', async () => {
@@ -186,7 +186,7 @@ test('#setupSlot refuses a claiming lease, because a host tap cannot close the g
     state: 'claiming',
   });
 
-  expect(refused).rejects.toThrow('cannot be claimed');
+  await expect(refused).rejects.toThrow('cannot be claimed');
 
   const rows = await listSlotLeases(ctx.db);
 
@@ -205,7 +205,7 @@ test('#openLease throws for a lease that is gone', async () => {
 
   await ctx.network.releaseSlot(lease);
 
-  expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
+  await expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
 });
 
 test('#releaseSlot removes the tap, runs each drain once and deletes the row', async () => {
@@ -261,7 +261,8 @@ test('#releaseSlot keeps a lease retiring and its slot taken when a drain fails,
 
   const takenAfterRetry = await listTakenSlots(ctx.db, 0);
 
-  expect(failed).rejects.toThrow(/stays retiring: drain broker failed/u);
+  await expect(failed).rejects.toThrow(/stays retiring: drain broker failed/u);
+
   expect([takenAfterFailure, takenAfterRetry]).toStrictEqual([new Set([1]), new Set()]);
 });
 
@@ -290,7 +291,8 @@ test('#releaseSlot fails and keeps the lease retiring when a drain runs over its
   const rows = await listSlotLeases(ctx.db);
   const taken = await listTakenSlots(ctx.db, 0);
 
-  expect(releasing).rejects.toThrow(/drain conntrack timed-out/u);
+  await expect(releasing).rejects.toThrow(/drain conntrack timed-out/u);
+
   expect([rows, taken]).toStrictEqual([[{ ...lease, state: 'retiring' }], new Set([1])]);
 });
 

@@ -20,5 +20,5 @@ export async function signPeerAnswer(
 
   const signed = signAnswerHeaders(signer, request, { status: response.status, headers });
 
-  return new Response(bytes, { status: response.status, headers: signed });
+  return new Response(bytes, { status: response.status, headers: [...signed] });
 }

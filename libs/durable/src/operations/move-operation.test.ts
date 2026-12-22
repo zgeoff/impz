@@ -81,5 +81,5 @@ test('#moveOperation refuses a move from a state the operation has left', async 
 
   const move = moveOperation(ctx.db, { id: queued.operationId, from: 'running', to: 'succeeded' });
 
-  expect(move).rejects.toThrowWithMessage(Error, /is no longer running/u);
+  await expect(move).rejects.toThrowWithMessage(Error, /is no longer running/u);
 });

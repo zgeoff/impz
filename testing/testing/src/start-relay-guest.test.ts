@@ -208,7 +208,7 @@ test('it refuses a second forward on a port a forward already listens on', async
 
   const second = ctx.openPortForward('box', 4000);
 
-  expect(second.listening).rejects.toThrow('address already in use');
+  await expect(second.listening).rejects.toThrow('address already in use');
 });
 
 // serve names each listener with random hex, so two imps' listeners never share an ID
@@ -250,5 +250,5 @@ test('it refuses a connection to a port no forward listens on', async () => {
   const ctx = await setupTest();
   const guest = await ctx.createImp('box');
 
-  expect(guest.connect(4000)).rejects.toThrow('no reverse forward listens on port 4000');
+  await expect(guest.connect(4000)).rejects.toThrow('no reverse forward listens on port 4000');
 });

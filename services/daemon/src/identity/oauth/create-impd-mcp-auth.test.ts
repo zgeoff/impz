@@ -386,7 +386,7 @@ test.each([
 
     const opening = ctx.openServiceAuth(seeded.files);
 
-    expect(opening).rejects.toThrow(variable);
+    await expect(opening).rejects.toThrow(variable);
   },
 );
 
@@ -404,5 +404,5 @@ test('it refuses to open when a service file is missing', async () => {
   const missing = { ...seeded.files, clientsFile: `${seeded.files.clientsFile}.missing` };
   const opening = ctx.openServiceAuth(missing);
 
-  expect(opening).rejects.toThrow('IMP_MCP_SERVICE_CLIENTS_FILE');
+  await expect(opening).rejects.toThrow('IMP_MCP_SERVICE_CLIENTS_FILE');
 });

@@ -147,7 +147,7 @@ test('it reads none of the IPv4 routes for imps that are not public', async () =
   expect(readUplinks).not.toHaveBeenCalled();
 });
 
-test('it fails a read when a route read fails', () => {
+test('it fails a read when a route read fails', async () => {
   const routes = buildStubHostRoutes();
 
   routes.failUplinks('ip -4 route show default exited 1');
@@ -160,7 +160,10 @@ test('it fails a read when a route read fails', () => {
     ...routes.deps,
   });
 
-  expect(reach.read(true)).rejects.toThrowWithMessage(Error, 'ip -4 route show default exited 1');
+  await expect(reach.read(true)).rejects.toThrowWithMessage(
+    Error,
+    'ip -4 route show default exited 1',
+  );
 });
 
 test('it answers a cached read from the last read within 30 s', async () => {

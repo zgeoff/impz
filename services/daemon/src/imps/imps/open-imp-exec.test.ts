@@ -147,9 +147,7 @@ test('it fails an exec that requires the broker on an imp read before its name m
     imp: read,
   });
 
-  expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
-
-  await Promise.allSettled([opening]);
+  await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
 
   expect(ctx.dialed).toStrictEqual([]);
 });

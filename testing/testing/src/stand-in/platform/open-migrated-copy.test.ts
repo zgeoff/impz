@@ -49,7 +49,7 @@ test('it opens an independent copy on each call', async () => {
 
   await createImage(first, buildMockNewImage({ name: 'dev' }));
 
-  expect(listImages(second)).resolves.toStrictEqual([]);
+  await expect(listImages(second)).resolves.toStrictEqual([]);
 });
 
 test('it lets a copy grow past the size of the template', async () => {

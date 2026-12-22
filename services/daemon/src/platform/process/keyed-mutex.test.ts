@@ -55,10 +55,10 @@ test('#runExclusive resolves to the value of its task', async () => {
   expect(result).toBe('ok');
 });
 
-test('#runExclusive rejects with the error of its task', () => {
+test('#runExclusive rejects with the error of its task', async () => {
   const mutex = buildKeyedMutex();
 
-  expect(mutex.runExclusive('a', () => Promise.reject(new Error('boom')))).rejects.toThrow(
+  await expect(mutex.runExclusive('a', () => Promise.reject(new Error('boom')))).rejects.toThrow(
     new Error('boom'),
   );
 });
@@ -70,7 +70,8 @@ test('#runExclusive runs the next task of a key after a task fails', async () =>
 
   const result = await next;
 
-  expect(failed).rejects.toThrow(new Error('boom'));
+  await expect(failed).rejects.toThrow(new Error('boom'));
+
   expect(result).toBe('ok');
 });
 

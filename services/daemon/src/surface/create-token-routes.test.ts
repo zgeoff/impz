@@ -105,9 +105,9 @@ test.each([
     }),
   );
 
-  expect(caller.tokens.update({ name: 'agent', grantable: ['gh', 'npm'] })).rejects.toMatchObject(
-    refusal,
-  );
+  await expect(
+    caller.tokens.update({ name: 'agent', grantable: ['gh', 'npm'] }),
+  ).rejects.toMatchObject(refusal);
 });
 
 test('it lets a host-wide manage token grant on any imp', async () => {
@@ -166,7 +166,7 @@ test.each([
     }),
   );
 
-  expect(caller.grants.add({ name: 'prod', secret: 'npm' })).rejects.toMatchObject(refusal);
+  await expect(caller.grants.add({ name: 'prod', secret: 'npm' })).rejects.toMatchObject(refusal);
 });
 
 test('it leaves the list as it was after a refused change', async () => {
@@ -281,7 +281,7 @@ test('it refuses a grant of a secret taken off the list', async () => {
     }),
   );
 
-  expect(agent.grants.add({ name: 'dev-a', secret: 'gh' })).rejects.toMatchObject({
+  await expect(agent.grants.add({ name: 'dev-a', secret: 'gh' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'not_grantable' },
   });
@@ -319,7 +319,7 @@ test('it refuses a list entry a rebind left stale', async () => {
     }),
   );
 
-  expect(agent.grants.add({ name: 'dev-a', secret: 'gh' })).rejects.toMatchObject({
+  await expect(agent.grants.add({ name: 'dev-a', secret: 'gh' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     data: { reason: 'not_grantable' },
   });
@@ -634,7 +634,10 @@ test('it refuses in the transaction a grant checked before an update took its se
     generation: checked.generation,
   });
 
-  expect(added).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'not_grantable' } });
+  await expect(added).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    data: { reason: 'not_grantable' },
+  });
 
   const devAGrants = await ctx.client.grants.list({ name: 'dev-a' });
 
@@ -663,7 +666,7 @@ test.each([
   await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
   await ctx.client.tokens.create({ name: 'runner', scope: 'exec', imps: ['dev-*'] });
 
-  expect(ctx.client.tokens.update({ name, grantable })).rejects.toMatchObject({ code });
+  await expect(ctx.client.tokens.update({ name, grantable })).rejects.toMatchObject({ code });
 });
 
 test('it clears the list with an empty update', async () => {
@@ -701,8 +704,12 @@ test('#tokens.create makes a token whose grants reach a project imp and nothing 
   const ticket = await caller.exec.ticket({ name: 'shop/pr-142' });
 
   expect(ticket).toMatchObject({ ticket: expect.any(String) });
-  expect(caller.exec.ticket({ name: 'pr-142' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
-  expect(caller.imps.destroy({ name: 'shop/pr-142' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  await expect(caller.exec.ticket({ name: 'pr-142' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await expect(caller.imps.destroy({ name: 'shop/pr-142' })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
 });
 
 test('#tokens.create fills scope and imps as a summary of the grants, and list and whoami return them', async () => {
@@ -810,7 +817,7 @@ test('#tokens.create refuses grantable on a token whose grants include all imps'
     grantable: ['gh'],
   });
 
-  expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test('#tokens.create allows grantable on a token that manages one project', async () => {

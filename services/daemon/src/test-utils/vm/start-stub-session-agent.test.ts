@@ -92,7 +92,7 @@ test('it refuses a session without a tty', async () => {
 
   await startStubSessionAgent(path, { stack: ctx.stack });
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(path), { argv: ['sh'], tty: false, session: 'main' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST', detail: 'a session needs a tty' });
 });
@@ -381,7 +381,7 @@ test('it refuses a resume past the end of the output with INVALID_RESUME', async
 
   invariant(run);
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(path), {
       argv: ['sh'],
       tty: true,
@@ -417,7 +417,7 @@ test('it answers session.attach to a name with no run with NO_SESSION and the pr
 
   agent.exitRun('main', { code: 1, signal: 0 });
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
+  await expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
       bootId: '22222222-2222-4222-8222-222222222222',
@@ -434,7 +434,7 @@ test('it starts no run on session.attach to an unknown name', async () => {
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
+  await expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
   });
 
@@ -521,7 +521,9 @@ test('it refuses a tap of a run kept with no log', async () => {
     stream.close();
   });
 
-  expect(openTapStream(dialStubAgent(path), 'main')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(openTapStream(dialStubAgent(path), 'main')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
 });
 
 test('it refuses a tap of a name with no run with NO_SESSION', async () => {
@@ -531,7 +533,9 @@ test('it refuses a tap of a name with no run with NO_SESSION', async () => {
 
   await startStubSessionAgent(path, { stack: ctx.stack });
 
-  expect(openTapStream(dialStubAgent(path), 'main')).rejects.toMatchObject({ code: 'NO_SESSION' });
+  await expect(openTapStream(dialStubAgent(path), 'main')).rejects.toMatchObject({
+    code: 'NO_SESSION',
+  });
 });
 
 test('it counts open connections as exec_sessions, not runs and not taps', async () => {
@@ -733,7 +737,7 @@ test('it forgets every run and every previous run once the guest boots cold', as
 
   expect(agent.readRun('main')).toBeUndefined();
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toHaveProperty(
+  await expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toHaveProperty(
     'data',
     {
       bootId: '6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
@@ -755,7 +759,9 @@ test('it stops listening once its stack is released', async () => {
 
   await stack.disposeAsync();
 
-  expect(openExecStream(dialStubAgent(path), { argv: ['true'], tty: false })).rejects.toThrow();
+  await expect(
+    openExecStream(dialStubAgent(path), { argv: ['true'], tty: false }),
+  ).rejects.toThrow();
 });
 
 test.each([
@@ -840,7 +846,7 @@ test('it names a killed run as the previous of its session', async () => {
 
   await sendSessionKill(dialStubAgent(path), 'main');
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
+  await expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
       bootId: '22222222-2222-4222-8222-222222222222',
@@ -875,7 +881,7 @@ test('it removes an exited run on session.kill, keeping its own exit as the prev
 
   expect(agent.readRun('job')).toBeUndefined();
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'job' })).rejects.toMatchObject({
+  await expect(openAttachStream(dialStubAgent(path), { session: 'job' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: { previous: { end: 0, exitCode: 2 } },
   });
@@ -893,7 +899,7 @@ test('it refuses session.kill of a name with no run with NO_SESSION and its boot
 
   const killing = sendAgentRequest(dialStubAgent(path), { op: 'session.kill', session: 'main' });
 
-  expect(killing).rejects.toMatchObject({
+  await expect(killing).rejects.toMatchObject({
     code: 'NO_SESSION',
     detail: 'no session "main"',
     data: create(ErrorDataSchema, { bootId: '22222222-2222-4222-8222-222222222222' }),
@@ -924,7 +930,8 @@ test('it ignores an exec’s session name as an agent from before sessions', asy
 
   const opening = openExecStream(dialStubAgent(path), { argv: ['sh'], tty: true, session: 'main' });
 
-  expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  await expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+
   expect(agent.readRun('main')).toBeUndefined();
 });
 
@@ -939,7 +946,10 @@ test.each(['session.kill', 'session.attach', 'session.tap'])(
 
     const answering = sendAgentRequest(dialStubAgent(path), { op, session: 'main' });
 
-    expect(answering).rejects.toMatchObject({ code: 'UNKNOWN_OP', detail: `unknown op ${op}` });
+    await expect(answering).rejects.toMatchObject({
+      code: 'UNKNOWN_OP',
+      detail: `unknown op ${op}`,
+    });
   },
 );
 
@@ -1014,7 +1024,10 @@ test('it answers session.tap with UNKNOWN_OP as an agent from before offsets', a
 
   const answering = sendAgentRequest(dialStubAgent(path), { op: 'session.tap', session: 'main' });
 
-  expect(answering).rejects.toMatchObject({ code: 'UNKNOWN_OP', detail: 'unknown op session.tap' });
+  await expect(answering).rejects.toMatchObject({
+    code: 'UNKNOWN_OP',
+    detail: 'unknown op session.tap',
+  });
 });
 
 test('it hangs up a run on session.kill as an agent from before offsets', async () => {

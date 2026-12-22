@@ -175,7 +175,7 @@ test('it thaws and leaves no checkpoint when the clone fails', async () => {
 
   const seen = ctx.events.length;
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, undefined),
   ).rejects.toThrow(/ENOENT/u);
 
@@ -232,7 +232,7 @@ test('it rejects a label another checkpoint of the imp holds', async () => {
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
   await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean'),
   ).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -249,7 +249,7 @@ test('it rejects a label shaped like a checkpoint id', async () => {
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'cp-abc'),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -539,7 +539,7 @@ test('it creates no imp when the fork’s checkpoint is unknown', async () => {
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.forkImp({
       source: { kind: 'name', name: 'dev' },
       name: 'copy',
@@ -555,7 +555,7 @@ test('it creates no imp when the fork’s checkpoint is unknown', async () => {
 test('it creates no imp when the fork’s source is unknown', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'gone' }, name: 'copy' }),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -655,7 +655,7 @@ test('it answers NOT_FOUND to a restore from a deleted checkpoint', async () => 
   await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'one');
   await ctx.impd.checkpoints.removeCheckpoint({ kind: 'name', name: 'dev' }, 'one');
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'one'),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -697,7 +697,7 @@ test('it drops the holder and the label of an imp’s checkpoints with the imp',
 test('it rejects a listing of an imp that does not exist', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.listCheckpoints({ kind: 'name', name: 'gone' }),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -716,7 +716,7 @@ test('it rejects a restore of an imp still being created', async () => {
 
   await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id, label: 'v1' }));
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1'),
   ).rejects.toMatchObject({
     code: 'INVALID_STATE',
@@ -732,7 +732,7 @@ test('it rejects a fork of the live disk of an imp still being created', async (
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'dev' }, name: 'copy' }),
   ).rejects.toMatchObject({
     code: 'INVALID_STATE',
@@ -767,7 +767,7 @@ test('it leaves a sleeping imp asleep with its memory when a restore’s clone f
 
   const restore = ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1');
 
-  expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -801,7 +801,7 @@ test('it leaves a running imp running on its own disk when a restore’s clone f
 
   rmSync(checkpointDisk);
 
-  expect(
+  await expect(
     ctx.impd.checkpoints.restoreCheckpoint({ kind: 'name', name: 'dev' }, 'v1'),
   ).rejects.toMatchObject({
     code: 'ENOENT',
@@ -841,7 +841,7 @@ test('it leaves the imp stopped on its old disk when a restore’s swap fails af
 
   kill.release();
 
-  expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(restore).rejects.toMatchObject({ code: 'ENOENT' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -873,7 +873,7 @@ test('it refuses a fork whose source is destroyed before the disk copy and leave
 
   ctx.gate.release();
 
-  expect(fork).rejects.toMatchObject({
+  await expect(fork).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'imp dev changed during the fork; the fork was not made',
   });
@@ -914,7 +914,8 @@ test('it logs a refused fork that its cleanup cannot remove', async () => {
 
   ctx.gate.release();
 
-  expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
+
   expect(lines).toContain('WARNING impd.imps imp=copy a refused fork left the imp: fork rows kept');
 });
 
@@ -942,7 +943,7 @@ test('it refuses a fork whose source is made again under its name before the dis
 
   ctx.gate.release();
 
-  expect(fork).rejects.toMatchObject({
+  await expect(fork).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'imp dev changed during the fork; the fork was not made',
   });
@@ -1015,7 +1016,7 @@ test('it leaves an imp that took a refused fork’s name before the fork’s cle
 
   ctx.gate.release();
 
-  expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(fork).rejects.toMatchObject({ code: 'CONFLICT' });
 
   invariant(queued.row);
   invariant(queued.removed);
@@ -1090,12 +1091,10 @@ test('it refuses the checkpoint one past the count budget and leaves the others'
   const refused = ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'three');
   const seen = ctx.events.length;
 
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'CHECKPOINT_BUDGET_EXCEEDED',
     data: { budget: 'count', limit: 2, used: 2, requested: 1 },
   });
-
-  await refused.catch(() => {});
 
   expect(ctx.events.slice(seen)).toStrictEqual([]);
 
@@ -1157,12 +1156,10 @@ test('it refuses the checkpoint whose disk passes the bytes budget before it cap
   const refused = ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'two');
   const seen = ctx.events.length;
 
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'CHECKPOINT_BUDGET_EXCEEDED',
     data: { budget: 'bytes', limit: 100, used: 60, requested: 60 },
   });
-
-  await refused.catch(() => {});
 
   expect(ctx.events.slice(seen)).toStrictEqual([]);
 });
@@ -1414,7 +1411,7 @@ test('it keeps the dataset of a pinned checkpoint of a new key through a destroy
 test('it refuses to unpin a kept checkpoint that no pin keeps', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
-  expect(ctx.impd.checkpoints.unpinKeptCheckpoint('cp-none')).rejects.toMatchObject({
+  await expect(ctx.impd.checkpoints.unpinKeptCheckpoint('cp-none')).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -1438,9 +1435,7 @@ test('#pinCheckpoint refuses a caller whose token row is gone, and pins nothing'
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([pinning]);
+  await expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
 
@@ -1497,9 +1492,7 @@ test('#unpinCheckpoint refuses a caller whose token row is gone, and keeps the p
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([unpinning]);
+  await expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
 
@@ -1555,9 +1548,7 @@ test('#removeCheckpoint refuses a caller whose guard fails, and keeps the checkp
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([removing]);
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
 
@@ -1614,9 +1605,7 @@ test('#unpinKeptCheckpoint refuses a caller whose guard fails, and keeps the pin
     Promise.reject(buildCredentialGoneError()),
   );
 
-  expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([unpinning]);
+  await expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
 

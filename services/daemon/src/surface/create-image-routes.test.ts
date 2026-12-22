@@ -168,14 +168,14 @@ test('#images.delete refuses an aliased image and names the alias, then removes 
 
   const refused = ctx.client.images.delete({ name: 'base-1' });
 
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'image base-1 is pointed at by alias agent; remove it with image unalias first',
   });
 
   await ctx.client.images.unalias({ alias: 'agent' });
 
-  expect(ctx.client.images.delete({ name: 'base-1' })).resolves.toStrictEqual({});
+  await expect(ctx.client.images.delete({ name: 'base-1' })).resolves.toStrictEqual({});
 });
 
 test('#images.alias answers FORBIDDEN to a token limited to some imps', async () => {
@@ -187,7 +187,7 @@ test('#images.alias answers FORBIDDEN to a token limited to some imps', async ()
 
   const aliasing = ctx.buildClient(made.secret).images.alias({ alias: 'agent', image: 'base-1' });
 
-  expect(aliasing).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(aliasing).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#images.unalias answers FORBIDDEN to a token limited to some imps', async () => {
@@ -200,7 +200,7 @@ test('#images.unalias answers FORBIDDEN to a token limited to some imps', async 
 
   const unaliasing = ctx.buildClient(made.secret).images.unalias({ alias: 'agent' });
 
-  expect(unaliasing).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(unaliasing).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#images.alias answers CONFLICT for the name of an image', async () => {
@@ -209,9 +209,11 @@ test('#images.alias answers CONFLICT for the name of an image', async () => {
   await ctx.createTestImage('base-1');
   await ctx.createTestImage('base-2');
 
-  expect(ctx.client.images.alias({ alias: 'base-2', image: 'base-1' })).rejects.toMatchObject({
-    code: 'CONFLICT',
-  });
+  await expect(ctx.client.images.alias({ alias: 'base-2', image: 'base-1' })).rejects.toMatchObject(
+    {
+      code: 'CONFLICT',
+    },
+  );
 });
 
 test('#images.alias without create moves an alias that exists to another image', async () => {
@@ -270,15 +272,17 @@ test('#images.alias with create sets an alias that is new', async () => {
 test('#images.alias answers NOT_FOUND for an image that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.images.alias({ alias: 'agent', image: 'missing' })).rejects.toMatchObject({
-    code: 'NOT_FOUND',
-  });
+  await expect(ctx.client.images.alias({ alias: 'agent', image: 'missing' })).rejects.toMatchObject(
+    {
+      code: 'NOT_FOUND',
+    },
+  );
 });
 
 test('#images.unalias answers NOT_FOUND for an alias that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.images.unalias({ alias: 'agent' })).rejects.toMatchObject({
+  await expect(ctx.client.images.unalias({ alias: 'agent' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -292,5 +296,5 @@ test('#images.add of a template refuses a name an alias holds', async () => {
 
   const adding = ctx.client.images.add({ imp: 'dev', name: 'agent' });
 
-  expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
 });

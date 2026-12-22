@@ -61,7 +61,7 @@ test('it refuses a run whose imp names are taken, and leaves those imps alone', 
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     'bench: imps named bench-c0ffee15a7e1-* already exist, so this run would not own them',
   );
@@ -90,29 +90,27 @@ test('it refuses a run on an impd that cannot check the id on a destroy, and mak
     fetch: older.fetch,
   });
 
-  const failure = await runBench(
-    {
-      client,
-      watchEvents,
-      now: () => performance.now(),
-      wait: () => setImmediatePromise(),
-      onProgress: () => {},
-    },
-    {
-      namePrefix: 'bench-0ld1mpd00001-',
-      scenarios: [ctx.create],
-      levels: [1],
-      samples: 1,
-      settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    runBench(
+      {
+        client,
+        watchEvents,
+        now: () => performance.now(),
+        wait: () => setImmediatePromise(),
+        onProgress: () => {},
+      },
+      {
+        namePrefix: 'bench-0ld1mpd00001-',
+        scenarios: [ctx.create],
+        levels: [1],
+        samples: 1,
+        settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
+      },
+    ),
+  ).rejects.toBeInstanceOf(MissingFeatureError);
 
   const imps = await ctx.box.client.imps.list();
 
-  expect(failure).toBeInstanceOf(MissingFeatureError);
   expect(imps).toStrictEqual([]);
 });
 
@@ -147,7 +145,7 @@ test('it stops at a signal, fails the run, and removes the imps it made', async 
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     'bench: stopped by a signal, and removed the imps it made',
   );
@@ -233,31 +231,29 @@ test('it leaves the imp made under a name after a destroy whose answer was lost,
 
   const lines: string[] = [];
 
-  const failure = await runBench(
-    {
-      client,
-      watchEvents,
-      now: () => performance.now(),
-      wait: () => setImmediatePromise(),
-      onProgress: (line) => {
-        lines.push(line);
+  await expect(
+    runBench(
+      {
+        client,
+        watchEvents,
+        now: () => performance.now(),
+        wait: () => setImmediatePromise(),
+        onProgress: (line) => {
+          lines.push(line);
+        },
       },
-    },
-    {
-      namePrefix: 'bench-0dd0bead0001-',
-      scenarios: [ctx.create],
-      levels: [1],
-      samples: 1,
-      settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+      {
+        namePrefix: 'bench-0dd0bead0001-',
+        scenarios: [ctx.create],
+        levels: [1],
+        samples: 1,
+        settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
+      },
+    ),
+  ).rejects.toBeInstanceOf(AggregateError);
 
   const imps = await ctx.box.client.imps.list();
 
-  expect(failure).toBeInstanceOf(AggregateError);
   expect(imps.map((imp) => imp.state)).toStrictEqual(['running']);
 
   expect(lines).toContain(
@@ -291,7 +287,7 @@ test('it fails a run whose event stream broke, since its impd figures are incomp
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     "bench: impd's event stream failed, so its figures are incomplete",
   );
@@ -376,7 +372,7 @@ test('it fails with the stream error and makes no imp when the event stream neve
     },
   );
 
-  expect(run).rejects.toBe(streamFailure);
+  await expect(run).rejects.toBe(streamFailure);
 
   const imps = await ctx.box.client.imps.list();
 
@@ -409,7 +405,7 @@ test('it fails a run whose event stream impd ended cleanly', async () => {
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     "bench: impd's event stream failed, so its figures are incomplete",
   );
@@ -447,7 +443,7 @@ test('it fails a run that could not remove an imp it made, names it, and reports
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     AggregateError,
     'bench: could not remove bench-feedface0001-1-0, so they are left on the host',
   );

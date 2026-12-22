@@ -43,7 +43,7 @@ test('it copies the disk of the imp into an image, and keeps its digest', async 
 test('it fails a create for an imp that does not exist, with the code of impd', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.provider.create(ctx.urn, { name: 'toolchain', imp: 'missing' })).rejects.toThrow(
+  await expect(ctx.provider.create(ctx.urn, { name: 'toolchain', imp: 'missing' })).rejects.toThrow(
     'images.addStream with NOT_FOUND',
   );
 });
@@ -130,7 +130,7 @@ test('it deletes the template, and succeeds when it is gone', async () => {
 
   await ctx.provider.delete('toolchain', ctx.urn, created.outs);
 
-  expect(ctx.provider.delete('toolchain', ctx.urn, created.outs)).resolves.toBeUndefined();
+  await expect(ctx.provider.delete('toolchain', ctx.urn, created.outs)).resolves.toBeUndefined();
 });
 
 test('it fails a delete with a clear diagnostic while an imp uses the template', async () => {
@@ -144,7 +144,7 @@ test('it fails a delete with a clear diagnostic while an imp uses the template',
 
   await ctx.impd.client.imps.create({ name: 'from-template', image: 'toolchain' });
 
-  expect(ctx.provider.delete('toolchain', ctx.urn, created.outs)).rejects.toThrow(
+  await expect(ctx.provider.delete('toolchain', ctx.urn, created.outs)).rejects.toThrow(
     'an imp or an alias still uses it',
   );
 });

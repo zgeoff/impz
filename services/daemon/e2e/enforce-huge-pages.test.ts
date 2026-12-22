@@ -199,8 +199,8 @@ test.skipIf(!checkHostHasHugePagePool())(
 
     const bootedMib = await readVmHugetlbMib(name);
 
-    // 420 MiB of random bytes is more than one step holds. A slow fill lets the guest grow ahead
-    // of it, and the pattern shows a page of the grown memory served wrong.
+    // 420 MiB of random bytes is more than one step holds, and shows a grown page served wrong.
+    // rate: at most 30 MiB a second, which lets the guest grow ahead of the fill
     const filledSum = await runShellInImp(
       name,
       'mkdir -p /mnt/fill && mount -t tmpfs -o size=500m tmpfs /mnt/fill && ' +

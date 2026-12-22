@@ -29,12 +29,12 @@ function setupTest() {
   };
 }
 
-test('#runThroughSenderOutage answers once a call gets through after two outages', () => {
+test('#runThroughSenderOutage answers once a call gets through after two outages', async () => {
   const ctx = setupTest();
   const row = { id: 'ticket', name: 'dev', stream_by: 60_000 };
   const answer = runThroughSenderOutage(ctx, row, new AbortController().signal, ctx.buildRun(2));
 
-  expect(answer).resolves.toBe('fetched');
+  await expect(answer).resolves.toBe('fetched');
 });
 
 test('#runThroughSenderOutage makes no call once its wait passes the deadline', async () => {
@@ -48,7 +48,7 @@ test('#runThroughSenderOutage makes no call once its wait passes the deadline', 
   expect(ctx.attemptsAtMs).toStrictEqual([0]);
 });
 
-test('#runThroughSenderOutage throws an error that is no outage at once', () => {
+test('#runThroughSenderOutage throws an error that is no outage at once', async () => {
   const ctx = setupTest();
   const row = { id: 'ticket', name: 'dev', stream_by: 60_000 };
 
@@ -56,7 +56,7 @@ test('#runThroughSenderOutage throws an error that is no outage at once', () => 
     Promise.reject(new Error('the answer carries no signature')),
   );
 
-  expect(answer).rejects.toThrowWithMessage(Error, 'the answer carries no signature');
+  await expect(answer).rejects.toThrowWithMessage(Error, 'the answer carries no signature');
 });
 
 test('#runThroughSenderOutage throws the outage once its signal aborts', async () => {

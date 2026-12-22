@@ -18,6 +18,9 @@ type TapSlot = Readonly<ExecStream> | OpeningTap;
 
 interface SessionLogContext {
   readonly live: ReadonlyMap<string, LiveLog>;
+
+  // logs that ended, whose end has yet to reach the disk
+  readonly unsaved: ReadonlyMap<string, LiveLog>;
   readonly taps: ReadonlyMap<string, TapSlot>;
 
   readonly dropped: ReadonlySet<string>;
@@ -58,6 +61,16 @@ interface LogAddEvent {
 
 interface LogEndEvent {
   readonly type: 'log.end';
+  readonly entry: LiveLog;
+}
+
+interface LogKeepEvent {
+  readonly type: 'log.keep';
+  readonly entry: LiveLog;
+}
+
+interface LogReleaseEvent {
+  readonly type: 'log.release';
   readonly entry: LiveLog;
 }
 
@@ -129,6 +142,8 @@ type SessionLogEvent =
   | ImpAdmitEvent
   | LogAddEvent
   | LogEndEvent
+  | LogKeepEvent
+  | LogReleaseEvent
   | LogStopEvent
   | LogRemoveEvent
   | CreationStartEvent
@@ -185,6 +200,8 @@ export const sessionLogMachine = setup({
   guards: {
     isCurrent: (args, params: EntryParams) =>
       args.context.live.get(params.entry.key) === params.entry,
+    isUnsaved: (args, params: EntryParams) =>
+      args.context.unsaved.get(params.entry.key) === params.entry,
     isLive: (args, params: KeyParams) => args.context.live.has(params.key),
     canOpenTap: (args, params: KeyParams) =>
       !args.context.taps.has(params.key) && !args.context.dropped.has(params.key),
@@ -210,8 +227,11 @@ export const sessionLogMachine = setup({
     disposeLog: (args, params: KeyParams) => {
       args.context.live.get(params.key)?.log.abandon();
     },
+    disposeUnsaved: (args, params: KeyParams) => {
+      args.context.unsaved.get(params.key)?.log.abandon();
+    },
     disposeImpLogs: (args, params: ImpParams) => {
-      for (const entry of args.context.live.values()) {
+      for (const entry of [...args.context.live.values(), ...args.context.unsaved.values()]) {
         if (entry.impId === params.impId) {
           entry.log.abandon();
         }
@@ -222,6 +242,7 @@ export const sessionLogMachine = setup({
   id: 'sessionLogs',
   context: {
     live: new Map(),
+    unsaved: new Map(),
     taps: new Map(),
     dropped: new Set(),
     recovered: new Set(),
@@ -252,6 +273,8 @@ export const sessionLogMachine = setup({
           live: (args) =>
             new Map([...args.context.live].filter(([, entry]) => entry.impId !== args.event.impId)),
 
+          unsaved: (args) =>
+            new Map([...args.context.unsaved].filter(([key]) => !isImpKey(key, args.event.impId))),
           taps: (args) =>
             new Map([...args.context.taps].filter(([key]) => !isImpKey(key, args.event.impId))),
           recovered: (args) => buildSetWithout(args.context.recovered, args.event.impId),
@@ -265,13 +288,17 @@ export const sessionLogMachine = setup({
       }),
     },
     'log.add': {
-      actions: assign({
-        live: (args) => buildMapWith(args.context.live, args.event.entry.key, args.event.entry),
-        dropped: (args) =>
-          args.event.isStopped
-            ? buildSetWith(args.context.dropped, args.event.entry.key)
-            : args.context.dropped,
-      }),
+      actions: [
+        { type: 'disposeUnsaved', params: (args) => ({ key: args.event.entry.key }) },
+        assign({
+          live: (args) => buildMapWith(args.context.live, args.event.entry.key, args.event.entry),
+          unsaved: (args) => buildMapWithout(args.context.unsaved, args.event.entry.key),
+          dropped: (args) =>
+            args.event.isStopped
+              ? buildSetWith(args.context.dropped, args.event.entry.key)
+              : args.context.dropped,
+        }),
+      ],
     },
     'log.end': {
       guard: { type: 'isCurrent', params: (args) => ({ entry: args.event.entry }) },
@@ -280,6 +307,21 @@ export const sessionLogMachine = setup({
         assign({
           live: (args) => buildMapWithout(args.context.live, args.event.entry.key),
           taps: (args) => buildMapWithout(args.context.taps, args.event.entry.key),
+        }),
+      ],
+    },
+    'log.keep': {
+      actions: assign({
+        unsaved: (args) =>
+          buildMapWith(args.context.unsaved, args.event.entry.key, args.event.entry),
+      }),
+    },
+    'log.release': {
+      guard: { type: 'isUnsaved', params: (args) => ({ entry: args.event.entry }) },
+      actions: [
+        { type: 'disposeUnsaved', params: (args) => ({ key: args.event.entry.key }) },
+        assign({
+          unsaved: (args) => buildMapWithout(args.context.unsaved, args.event.entry.key),
         }),
       ],
     },

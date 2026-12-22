@@ -163,7 +163,7 @@ test('#waitForSeals rejects for a signal that has already aborted', async () => 
 
   const signal = AbortSignal.abort(new Error('too late'));
 
-  expect(ctx.artifacts.waitForSeals([created.id], signal)).rejects.toThrowWithMessage(
+  await expect(ctx.artifacts.waitForSeals([created.id], signal)).rejects.toThrowWithMessage(
     Error,
     'too late',
   );
@@ -172,7 +172,7 @@ test('#waitForSeals rejects for a signal that has already aborted', async () => 
 test('#waitForSeals rejects for an artifact that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.artifacts.waitForSeals(['img-none'], new AbortController().signal),
   ).rejects.toThrowWithMessage(Error, 'artifact img-none does not exist');
 });
@@ -225,5 +225,5 @@ test('#waitForSeals rejects when the signal aborts during its last read of a sea
 
   const waiting = ctx.artifacts.waitForSeals([created.id], controller.signal);
 
-  expect(waiting).rejects.toThrowWithMessage(Error, 'stopped waiting');
+  await expect(waiting).rejects.toThrowWithMessage(Error, 'stopped waiting');
 });

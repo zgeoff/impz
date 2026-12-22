@@ -36,8 +36,8 @@ test('it ends a call with no answer at its deadline, and aborts the request', as
   clock.advance(3_600_000);
 
   expect(pendingMs).toBe(3_600_000);
-  expect(call).rejects.toThrowWithMessage(Error, 'no answer in 60 minutes');
 
+  await expect(call).rejects.toThrowWithMessage(Error, 'no answer in 60 minutes');
   await expect(ctx.origin.longGone).toResolve();
 });
 
@@ -94,7 +94,6 @@ test('it ends a call when its caller’s signal aborts before the deadline', asy
 
   caller.abort();
 
-  expect(call).rejects.toMatchObject({ name: 'AbortError' });
-
+  await expect(call).rejects.toMatchObject({ name: 'AbortError' });
   await expect(ctx.origin.longGone).toResolve();
 });

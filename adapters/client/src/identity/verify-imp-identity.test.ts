@@ -40,34 +40,34 @@ function setupTest() {
   return { keyA, keyB, documentA, documentB, buildToken, verify };
 }
 
-test('it accepts a token and names the imp by issuer, id and name', () => {
+test('it accepts a token and names the imp by issuer, id and name', async () => {
   const ctx = setupTest();
 
-  expect(ctx.verify(ctx.buildToken(), 1010)).resolves.toStrictEqual({
+  await expect(ctx.verify(ctx.buildToken(), 1010)).resolves.toStrictEqual({
     issuer: 'host-a',
     id: '0192f3a1-7b2c-7d4e-8f10-3a5b6c7d8e9f',
     name: 'dev-7f3a',
   });
 });
 
-test('it refuses a valid token whose issuer names no configured document', () => {
+test('it refuses a valid token whose issuer names no configured document', async () => {
   const ctx = setupTest();
 
-  expect(ctx.verify(ctx.buildToken({ iss: 'host-z' }), 1010)).resolves.toBeNull();
+  await expect(ctx.verify(ctx.buildToken({ iss: 'host-z' }), 1010)).resolves.toBeNull();
 });
 
-test('it refuses a token that host B signed with host A’s issuer, when it holds both documents', () => {
+test('it refuses a token that host B signed with host A’s issuer, when it holds both documents', async () => {
   const ctx = setupTest();
   const token = ctx.buildToken({ iss: 'host-a' }, ctx.keyB);
 
-  expect(ctx.verify(token, 1010, [ctx.documentA, ctx.documentB])).resolves.toBeNull();
+  await expect(ctx.verify(token, 1010, [ctx.documentA, ctx.documentB])).resolves.toBeNull();
 });
 
-test('it accepts a token of host B when it holds both documents', () => {
+test('it accepts a token of host B when it holds both documents', async () => {
   const ctx = setupTest();
   const token = ctx.buildToken({ iss: 'host-b' }, ctx.keyB);
 
-  expect(ctx.verify(token, 1010, [ctx.documentA, ctx.documentB])).resolves.toMatchObject({
+  await expect(ctx.verify(token, 1010, [ctx.documentA, ctx.documentB])).resolves.toMatchObject({
     issuer: 'host-b',
   });
 });
@@ -86,11 +86,14 @@ test.each([
   },
 );
 
-test.each([1001, 1030, 1060, 1061])('it refuses a token with exp at iat plus 60 at %d', (now) => {
-  const ctx = setupTest();
+test.each([1001, 1030, 1060, 1061])(
+  'it refuses a token with exp at iat plus 60 at %d',
+  async (now) => {
+    const ctx = setupTest();
 
-  expect(ctx.verify(ctx.buildToken({ exp: 1060 }), now)).resolves.toBeNull();
-});
+    await expect(ctx.verify(ctx.buildToken({ exp: 1060 }), now)).resolves.toBeNull();
+  },
+);
 
 test.each([
   [1000, false],
@@ -103,26 +106,26 @@ test.each([
   expect(result !== null).toBe(isAccepted);
 });
 
-test('it refuses a token for another audience', () => {
+test('it refuses a token for another audience', async () => {
   const ctx = setupTest();
 
-  expect(ctx.verify(ctx.buildToken({ aud: 'other.imp.internal' }), 1010)).resolves.toBeNull();
+  await expect(ctx.verify(ctx.buildToken({ aud: 'other.imp.internal' }), 1010)).resolves.toBeNull();
 });
 
-test('it refuses a token with an empty sub', () => {
+test('it refuses a token with an empty sub', async () => {
   const ctx = setupTest();
 
-  expect(ctx.verify(ctx.buildToken({ sub: '' }), 1010)).resolves.toBeNull();
+  await expect(ctx.verify(ctx.buildToken({ sub: '' }), 1010)).resolves.toBeNull();
 });
 
-test('it refuses a token whose signature another key made', () => {
+test('it refuses a token whose signature another key made', async () => {
   const ctx = setupTest();
   const forger = buildStubIdentityKey('key-a');
 
-  expect(ctx.verify(ctx.buildToken({}, forger), 1010)).resolves.toBeNull();
+  await expect(ctx.verify(ctx.buildToken({}, forger), 1010)).resolves.toBeNull();
 });
 
-test('it refuses a token with another algorithm', () => {
+test('it refuses a token with another algorithm', async () => {
   const ctx = setupTest();
 
   const token = buildStubIdentityToken({
@@ -138,23 +141,23 @@ test('it refuses a token with another algorithm', () => {
     },
   });
 
-  expect(ctx.verify(token, 1010)).resolves.toBeNull();
+  await expect(ctx.verify(token, 1010)).resolves.toBeNull();
 });
 
 test.each([[null], [''], ['not a token'], ['a.b'], ['a.b.c.d']])(
   'it refuses the header %p',
-  (header) => {
+  async (header) => {
     const ctx = setupTest();
 
-    expect(ctx.verify(header, 1010)).resolves.toBeNull();
+    await expect(ctx.verify(header, 1010)).resolves.toBeNull();
   },
 );
 
-test('it refuses a header that repeats the token', () => {
+test('it refuses a header that repeats the token', async () => {
   const ctx = setupTest();
   const token = ctx.buildToken();
 
-  expect(ctx.verify(`${token}, ${token}`, 1010)).resolves.toBeNull();
+  await expect(ctx.verify(`${token}, ${token}`, 1010)).resolves.toBeNull();
 });
 
 test.each([
@@ -177,7 +180,7 @@ test.each([
   },
 );
 
-test('it refuses a retired key’s token with iat at the switch time', () => {
+test('it refuses a retired key’s token with iat at the switch time', async () => {
   const ctx = setupTest();
 
   const document: IdentityTrustDocument = {
@@ -188,10 +191,10 @@ test('it refuses a retired key’s token with iat at the switch time', () => {
 
   const token = ctx.buildToken({ iat: 2000, exp: 2055 });
 
-  expect(ctx.verify(token, 2000, [document])).resolves.toBeNull();
+  await expect(ctx.verify(token, 2000, [document])).resolves.toBeNull();
 });
 
-test('it accepts a new key’s token in a document that retires the old key', () => {
+test('it accepts a new key’s token in a document that retires the old key', async () => {
   const ctx = setupTest();
 
   const document: IdentityTrustDocument = {
@@ -202,28 +205,28 @@ test('it accepts a new key’s token in a document that retires the old key', ()
 
   const token = ctx.buildToken({ iat: 2000, exp: 2055 }, ctx.keyB);
 
-  expect(ctx.verify(token, 2056, [document])).resolves.toMatchObject({ issuer: 'host-a' });
+  await expect(ctx.verify(token, 2056, [document])).resolves.toMatchObject({ issuer: 'host-a' });
 });
 
-test('it refuses a token of a key the document does not hold yet', () => {
+test('it refuses a token of a key the document does not hold yet', async () => {
   const ctx = setupTest();
 
-  expect(ctx.verify(ctx.buildToken({}, ctx.keyB), 1010)).resolves.toBeNull();
+  await expect(ctx.verify(ctx.buildToken({}, ctx.keyB), 1010)).resolves.toBeNull();
 });
 
-test('it rejects two documents with one issuer', () => {
+test('it rejects two documents with one issuer', async () => {
   const ctx = setupTest();
   const token = ctx.buildToken();
 
-  expect(ctx.verify(token, 1010, [ctx.documentA, ctx.documentA])).rejects.toThrow(
+  await expect(ctx.verify(token, 1010, [ctx.documentA, ctx.documentA])).rejects.toThrow(
     'two identity key documents name the issuer host-a',
   );
 });
 
-test('it rejects an empty list of documents', () => {
+test('it rejects an empty list of documents', async () => {
   const ctx = setupTest();
 
-  expect(ctx.verify(ctx.buildToken(), 1010, [])).rejects.toThrow(
+  await expect(ctx.verify(ctx.buildToken(), 1010, [])).rejects.toThrow(
     'no identity key document is configured',
   );
 });

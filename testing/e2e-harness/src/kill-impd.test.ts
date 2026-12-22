@@ -34,8 +34,8 @@ test('#killImpd kills the impd it found and resolves once another impd is ready'
   expect(ctx.kills).toStrictEqual(['10']);
 });
 
-test('#killImpd rejects when no impd runs', () => {
+test('#killImpd rejects when no impd runs', async () => {
   const ctx = setupTest([null]);
 
-  expect(killImpd(instance, ctx.deps)).rejects.toThrow('no impd runs in');
+  await expect(killImpd(instance, ctx.deps)).rejects.toThrow('no impd runs in');
 });

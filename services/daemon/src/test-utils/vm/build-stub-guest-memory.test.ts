@@ -111,12 +111,12 @@ test('it moves the guest as usual once the scripted reads run out', async () => 
   expect(memory.pluggedMib).toBe(256);
 });
 
-test('it rejects a request whose answer it loses as the runner does a timeout', () => {
+test('it rejects a request whose answer it loses as the runner does a timeout', async () => {
   const stub = buildStubGuestMemory();
 
   stub.addGuest(buildFirecrackerHandle('v_dev'), { isAnswerLost: true });
 
-  expect(
+  await expect(
     stub.hotplug.requestPluggedMib(buildFirecrackerHandle('v_dev'), 256),
   ).rejects.toThrowWithMessage(
     Error,
@@ -143,10 +143,9 @@ test('it rejects the set number of reads after a request as the runner does a ti
 
   await stub.hotplug.requestPluggedMib(buildFirecrackerHandle('v_dev'), 256);
 
-  expect(stub.hotplug.readGuestMemory(buildFirecrackerHandle('v_dev'))).rejects.toThrowWithMessage(
-    Error,
-    'firecracker GET /hotplug/memory: no answer within 1000 ms',
-  );
+  await expect(
+    stub.hotplug.readGuestMemory(buildFirecrackerHandle('v_dev')),
+  ).rejects.toThrowWithMessage(Error, 'firecracker GET /hotplug/memory: no answer within 1000 ms');
 });
 
 test('it answers reads again once the lost ones are past', async () => {
@@ -186,19 +185,18 @@ test('it keeps each guest apart', async () => {
   expect(memory.pluggedMib).toBe(128);
 });
 
-test('it rejects a read of a VM it does not hold', () => {
+test('it rejects a read of a VM it does not hold', async () => {
   const stub = buildStubGuestMemory();
 
-  expect(stub.hotplug.readGuestMemory(buildFirecrackerHandle('v_gone'))).rejects.toThrowWithMessage(
-    Error,
-    'no such VM',
-  );
+  await expect(
+    stub.hotplug.readGuestMemory(buildFirecrackerHandle('v_gone')),
+  ).rejects.toThrowWithMessage(Error, 'no such VM');
 });
 
-test('it rejects a request to a VM it does not hold', () => {
+test('it rejects a request to a VM it does not hold', async () => {
   const stub = buildStubGuestMemory();
 
-  expect(
+  await expect(
     stub.hotplug.requestPluggedMib(buildFirecrackerHandle('v_gone'), 256),
   ).rejects.toThrowWithMessage(Error, 'no such VM');
 });
@@ -217,12 +215,12 @@ test.each([
   ['part of a block', 255],
   ['past the region', 514],
   ['below nothing', -2],
-])('it refuses a request for %s as Firecracker does', (_label, mib) => {
+])('it refuses a request for %s as Firecracker does', async (_label, mib) => {
   const stub = buildStubGuestMemory();
 
   stub.addGuest(buildFirecrackerHandle('v_dev'), { regionMib: 512 });
 
-  expect(
+  await expect(
     stub.hotplug.requestPluggedMib(buildFirecrackerHandle('v_dev'), mib),
   ).rejects.toThrowWithMessage(
     Error,

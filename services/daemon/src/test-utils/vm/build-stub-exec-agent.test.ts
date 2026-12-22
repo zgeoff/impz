@@ -50,7 +50,7 @@ test('it writes out and err and exits 3 for fail', async () => {
 test('it refuses to start nope with EXEC_FAILED', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['nope'], tty: false }),
   ).rejects.toMatchObject({
     code: 'EXEC_FAILED',
@@ -255,7 +255,7 @@ test('it resumes counted at its offset with the tail, then exits', async () => {
 test('it refuses ended with NO_SESSION and the generation that last ran', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'ended' }),
   ).rejects.toMatchObject({
     code: 'NO_SESSION',
@@ -270,18 +270,18 @@ test('it refuses ended with NO_SESSION and the generation that last ran', async 
 test('it refuses a session it does not run with NO_SESSION and no data', async () => {
   const ctx = await setupTest();
 
-  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'gone' })).rejects.toMatchObject(
-    {
-      code: 'NO_SESSION',
-      data: undefined,
-    },
-  );
+  await expect(
+    openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'gone' }),
+  ).rejects.toMatchObject({
+    code: 'NO_SESSION',
+    data: undefined,
+  });
 });
 
 test('it refuses a resume past the end with INVALID_RESUME', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     openAttachStream(dialStubAgent(ctx.vsockPath), {
       session: 'main',
       resumeFrom: { executionGeneration: STUB_GENERATION, offset: 101 },
@@ -292,7 +292,7 @@ test('it refuses a resume past the end with INVALID_RESUME', async () => {
 test('it refuses an op it does not know, as an agent from before it does', async () => {
   const ctx = await setupTest();
 
-  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
+  await expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
   });
 });

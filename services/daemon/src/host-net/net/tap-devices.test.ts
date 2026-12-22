@@ -96,7 +96,7 @@ test('it only reads a key that already holds its value, so a read-only /proc/sys
   ]);
 });
 
-test('it fails on a sysctl key it cannot write', () => {
+test('it fails on a sysctl key it cannot write', async () => {
   const ip = buildStubIpCommand({
     failures: { 'sysctl -qw': 'sysctl: permission denied on key' },
     sysctls: { 'net.ipv6.conf.imp1.accept_ra': '1' },
@@ -104,7 +104,7 @@ test('it fails on a sysctl key it cannot write', () => {
 
   const address = deriveSlotAddress(1, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 });
 
-  expect(createTapDevices(ip.run, () => null).setupTap(address)).rejects.toThrowWithMessage(
+  await expect(createTapDevices(ip.run, () => null).setupTap(address)).rejects.toThrowWithMessage(
     Error,
     'sysctl net.ipv6.conf.imp1.accept_ra: sysctl: permission denied on key',
   );
@@ -155,11 +155,11 @@ test('it treats an existing tap and address as done, and leaves the MAC its gues
   ]);
 });
 
-test('it fails on any other ip error', () => {
+test('it fails on any other ip error', async () => {
   const ip = buildStubIpCommand({ failures: { 'ip tuntap': 'Operation not permitted' } });
   const address = deriveSlotAddress(1, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 });
 
-  expect(createTapDevices(ip.run, () => null).setupTap(address)).rejects.toThrowWithMessage(
+  await expect(createTapDevices(ip.run, () => null).setupTap(address)).rejects.toThrowWithMessage(
     Error,
     'ip tuntap add imp1 mode tap: Operation not permitted',
   );
@@ -174,10 +174,10 @@ test.each(['Cannot find device "imp1"', 'Device "imp1" does not exist.'])(
   },
 );
 
-test('it fails a tap removal on any other ip error', () => {
+test('it fails a tap removal on any other ip error', async () => {
   const ip = buildStubIpCommand({ failures: { 'ip link del': 'Operation not permitted' } });
 
-  expect(createTapDevices(ip.run, () => null).removeTap('imp1')).rejects.toThrowWithMessage(
+  await expect(createTapDevices(ip.run, () => null).removeTap('imp1')).rejects.toThrowWithMessage(
     Error,
     'ip link del imp1: Operation not permitted',
   );

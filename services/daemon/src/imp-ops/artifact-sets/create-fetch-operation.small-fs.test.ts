@@ -51,7 +51,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       tags: 'keep',
     });
 
-    expect(fetching).rejects.toThrow('not enough free disk');
+    await expect(fetching).rejects.toThrow('not enough free disk');
 
     const after = await ctx.target.storage.readUsage();
 

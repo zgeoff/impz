@@ -86,7 +86,7 @@ test('it answers the next session request with the next reply, and ends its conn
     first.close();
   });
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
+  await expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
   });
 });
@@ -98,7 +98,7 @@ test('it ends the connection of a session request past its last reply', async ()
 
   await startStubAttachAgent(path, { bootId: 'boot-a', stack: ctx.stack });
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toThrow();
+  await expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toThrow();
 });
 
 test('it lists the ops of the requests it got', async () => {
@@ -110,7 +110,8 @@ test('it lists the ops of the requests it got', async () => {
 
   await sendPing(dialStubAgent(path));
 
-  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toThrow();
+  await expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toThrow();
+
   expect(agent.readOps()).toStrictEqual(['ping', 'session.attach']);
 });
 
@@ -127,5 +128,5 @@ test('it stops listening once its stack is released', async () => {
 
   await stack.disposeAsync();
 
-  expect(sendPing(dialStubAgent(path))).rejects.toThrow();
+  await expect(sendPing(dialStubAgent(path))).rejects.toThrow();
 });

@@ -35,10 +35,11 @@ test('it stops listening once the run ends', async () => {
   expect(ctx.source.eventNames()).toStrictEqual([]);
 });
 
-test('it stops listening when the run fails, and passes its failure on', () => {
+test('it stops listening when the run fails, and passes its failure on', async () => {
   const ctx = setupTest();
   const running = withStopSignal(ctx.source, () => Promise.reject(new Error('the bench broke')));
 
-  expect(running).rejects.toThrowWithMessage(Error, 'the bench broke');
+  await expect(running).rejects.toThrowWithMessage(Error, 'the bench broke');
+
   expect(ctx.source.eventNames()).toStrictEqual([]);
 });

@@ -46,7 +46,7 @@ test('it restores the checkpoint that the restore arrange found, with no lookup 
   await ctx.box.client.checkpoints.delete({ name: 'bench-restore', checkpoint: arranged.id });
   await ctx.box.client.checkpoints.create({ name: 'bench-restore', label: 'bench' });
 
-  expect(step()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(step()).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it never removes or claims an imp of that name that the run did not make', async () => {
@@ -75,12 +75,8 @@ test('it never removes or claims an imp of that name that the run did not make',
     leftovers: new Set(),
   });
 
-  const failure = await step().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(step()).rejects.toMatchObject({ code: 'CONFLICT' });
 
-  expect(failure).toMatchObject({ code: 'CONFLICT' });
   expect(owned).toBeEmpty();
 
   const kept = await ctx.box.client.imps.get({ name: 'bench-taken' });
@@ -118,13 +114,9 @@ test('it gives up the name of an imp it removed, so it never claims the imp anot
 
   await ctx.box.client.imps.create({ name: 'bench-reused', image: 'base' });
 
-  const failure = await step().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(step()).rejects.toMatchObject({ code: 'CONFLICT' });
 
   expect(ownedAfterRemoval).toStrictEqual([]);
-  expect(failure).toMatchObject({ code: 'CONFLICT' });
   expect(owned).toBeEmpty();
 });
 
@@ -238,15 +230,15 @@ test('it refuses to arrange a wake on an imp of that name that the run did not c
     leftovers: new Set(),
   });
 
-  const failure = await arranging.then(
-    () => null,
-    (error: unknown) => error,
+  await expect(arranging).rejects.toBeInstanceOf(Error);
+
+  await expect(arranging).rejects.toHaveProperty(
+    'message',
+    'bench-other exists, and this run did not create it',
   );
 
   const kept = await ctx.box.client.imps.get({ name: 'bench-other' });
 
-  expect(failure).toBeInstanceOf(Error);
-  expect(failure).toHaveProperty('message', 'bench-other exists, and this run did not create it');
   expect(kept.state).toBe('running');
 });
 
@@ -271,23 +263,19 @@ test('it refuses to arrange a wake on an imp made under a name after the imp the
   const owned = new Map([['bench-swapped', ours.id]]);
   const leftovers = new Set<string>();
 
-  const failure = await wake
-    .arrange({
+  await expect(
+    wake.arrange({
       client: ctx.box.client,
       name: 'bench-swapped',
       settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
       wait: () => Promise.resolve(),
       owned,
       leftovers,
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ).rejects.toHaveProperty('message', 'bench-swapped exists, and this run did not create it');
 
   const kept = await ctx.box.client.imps.get({ name: 'bench-swapped' });
 
-  expect(failure).toHaveProperty('message', 'bench-swapped exists, and this run did not create it');
   expect(kept.state).toBe('running');
   expect(owned).toBeEmpty();
   expect([...leftovers]).toStrictEqual(['bench-swapped']);
@@ -316,26 +304,18 @@ test.each(['sleep', 'wake'])(
     const owned = new Map<string, string>();
     const leftovers = new Set<string>();
 
-    const failure = await scenario
-      .arrange({
+    await expect(
+      scenario.arrange({
         client: ctx.box.client,
         name: 'bench-waited',
         settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
         wait: replace,
         owned,
         leftovers,
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    ).rejects.toHaveProperty('message', 'bench-waited exists, and this run did not create it');
 
     const kept = await ctx.box.client.imps.get({ name: 'bench-waited' });
-
-    expect(failure).toHaveProperty(
-      'message',
-      'bench-waited exists, and this run did not create it',
-    );
 
     expect(kept.state).toBe('running');
     expect(owned).toBeEmpty();
@@ -369,12 +349,11 @@ test('it fails a sleep arrange whose imp went while it waited, and gives up the 
     leftovers: new Set(),
   });
 
-  const failure = await arranged.then(
-    () => null,
-    (error: unknown) => error,
+  await expect(arranged).rejects.toHaveProperty(
+    'message',
+    'bench-gone went while the bench waited',
   );
 
-  expect(failure).toHaveProperty('message', 'bench-gone went while the bench waited');
   expect(owned).toBeEmpty();
 });
 
@@ -406,7 +385,7 @@ test('it refuses to arrange a wake for an imp whose boot left it in error', asyn
     leftovers: new Set(),
   });
 
-  expect(arranged).rejects.toThrowWithMessage(Error, 'bench-broken is error');
+  await expect(arranged).rejects.toThrowWithMessage(Error, 'bench-broken is error');
 });
 
 test("it claims no name when its create never reaches impd, so another run's imp under it stays", async () => {
@@ -437,19 +416,15 @@ test("it claims no name when its create never reaches impd, so another run's imp
     leftovers: new Set(),
   });
 
-  const failure = await step().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(step()).rejects.toMatchObject({ code: 'ECONNREFUSED' });
 
   const theirs = await ctx.box.client.imps.get({ name: 'bench-theirs' });
 
-  expect(failure).toMatchObject({ code: 'ECONNREFUSED' });
   expect(owned).toBeEmpty();
   expect(theirs.state).toBe('running');
 });
 
-test('it fails the arrange at the lookup, and claims no imp, when impd cannot be reached', () => {
+test('it fails the arrange at the lookup, and claims no imp, when impd cannot be reached', async () => {
   const sleep = BENCH_SCENARIOS.find((scenario) => scenario.name === 'sleep');
 
   invariant(sleep);
@@ -467,7 +442,8 @@ test('it fails the arrange at the lookup, and claims no imp, when impd cannot be
     leftovers: new Set(),
   });
 
-  expect(arranged).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  await expect(arranged).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+
   expect(owned).toBeEmpty();
 });
 

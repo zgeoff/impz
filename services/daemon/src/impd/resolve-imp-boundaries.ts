@@ -21,6 +21,7 @@ export function resolveImpBoundaries(
     kernelOops: boundaries.kernelOops ?? createKernelOopsWatch(HOST_TAINT_PATH, now),
     readNetBytes: boundaries.readNetBytes ?? ((tap: string) => readGuestNetBytes(tap)),
     ...(boundaries.openTap !== undefined && { openTap: boundaries.openTap }),
+    ...(boundaries.createLog !== undefined && { createLog: boundaries.createLog }),
     ...(boundaries.execStartTimer !== undefined && {
       execStartTimer: boundaries.execStartTimer,
     }),

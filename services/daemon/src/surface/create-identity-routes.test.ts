@@ -87,9 +87,9 @@ test('it refuses a key change from a read-only token', async () => {
   const ctx = await setupTest();
   const reader = await ctx.createReader();
 
-  expect(reader.identity.stageKey({ at: new Date(ctx.startMs + 3_600_000) })).rejects.toMatchObject(
-    { code: 'FORBIDDEN' },
-  );
+  await expect(
+    reader.identity.stageKey({ at: new Date(ctx.startMs + 3_600_000) }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('it stages a key and answers both keys with the old one retiring at the switch time', async () => {
@@ -114,7 +114,9 @@ test('it stages a key and answers both keys with the old one retiring at the swi
 test('it refuses a switch time in the past', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.identity.stageKey({ at: new Date(ctx.startMs - 1000) })).rejects.toMatchObject({
+  await expect(
+    ctx.client.identity.stageKey({ at: new Date(ctx.startMs - 1000) }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -124,7 +126,7 @@ test('it refuses a second stage, which has no cancel', async () => {
 
   await ctx.client.identity.stageKey({ at: new Date(ctx.startMs + 3_600_000) });
 
-  expect(
+  await expect(
     ctx.client.identity.stageKey({ at: new Date(ctx.startMs + 7_200_000) }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 });

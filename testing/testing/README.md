@@ -16,7 +16,7 @@ and host services so you can test calls to impd without a KVM host.
 
 ## Install
 
-Use Bun 1.4.3 or later and run the test daemon on Linux. Bun installs the matching version of
+Use Bun 1.5.0 or later and run the test daemon on Linux. Bun installs the matching version of
 `@impz/client` with the package.
 
 ```sh

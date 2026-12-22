@@ -1,13 +1,19 @@
-import { once } from 'node:events';
+const HOLD_MS = 60_000;
 
 // Settles on the first SIGTERM or SIGINT, the signals a run's stop sends the app's group.
 export async function waitForStop(): Promise<void> {
-  const abandon = new AbortController();
+  const stopped = Promise.withResolvers<void>();
 
-  await Promise.race([
-    once(process, 'SIGTERM', { signal: abandon.signal }),
-    once(process, 'SIGINT', { signal: abandon.signal }),
-  ]);
+  // Bun ends a process that waits on a signal alone, with exit code 13.
+  const hold = setInterval(() => {}, HOLD_MS);
 
-  abandon.abort();
+  process.once('SIGTERM', stopped.resolve);
+  process.once('SIGINT', stopped.resolve);
+
+  await stopped.promise;
+
+  process.off('SIGTERM', stopped.resolve);
+  process.off('SIGINT', stopped.resolve);
+
+  clearInterval(hold);
 }

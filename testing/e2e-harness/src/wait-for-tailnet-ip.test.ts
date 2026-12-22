@@ -163,7 +163,7 @@ test('#readHarnessMemberStatus gives no status outside a harness run that starte
   expect(runChecked).not.toHaveBeenCalled();
 });
 
-test('#readHarnessMemberStatus fails when the member the harness started gives no status', () => {
+test('#readHarnessMemberStatus fails when the member the harness started gives no status', async () => {
   const runChecked = mock<CommandRunners['runChecked']>(() =>
     Promise.reject(
       new Error(
@@ -172,7 +172,7 @@ test('#readHarnessMemberStatus fails when the member the harness started gives n
     ),
   );
 
-  expect(
+  await expect(
     readHarnessMemberStatus({ runChecked }, { E2E_TAILNET_MEMBER: 'imp-e2e-a-ts-member' }),
   ).rejects.toThrowWithMessage(
     Error,
@@ -180,12 +180,12 @@ test('#readHarnessMemberStatus fails when the member the harness started gives n
   );
 });
 
-test('#readHarnessMemberStatus fails when the member the harness started is logged out', () => {
+test('#readHarnessMemberStatus fails when the member the harness started is logged out', async () => {
   const runChecked = mock<CommandRunners['runChecked']>(() =>
     Promise.resolve('{"BackendState": "NeedsLogin"}'),
   );
 
-  expect(
+  await expect(
     readHarnessMemberStatus({ runChecked }, { E2E_TAILNET_MEMBER: 'imp-e2e-a-ts-member' }),
   ).rejects.toThrowWithMessage(Error, 'imp-e2e-a-ts-member is NeedsLogin, not Running');
 });

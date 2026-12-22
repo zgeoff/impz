@@ -120,10 +120,10 @@ test('it rejects every status read with the error a test sets', async () => {
   ]);
 });
 
-test('it rejects a command it does not model', () => {
+test('it rejects a command it does not model', async () => {
   const tailscale = buildStubTailscale();
 
-  expect(tailscale.run(['tailscale', 'up'])).rejects.toThrowWithMessage(
+  await expect(tailscale.run(['tailscale', 'up'])).rejects.toThrowWithMessage(
     Error,
     'the stub tailscale does not run tailscale up',
   );

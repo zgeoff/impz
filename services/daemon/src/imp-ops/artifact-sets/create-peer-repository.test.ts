@@ -149,9 +149,7 @@ test('it refuses a fetch whose sender is no longer at the address that the fetch
     repository: { ...ctx.repository, url: 'http://100.64.9.9:3000' },
   });
 
-  expect(fetching).rejects.toThrow('no longer at the address');
-
-  await Promise.allSettled([fetching]);
+  await expect(fetching).rejects.toThrow('no longer at the address');
 
   const nonces = await ctx.peer.countNonces();
 
@@ -209,7 +207,7 @@ test('it fails a fetch whose memory part differs from its digest after a chunk a
             controller.enqueue(rest);
           },
         }),
-        { status: answer.status, headers: answer.headers },
+        { status: answer.status, headers: [...answer.headers] },
       );
     },
   });
@@ -218,9 +216,7 @@ test('it fails a fetch whose memory part differs from its digest after a chunk a
 
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
-  expect(fetching).rejects.toMatchObject({ code: 'BLOB_CORRUPT' });
-
-  await Promise.allSettled([fetching]);
+  await expect(fetching).rejects.toMatchObject({ code: 'BLOB_CORRUPT' });
 
   const staged = await ctx.readStaged();
 
@@ -238,7 +234,7 @@ test('it fails a fetch whose blob answer carries no signature, with no row', asy
 
       headers.delete('signature');
 
-      return new Response(answer.body, { status: answer.status, headers });
+      return new Response(answer.body, { status: answer.status, headers: [...headers] });
     },
   });
 
@@ -246,9 +242,7 @@ test('it fails a fetch whose blob answer carries no signature, with no row', asy
 
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
-  expect(fetching).rejects.toThrow('the answer carries no signature');
-
-  await Promise.allSettled([fetching]);
+  await expect(fetching).rejects.toThrow('the answer carries no signature');
 
   const staged = await ctx.readStaged();
 
@@ -267,9 +261,7 @@ test('it reads an unsigned 404 of the index as a failure, never as a missing set
 
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
-  expect(fetching).rejects.toThrow('the answer carries no signature');
-
-  await Promise.allSettled([fetching]);
+  await expect(fetching).rejects.toThrow('the answer carries no signature');
 });
 
 test('it reads a signed 404 of the index as a missing set', async () => {
@@ -280,9 +272,7 @@ test('it reads a signed 404 of the index as a missing set', async () => {
 
   const fetching = ctx.peer.target.sets.fetchSet(ctx.request);
 
-  expect(fetching).rejects.toMatchObject({ code: 'SET_MISSING' });
-
-  await Promise.allSettled([fetching]);
+  await expect(fetching).rejects.toMatchObject({ code: 'SET_MISSING' });
 });
 
 test('it fails a fetch whose memory part stalls for the idle limit after a chunk arrived, with no row and no staged file', async () => {
@@ -319,7 +309,7 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
             }
           },
         }),
-        { status: answer.status, headers: answer.headers },
+        { status: answer.status, headers: [...answer.headers] },
       );
     },
   });
@@ -347,9 +337,8 @@ test('it fails a fetch whose memory part stalls for the idle limit after a chunk
 
   expect(idle?.durationMs).toBe(60_000);
   idle?.fire();
-  expect(fetching).rejects.toThrow('no byte arrived in 60 seconds');
 
-  await Promise.allSettled([fetching]);
+  await expect(fetching).rejects.toThrow('no byte arrived in 60 seconds');
 
   const staged = await ctx.readStaged();
 
@@ -370,7 +359,7 @@ test.each([
         request.url.endsWith(path)
           ? new Response(new ReadableStream<Uint8Array>({ pull: () => new Promise(() => {}) }), {
               status,
-              headers: answer.headers,
+              headers: [...answer.headers],
             })
           : answer,
     });
@@ -388,9 +377,8 @@ test.each([
     const [deadline] = timers.readWaiting();
 
     deadline?.fire();
-    expect(fetching).rejects.toThrow('the target sent no body in 1 minutes');
 
-    await Promise.allSettled([fetching]);
+    await expect(fetching).rejects.toThrow('the target sent no body in 1 minutes');
   },
 );
 

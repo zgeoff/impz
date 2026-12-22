@@ -69,7 +69,10 @@ async function sendOverHttp(request: Request): Promise<Response> {
         }
 
         answered.resolve(
-          new Response(Buffer.concat(chunks), { status: incoming.statusCode ?? 0, headers }),
+          new Response(Buffer.concat(chunks), {
+            status: incoming.statusCode ?? 0,
+            headers: [...headers],
+          }),
         );
       });
     },

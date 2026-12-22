@@ -582,21 +582,13 @@ test('#startFirecracker stops the process it spawned when the group record canno
 
   const script = 'await Bun.sleep(30_000);';
 
-  const failure = await startFirecracker(
-    [process.execPath, '-e', script, paths.apiSocket],
-    paths,
-    null,
-    {
+  await expect(
+    startFirecracker([process.execPath, '-e', script, paths.apiSocket], paths, null, {
       clock: systemClock,
       group,
       spawn,
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toBeInstanceOf(Error);
+    }),
+  ).rejects.toBeInstanceOf(Error);
 
   const [pid = 0] = spawned;
 

@@ -85,7 +85,7 @@ test('#requireOneMoveOwner passes for an imp on one host with its files', async 
 
   await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
 
-  expect(ctx.requireOwner()).resolves.toBeUndefined();
+  await expect(ctx.requireOwner()).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner passes for an imp that a move over a set took to the other host', async () => {
@@ -96,7 +96,7 @@ test('#requireOneMoveOwner passes for an imp that a move over a set took to the 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
-  expect(ctx.requireOwner()).resolves.toBeUndefined();
+  await expect(ctx.requireOwner()).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner refuses an imp that is runnable on both hosts', async () => {
@@ -105,7 +105,7 @@ test('#requireOneMoveOwner refuses an imp that is runnable on both hosts', async
   await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
   await ctx.targetApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
 
-  expect(ctx.requireOwner()).rejects.toThrow('dev is runnable on source and target');
+  await expect(ctx.requireOwner()).rejects.toThrow('dev is runnable on source and target');
 });
 
 test('#requireOneMoveOwner refuses an imp whose files no host has', async () => {
@@ -114,7 +114,7 @@ test('#requireOneMoveOwner refuses an imp whose files no host has', async () => 
 
   rmSync(ctx.source.storage.resolveImpPaths(created.id).disk);
 
-  expect(ctx.requireOwner()).rejects.toThrow('no host has the files of dev');
+  await expect(ctx.requireOwner()).rejects.toThrow('no host has the files of dev');
 });
 
 test('#requireOneMoveOwner refuses a ticket that no live operation names', async () => {
@@ -127,7 +127,7 @@ test('#requireOneMoveOwner refuses a ticket that no live operation names', async
     buildMockMoveTicketRow({ id: 'stray', kind: 'set', name: 'dev' }),
   );
 
-  expect(ctx.requireOwner()).rejects.toThrow(
+  await expect(ctx.requireOwner()).rejects.toThrow(
     'target keeps the ticket stray that no live operation names',
   );
 });
@@ -142,7 +142,7 @@ test('#requireOneMoveOwner refuses a set index that no live send ticket names', 
     "INSERT INTO set_indexes (name, holder, digest, index_json, created_at) VALUES ('move/stray', 'set:move/stray', 'sha256:x', '{}', 0)",
   );
 
-  expect(ctx.requireOwner()).rejects.toThrow(
+  await expect(ctx.requireOwner()).rejects.toThrow(
     'source keeps the set move/stray that no live send ticket names',
   );
 });
@@ -159,7 +159,7 @@ test('#requireOneMoveOwner refuses a hold that no set or ticket names', async ()
 
   expect(imp?.id).toBe(created.id);
 
-  expect(ctx.requireOwner()).rejects.toThrow(
+  await expect(ctx.requireOwner()).rejects.toThrow(
     'source keeps the hold set:move/stray that nothing names',
   );
 });
@@ -174,7 +174,7 @@ test('#requireOneMoveOwner refuses an operation hold that no open operation name
     "INSERT INTO artifact_holders (artifact_id, holder) SELECT id, 'operation:gone' FROM artifacts LIMIT 1",
   );
 
-  expect(ctx.requireOwner()).rejects.toThrow(
+  await expect(ctx.requireOwner()).rejects.toThrow(
     'target keeps the hold operation:gone that nothing names',
   );
 });
@@ -207,7 +207,7 @@ test('#requireOneMoveOwner reads a host whose operation killer has already stopp
     'dev',
   );
 
-  expect(owner).resolves.toBeUndefined();
+  await expect(owner).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner passes for an operation hold while its operation runs', async () => {
@@ -230,7 +230,7 @@ test('#requireOneMoveOwner passes for an operation hold while its operation runs
     "INSERT INTO artifact_holders (artifact_id, holder) SELECT id, 'operation:live' FROM artifacts LIMIT 1",
   );
 
-  expect(ctx.requireOwner()).resolves.toBeUndefined();
+  await expect(ctx.requireOwner()).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner passes for the set and hold of a running move-start that has not recorded its ticket', async () => {
@@ -259,7 +259,7 @@ test('#requireOneMoveOwner passes for the set and hold of a running move-start t
     "INSERT INTO artifact_holders (artifact_id, holder) SELECT id, 'set:move/t1' FROM artifacts LIMIT 1",
   );
 
-  expect(ctx.requireOwner()).resolves.toBeUndefined();
+  await expect(ctx.requireOwner()).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner passes for a move whose imp disks are gone while each host holds its disk artifact', async () => {
@@ -269,7 +269,7 @@ test('#requireOneMoveOwner passes for a move whose imp disks are gone while each
   rmSync(ctx.source.storage.resolveImpPaths(created.id).disk);
   rmSync(ctx.target.storage.resolveImpPaths(created.id).disk);
 
-  expect(ctx.requireOwner()).resolves.toBeUndefined();
+  await expect(ctx.requireOwner()).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner passes for room held on a host while a move runs there', async () => {
@@ -278,7 +278,7 @@ test('#requireOneMoveOwner passes for room held on a host while a move runs ther
   await ctx.startHeldMove();
   await ctx.holdRoom(ctx.target, 4096);
 
-  expect(ctx.requireOwner()).resolves.toBeUndefined();
+  await expect(ctx.requireOwner()).resolves.toBeUndefined();
 });
 
 test('#requireOneMoveOwner refuses room held on a host where no operation or ticket runs', async () => {
@@ -287,5 +287,7 @@ test('#requireOneMoveOwner refuses room held on a host where no operation or tic
   await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
   await ctx.holdRoom(ctx.target, 4096);
 
-  expect(ctx.requireOwner()).rejects.toThrow('target holds room of 4096 bytes for no operation');
+  await expect(ctx.requireOwner()).rejects.toThrow(
+    'target holds room of 4096 bytes for no operation',
+  );
 });

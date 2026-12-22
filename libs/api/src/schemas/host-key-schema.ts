@@ -32,7 +32,7 @@ export const TrustedHostNameSchema = z
 export const HostUrlSchema = z
   .url({ protocol: /^https?$/u })
   .refine((text) => isBareOrigin(new URL(text)), {
-    message: 'must be an http or https origin with no credentials, path, query or fragment',
+    error: 'must be an http or https origin with no credentials, path, query or fragment',
   })
   .transform((text) => new URL(text).origin);
 

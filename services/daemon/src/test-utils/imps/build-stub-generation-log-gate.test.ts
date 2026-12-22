@@ -119,3 +119,33 @@ test('it holds the chosen removal of a segment until the test releases it', asyn
   expect(isRemoved).toBe(true);
   expect(log.readMeta().segments).toStrictEqual([{ start: 4, length: 4 }]);
 });
+
+test('it holds the chosen close of a log until the test releases it', async () => {
+  const ctx = await setupTest();
+
+  const gate = buildStubGenerationLogGate({ operation: 'finish', call: 1 });
+
+  const log = await gate.createLog(
+    {
+      directory: ctx.directory,
+      segmentBytes: 10,
+      maxBytes: 20,
+      requireRoom: () => Promise.resolve(),
+      now: () => 1000,
+    },
+    { session: 'main', executionGeneration: 'a'.repeat(32), bootId: '' },
+  );
+
+  const closing = log.finish({});
+
+  await gate.reached;
+
+  const stateWhileHeld = readGenerationMeta(ctx.directory)?.state;
+
+  gate.release();
+
+  await closing;
+
+  expect(stateWhileHeld).toBe('live');
+  expect(readGenerationMeta(ctx.directory)?.state).toBe('ended');
+});

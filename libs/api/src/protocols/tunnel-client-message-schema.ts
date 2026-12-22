@@ -31,7 +31,7 @@ const TunnelListenSchema = z
       listen.network === 'tcp'
         ? listen.port !== undefined && listen.path === undefined
         : listen.port === undefined,
-    { message: 'tcp takes a port, unix a path or null', path: ['network'] },
+    { error: 'tcp takes a port, unix a path or null', path: ['network'] },
   );
 
 export type TunnelListen = z.infer<typeof TunnelListenSchema>;

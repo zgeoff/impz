@@ -102,7 +102,9 @@ test('#readOrigin finds the snapshot of a migrated checkpoint wherever it is', a
 test('#readOrigin refuses a migrated checkpoint that no snapshot holds', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.keys.readOrigin('a/cp-none')).rejects.toThrow(/expected one snapshot named cp-none/u);
+  await expect(ctx.keys.readOrigin('a/cp-none')).rejects.toThrow(
+    /expected one snapshot named cp-none/u,
+  );
 });
 
 test('#ensureBases takes a base snapshot of each artifact and leaves a migrated checkpoint alone', async () => {

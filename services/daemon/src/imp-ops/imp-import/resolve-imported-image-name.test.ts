@@ -77,7 +77,7 @@ test('it refuses an image whose name and tagged name are both taken', async () =
     sourceImp: null,
   });
 
-  expect(
+  await expect(
     resolveImportedImageName(ctx.db, 'web', `sha256:${'a1'.repeat(32)}`),
   ).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -103,7 +103,7 @@ test('it refuses an import whose digest-suffixed name an alias holds', async () 
   await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
   await updateImageAlias(ctx.db, 'web-a1a1a1a1', 'web', {});
 
-  expect(
+  await expect(
     resolveImportedImageName(ctx.db, 'web', `sha256:${'a1'.repeat(32)}`),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 });

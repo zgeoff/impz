@@ -42,9 +42,17 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
 
   actor.start();
 
+  // the closes under way, which a destroy waits for before it removes the folder they write in
+  const closes = new Map<string, Set<Promise<void>>>();
+
+  // the recoveries under way, which a later caller joins, so it never reads a half-loaded imp
+  const loads = new Map<string, Promise<void>>();
+
   const send = actor.send.bind(actor);
   const getContext = () => actor.getSnapshot().context;
   const findLive = (key: string) => getContext().live.get(key);
+  const findUnsaved = (key: string) => getContext().unsaved.get(key);
+  const findOpen = (key: string) => findLive(key) ?? findUnsaved(key);
   const findTap = (key: string) => getContext().taps.get(key);
   const isTapped = (key: string) => getContext().taps.has(key);
   const isDropped = (key: string) => getContext().dropped.has(key);
@@ -71,10 +79,13 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   });
 
   const readLive = (impId: string) => (generation: string) =>
-    findLive(buildLogKey(impId, generation))?.log.readMeta() ?? null;
+    findOpen(buildLogKey(impId, generation))?.log.readMeta() ?? null;
 
   const listLive = (impId: string) =>
     [...getContext().live.values()].filter((entry) => entry.impId === impId);
+
+  const listUnsaved = (impId: string) =>
+    [...getContext().unsaved.values()].filter((entry) => entry.impId === impId);
 
   const setLive = (options: SetLiveOptions) => {
     const entry: LiveLog = {
@@ -90,19 +101,85 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     return entry;
   };
 
-  const writeEnd = async (entry: LiveLog, end: GenerationEnd): Promise<void> => {
-    send({ type: 'log.end', entry });
+  const runClose = async (impId: string, close: () => Promise<void>): Promise<void> => {
+    const running = close();
+    const underWay = closes.get(impId) ?? new Set();
 
-    await entry.log.finish(end);
+    closes.set(impId, underWay.add(running));
+
+    try {
+      await running;
+    } finally {
+      underWay.delete(running);
+
+      if (underWay.size === 0) {
+        closes.delete(impId);
+      }
+    }
+  };
+
+  const waitForCloses = async (impId: string): Promise<void> => {
+    await Promise.allSettled(closes.get(impId) ?? new Set<Promise<void>>());
+  };
+
+  const runLoad = (impId: string, life: number, load: () => Promise<void>): Promise<void> => {
+    const key = `${impId}/${String(life)}`;
+    const underWay = loads.get(key);
+
+    if (underWay !== undefined) {
+      return underWay;
+    }
+
+    if (isRecovered(impId) || isForgotten(impId, life)) {
+      return Promise.resolve();
+    }
+
+    send({ type: 'imp.recover', impId });
+
+    const loadOnce = async () => {
+      try {
+        await load();
+      } finally {
+        loads.delete(key);
+      }
+    };
+
+    const loading = loadOnce();
+
+    loads.set(key, loading);
+
+    return loading;
+  };
+
+  const writeEnd = (entry: LiveLog, end: GenerationEnd): Promise<void> => {
+    const life = getLife(entry.impId);
+
+    return runClose(entry.impId, async () => {
+      send({ type: 'log.end', entry });
+
+      try {
+        await entry.log.finish(end);
+      } catch (error) {
+        if (isForgotten(entry.impId, life)) {
+          entry.log.abandon();
+        } else {
+          send({ type: 'log.keep', entry });
+        }
+
+        throw error;
+      }
+
+      send({ type: 'log.release', entry });
+    });
   };
 
   return {
     send,
     findLive,
+    findUnsaved,
     findTap,
     isTapped,
     isDropped,
-    isRecovered,
     isCurrent,
     isDestroyed,
     readLife: getLife,
@@ -112,8 +189,12 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     buildOptions,
     readLive,
     listLive,
+    listUnsaved,
     printError,
     setLive,
+    runClose,
+    waitForCloses,
+    runLoad,
     writeEnd,
     limitCheckBytes,
   };

@@ -106,7 +106,7 @@ test('it exits at its first connection in crash mode', async () => {
     peer.destroy();
   });
 
-  expect(child.exited).resolves.toBe(2);
+  await expect(child.exited).resolves.toBe(2);
 });
 
 test('it exits before it binds its socket in refuse mode', async () => {
@@ -185,7 +185,7 @@ test('it runs a warm until it is killed when a test sets it to hang', async () =
 
   child.kill('SIGTERM');
 
-  expect(child.exited).resolves.toBe(143);
+  await expect(child.exited).resolves.toBe(143);
 });
 
 test('it answers a count of recorded blocks with the blocks its list marks', async () => {

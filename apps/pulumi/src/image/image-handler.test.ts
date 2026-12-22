@@ -349,7 +349,7 @@ test('it fails a delete with a clear diagnostic while an alias or an imp uses th
 
   await ctx.harness.client.images.alias({ alias: 'stable', image: 'web' });
 
-  expect(ctx.provider.delete('web', ctx.urn, created.outs)).rejects.toThrow(
+  await expect(ctx.provider.delete('web', ctx.urn, created.outs)).rejects.toThrow(
     'an imp or an alias still uses it',
   );
 });
@@ -367,7 +367,8 @@ test('it deletes the image, and succeeds when it is gone', async () => {
   const images = await ctx.listImages();
 
   expect(images.map((image) => image.name)).not.toContain('web');
-  expect(ctx.provider.delete('web', ctx.urn, created.outs)).resolves.toBeUndefined();
+
+  await expect(ctx.provider.delete('web', ctx.urn, created.outs)).resolves.toBeUndefined();
 });
 
 test('it reports an image that was deleted outside pulumi as gone', async () => {
@@ -423,7 +424,7 @@ test('it refuses to import an image that was built from a local folder', async (
     source: { build: { context: ctx.context } },
   });
 
-  expect(ctx.provider.read('web', ctx.urn, {})).rejects.toThrow('cannot be imported');
+  await expect(ctx.provider.read('web', ctx.urn, {})).rejects.toThrow('cannot be imported');
 });
 
 test('it keeps the build source of the state on a refresh', async () => {
@@ -476,7 +477,7 @@ test('it fails a build that impd refuses with the procedure and the code', async
 
   await writeFile(join(ctx.context, 'Dockerfile'), 'FROM scratch\n');
 
-  expect(
+  await expect(
     ctx.provider.create(ctx.urn, {
       name: 'imp-builder',
       source: { build: { context: ctx.context } },

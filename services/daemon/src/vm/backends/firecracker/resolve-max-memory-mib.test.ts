@@ -76,15 +76,15 @@ test('#resolveMaxMemoryMib takes a max up to 4 times the memory', () => {
   expect(resolveMaxMemoryMib(512, 2048)).toBe(2048);
 });
 
-test('#resolveMaxMemoryMib refuses a max below the memory as a bad request', () => {
-  expect(Promise.try(() => resolveMaxMemoryMib(512, 256))).rejects.toMatchObject({
+test('#resolveMaxMemoryMib refuses a max below the memory as a bad request', async () => {
+  await expect(Promise.try(() => resolveMaxMemoryMib(512, 256))).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'the max memory (256 MiB) is less than the memory (512 MiB)',
   });
 });
 
-test('#resolveMaxMemoryMib refuses a max past 4 times the memory as a bad request', () => {
-  expect(Promise.try(() => resolveMaxMemoryMib(512, 2050))).rejects.toMatchObject({
+test('#resolveMaxMemoryMib refuses a max past 4 times the memory as a bad request', async () => {
+  await expect(Promise.try(() => resolveMaxMemoryMib(512, 2050))).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -118,8 +118,8 @@ test('it refuses a max above 4 × the memory at create', async () => {
 
   const creating = ctx.client.imps.create({ name: 'big', memoryMib: 256, maxMemoryMib: 1025 });
 
-  expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-  expect(creating).rejects.toThrow('more than 4 × the memory (1024 MiB)');
+  await expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(creating).rejects.toThrow('more than 4 × the memory (1024 MiB)');
 });
 
 test('it refuses a max below the memory at create', async () => {
@@ -127,7 +127,7 @@ test('it refuses a max below the memory at create', async () => {
 
   await ctx.createTestImage('ubuntu');
 
-  expect(
+  await expect(
     ctx.client.imps.create({ name: 'small', memoryMib: 512, maxMemoryMib: 256 }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
@@ -172,8 +172,8 @@ test('it never boots an imp whose max is larger than the whole RAM budget', asyn
 
   const creating = ctx.impd.imps.createImp({ name: 'big', memoryMib: 512, maxMemoryMib: 2048 });
 
-  expect(creating).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-  expect(creating).rejects.toThrow('at its max (2048 MiB)');
+  await expect(creating).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  await expect(creating).rejects.toThrow('at its max (2048 MiB)');
 });
 
 test('it unplugs on a sleep what the guest can spare', async () => {

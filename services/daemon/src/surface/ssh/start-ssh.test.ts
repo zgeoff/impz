@@ -262,7 +262,10 @@ test('it refuses a key from authorized_keys when IMP_SSH_AUTHORIZED_KEYS is fals
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it runs a command for an ssh login named by an imp’s project and name', async () => {

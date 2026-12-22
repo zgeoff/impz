@@ -98,7 +98,7 @@ test('it lets the held select finish with its rows after release', async () => {
 
   gate.release();
 
-  expect(held).resolves.toStrictEqual([{ name: 'ubuntu' }]);
+  await expect(held).resolves.toStrictEqual([{ name: 'ubuntu' }]);
 });
 
 test('it holds only the first matching select', async () => {
@@ -212,7 +212,7 @@ test('it releases a held select when the test finishes', async () => {
       "  left.held = testDatabase.db.withPlugin(gate.plugin).selectFrom('artifact_tags').select('name').execute();",
       '  await gate.reached;',
       '});',
-      "test('it finds it released', () => { expect(left.held).resolves.toStrictEqual([]); });",
+      "test('it finds it released', async () => { await expect(left.held).resolves.toStrictEqual([]); });",
     ].join('\n'),
   );
 

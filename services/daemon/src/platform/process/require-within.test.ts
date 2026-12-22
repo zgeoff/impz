@@ -15,16 +15,16 @@ test('it resolves with the value of a promise that settles within the time', asy
   expect(value).toBe(5);
 });
 
-test('it throws the built error for a promise still pending at the deadline', () => {
+test('it throws the built error for a promise still pending at the deadline', async () => {
   const clock = createFakeClock();
   const waiting = requireWithin(new Promise(() => {}), 50, () => new Error('late'), clock.schedule);
 
   clock.advance(50);
 
-  expect(waiting).rejects.toThrowWithMessage(Error, 'late');
+  await expect(waiting).rejects.toThrowWithMessage(Error, 'late');
 });
 
-test('it passes the rejection of the promise on', () => {
+test('it passes the rejection of the promise on', async () => {
   const clock = createFakeClock();
 
   const waiting = requireWithin(
@@ -34,7 +34,7 @@ test('it passes the rejection of the promise on', () => {
     clock.schedule,
   );
 
-  expect(waiting).rejects.toThrowWithMessage(Error, 'boom');
+  await expect(waiting).rejects.toThrowWithMessage(Error, 'boom');
 });
 
 test('it cancels its timer once the promise settles', async () => {
@@ -45,8 +45,8 @@ test('it cancels its timer once the promise settles', async () => {
   expect(clock.countPending()).toBe(0);
 });
 
-test('it times out on a real timer by default', () => {
+test('it times out on a real timer by default', async () => {
   const waiting = requireWithin(new Promise(() => {}), 1, () => new Error('late'));
 
-  expect(waiting).rejects.toThrowWithMessage(Error, 'late');
+  await expect(waiting).rejects.toThrowWithMessage(Error, 'late');
 });

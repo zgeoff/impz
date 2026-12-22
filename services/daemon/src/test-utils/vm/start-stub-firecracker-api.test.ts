@@ -95,8 +95,8 @@ test('it never answers when wedged', async () => {
   const api = startStubFirecrackerApi(ctx.socket, { isWedged: true });
   const response = fetch('http://localhost/vm', { method: 'PATCH', unix: ctx.socket });
 
-  onTestFinished(() => {
-    expect(response).rejects.toMatchObject({ code: 'ECONNRESET' });
+  onTestFinished(async () => {
+    await expect(response).rejects.toMatchObject({ code: 'ECONNRESET' });
   });
 
   await waitFor(() => {
@@ -111,8 +111,8 @@ test('it holds the calls it is told to hold and answers the rest', async () => {
   const api = startStubFirecrackerApi(ctx.socket, { held: ['GET /version'] });
   const version = fetch('http://localhost/version', { unix: ctx.socket });
 
-  onTestFinished(() => {
-    expect(version).rejects.toMatchObject({ code: 'ECONNRESET' });
+  onTestFinished(async () => {
+    await expect(version).rejects.toMatchObject({ code: 'ECONNRESET' });
   });
 
   const state = await fetch('http://localhost/vm', { unix: ctx.socket });
@@ -136,7 +136,7 @@ test('it fails each held call on its socket once it is cut', async () => {
 
   await api.cut();
 
-  expect(version).rejects.toMatchObject({ code: 'ECONNRESET' });
+  await expect(version).rejects.toMatchObject({ code: 'ECONNRESET' });
 });
 
 test('it stops when the test ends', () => {
@@ -146,9 +146,9 @@ test('it stops when the test ends', () => {
 
   startStubFirecrackerApi(socket);
 
-  onTestFinished(() => {
+  onTestFinished(async () => {
     // a newer Bun gives a refused connection its errno name
-    expect(fetch('http://localhost/version', { unix: socket })).rejects.toMatchObject({
+    await expect(fetch('http://localhost/version', { unix: socket })).rejects.toMatchObject({
       code: expect.toBeOneOf(['FailedToOpenSocket', 'ECONNREFUSED']),
     });
   });

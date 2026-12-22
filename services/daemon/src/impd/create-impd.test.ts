@@ -174,8 +174,8 @@ test('it says no jailed VM can start on a jailed host without a cpu controller',
   );
 });
 
-test('it refuses to start when mke2fs cannot read a tar', () => {
-  expect(
+test('it refuses to start when mke2fs cannot read a tar', async () => {
+  await expect(
     setupTest({
       boundaries: {
         readMke2fsTarFailure: () =>
@@ -485,7 +485,7 @@ test('it closes the ports it opened when a later startup step fails', async () =
     taken.stop(true);
   });
 
-  expect(
+  await expect(
     startTestImpd(stack, {
       env: {
         IMP_API_PORT: String(apiPort),
@@ -568,7 +568,7 @@ test('it removes a system drive that no imp uses when it boots', async () => {
 
   await ctx.restartImpd();
 
-  expect(Bun.file(stale).exists()).resolves.toBeFalse();
+  await expect(Bun.file(stale).exists()).resolves.toBeFalse();
 });
 
 test('it removes a builder that a stopped impd left when it boots', async () => {
@@ -597,7 +597,7 @@ test('it removes a builder that a stopped impd left when it boots', async () => 
     'INFO impd.image imp=imp-build-left removing a builder that a stopped impd left',
   );
 
-  expect(listImps(ctx.db)).resolves.toStrictEqual([]);
+  await expect(listImps(ctx.db)).resolves.toStrictEqual([]);
 });
 
 test('it ends a lease once its clock passes the lease end', async () => {
@@ -770,7 +770,7 @@ test('it closes the database it opened itself when it stops', async () => {
 
   await impd.stop({ sleepImps: false });
 
-  expect(impd.db.selectFrom('imps').select('id').execute()).rejects.toThrow();
+  await expect(impd.db.selectFrom('imps').select('id').execute()).rejects.toThrow();
 });
 
 test('it sets a lease end from the wall clock it was given', async () => {
@@ -2025,7 +2025,7 @@ test('it serves a broker connection from the address of an open lease, with name
 
   guest.write('GET / HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toContain('405 Method Not Allowed');
+  await expect(guest.reply).resolves.toContain('405 Method Not Allowed');
 });
 
 test('it closes a broker connection from the address of an imp whose lease is gone, with namespaces off', async () => {
@@ -2056,7 +2056,7 @@ test('it closes a broker connection from the address of an imp whose lease is go
 
   guest.write('GET / HTTP/1.1\r\n\r\n');
 
-  expect(guest.reply).resolves.toBe('');
+  await expect(guest.reply).resolves.toBe('');
 });
 
 test('it answers a resolver query from the address of an open lease, with namespaces off', async () => {

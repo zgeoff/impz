@@ -10,9 +10,7 @@ test('it logs and throws a failed removal, so the undo that called it runs again
     { id: 'imp-1', name: 'dev', ticketId: 'ticket-1' },
   );
 
-  expect(removing).rejects.toThrow('the disk is busy');
-
-  await Promise.allSettled([removing]);
+  await expect(removing).rejects.toThrow('the disk is busy');
 
   expect(logs).toSatisfyAny((line: string) =>
     line.includes('a failed receive left the imp: the disk is busy'),

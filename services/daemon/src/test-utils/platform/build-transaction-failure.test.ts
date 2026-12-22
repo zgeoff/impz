@@ -54,8 +54,8 @@ test('it throws the first transaction after it is armed, and writes nothing', as
 
   ctx.failure.arm();
 
-  expect(ctx.queueTidy()).rejects.toThrowWithMessage(Error, 'the database failed');
-  expect(ctx.readOpen()).resolves.toStrictEqual([]);
+  await expect(ctx.queueTidy()).rejects.toThrowWithMessage(Error, 'the database failed');
+  await expect(ctx.readOpen()).resolves.toStrictEqual([]);
 });
 
 test('it passes the transactions that follow the one it failed', async () => {
@@ -76,8 +76,8 @@ test('it throws the first read of the armed table, and passes the reads that fol
 
   ctx.failure.armRead('operations');
 
-  expect(ctx.readOpen()).rejects.toThrowWithMessage(Error, 'the database failed');
-  expect(ctx.readOpen()).resolves.toStrictEqual([]);
+  await expect(ctx.readOpen()).rejects.toThrowWithMessage(Error, 'the database failed');
+  await expect(ctx.readOpen()).resolves.toStrictEqual([]);
 });
 
 test('it passes the transactions it was told to skip, then throws the next one', async () => {
@@ -87,7 +87,7 @@ test('it passes the transactions it was told to skip, then throws the next one',
 
   await ctx.queueTidy();
 
-  expect(ctx.queueTidy()).rejects.toThrowWithMessage(Error, 'the database failed');
+  await expect(ctx.queueTidy()).rejects.toThrowWithMessage(Error, 'the database failed');
 
   const open = await ctx.readOpen();
 

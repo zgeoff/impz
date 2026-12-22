@@ -30,7 +30,7 @@ test.skipIf(!checkDockerBuildx())(
       destination: join(ctx.directoryPath, 'out'),
     });
 
-    expect(readFile(join(ctx.directoryPath, 'out', 'app.js'), 'utf8')).resolves.toBe('app');
+    await expect(readFile(join(ctx.directoryPath, 'out', 'app.js'), 'utf8')).resolves.toBe('app');
   },
 );
 
@@ -56,7 +56,7 @@ test.skipIf(!checkDockerBuildx())(
       destination: join(ctx.directoryPath, 'out'),
     });
 
-    expect(readFile(join(ctx.directoryPath, 'out', 'app.js'), 'utf8')).resolves.toBe(
+    await expect(readFile(join(ctx.directoryPath, 'out', 'app.js'), 'utf8')).resolves.toBe(
       'from the tar',
     );
   },

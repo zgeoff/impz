@@ -40,5 +40,5 @@ test('#seedSleepMeta refuses an imp that sleeps on no memory', async () => {
 
   const meta = { ...ctx.identity, createdAt: 1, memoryMib: 1, ramMib: 1 };
 
-  expect(seedSleepMeta(ctx.db, 'imp-a', meta)).rejects.toThrow('imp-a sleeps on no memory');
+  await expect(seedSleepMeta(ctx.db, 'imp-a', meta)).rejects.toThrow('imp-a sleeps on no memory');
 });

@@ -22,7 +22,7 @@ test('#requireTemplateSource lets a scoped caller copy the template of an imp ma
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).resolves.toMatchObject({ name: 'dev-a' });
+  await expect(creating).resolves.toMatchObject({ name: 'dev-a' });
 });
 
 test('#requireTemplateSource refuses a scoped caller the template of an imp that another imp replaced at the same moment', async () => {
@@ -38,7 +38,7 @@ test('#requireTemplateSource refuses a scoped caller the template of an imp that
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#requireTemplateSource lets a scoped caller copy a template with no source ID that was made after its imp', async () => {
@@ -67,7 +67,7 @@ test('#requireTemplateSource lets a scoped caller copy a template with no source
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).resolves.toMatchObject({ name: 'dev-a' });
+  await expect(creating).resolves.toMatchObject({ name: 'dev-a' });
 });
 
 test('#requireTemplateSource refuses a scoped caller a template with no source ID that was made at the same moment as its imp', async () => {
@@ -96,7 +96,7 @@ test('#requireTemplateSource refuses a scoped caller a template with no source I
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#requireTemplateSource refuses a scoped caller a template with no source ID that was made before its imp', async () => {
@@ -125,5 +125,5 @@ test('#requireTemplateSource refuses a scoped caller a template with no source I
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });

@@ -52,10 +52,10 @@ test('it parses each entry in order with its full header and decoded data', asyn
   ]);
 });
 
-test('it rejects bytes that are not a tar', () => {
+test('it rejects bytes that are not a tar', async () => {
   const bytes = new TextEncoder().encode('not a tar\n'.repeat(64));
 
-  expect(readTarEntries(bytes)).rejects.toThrowWithMessage(
+  await expect(readTarEntries(bytes)).rejects.toThrowWithMessage(
     Error,
     'Invalid tar header. Maybe the tar is corrupted or it needs to be gunzipped?',
   );

@@ -47,7 +47,7 @@ test('it fires a scheduled run once', async () => {
 
   await stub.fire('sweep');
 
-  expect(stub.fire('sweep')).rejects.toThrowWithMessage(
+  await expect(stub.fire('sweep')).rejects.toThrowWithMessage(
     Error,
     'nothing waits on a timer named sweep',
   );
@@ -84,10 +84,10 @@ test('it keeps a newer run of the label when an older one is cancelled', () => {
   expect(stub.readDelays()).toStrictEqual({ sweep: 2000 });
 });
 
-test('it refuses to fire a label nothing waits on', () => {
+test('it refuses to fire a label nothing waits on', async () => {
   const stub = buildStubTickerTimer();
 
-  expect(stub.fire('sweep')).rejects.toThrowWithMessage(
+  await expect(stub.fire('sweep')).rejects.toThrowWithMessage(
     Error,
     'nothing waits on a timer named sweep',
   );

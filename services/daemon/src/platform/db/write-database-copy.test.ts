@@ -220,9 +220,8 @@ test('#writeDatabaseCopy refuses a copy past the disk reserve, and leaves no fil
     now: Date.now,
   });
 
-  await refused.catch(() => {});
+  await expect(refused).rejects.toMatchObject({ code: 'DISK_FULL' });
 
-  expect(refused).rejects.toMatchObject({ code: 'DISK_FULL' });
   expect(readdirSync(join(ctx.dataDir, 'db-copies'))).toStrictEqual([]);
 });
 
@@ -246,9 +245,7 @@ test('#writeDatabaseCopy refuses a name a copy already has, and keeps that copy'
     now: Date.now,
   });
 
-  await refused.catch(() => {});
-
-  expect(refused).rejects.toMatchObject({
+  await expect(refused).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'database-copy', name: 'nightly' },
   });
@@ -278,9 +275,11 @@ test('#writeDatabaseCopy removes the half-written copy of a copy that fails', as
     }),
   );
 
-  await failed.catch(() => {});
+  await expect(failed).rejects.toThrowWithMessage(
+    Error,
+    /cannot VACUUM from within a transaction/u,
+  );
 
-  expect(failed).rejects.toThrowWithMessage(Error, /cannot VACUUM from within a transaction/u);
   expect(readdirSync(join(ctx.dataDir, 'db-copies'))).toStrictEqual([]);
 });
 

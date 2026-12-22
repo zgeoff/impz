@@ -177,6 +177,7 @@ test.skipIf(!checkHostRunsKsm())(
     await waitForExec(name);
     await holdImp(name);
 
+    // rate: at most 20 MiB a second, which impd's memory margin covers: a faster fill can outrun it
     await runShellInImp(
       name,
       'mkdir -p /mnt/fill && mount -t tmpfs -o size=200m tmpfs /mnt/fill && ' +

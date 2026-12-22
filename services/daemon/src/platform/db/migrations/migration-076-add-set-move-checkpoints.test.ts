@@ -71,9 +71,7 @@ test('it runs again after a run that failed to rebuild the artifacts left nothin
 
   const failed = runMigrations(db);
 
-  expect(failed).rejects.toThrow('artifacts_rebuilt already exists');
-
-  await Promise.allSettled([failed]);
+  await expect(failed).rejects.toThrow('artifacts_rebuilt already exists');
 
   await runSql(db, 'DROP TABLE artifacts_rebuilt');
   await runMigrations(db);
@@ -94,5 +92,5 @@ test('it refuses a ticket with a negative count of checkpoints', async () => {
      VALUES ('t1', 'aa', 'web', 1, 1, 2, -1)`,
   );
 
-  expect(insert).rejects.toThrow();
+  await expect(insert).rejects.toThrow();
 });

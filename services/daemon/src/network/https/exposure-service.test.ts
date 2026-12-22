@@ -44,7 +44,7 @@ test('#expose refuses when the host has no domain', async () => {
     buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  expect(
+  await expect(
     exposure.expose({ name: { kind: 'name', name: 'web' }, auth: 'none' }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -73,7 +73,7 @@ test('#expose refuses when the host has a domain but no public IP', async () => 
     buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  expect(
+  await expect(
     exposure.expose({ name: { kind: 'name', name: 'web' }, auth: 'none' }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -95,7 +95,7 @@ test('#expose refuses an imp that does not exist', async () => {
     now: createFakeClock().now,
   });
 
-  expect(
+  await expect(
     exposure.expose({ name: { kind: 'name', name: 'web' }, auth: 'none' }),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -127,7 +127,7 @@ test('#expose refuses an imp that is moving', async () => {
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
-  expect(
+  await expect(
     exposure.expose({ name: { kind: 'name', name: 'web' }, auth: 'none' }),
   ).rejects.toMatchObject({
     code: 'MOVING',
@@ -167,7 +167,7 @@ test('#expose refuses an imp a move marks between its read and its write', async
 
   gate.release();
 
-  expect(exposed).rejects.toMatchObject({ code: 'MOVING' });
+  await expect(exposed).rejects.toMatchObject({ code: 'MOVING' });
 });
 
 test('#expose makes a token imp public with a fresh credential shown once', async () => {
@@ -527,7 +527,7 @@ test('#unexpose refuses an imp that does not exist', async () => {
     now: createFakeClock().now,
   });
 
-  expect(exposure.unexpose({ kind: 'name', name: 'web' })).rejects.toMatchObject({
+  await expect(exposure.unexpose({ kind: 'name', name: 'web' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -551,7 +551,7 @@ test('#unexpose refuses an imp that is moving', async () => {
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
-  expect(exposure.unexpose({ kind: 'name', name: 'web' })).rejects.toMatchObject({
+  await expect(exposure.unexpose({ kind: 'name', name: 'web' })).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -584,7 +584,7 @@ test('#unexpose refuses an imp a move marks between its read and its write', asy
 
   gate.release();
 
-  expect(unexposed).rejects.toMatchObject({ code: 'MOVING' });
+  await expect(unexposed).rejects.toMatchObject({ code: 'MOVING' });
 });
 
 test('#expose serves an imp in a project at its host label and warns by that host', async () => {
@@ -645,7 +645,7 @@ test('#expose refuses a caller whose token was removed and leaves the imp as it 
   const name = { kind: 'name', name: 'web', caller } as const;
   const refused = exposure.expose({ name, auth: 'none' });
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const after = await readImpById(ctx.db, imp.id);
 
@@ -678,7 +678,7 @@ test('#unexpose refuses a caller whose token was removed and leaves the imp as i
   const name = { kind: 'name', name: 'web', caller } as const;
   const refused = exposure.unexpose(name);
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const after = await readImpById(ctx.db, imp.id);
 

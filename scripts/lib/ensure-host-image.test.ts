@@ -121,7 +121,7 @@ test('it builds nothing under podman when podman holds the host image', async ()
   );
 });
 
-test('it refuses under podman without the host image, naming the command that loads it', () => {
+test('it refuses under podman without the host image, naming the command that loads it', async () => {
   const ctx = setupTest();
   const stub = buildStubDevHostDocker({ containers: {}, hasImage: false });
 
@@ -140,7 +140,7 @@ test('it refuses under podman without the host image, naming the command that lo
     'podman',
   );
 
-  expect(ensured).rejects.toThrowWithMessage(
+  await expect(ensured).rejects.toThrowWithMessage(
     Error,
     'podman has no imp-host:dev-imp-test image; load it with: docker save imp-host:dev-imp-test | podman load',
   );

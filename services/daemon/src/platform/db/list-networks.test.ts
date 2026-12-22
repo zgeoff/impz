@@ -336,9 +336,7 @@ test('#writeNetworkWithMembers writes nothing when a member is gone', async () =
   const network = buildMockNetworkRecord({ name: 'lab' });
   const write = writeNetworkWithMembers(ctx.db, network, ['missing']);
 
-  await write.catch(() => {});
-
-  expect(write).rejects.toThrowWithMessage(Error, /FOREIGN KEY constraint failed/u);
+  await expect(write).rejects.toThrowWithMessage(Error, /FOREIGN KEY constraint failed/u);
 
   const names = await listNetworkNames(ctx.db);
 

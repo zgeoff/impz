@@ -181,30 +181,27 @@ test('#startRegistry never removes a network this instance did not label', async
 
   updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
 
-  const failure = await startRegistry(
-    ctx.stack,
-    {
-      name: 'imp-e2e-registry.test',
-      port: 15_443,
-      certDirectory: join(ctx.directoryPath, 'registry-tls'),
-      network: 'imp-dev-registry',
-      subnet: '10.200.0.0/24',
-      gateway: '10.200.0.1',
-    },
-    'e2e-reg-registry-1',
-    { removalTimeoutMs: 1000 },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    startRegistry(
+      ctx.stack,
+      {
+        name: 'imp-e2e-registry.test',
+        port: 15_443,
+        certDirectory: join(ctx.directoryPath, 'registry-tls'),
+        network: 'imp-dev-registry',
+        subnet: '10.200.0.0/24',
+        gateway: '10.200.0.1',
+      },
+      'e2e-reg-registry-1',
+      { removalTimeoutMs: 1000 },
+    ),
+  ).rejects.toMatchObject({
+    message: 'a network named imp-dev-registry is there, and this instance did not label it',
+  });
 
   await ctx.stack.disposeAsync();
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
-
-  expect(failure).toMatchObject({
-    message: 'a network named imp-dev-registry is there, and this instance did not label it',
-  });
 
   expect(calls.split('\n')).toStrictEqual([
     'docker container inspect e2e-reg-registry-1',
@@ -302,30 +299,27 @@ test('#startRegistry refuses a container name that is taken, before it makes any
 
   const certs = join(ctx.directoryPath, 'registry-tls');
 
-  const failure = await startRegistry(
-    ctx.stack,
-    {
-      name: 'imp-e2e-registry.test',
-      port: 15_443,
-      certDirectory: certs,
-      network: 'imp-dev-registry',
-      subnet: '10.200.0.0/24',
-      gateway: '10.200.0.1',
-    },
-    'e2e-reg-registry-1',
-    { removalTimeoutMs: 1000 },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    startRegistry(
+      ctx.stack,
+      {
+        name: 'imp-e2e-registry.test',
+        port: 15_443,
+        certDirectory: certs,
+        network: 'imp-dev-registry',
+        subnet: '10.200.0.0/24',
+        gateway: '10.200.0.1',
+      },
+      'e2e-reg-registry-1',
+      { removalTimeoutMs: 1000 },
+    ),
+  ).rejects.toMatchObject({
+    message: 'a container named e2e-reg-registry-1 is already there',
+  });
 
   await ctx.stack.disposeAsync();
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
-
-  expect(failure).toMatchObject({
-    message: 'a container named e2e-reg-registry-1 is already there',
-  });
 
   expect(calls).toBe('docker container inspect e2e-reg-registry-1\n');
   expect(existsSync(certs)).toBeFalse();
@@ -344,28 +338,26 @@ test('#startRegistry removes no container when the registry does not start', asy
 
   updateEnv('PATH', `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`);
 
-  const failure = await startRegistry(
-    ctx.stack,
-    {
-      name: 'imp-e2e-registry.test',
-      port: 15_443,
-      certDirectory: join(ctx.directoryPath, 'registry-tls'),
-      network: 'imp-dev-registry',
-      subnet: '10.200.0.0/24',
-      gateway: '10.200.0.1',
-    },
-    'e2e-reg-registry-1',
-    { removalTimeoutMs: 1000 },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    startRegistry(
+      ctx.stack,
+      {
+        name: 'imp-e2e-registry.test',
+        port: 15_443,
+        certDirectory: join(ctx.directoryPath, 'registry-tls'),
+        network: 'imp-dev-registry',
+        subnet: '10.200.0.0/24',
+        gateway: '10.200.0.1',
+      },
+      'e2e-reg-registry-1',
+      { removalTimeoutMs: 1000 },
+    ),
+  ).rejects.toBeInstanceOf(Error);
 
   await ctx.stack.disposeAsync();
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  expect(failure).toBeInstanceOf(Error);
   expect(calls.split('\n')).toSatisfyAll((line: string) => !line.startsWith('docker rm '));
 });
 
@@ -518,16 +510,13 @@ test('#createMovedTag removes the tag it made when a later step fails', async ()
     removalTimeoutMs: 1000,
   };
 
-  const failure = await createMovedTag(ctx.stack, registry, ctx.directoryPath, 'e2e/mutable').then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    createMovedTag(ctx.stack, registry, ctx.directoryPath, 'e2e/mutable'),
+  ).rejects.toBeInstanceOf(Error);
 
   await ctx.stack.disposeAsync();
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
-
-  expect(failure).toBeInstanceOf(Error);
 
   expect(calls.split('\n').filter((line) => line.startsWith('docker rmi '))).toStrictEqual([
     'docker rmi imp-e2e-registry.test:49153/e2e/mutable:1',
@@ -562,14 +551,10 @@ test('#startRegistry fails a removal that never exits at its limit, and still re
     { removalTimeoutMs: 1000 },
   );
 
-  const failure = await ctx.stack.disposeAsync().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(ctx.stack.disposeAsync()).rejects.toBeInstanceOf(CommandTimeoutError);
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  expect(failure).toBeInstanceOf(CommandTimeoutError);
   expect(calls.split('\n').at(-2)).toBe('docker network rm imp-dev-registry');
 });
 
@@ -599,14 +584,10 @@ test('#createMovedTag fails a removal that never exits at its limit, and still r
 
   await createMovedTag(ctx.stack, registry, ctx.directoryPath, 'e2e/mutable');
 
-  const failure = await ctx.stack.disposeAsync().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(ctx.stack.disposeAsync()).rejects.toBeInstanceOf(CommandTimeoutError);
 
   const calls = formatStubCalls(readStubCalls(ctx.directoryPath));
 
-  expect(failure).toBeInstanceOf(CommandTimeoutError);
   expect(calls.split('\n').at(-2)).toBe('docker rmi imp-e2e-registry.test:49153/e2e/mutable:1');
 });
 

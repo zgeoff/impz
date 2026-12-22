@@ -15,7 +15,7 @@ test('it opens the stream once, on its first attempt, and sends no event', async
   expect(onEvent).not.toHaveBeenCalled();
 });
 
-test('it fails with the given error after it opened', () => {
+test('it fails with the given error after it opened', async () => {
   const onOpen = mock<(attempt: number) => void>(() => {});
 
   const watching = makeStubEventStream(new Error('the stream reset'))(
@@ -23,6 +23,7 @@ test('it fails with the given error after it opened', () => {
     { onOpen, onEvent: () => {} },
   );
 
-  expect(watching).rejects.toThrowWithMessage(Error, 'the stream reset');
+  await expect(watching).rejects.toThrowWithMessage(Error, 'the stream reset');
+
   expect(onOpen).toHaveBeenCalledOnce();
 });

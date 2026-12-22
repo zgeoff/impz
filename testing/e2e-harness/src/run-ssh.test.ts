@@ -100,7 +100,7 @@ test('#startLocalSshAgent serves its key from a socket under /tmp when TMPDIR is
 test('#startLocalSshAgent refuses a socket path past the unix socket limit, naming it', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     startLocalSshAgent(
       { configArgs: [], directory: ctx.directoryPath, cleanup: () => Promise.resolve() },
       'a-label-long-enough-that-the-socket-path-passes-the-limit-of-a-unix-socket-path-on-linux',

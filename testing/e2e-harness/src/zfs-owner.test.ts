@@ -202,8 +202,7 @@ test('#resetZfsRoot rejects when the destroy fails', async () => {
 
   const attempt = resetZfsRoot({ pool: 'impbench7', root: 'impbench7/imp', vdev: ctx.vdev }, run);
 
-  await Promise.allSettled([attempt]);
+  await expect(attempt).rejects.toThrow('zfs destroy -R impbench7/imp exited 1: dataset is busy');
 
-  expect(attempt).rejects.toThrow('zfs destroy -R impbench7/imp exited 1: dataset is busy');
   expect(run.mock.calls).toStrictEqual([[['zfs', 'destroy', '-R', 'impbench7/imp']]]);
 });

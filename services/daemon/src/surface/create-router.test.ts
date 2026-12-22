@@ -90,7 +90,7 @@ test('#imps.setPolicy refuses a builder', async () => {
     policy: { mode: 'open', allow: [] },
   });
 
-  expect(setting).rejects.toMatchObject({
+  await expect(setting).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -110,7 +110,7 @@ test('#exec.ticket refuses a builder', async () => {
 
   const ticketing = ctx.client.exec.ticket({ name: 'imp-build-x' });
 
-  expect(ticketing).rejects.toMatchObject({
+  await expect(ticketing).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -130,7 +130,7 @@ test('#imps.fork refuses a builder as its source', async () => {
 
   const forking = ctx.client.imps.fork({ source: 'imp-build-x', name: 'copy' });
 
-  expect(forking).rejects.toMatchObject({
+  await expect(forking).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -150,7 +150,7 @@ test('#imps.stop refuses a builder', async () => {
 
   const stopping = ctx.client.imps.stop({ name: 'imp-build-x' });
 
-  expect(stopping).rejects.toMatchObject({
+  await expect(stopping).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -170,7 +170,7 @@ test('#checkpoints.create refuses a builder', async () => {
 
   const checkpointing = ctx.client.checkpoints.create({ name: 'imp-build-x' });
 
-  expect(checkpointing).rejects.toMatchObject({
+  await expect(checkpointing).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -190,7 +190,7 @@ test('#images.add refuses a template of a builder', async () => {
 
   const adding = ctx.client.images.add({ imp: 'imp-build-x', name: 'tpl' });
 
-  expect(adding).rejects.toMatchObject({
+  await expect(adding).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -210,7 +210,7 @@ test('#moves.send refuses a builder', async () => {
 
   const sending = ctx.client.moves.send({ name: 'imp-build-x', to: 'cobalt' });
 
-  expect(sending).rejects.toMatchObject({
+  await expect(sending).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -306,17 +306,12 @@ test('#imps.destroy refuses the id of an imp that a new imp under the name repla
 
   const second = await ctx.client.imps.create({ name: 'scratch', image: 'base' });
 
-  const failure = await ctx.client.imps.destroy({ name: 'scratch', id: first.id }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const kept = await readImpByName(ctx.db, 'scratch');
-
-  expect(failure).toMatchObject({
+  await expect(ctx.client.imps.destroy({ name: 'scratch', id: first.id })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'scratch', reason: 'id_changed' },
   });
+
+  const kept = await readImpByName(ctx.db, 'scratch');
 
   expect(kept?.id).toBe(second.id);
 });
@@ -619,7 +614,7 @@ test('it refuses a token with the name of another with a conflict', async () => 
 
   await ctx.client.tokens.create({ name: 'ci', scope: 'exec' });
 
-  expect(ctx.client.tokens.create({ name: 'ci', scope: 'read' })).rejects.toMatchObject({
+  await expect(ctx.client.tokens.create({ name: 'ci', scope: 'read' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -627,7 +622,7 @@ test('it refuses a token with the name of another with a conflict', async () => 
 test('it refuses a token named root with a conflict', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.tokens.create({ name: 'root', scope: 'read' })).rejects.toMatchObject({
+  await expect(ctx.client.tokens.create({ name: 'root', scope: 'read' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -644,7 +639,7 @@ test('it refuses a removed token', async () => {
 
   await ctx.client.tokens.delete({ name: 'ci' });
 
-  expect(ci.system.info()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(ci.system.info()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 });
 
 test('it lists no token once the only one is removed', async () => {
@@ -715,7 +710,7 @@ test('it refuses a token limited to dev-* a stop of another imp', async () => {
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.imps.stop({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(dev.imps.stop({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it refuses a token limited to dev-* a create that leaves the name to impd', async () => {
@@ -728,7 +723,7 @@ test('it refuses a token limited to dev-* a create that leaves the name to impd'
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.imps.create({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(dev.imps.create({})).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('it refuses a token limited to dev-* a create of an imp outside its pattern', async () => {
@@ -741,7 +736,7 @@ test('it refuses a token limited to dev-* a create of an imp outside its pattern
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.imps.create({ name: 'prod-2' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(dev.imps.create({ name: 'prod-2' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('it refuses a token limited to dev-* a create that puts the imp on a network', async () => {
@@ -758,7 +753,7 @@ test('it refuses a token limited to dev-* a create that puts the imp on a networ
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.imps.create({ name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject({
+  await expect(dev.imps.create({ name: 'dev-a', networks: ['lab'] })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'token dev is limited to some imps, so it cannot put an imp on a network',
   });
@@ -802,7 +797,7 @@ test('it refuses a token limited to dev-* a grant of a host secret', async () =>
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.grants.add({ name: 'dev-a', secret: 'gh' })).rejects.toMatchObject({
+  await expect(dev.grants.add({ name: 'dev-a', secret: 'gh' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 });
@@ -821,7 +816,7 @@ test('it fails a token limited to dev-* another imp’s audit events as NOT_FOUN
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.audit.list({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(dev.audit.list({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it fails a token limited to dev-* another imp’s API calls as NOT_FOUND', async () => {
@@ -838,7 +833,7 @@ test('it fails a token limited to dev-* another imp’s API calls as NOT_FOUND',
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.audit.calls({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(dev.audit.calls({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it fails a token limited to dev-* another imp’s refused broker requests as NOT_FOUND', async () => {
@@ -855,7 +850,7 @@ test('it fails a token limited to dev-* another imp’s refused broker requests 
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.audit.refused({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(dev.audit.refused({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it lists a token limited to dev-* the API calls of the imp it names and none of a project imp of that name', async () => {
@@ -984,7 +979,7 @@ test('it refuses a token limited to dev-* an imp from another imp’s template',
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.imps.create({ name: 'dev-copy', image: 'prod-tpl' })).rejects.toMatchObject({
+  await expect(dev.imps.create({ name: 'dev-copy', image: 'prod-tpl' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 });
@@ -1145,7 +1140,7 @@ test('it refuses an exec ticket to a read token', async () => {
     fetch: ctx.sendToImpd,
   });
 
-  expect(reader.exec.ticket({ name: 'dev-a' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(reader.exec.ticket({ name: 'dev-a' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('it refuses an exec ticket to an exec token for dev-* on another imp', async () => {
@@ -1162,7 +1157,7 @@ test('it refuses an exec ticket to an exec token for dev-* on another imp', asyn
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.exec.ticket({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(dev.exec.ticket({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it opens nothing for a ticket once its token is removed', async () => {
@@ -1249,9 +1244,9 @@ test('it closes at once a socket that opens after its token is revoked', async (
 test('it refuses a token limited to no imps at all', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.tokens.create({ name: 'none', scope: 'read', imps: [] })).rejects.toMatchObject(
-    { code: 'BAD_REQUEST' },
-  );
+  await expect(
+    ctx.client.tokens.create({ name: 'none', scope: 'read', imps: [] }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test('it refuses a loopback client that names a tailnet address itself', async () => {

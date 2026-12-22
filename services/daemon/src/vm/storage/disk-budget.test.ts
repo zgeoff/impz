@@ -29,7 +29,7 @@ test('it allows a write that leaves the reserve free', async () => {
   await expect(budget.requireRoom(3 * 1024 ** 3)).toResolve();
 });
 
-test('it refuses a write that would leave less than the reserve', () => {
+test('it refuses a write that would leave less than the reserve', async () => {
   const budget = createDiskBudget({
     storage: {
       readUsage: () =>
@@ -38,7 +38,7 @@ test('it refuses a write that would leave less than the reserve', () => {
     reserveBytes: null,
   });
 
-  expect(budget.requireRoom(4 * 1024 ** 3)).rejects.toMatchObject({
+  await expect(budget.requireRoom(4 * 1024 ** 3)).rejects.toMatchObject({
     code: 'DISK_FULL',
     message:
       'not enough free disk: 8.0 GiB free, 4.0 GiB wanted, and 5.0 GiB is held in reserve (IMP_DISK_RESERVE_GIB)',
@@ -102,7 +102,7 @@ test('it refuses a write while another write under way holds the room', async ()
 
   await started.promise;
 
-  expect(budget.requireRoom(4 * 1024 ** 3)).rejects.toMatchObject({ code: 'DISK_FULL' });
+  await expect(budget.requireRoom(4 * 1024 ** 3)).rejects.toMatchObject({ code: 'DISK_FULL' });
 
   release.resolve();
 
@@ -210,7 +210,7 @@ test('it refuses a growing write that grows past the reserve and frees what it h
     await grow(7 * 1024 ** 3, 0);
   });
 
-  expect(growing).rejects.toMatchObject({
+  await expect(growing).rejects.toMatchObject({
     code: 'DISK_FULL',
     data: {
       availableBytes: 5 * 1024 ** 3,
@@ -224,7 +224,7 @@ test('it refuses a growing write that grows past the reserve and frees what it h
   expect(status.pendingBytes).toBe(0);
 });
 
-test('it counts the bytes a growing write has written once', () => {
+test('it counts the bytes a growing write has written once', async () => {
   const disk = { usedBytes: 90 * 1024 ** 3, availableBytes: 10 * 1024 ** 3 };
 
   const budget = createDiskBudget({
@@ -245,10 +245,10 @@ test('it counts the bytes a growing write has written once', () => {
     return grown.pendingBytes;
   });
 
-  expect(growing).resolves.toBe(5 * 1024 ** 3);
+  await expect(growing).resolves.toBe(5 * 1024 ** 3);
 });
 
-test('it refuses a growing write that has written part of its hold and grows past the reserve', () => {
+test('it refuses a growing write that has written part of its hold and grows past the reserve', async () => {
   const disk = { usedBytes: 90 * 1024 ** 3, availableBytes: 10 * 1024 ** 3 };
 
   const budget = createDiskBudget({
@@ -265,7 +265,7 @@ test('it refuses a growing write that has written part of its hold and grows pas
     await grow(7 * 1024 ** 3, 3 * 1024 ** 3);
   });
 
-  expect(growing).rejects.toMatchObject({
+  await expect(growing).rejects.toMatchObject({
     code: 'DISK_FULL',
     data: {
       availableBytes: 6 * 1024 ** 3,
@@ -275,7 +275,7 @@ test('it refuses a growing write that has written part of its hold and grows pas
   });
 });
 
-test('it counts another write as no part of a growing write', () => {
+test('it counts another write as no part of a growing write', async () => {
   const disk = { usedBytes: 88 * 1024 ** 3, availableBytes: 12 * 1024 ** 3 };
 
   const budget = createDiskBudget({
@@ -292,13 +292,13 @@ test('it counts another write as no part of a growing write', () => {
     await grow(8 * 1024 ** 3, 0);
   });
 
-  expect(growing).rejects.toMatchObject({
+  await expect(growing).rejects.toMatchObject({
     code: 'DISK_FULL',
     data: { availableBytes: 3 * 1024 ** 3, requestedBytes: 2 * 1024 ** 3 },
   });
 });
 
-test('it counts back no more than a growing write holds', () => {
+test('it counts back no more than a growing write holds', async () => {
   const disk = { usedBytes: 90 * 1024 ** 3, availableBytes: 10 * 1024 ** 3 };
 
   const budget = createDiskBudget({
@@ -315,7 +315,7 @@ test('it counts back no more than a growing write holds', () => {
     await grow(7 * 1024 ** 3, 4 * 1024 ** 3);
   });
 
-  expect(growing).rejects.toMatchObject({
+  await expect(growing).rejects.toMatchObject({
     code: 'DISK_FULL',
     data: { availableBytes: 9 * 1024 ** 3, requestedBytes: 6 * 1024 ** 3 },
   });
@@ -336,7 +336,7 @@ test('it frees all a growing write held when its task throws', async () => {
     throw new Error('the export hit its limit');
   });
 
-  expect(growing).rejects.toThrowWithMessage(Error, 'the export hit its limit');
+  await expect(growing).rejects.toThrowWithMessage(Error, 'the export hit its limit');
 
   const status = await budget.readStatus();
 
@@ -374,7 +374,7 @@ test('it counts one growing write against another and frees only the refused one
     await grow(3 * 1024 ** 3, 0);
   });
 
-  expect(second).rejects.toMatchObject({
+  await expect(second).rejects.toMatchObject({
     code: 'DISK_FULL',
     data: { availableBytes: 4 * 1024 ** 3, requestedBytes: 1024 ** 3 },
   });
@@ -391,7 +391,7 @@ test('it counts one growing write against another and frees only the refused one
   expect(after.pendingBytes).toBe(0);
 });
 
-test('it refuses a write with an estimate of 0 once the reserve is reached', () => {
+test('it refuses a write with an estimate of 0 once the reserve is reached', async () => {
   const budget = createDiskBudget({
     storage: {
       readUsage: () =>
@@ -400,7 +400,7 @@ test('it refuses a write with an estimate of 0 once the reserve is reached', () 
     reserveBytes: null,
   });
 
-  expect(budget.requireRoom(0)).rejects.toMatchObject({
+  await expect(budget.requireRoom(0)).rejects.toMatchObject({
     code: 'DISK_FULL',
     data: { availableBytes: 3 * 1024 ** 3, reserveBytes: 5 * 1024 ** 3, requestedBytes: 0 },
   });
@@ -492,7 +492,7 @@ test('#checkRoom leaves nothing pending and starts no release timer after a chec
   );
 });
 
-test('#checkRoom refuses room that would leave less than the reserve', () => {
+test('#checkRoom refuses room that would leave less than the reserve', async () => {
   const budget = createDiskBudget({
     storage: {
       readUsage: () =>
@@ -501,7 +501,7 @@ test('#checkRoom refuses room that would leave less than the reserve', () => {
     reserveBytes: 4 * 1024 ** 3,
   });
 
-  expect(budget.checkRoom(7 * 1024 ** 3)).rejects.toMatchObject({ code: 'DISK_FULL' });
+  await expect(budget.checkRoom(7 * 1024 ** 3)).rejects.toMatchObject({ code: 'DISK_FULL' });
 });
 
 test('it warns once when free space falls below twice the reserve', async () => {
@@ -584,7 +584,7 @@ test('it refuses a sleep the disk cannot take with DISK_FULL and leaves the imp 
 
   const sleeping = ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(sleeping).rejects.toMatchObject({ code: 'DISK_FULL' });
+  await expect(sleeping).rejects.toMatchObject({ code: 'DISK_FULL' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -605,7 +605,7 @@ test('it refuses an admission the disk keeps from making room with DISK_FULL', a
 
   const admitting = ctx.governor.admit({ id: 'x', name: 'x', reserveMib: 900, memoryMib: 900 });
 
-  expect(admitting).rejects.toMatchObject({
+  await expect(admitting).rejects.toMatchObject({
     code: 'DISK_FULL',
     data: { reserveBytes: 5 * 1024 ** 3 },
   });

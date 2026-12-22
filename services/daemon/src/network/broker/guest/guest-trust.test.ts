@@ -373,7 +373,7 @@ test('it throws with the exit code and stderr of an install that fails', async (
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
+  await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
     Error,
     'the install exited 2: sh: cannot create /etc/imp',
   );
@@ -394,7 +394,7 @@ test('it throws when the agent ends the install without an exit', async () => {
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
+  await expect(runBundleInstall(dial, 'input')).rejects.toThrowWithMessage(
     Error,
     'the install ended without an exit',
   );
@@ -415,7 +415,7 @@ test('it cuts off an install that outlasts its timeout', async () => {
 
   const dial = dialStubAgent(join(ctx.directoryPath, 'v.sock'));
 
-  expect(runBundleInstall(dial, 'input', { timeoutMs: 0 })).rejects.toThrowWithMessage(
+  await expect(runBundleInstall(dial, 'input', { timeoutMs: 0 })).rejects.toThrowWithMessage(
     Error,
     'the install did not finish within 0 ms',
   );

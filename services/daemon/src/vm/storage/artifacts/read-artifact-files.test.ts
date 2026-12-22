@@ -239,5 +239,5 @@ test('#checkFiles fails when the artifacts table cannot be read', async () => {
 
   await ctx.db.schema.dropTable('artifacts').execute();
 
-  expect(ctx.artifacts.checkFiles()).rejects.toThrow();
+  await expect(ctx.artifacts.checkFiles()).rejects.toThrow();
 });

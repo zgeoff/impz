@@ -34,12 +34,12 @@ test('it reads the answer from an event stream, past progress and keepalives', a
   });
 });
 
-test('it throws for an event stream that ends with no answer', () => {
+test('it throws for an event stream that ends with no answer', async () => {
   const response = new Response(': keepalive\n\n', {
     headers: { 'content-type': 'text/event-stream' },
   });
 
-  expect(readMcpAnswer(response)).rejects.toThrowWithMessage(
+  await expect(readMcpAnswer(response)).rejects.toThrowWithMessage(
     Error,
     /the event stream carries no answer/u,
   );

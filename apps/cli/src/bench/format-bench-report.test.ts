@@ -31,7 +31,7 @@ test('it lays out the host, its state and one row per scenario and concurrency',
     },
     results: [
       {
-        scenario: 'sleep',
+        scenario: 'create',
         concurrency: 1,
         samples: 20,
         failures: {},
@@ -40,7 +40,7 @@ test('it lays out the host, its state and one row per scenario and concurrency',
         memFileMib: { p50: 74, p95: 76, p99: 76, max: 76 },
       },
       {
-        scenario: 'sleep',
+        scenario: 'create',
         concurrency: 64,
         samples: 50,
         failures: { RAM_BUDGET_EXCEEDED: 14 },
@@ -57,7 +57,7 @@ test('it lays out the host, its state and one row per scenario and concurrency',
     after: 2 boot templates, 1024 MiB pool free, 0 of 0 imps awake
 
     scenario  conc  samples  failed                  p50     p95     p99     impd p50  mem file
-    sleep     1     20       0                       412ms   530ms   601ms   380ms     74 MiB
-    sleep     64    50       14 RAM_BUDGET_EXCEEDED  2210ms  4980ms  5120ms  -         -"
+    create    1     20       0                       412ms   530ms   601ms   380ms     74 MiB
+    create    64    50       14 RAM_BUDGET_EXCEEDED  2210ms  4980ms  5120ms  -         -"
   `);
 });

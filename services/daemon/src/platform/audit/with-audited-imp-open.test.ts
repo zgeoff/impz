@@ -83,9 +83,7 @@ test('#withAuditedImpOpen records a call whose read fails, with that failure, an
     },
   );
 
-  expect(opening).rejects.toBe(failure);
-
-  await Promise.allSettled([opening]);
+  await expect(opening).rejects.toBe(failure);
 
   const calls = await waitFor(async () => {
     const found = await ctx.listCalls();

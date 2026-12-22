@@ -19,5 +19,5 @@ export function signPeerStream(
 
   const signed = signAnswerHeaders(signer, request, { status: response.status, headers });
 
-  return new Response(response.body, { status: response.status, headers: signed });
+  return new Response(response.body, { status: response.status, headers: [...signed] });
 }

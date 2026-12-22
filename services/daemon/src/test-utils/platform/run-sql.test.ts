@@ -25,7 +25,7 @@ test('it binds each parameter to its placeholder', async () => {
 test('it rejects with the database’s error for a statement that fails', async () => {
   const ctx = await setupTest();
 
-  expect(runSql(ctx.db, 'SELECT * FROM no_such_table')).rejects.toThrowWithMessage(
+  await expect(runSql(ctx.db, 'SELECT * FROM no_such_table')).rejects.toThrowWithMessage(
     Error,
     'no such table: no_such_table',
   );

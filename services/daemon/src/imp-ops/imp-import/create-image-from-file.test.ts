@@ -112,7 +112,7 @@ test('it refuses an image of another architecture than the host boots and writes
   const other = host === 'x86_64' ? 'arm64' : 'x86_64';
   const importing = ctx.importImage({ arch: other });
 
-  expect(importing).rejects.toThrowWithMessage(
+  await expect(importing).rejects.toThrowWithMessage(
     Error,
     `image web is for ${other}, and this host boots ${host} guests`,
   );

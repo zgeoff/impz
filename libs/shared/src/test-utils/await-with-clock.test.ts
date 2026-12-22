@@ -18,7 +18,7 @@ test('it returns what work that sleeps on the clock returns, without real waitin
   expect(clock.now()).toBe(12_000);
 });
 
-test('it throws what the work throws', () => {
+test('it throws what the work throws', async () => {
   const clock = createFakeClock();
 
   const work = (async () => {
@@ -27,10 +27,10 @@ test('it throws what the work throws', () => {
     throw new Error('gave up');
   })();
 
-  expect(awaitWithClock(clock, work)).rejects.toThrow('gave up');
+  await expect(awaitWithClock(clock, work)).rejects.toThrow('gave up');
 });
 
-test('it throws when the work is still waiting after the clock time it is given', () => {
+test('it throws when the work is still waiting after the clock time it is given', async () => {
   const clock = createFakeClock();
 
   const work = (async () => {
@@ -39,7 +39,7 @@ test('it throws when the work is still waiting after the clock time it is given'
     }
   })();
 
-  expect(awaitWithClock(clock, work, 5000)).rejects.toThrow(
+  await expect(awaitWithClock(clock, work, 5000)).rejects.toThrow(
     'the condition stayed false for 5000 ms of clock time',
   );
 });

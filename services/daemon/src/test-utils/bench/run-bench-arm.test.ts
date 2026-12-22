@@ -131,7 +131,7 @@ test('it points every impz command at the dev instance, past a saved host that I
   ]);
 });
 
-test('it saves the impd log and stops the dev instance when the dev start fails', () => {
+test('it saves the impd log and stops the dev instance when the dev start fails', async () => {
   const runs: Readonly<Record<string, CommandResult>> = {
     'docker ps -a --filter name=^imp-dev$ --format {{.State}}': {
       exitCode: 0,
@@ -173,7 +173,8 @@ test('it saves the impd log and stops the dev instance when the dev start fails'
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(Error, 'bench arms: dev.sh up exited 1');
+  await expect(ran).rejects.toThrowWithMessage(Error, 'bench arms: dev.sh up exited 1');
+
   expect(onStderr).toHaveBeenCalledWith('imp-dev never got ready\n');
   expect(writeLog).toHaveBeenCalledOnce();
 
@@ -185,7 +186,7 @@ test('it saves the impd log and stops the dev instance when the dev start fails'
   ]);
 });
 
-test('it runs no impz command when the dev token cannot be read, and saves the log and stops', () => {
+test('it runs no impz command when the dev token cannot be read, and saves the log and stops', async () => {
   const runs: Readonly<Record<string, CommandResult>> = {
     'docker ps -a --filter name=^imp-dev$ --format {{.State}}': {
       exitCode: 0,
@@ -227,7 +228,7 @@ test('it runs no impz command when the dev token cannot be read, and saves the l
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(Error, 'bench arms: dev.sh token exited 1');
+  await expect(ran).rejects.toThrowWithMessage(Error, 'bench arms: dev.sh token exited 1');
 
   expect(writeLog).toHaveBeenCalledExactlyOnceWith(
     '/work/out/baseline-1.impd.log',
@@ -243,7 +244,7 @@ test('it runs no impz command when the dev token cannot be read, and saves the l
   ]);
 });
 
-test('it skips the timed bench after a failed warm-up, and still saves the log and stops', () => {
+test('it skips the timed bench after a failed warm-up, and still saves the log and stops', async () => {
   const runs: Readonly<Record<string, CommandResult>> = {
     'docker ps -a --filter name=^imp-dev$ --format {{.State}}': {
       exitCode: 0,
@@ -292,7 +293,7 @@ test('it skips the timed bench after a failed warm-up, and still saves the log a
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(
+  await expect(ran).rejects.toThrowWithMessage(
     Error,
     'bench arms: the warm-up failed: bench: create at 1: no sample\n',
   );
@@ -310,7 +311,7 @@ test('it skips the timed bench after a failed warm-up, and still saves the log a
   expect(writeLog).toHaveBeenCalledOnce();
 });
 
-test('it gives up on an instance that stays unready past the deadline, and saves the log and stops', () => {
+test('it gives up on an instance that stays unready past the deadline, and saves the log and stops', async () => {
   const clock = buildStubAnswerQueue([0, 0, 600_000]);
 
   const runs: Readonly<Record<string, CommandResult>> = {
@@ -355,7 +356,7 @@ test('it gives up on an instance that stays unready past the deadline, and saves
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(
+  await expect(ran).rejects.toThrowWithMessage(
     Error,
     "timed out after 600000 ms waiting for bench arms: impd's default image: impz info exited 1: impz: could not reach http://localhost:7070\n",
   );
@@ -423,7 +424,7 @@ test("it starts an arm's dev instance on the host image named for the arm, over 
   });
 });
 
-test('it keeps a failed warm-up as the arm error when dev.sh down fails after it, and reports the down', () => {
+test('it keeps a failed warm-up as the arm error when dev.sh down fails after it, and reports the down', async () => {
   const runs: Readonly<Record<string, CommandResult>> = {
     'docker ps -a --filter name=^imp-dev$ --format {{.State}}': {
       exitCode: 0,
@@ -474,7 +475,7 @@ test('it keeps a failed warm-up as the arm error when dev.sh down fails after it
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(
+  await expect(ran).rejects.toThrowWithMessage(
     Error,
     'bench arms: the warm-up failed: bench: create at 1: no sample\n',
   );
@@ -484,7 +485,7 @@ test('it keeps a failed warm-up as the arm error when dev.sh down fails after it
   );
 });
 
-test('it keeps a failed warm-up as the arm error when dev.sh down cannot start, and reports the down', () => {
+test('it keeps a failed warm-up as the arm error when dev.sh down cannot start, and reports the down', async () => {
   const runs: Readonly<Record<string, () => Promise<CommandResult>>> = {
     'docker ps -a --filter name=^imp-dev$ --format {{.State}}': () =>
       Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
@@ -524,7 +525,7 @@ test('it keeps a failed warm-up as the arm error when dev.sh down cannot start, 
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(
+  await expect(ran).rejects.toThrowWithMessage(
     Error,
     'bench arms: the warm-up failed: impz: impd has no image base\n',
   );
@@ -765,7 +766,7 @@ test('it reads the impd log through the container CLI the dev instance uses, and
   );
 });
 
-test('it refuses an arm while a dev instance of that name already runs', () => {
+test('it refuses an arm while a dev instance of that name already runs', async () => {
   const runs: Readonly<Record<string, CommandResult>> = {
     'docker ps -a --filter name=^imp-bench$ --format {{.State}}': {
       exitCode: 0,
@@ -799,7 +800,7 @@ test('it refuses an arm while a dev instance of that name already runs', () => {
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(
+  await expect(ran).rejects.toThrowWithMessage(
     Error,
     'bench arms: imp-bench already runs, and dev.sh up would bench it as baseline; stop it first',
   );
@@ -808,7 +809,7 @@ test('it refuses an arm while a dev instance of that name already runs', () => {
   expect(runCommand).toHaveBeenCalledOnce();
 });
 
-test('it refuses an arm whose dev instance another bench holds, and touches nothing', () => {
+test('it refuses an arm whose dev instance another bench holds, and touches nothing', async () => {
   const runCommand = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
 
   const ran = runBenchArm(
@@ -830,11 +831,15 @@ test('it refuses an arm whose dev instance another bench holds, and touches noth
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(Error, 'process 4242 holds the dev instance imp-bench');
+  await expect(ran).rejects.toThrowWithMessage(
+    Error,
+    'process 4242 holds the dev instance imp-bench',
+  );
+
   expect(runCommand).not.toHaveBeenCalled();
 });
 
-test('it refuses an arm when the container CLI cannot say whether the instance runs', () => {
+test('it refuses an arm when the container CLI cannot say whether the instance runs', async () => {
   const runCommand = mock(() =>
     Promise.resolve({
       exitCode: 1,
@@ -862,7 +867,7 @@ test('it refuses an arm when the container CLI cannot say whether the instance r
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(
+  await expect(ran).rejects.toThrowWithMessage(
     Error,
     'bench arms: docker ps imp-dev exited 1: Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n',
   );
@@ -930,7 +935,7 @@ test('it starts the timed bench only once the warm-up left a boot template ready
   expect(infos.left).toBe(0);
 });
 
-test('it rejects an arm whose dev settings are invalid, and locks nothing', () => {
+test('it rejects an arm whose dev settings are invalid, and locks nothing', async () => {
   const withDevLock = mock<BenchArmDeps['withDevLock']>((_name, run) => run());
 
   const ran = runBenchArm(
@@ -952,7 +957,7 @@ test('it rejects an arm whose dev settings are invalid, and locks nothing', () =
     },
   );
 
-  expect(ran).rejects.toThrowWithMessage(
+  await expect(ran).rejects.toThrowWithMessage(
     Error,
     "IMP_DEV_PORT_OFFSET must be a whole number, got 'invalid'",
   );

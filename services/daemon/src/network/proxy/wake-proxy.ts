@@ -410,7 +410,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       return new Response(body, {
         status: upstream.status,
         statusText: upstream.statusText,
-        headers,
+        headers: [...headers],
       });
     } catch (error) {
       release();

@@ -116,7 +116,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     const stats = statfsSync(ctx.mount);
 
-    expect(sampler.fill(1024, stats.bavail * stats.bsize)).rejects.toThrow(
+    await expect(sampler.fill(1024, stats.bavail * stats.bsize)).rejects.toThrow(
       'B free above the reserve',
     );
   },
@@ -136,9 +136,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     const stats = statfsSync(ctx.mount);
     const filling = sampler.fill(1024 ** 2, stats.bavail * stats.bsize - 64 * 1024 ** 2);
 
-    await filling.catch(() => {});
-
-    expect(filling).rejects.toThrowWithMessage(
+    await expect(filling).rejects.toThrowWithMessage(
       Error,
       `${taken} is there already, and not the sampler's`,
     );
@@ -157,7 +155,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
 
     const stats = statfsSync(ctx.mount);
 
-    expect(
+    await expect(
       sampler.fill(1024 ** 2, stats.bavail * stats.bsize - 64 * 1024 ** 2),
     ).rejects.toThrowWithMessage(
       Error,

@@ -30,7 +30,7 @@ test('it keeps the events and the prune mark when the mark fails to save', async
 
   const pruning = ctx.prune(1_800_000_000_000);
 
-  expect(pruning).rejects.toThrow('the disk is full');
+  await expect(pruning).rejects.toThrow('the disk is full');
 
   const kept = {
     events: await ctx.db.selectFrom('events').select('seq').execute(),

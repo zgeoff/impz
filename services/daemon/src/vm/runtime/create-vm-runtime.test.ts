@@ -460,7 +460,7 @@ test('#stopVm stops every process on the socket of the group, then removes the j
   expect(calls).toStrictEqual(['stop 20 false', 'stop 10 false', 'remove jail']);
 });
 
-test('#stopVm throws VmSurvivedError and keeps the jail when a process survives', () => {
+test('#stopVm throws VmSurvivedError and keeps the jail when a process survives', async () => {
   const removals: string[] = [];
 
   const ctx = setupTest({
@@ -477,11 +477,15 @@ test('#stopVm throws VmSurvivedError and keeps the jail when a process survives'
   const handle = ctx.writeGroup('dev', 'v_one', 10, null);
   const outcome = ctx.runtime.stopVm(handle, { isGraceful: true });
 
-  expect(outcome).rejects.toThrowWithMessage(VmSurvivedError, 'firecracker 10 survived SIGKILL');
+  await expect(outcome).rejects.toThrowWithMessage(
+    VmSurvivedError,
+    'firecracker 10 survived SIGKILL',
+  );
+
   expect(removals).toStrictEqual([]);
 });
 
-test('#stopVm stops the VM of the record when a stray survives, and keeps the jail', () => {
+test('#stopVm stops the VM of the record when a stray survives, and keeps the jail', async () => {
   const calls: string[] = [];
 
   const ctx = setupTest({
@@ -506,7 +510,10 @@ test('#stopVm stops the VM of the record when a stray survives, and keeps the ja
   const handle = ctx.writeGroup('dev', 'v_one', 10, null);
   const outcome = ctx.runtime.stopVm(handle, { isGraceful: false });
 
-  expect(outcome).rejects.toThrowWithMessage(VmSurvivedError, 'firecracker 20 survived SIGKILL');
+  await expect(outcome).rejects.toThrowWithMessage(
+    VmSurvivedError,
+    'firecracker 20 survived SIGKILL',
+  );
 
   expect({
     calls,
@@ -546,7 +553,7 @@ test('#stopVm does nothing for a VM that no record names', async () => {
 
   await ctx.runtime.stopVm(buildFirecrackerHandle('v_unknown'), { isGraceful: false });
 
-  expect(ctx.runtime.probeVm(buildFirecrackerHandle('v_unknown'))).resolves.toBeFalse();
+  await expect(ctx.runtime.probeVm(buildFirecrackerHandle('v_unknown'))).resolves.toBeFalse();
 });
 
 test('#adoptVms returns the group of a VM whose imp row never committed', async () => {
@@ -1108,17 +1115,15 @@ test('#adoptVms leaves a paused VM paused when admission refuses its RAM', async
 
   const woken = vm.wake(() => Promise.reject(new Error('no room')));
 
-  expect(woken).rejects.toThrowWithMessage(Error, 'no room');
-
-  await woken.catch(() => {});
+  await expect(woken).rejects.toThrowWithMessage(Error, 'no room');
 
   expect(resumed).toStrictEqual([]);
 });
 
-test('#dialAgent rejects a connection to a VM that no record names', () => {
+test('#dialAgent rejects a connection to a VM that no record names', async () => {
   const ctx = setupTest({ runner: () => ({}) });
 
-  expect(
+  await expect(
     ctx.runtime.dialAgent(buildFirecrackerHandle('v_unknown')).connect(1024),
   ).rejects.toThrowWithMessage(Error, 'no VM v_unknown is known');
 });
@@ -1138,7 +1143,7 @@ test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit b
     .createRuntime(buildStubJails().jails, {})
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
-  expect(sleeping).rejects.toThrow('refused PATCH /vm');
+  await expect(sleeping).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
@@ -1162,7 +1167,7 @@ test('#sleepVm kills a VM whose pause and resume both fail', async () => {
     failures: ['PATCH /vm'],
   });
 
-  expect(
+  await expect(
     ctx
       .createRuntime(buildStubJails().jails, {})
       .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
@@ -1306,7 +1311,8 @@ test('#sleepVm removes the memory file a woken VM woke from when its snapshot fa
     .createRuntime(buildStubJails().jails, {})
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
-  expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
+  await expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
+
   expect(existsSync(paths.memFile)).toBeFalse();
   expect(existsSync(paths.memFile)).toBeFalse();
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
@@ -1331,7 +1337,8 @@ test('#sleepVm removes the memory file a VM woke from when a full snapshot fails
     .createRuntime(buildStubJails().jails, {})
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
-  expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
+  await expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
+
   expect(readFileSync(ctx.logPath, 'utf8')).toInclude('{"snapshot_type":"Full"');
   expect(existsSync(paths.memFile)).toBeFalse();
 });
@@ -1433,10 +1440,7 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
     ctx.lease,
   );
 
-  const failure = await starting.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(starting).rejects.toBeInstanceOf(Error);
 
   await api.cut();
 
@@ -1444,7 +1448,6 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
   // so one macrotask turn after the reject is enough to see it
   await setImmediatePromise();
 
-  expect(failure).toBeInstanceOf(Error);
   expect(unhandled).toStrictEqual([]);
 });
 
@@ -1505,7 +1508,7 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
   });
 });
 
-test('#wakeVm releases the mounts of a jail prepare that fails partway, and restores the limit', () => {
+test('#wakeVm releases the mounts of a jail prepare that fails partway, and restores the limit', async () => {
   const ctx = setupTest();
 
   ctx.createImpDir('vm');
@@ -1518,10 +1521,9 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
 
   stub.refusePrepare(new Error('mount --rbind: no space'));
 
-  expect(ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake())).rejects.toThrowWithMessage(
-    Error,
-    'mount --rbind: no space',
-  );
+  await expect(
+    ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake()),
+  ).rejects.toThrowWithMessage(Error, 'mount --rbind: no space');
 
   expect(ctx.limits).toStrictEqual([
     'lifted',
@@ -1531,7 +1533,7 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
   ]);
 });
 
-test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jailer outside the chroot', () => {
+test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jailer outside the chroot', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const wrapper = createStubKsmExec(ctx.directoryPath);
@@ -1545,7 +1547,7 @@ test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jaile
     apiSocket: paths.apiSocket,
   });
 
-  expect(
+  await expect(
     ctx
       .createRuntime(buildStubJails({ argv: command }).jails, {
         readFile: readFileSync,
@@ -1557,7 +1559,7 @@ test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jaile
   expect(wrapper.readArgv()).toStrictEqual([...command]);
 });
 
-test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep takes a diff', () => {
+test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep takes a diff', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1570,7 +1572,7 @@ test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep tak
 
   const waking = ctx.createRuntime(buildStubJails({ argv }).jails, {}).wakeVm(ctx.buildWake());
 
-  expect(waking).rejects.toThrow('refused PATCH /vm');
+  await expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /',
@@ -1579,7 +1581,7 @@ test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep tak
   ]);
 });
 
-test('#wakeVm waits 15 s for the agent of a resumed guest before it fails the wake', () => {
+test('#wakeVm waits 15 s for the agent of a resumed guest before it fails the wake', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
@@ -1591,12 +1593,12 @@ test('#wakeVm waits 15 s for the agent of a resumed guest before it fails the wa
     })
     .wakeVm(ctx.buildWake());
 
-  expect(waking).rejects.toThrow(
+  await expect(waking).rejects.toThrow(
     /^wake failed: agent did not answer within 15000 ms \(last error: /u,
   );
 });
 
-test('#wakeVm removes the userfaultfd node of the jail after the load and before the seal', () => {
+test('#wakeVm removes the userfaultfd node of the jail after the load and before the seal', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -1621,7 +1623,7 @@ test('#wakeVm removes the userfaultfd node of the jail after the load and before
     })
     .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
-  expect(waking).rejects.toThrow('refused PATCH /vm');
+  await expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n').slice(1)).toStrictEqual([
     'GET /',
@@ -1633,7 +1635,7 @@ test('#wakeVm removes the userfaultfd node of the jail after the load and before
   ]);
 });
 
-test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with no dirty page tracking', () => {
+test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with no dirty page tracking', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
@@ -1654,7 +1656,7 @@ test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with 
     })
     .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
-  expect(waking).rejects.toThrow('refused PATCH /vm');
+  await expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /',
@@ -1690,7 +1692,7 @@ test('#wakeVm stops the page handler of a 2M wake that fails', async () => {
     })
     .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
-  expect(waking).rejects.toThrow('refused PATCH /vm');
+  await expect(waking).rejects.toThrow('refused PATCH /vm');
 
   await waitFor(() => {
     expect(readHandlerState(paths).state).toBe('gone');
@@ -1789,7 +1791,7 @@ test('#wakeVm returns the counts the page handler of a 2M wake made by the time 
   expect(woke.vm.pageHandler).toStrictEqual({ faults: 57, blocks: 40, serveMs: 96 });
 });
 
-test('#wakeVm refuses a 2M snapshot with no page handler before it loads', () => {
+test('#wakeVm refuses a 2M snapshot with no page handler before it loads', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1802,11 +1804,12 @@ test('#wakeVm refuses a 2M snapshot with no page handler before it loads', () =>
     .createRuntime(buildStubJails({ argv }).jails, {})
     .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
-  expect(waking).rejects.toThrow('IMP_HUGE_PAGES is off');
+  await expect(waking).rejects.toThrow('IMP_HUGE_PAGES is off');
+
   expect(existsSync(ctx.logPath)).toBeFalse();
 });
 
-test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it is asked for none', () => {
+test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it is asked for none', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1821,7 +1824,7 @@ test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it
     .createRuntime(buildStubJails({ argv }).jails, {})
     .wakeVm(ctx.buildWake({ hugePages: 'None' }));
 
-  expect(waking).rejects.toThrow('refused PATCH /vm');
+  await expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /',
@@ -1925,7 +1928,7 @@ test('#sleepVm refuses a 2M VM whose page handler is gone and leaves it running'
 
   writeFileSync(paths.uffdPidFile, '999999999\n');
 
-  expect(
+  await expect(
     ctx
       .createRuntime(buildStubJails().jails, {})
       .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths }),
@@ -2119,7 +2122,7 @@ test('#sleepVm keeps the sockets of a VM that survives its stop, and resumes not
   });
 });
 
-test('#bootVm fails a boot whose version read fails before it starts the guest', () => {
+test('#bootVm fails a boot whose version read fails before it starts the guest', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2145,11 +2148,12 @@ test('#bootVm fails a boot whose version read fails before it starts the guest',
     ctx.lease,
   );
 
-  expect(starting).rejects.toThrow('boot failed');
+  await expect(starting).rejects.toThrow('boot failed');
+
   expect(readFileSync(ctx.logPath, 'utf8')).not.toInclude('PUT /actions');
 });
 
-test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds', () => {
+test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -2179,11 +2183,11 @@ test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds
     ctx.lease,
   );
 
-  expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
-  expect(starting).rejects.toMatchObject({ vmId: expect.stringMatching(/^v_/u) });
+  await expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
+  await expect(starting).rejects.toMatchObject({ vmId: expect.stringMatching(/^v_/u) });
 });
 
-test('#stopVm throws the survivor of the record when a stray fails to stop in another way', () => {
+test('#stopVm throws the survivor of the record when a stray fails to stop in another way', async () => {
   const ctx = setupTest({
     runner: (findPaths, ownedByImpd) => ({
       listVms: () => [
@@ -2200,13 +2204,13 @@ test('#stopVm throws the survivor of the record when a stray fails to stop in an
 
   const handle = ctx.writeGroup('dev', 'v_one', 10, null);
 
-  expect(ctx.runtime.stopVm(handle, { isGraceful: false })).rejects.toThrowWithMessage(
+  await expect(ctx.runtime.stopVm(handle, { isGraceful: false })).rejects.toThrowWithMessage(
     VmSurvivedError,
     'firecracker 10 survived SIGKILL',
   );
 });
 
-test('#wakeVm releases the processes of a launch that fails after its Firecracker exited', () => {
+test('#wakeVm releases the processes of a launch that fails after its Firecracker exited', async () => {
   const calls: string[] = [];
 
   const ctx = setupTest({
@@ -2237,7 +2241,8 @@ test('#wakeVm releases the processes of a launch that fails after its Firecracke
 
   const waking = ctx.runtime.wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
-  expect(waking).rejects.toThrow('wake failed: stubbed');
+  await expect(waking).rejects.toThrow('wake failed: stubbed');
+
   expect(calls).toStrictEqual(['release']);
 });
 
@@ -2827,9 +2832,8 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
     ctx.lease,
   );
 
-  await Promise.allSettled([booting]);
+  await expect(booting).rejects.toThrow('the disk is full');
 
-  expect(booting).rejects.toThrow('the disk is full');
   expect(stopped).toStrictEqual(['vm']);
   expect(readGroupRecord(ctx.findPaths('vm'))).toBeNull();
 });

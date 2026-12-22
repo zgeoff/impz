@@ -282,7 +282,7 @@ test('#readSessionLogRange rejects a session that has no log of the generation',
 
   const meta = buildMockGenerationMeta({ session: 'main', executionGeneration: 'd'.repeat(32) });
 
-  expect(
+  await expect(
     readSessionLogRange(ctx.sessionLogsDir, () => meta, {
       session: 'other',
       executionGeneration: 'd'.repeat(32),
@@ -304,7 +304,7 @@ test('#readSessionLogRange rejects a read past the end of the log', async () => 
     segments: [{ start: 4, length: 6 }],
   });
 
-  expect(
+  await expect(
     readSessionLogRange(ctx.sessionLogsDir, () => meta, {
       session: 'main',
       executionGeneration: 'd'.repeat(32),
@@ -331,7 +331,7 @@ test('#readSessionLogRange rejects a segment file shorter than its meta counts',
     segments: [{ start: 0, length: 10 }],
   });
 
-  expect(
+  await expect(
     readSessionLogRange(ctx.sessionLogsDir, () => meta, {
       session: 'main',
       executionGeneration: 'd'.repeat(32),

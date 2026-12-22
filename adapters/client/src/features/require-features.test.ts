@@ -7,7 +7,7 @@ import { UnknownProcedureError } from '../connection/unknown-procedure-error';
 import { buildStubImpdError } from '../test-utils/build-stub-impd-error';
 import { collectMissingFeatures, readFeatures, requireFeatures } from './require-features';
 
-test('#requireFeatures resolves when impd reports every needed feature on', () => {
+test('#requireFeatures resolves when impd reports every needed feature on', async () => {
   const answer: SystemFeaturesInfo = { version: '2.4.1', features: SYSTEM_FEATURES };
 
   const source = {
@@ -17,12 +17,12 @@ test('#requireFeatures resolves when impd reports every needed feature on', () =
     },
   };
 
-  expect(
+  await expect(
     requireFeatures(source, { databaseCopy: 'copy it', grantFilters: 'grant it' }),
   ).resolves.toBeUndefined();
 });
 
-test('#requireFeatures refuses naming what the impd without the feature would do', () => {
+test('#requireFeatures refuses naming what the impd without the feature would do', async () => {
   const answer: SystemFeaturesInfo = {
     version: '0.29.0',
     features: { ...SYSTEM_FEATURES, databaseCopy: false },
@@ -35,7 +35,9 @@ test('#requireFeatures refuses naming what the impd without the feature would do
     },
   };
 
-  expect(requireFeatures(source, { databaseCopy: 'not know the call' })).rejects.toMatchObject({
+  await expect(
+    requireFeatures(source, { databaseCopy: 'not know the call' }),
+  ).rejects.toMatchObject({
     name: 'MissingFeatureError',
     feature: 'databaseCopy',
     gap: 'is older than 0.30.0',
@@ -44,7 +46,7 @@ test('#requireFeatures refuses naming what the impd without the feature would do
   });
 });
 
-test('#requireFeatures refuses an impd that leaves out the guest scratch folder', () => {
+test('#requireFeatures refuses an impd that leaves out the guest scratch folder', async () => {
   const { guestScratch: _absent, ...features } = SYSTEM_FEATURES;
   const answer: SystemFeaturesInfo = { version: '2.5.5', features };
 
@@ -55,12 +57,14 @@ test('#requireFeatures refuses an impd that leaves out the guest scratch folder'
     },
   };
 
-  expect(requireFeatures(source, { guestScratch: 'guess the folder' })).rejects.toMatchObject({
-    name: 'MissingFeatureError',
-    feature: 'guestScratch',
-    gap: 'does not name the guest scratch folder',
-    outcome: 'guess the folder',
-  });
+  await expect(requireFeatures(source, { guestScratch: 'guess the folder' })).rejects.toMatchObject(
+    {
+      name: 'MissingFeatureError',
+      feature: 'guestScratch',
+      gap: 'does not name the guest scratch folder',
+      outcome: 'guess the folder',
+    },
+  );
 });
 
 test('#requireFeatures reads the features once for several needs', async () => {
@@ -86,7 +90,7 @@ test('#requireFeatures reads nothing when the call needs no feature', async () =
   expect(features).not.toHaveBeenCalled();
 });
 
-test('#requireFeatures refuses the first need in order that impd lacks', () => {
+test('#requireFeatures refuses the first need in order that impd lacks', async () => {
   const answer: SystemFeaturesInfo = {
     version: '0.26.0',
     features: { ...SYSTEM_FEATURES, secretUpstream: false, oauthSecrets: false },
@@ -99,12 +103,12 @@ test('#requireFeatures refuses the first need in order that impd lacks', () => {
     },
   };
 
-  expect(
+  await expect(
     requireFeatures(source, { oauthSecrets: 'refuse the kind', secretUpstream: 'send it' }),
   ).rejects.toMatchObject({ feature: 'oauthSecrets' });
 });
 
-test('#requireFeatures passes on a failed feature read as it came', () => {
+test('#requireFeatures passes on a failed feature read as it came', async () => {
   const failure = new Error('impd is down');
 
   const source = {
@@ -114,10 +118,10 @@ test('#requireFeatures passes on a failed feature read as it came', () => {
     },
   };
 
-  expect(requireFeatures(source, { databaseCopy: 'copy it' })).rejects.toBe(failure);
+  await expect(requireFeatures(source, { databaseCopy: 'copy it' })).rejects.toBe(failure);
 });
 
-test('#readFeatures reads system.info on an impd that answers system.features with NOT_FOUND', () => {
+test('#readFeatures reads system.info on an impd that answers system.features with NOT_FOUND', async () => {
   const info = buildMockSystemInfo({ features: { databaseCopy: true } });
 
   const source = {
@@ -129,10 +133,10 @@ test('#readFeatures reads system.info on an impd that answers system.features wi
 
   invariant(info.features);
 
-  expect(readFeatures(source)).resolves.toStrictEqual(info.features);
+  await expect(readFeatures(source)).resolves.toStrictEqual(info.features);
 });
 
-test('#readFeatures reads system.info on an impd whose router has no system.features path', () => {
+test('#readFeatures reads system.info on an impd whose router has no system.features path', async () => {
   const info = buildMockSystemInfo({ features: { sessionLog: true } });
 
   const source = {
@@ -144,10 +148,10 @@ test('#readFeatures reads system.info on an impd whose router has no system.feat
 
   invariant(info.features);
 
-  expect(readFeatures(source)).resolves.toStrictEqual(info.features);
+  await expect(readFeatures(source)).resolves.toStrictEqual(info.features);
 });
 
-test('#readFeatures reads no feature from an impd from before the features object', () => {
+test('#readFeatures reads no feature from an impd from before the features object', async () => {
   const { features: _absent, ...info } = buildMockSystemInfo();
 
   const source = {
@@ -157,10 +161,10 @@ test('#readFeatures reads no feature from an impd from before the features objec
     },
   };
 
-  expect(readFeatures(source)).resolves.toStrictEqual({});
+  await expect(readFeatures(source)).resolves.toStrictEqual({});
 });
 
-test('#readFeatures passes on a refusal of system.features that is no missing procedure', () => {
+test('#readFeatures passes on a refusal of system.features that is no missing procedure', async () => {
   const refusal = buildStubImpdError('UNAUTHORIZED');
 
   const source = {
@@ -170,7 +174,7 @@ test('#readFeatures passes on a refusal of system.features that is no missing pr
     },
   };
 
-  expect(readFeatures(source)).rejects.toBe(refusal);
+  await expect(readFeatures(source)).rejects.toBe(refusal);
 });
 
 test('#collectMissingFeatures names the wanted features a system.info answer lacks', () => {

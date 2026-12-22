@@ -165,14 +165,14 @@ export async function startFaultProxy(
 
       return new Response(buildSystemAnswer(answer, options), {
         status: upstream.status,
-        headers: answerHeaders,
+        headers: [...answerHeaders],
       });
     }
 
     const source = upstream.body?.getReader();
 
     if (source === undefined) {
-      return new Response(null, { status: upstream.status, headers: answerHeaders });
+      return new Response(null, { status: upstream.status, headers: [...answerHeaders] });
     }
 
     const relayed = new ReadableStream<Uint8Array>({
@@ -200,7 +200,7 @@ export async function startFaultProxy(
       },
     });
 
-    return new Response(relayed, { status: upstream.status, headers: answerHeaders });
+    return new Response(relayed, { status: upstream.status, headers: [...answerHeaders] });
   };
 
   const answerRequest = async (request: Request, flight: Flight): Promise<Response> => {

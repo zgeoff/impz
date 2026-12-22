@@ -30,7 +30,7 @@ test('it answers the long path once the control’s client has given up', async 
 
   control.abort();
 
-  expect(controlCall).rejects.toThrow();
+  await expect(controlCall).rejects.toThrow();
 
   await origin.controlGone;
 
@@ -146,7 +146,6 @@ test('it marks the long path gone when its client gives up', async () => {
 
   client.abort();
 
-  expect(longCall).rejects.toThrow();
-
+  await expect(longCall).rejects.toThrow();
   await expect(origin.longGone).toResolve();
 });
