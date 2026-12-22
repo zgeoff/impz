@@ -24,6 +24,7 @@ import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { startStubAgent } from './start-stub-agent';
@@ -531,17 +532,14 @@ export function buildStubVmm() {
         return waitForever(onPark);
       }
 
-      const settled = await call().then(
-        (value) => ({ isOk: true as const, value }),
-        (error: unknown) => ({ isOk: false as const, error }),
-      );
+      const settled = await toSettledResult(call());
 
       if (generation !== counter.generation) {
         return waitForever(onPark);
       }
 
-      if (!settled.isOk) {
-        throw settled.error;
+      if (settled.status === 'rejected') {
+        throw settled.reason;
       }
 
       return settled.value;

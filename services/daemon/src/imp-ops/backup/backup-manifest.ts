@@ -78,7 +78,7 @@ const ManifestImpSchema = z
     checkpoints: z.array(ManifestCheckpointSchema).readonly(),
   })
   .refine((imp) => imp.project === null || isProjectImpName(imp.name), {
-    message: 'a name in a project is 3 or more characters with no doubled hyphen',
+    error: 'a name in a project is 3 or more characters with no doubled hyphen',
     path: ['name'],
   })
   .readonly();

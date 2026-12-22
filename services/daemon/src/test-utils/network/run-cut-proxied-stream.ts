@@ -2,6 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
+import { toSettledResult } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
 import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
@@ -57,17 +59,22 @@ const response = await fetch(`http://127.0.0.1:${String(listener.port)}/rpc/reco
 
 const reader = response.body?.getReader();
 
-await reader?.read();
+invariant(reader);
+
+await reader.read();
 
 upstream.cut();
 
-const outcome = await reader?.read().then(
-  () => 'more',
-  (error: unknown) => (error instanceof Error && 'code' in error ? error.code : String(error)),
-);
+const next = await toSettledResult(reader.read());
+
+const outcome = next.status === 'fulfilled' ? 'more' : readCode(next.reason);
 
 process.stdout.write(`${JSON.stringify({ client: outcome })}\n`);
 
 await stack.disposeAsync();
 
 process.exit(0);
+
+function readCode(error: unknown): unknown {
+  return error instanceof Error && 'code' in error ? error.code : String(error);
+}

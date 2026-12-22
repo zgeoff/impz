@@ -18,7 +18,7 @@ test('it returns the body’s value after releasing the stack', async () => {
   expect(events).toStrictEqual(['body', 'released']);
 });
 
-test('it releases the stack and rethrows when the body fails', () => {
+test('it releases the stack and rethrows when the body fails', async () => {
   const events: string[] = [];
 
   const run = runWithStack((stack) => {
@@ -29,7 +29,8 @@ test('it releases the stack and rethrows when the body fails', () => {
     return Promise.reject(new Error('the case failed'));
   });
 
-  expect(run).rejects.toThrowWithMessage(Error, 'the case failed');
+  await expect(run).rejects.toThrowWithMessage(Error, 'the case failed');
+
   expect(events).toStrictEqual(['released']);
 });
 
@@ -51,7 +52,7 @@ test('it releases in reverse order of deferral', async () => {
   expect(events).toStrictEqual(['second', 'first']);
 });
 
-test('it reports a failed release over a failed body as a SuppressedError', () => {
+test('it reports a failed release over a failed body as a SuppressedError', async () => {
   const run = runWithStack((stack) => {
     stack.defer(() => {
       throw new Error('the release failed');
@@ -60,15 +61,15 @@ test('it reports a failed release over a failed body as a SuppressedError', () =
     return Promise.reject(new Error('the case failed'));
   });
 
-  expect(run).rejects.toBeInstanceOf(SuppressedError);
+  await expect(run).rejects.toBeInstanceOf(SuppressedError);
 
-  expect(run).rejects.toMatchObject({
+  await expect(run).rejects.toMatchObject({
     error: { message: 'the release failed' },
     suppressed: { message: 'the case failed' },
   });
 });
 
-test('it releases the stack when the body throws before it returns a promise', () => {
+test('it releases the stack when the body throws before it returns a promise', async () => {
   const events: string[] = [];
 
   const run = runWithStack((stack) => {
@@ -79,11 +80,12 @@ test('it releases the stack when the body throws before it returns a promise', (
     throw new Error('the case failed at once');
   });
 
-  expect(run).rejects.toThrowWithMessage(Error, 'the case failed at once');
+  await expect(run).rejects.toThrowWithMessage(Error, 'the case failed at once');
+
   expect(events).toStrictEqual(['released']);
 });
 
-test('it rejects with the release error when only the release fails', () => {
+test('it rejects with the release error when only the release fails', async () => {
   const run = runWithStack((stack) => {
     stack.defer(() => {
       throw new Error('the release failed');
@@ -92,5 +94,5 @@ test('it rejects with the release error when only the release fails', () => {
     return Promise.resolve();
   });
 
-  expect(run).rejects.toThrowWithMessage(Error, 'the release failed');
+  await expect(run).rejects.toThrowWithMessage(Error, 'the release failed');
 });

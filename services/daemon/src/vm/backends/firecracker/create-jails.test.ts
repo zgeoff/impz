@@ -297,7 +297,7 @@ test('#prepare rebuilds the chroot so a symlink the last VM planted leads nowher
   expect(readdirSync(elsewhere)).toStrictEqual([]);
 });
 
-test('#prepare refuses a planted symlink as a snapshot file before any mount', () => {
+test('#prepare refuses a planted symlink as a snapshot file before any mount', async () => {
   const ctx = setupTest();
   const imp = ctx.createImpDir('i1');
   const outside = join(ctx.dataDir, 'outside');
@@ -308,7 +308,7 @@ test('#prepare refuses a planted symlink as a snapshot file before any mount', (
   writeFileSync(imp.paths.memFile, '');
   symlinkSync(outside, imp.paths.vmstate);
 
-  expect(
+  await expect(
     ctx.jails.prepare({ impId: 'i1', user: ctx.user, paths: imp.paths, readOnlyFiles: [] }),
   ).rejects.toThrowWithMessage(Error, `${imp.paths.vmstate} is not a regular file`);
 
@@ -370,13 +370,13 @@ test('#prepare refuses a new jail while a mount stays after its umount', async (
 
   ctx.mounts.keepAfterUmount(imp.root);
 
-  expect(ctx.jails.prepare(plan)).rejects.toThrowWithMessage(
+  await expect(ctx.jails.prepare(plan)).rejects.toThrowWithMessage(
     Error,
     `jail i1: ${imp.root} still has mounts`,
   );
 });
 
-test('#prepare fails with the stderr of a mount that fails', () => {
+test('#prepare fails with the stderr of a mount that fails', async () => {
   const ctx = setupTest();
   const imp = ctx.createImpDir('i1');
 
@@ -384,7 +384,7 @@ test('#prepare fails with the stderr of a mount that fails', () => {
 
   ctx.mounts.failMount(imp.root, `mount: ${imp.root}: permission denied.\n`);
 
-  expect(
+  await expect(
     ctx.jails.prepare({ impId: 'i1', user: ctx.user, paths: imp.paths, readOnlyFiles: [] }),
   ).rejects.toThrowWithMessage(
     Error,
@@ -392,7 +392,7 @@ test('#prepare fails with the stderr of a mount that fails', () => {
   );
 });
 
-test('#prepare kills the jail cgroup and each process of the jail uid before it touches a mount', () => {
+test('#prepare kills the jail cgroup and each process of the jail uid before it touches a mount', async () => {
   const ctx = setupTest();
   const imp = ctx.createImpDir('i1');
 
@@ -402,7 +402,7 @@ test('#prepare kills the jail cgroup and each process of the jail uid before it 
   ctx.mounts.addMount(imp.root);
   ctx.mounts.refuseUmount(imp.root);
 
-  expect(
+  await expect(
     ctx.jails.prepare({
       impId: 'i1',
       user: { uid: 900_001, gid: 900_001 },
@@ -422,7 +422,7 @@ test('#prepare kills the jail cgroup and each process of the jail uid before it 
   ]);
 });
 
-test('#prepare refuses a start while a process of the jail uid survives the kills', () => {
+test('#prepare refuses a start while a process of the jail uid survives the kills', async () => {
   const ctx = setupTest();
   const imp = ctx.createImpDir('i1');
 
@@ -431,7 +431,7 @@ test('#prepare refuses a start while a process of the jail uid survives the kill
   ctx.processes.start(900_001, 4242);
   ctx.processes.surviveKills(4242);
 
-  expect(
+  await expect(
     ctx.jails.prepare({
       impId: 'i1',
       user: { uid: 900_001, gid: 900_001 },
@@ -473,7 +473,7 @@ test('#remove refuses a jail whose killed VM never finishes its exit, and keeps 
   ctx.processes.start(900_001, 4242);
   ctx.processes.exitSlowly(4242, Infinity);
 
-  expect(ctx.jails.remove('i1')).rejects.toThrowWithMessage(
+  await expect(ctx.jails.remove('i1')).rejects.toThrowWithMessage(
     VmSurvivedError,
     'jail i1: uid 900001 still runs processes',
   );
@@ -481,14 +481,14 @@ test('#remove refuses a jail whose killed VM never finishes its exit, and keeps 
   expect(ctx.mounts.mounted).toIncludeAllMembers([imp.root]);
 });
 
-test('#prepare refuses a scratch file inside a bound dir, where it would land in the real one', () => {
+test('#prepare refuses a scratch file inside a bound dir, where it would land in the real one', async () => {
   const ctx = setupTest();
   const imp = ctx.createImpDir('i1');
   const scratch = join(imp.paths.directory, 'placeholder.ext4');
 
   writeFileSync(imp.paths.disk, '');
 
-  expect(
+  await expect(
     ctx.jails.prepare({
       impId: 'i1',
       user: ctx.user,
@@ -677,7 +677,7 @@ test('#release fails with the stderr of a lazy umount that fails too', async () 
 
   ctx.mounts.refuseUmount(imp.root);
 
-  expect(ctx.jails.release('i1')).rejects.toThrowWithMessage(
+  await expect(ctx.jails.release('i1')).rejects.toThrowWithMessage(
     Error,
     `umount --lazy ${imp.root}: umount: ${imp.root}: target is busy.`,
   );
@@ -706,7 +706,7 @@ test('#remove rejects a jail that still has mounts after its unmount', async () 
 
   ctx.mounts.keepAfterUmount(imp.root);
 
-  expect(ctx.jails.remove('i1')).rejects.toThrow(/still has \d+ mounts/u);
+  await expect(ctx.jails.remove('i1')).rejects.toThrow(/still has \d+ mounts/u);
 });
 
 test('#remove keeps the dir of a jail that still has mounts after its unmount', async () => {

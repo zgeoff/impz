@@ -80,7 +80,7 @@ test('it refuses every listen after refuseListens with its error', async () => {
 
   ctx.agent.refuseListens({ code: 'LISTEN_FAILED', message: 'address in use' });
 
-  expect(
+  await expect(
     openListener(dialStubAgent(ctx.vsockPath), { network: 'unix', path: '/tmp/app.sock' }),
   ).rejects.toMatchObject({ code: 'LISTEN_FAILED', detail: 'address in use' });
 });
@@ -174,7 +174,7 @@ test('it records each request it parses', async () => {
 test('it refuses an op it does not know, as an agent from before it does', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:22' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });

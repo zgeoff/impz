@@ -287,7 +287,7 @@ test('it never replaces an address record it did not make, and names it', async 
 
   const setting = provider.setA('example.com', '100.64.0.7');
 
-  expect(setting).rejects.toThrowWithMessage(
+  await expect(setting).rejects.toThrowWithMessage(
     Error,
     'Cloudflare: example.com already has a record impd did not make (A 203.0.113.5); remove it; when it is the bare IMP_DOMAIN, set IMP_API_HOST to put the API on a name of its own',
   );
@@ -502,7 +502,7 @@ test('it never removes another owner’s A record', async () => {
   expect(api.readRecords().map((record) => record.id)).toStrictEqual(['p5']);
 });
 
-test('it fails with Cloudflare’s status and message for a refused token, without the token', () => {
+test('it fails with Cloudflare’s status and message for a refused token, without the token', async () => {
   const api = createStubCloudflareApi({ tokens: ['cf-token'] });
 
   network.use(...api.handlers);
@@ -513,7 +513,7 @@ test('it fails with Cloudflare’s status and message for a refused token, witho
     clock: createFakeClock(),
   });
 
-  expect(provider.addTxt('_acme-challenge.imp.example.com', 'v')).rejects.toThrowWithMessage(
+  await expect(provider.addTxt('_acme-challenge.imp.example.com', 'v')).rejects.toThrowWithMessage(
     Error,
     'Cloudflare GET /zones: 403 Invalid access token',
   );
@@ -532,13 +532,13 @@ test('it rejects a name that no zone the token sees holds', async () => {
     clock: createFakeClock(),
   });
 
-  expect(provider.setA('imp.other.org', '100.64.0.7')).rejects.toThrowWithMessage(
+  await expect(provider.setA('imp.other.org', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
     'Cloudflare: no zone this token can see holds imp.other.org',
   );
 });
 
-test('it fails with no Cloudflare answer when the body is not JSON', () => {
+test('it fails with no Cloudflare answer when the body is not JSON', async () => {
   network.use(
     http.get('https://api.cloudflare.com/client/v4/zones', () =>
       HttpResponse.text('<html>bad gateway</html>', { status: 502 }),
@@ -551,13 +551,13 @@ test('it fails with no Cloudflare answer when the body is not JSON', () => {
     clock: createFakeClock(),
   });
 
-  expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
+  await expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
     'Cloudflare GET /zones: 502 no Cloudflare answer',
   );
 });
 
-test('it fails with no Cloudflare answer when the JSON is not an envelope', () => {
+test('it fails with no Cloudflare answer when the JSON is not an envelope', async () => {
   network.use(
     http.get('https://api.cloudflare.com/client/v4/zones', () => HttpResponse.json({ zones: [] })),
   );
@@ -568,13 +568,13 @@ test('it fails with no Cloudflare answer when the JSON is not an envelope', () =
     clock: createFakeClock(),
   });
 
-  expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
+  await expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
     'Cloudflare GET /zones: 200 no Cloudflare answer',
   );
 });
 
-test('it fails with Cloudflare’s messages when an answer with a 2xx status is not a success', () => {
+test('it fails with Cloudflare’s messages when an answer with a 2xx status is not a success', async () => {
   network.use(
     http.get('https://api.cloudflare.com/client/v4/zones', () =>
       HttpResponse.json({
@@ -592,7 +592,7 @@ test('it fails with Cloudflare’s messages when an answer with a 2xx status is 
     clock: createFakeClock(),
   });
 
-  expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
+  await expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
     'Cloudflare GET /zones: 200 first; second',
   );
@@ -688,7 +688,7 @@ test('it fails before any call when the token cannot be read', async () => {
   expect(api.requests).toStrictEqual([]);
 });
 
-test('it passes on the token file’s own error', () => {
+test('it passes on the token file’s own error', async () => {
   const provider = createCloudflareProvider({
     fetch,
     readToken: () =>
@@ -696,7 +696,7 @@ test('it passes on the token file’s own error', () => {
     clock: createFakeClock(),
   });
 
-  expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
+  await expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
     'the DNS API token file /run/imp/dns/token is empty',
   );
@@ -756,7 +756,7 @@ test('it keeps no zone that the old token found after a new one took over', asyn
   );
 });
 
-test('it keeps the token out of a fetch error', () => {
+test('it keeps the token out of a fetch error', async () => {
   const provider = createCloudflareProvider({
     fetch,
     readToken: () => Promise.resolve('cf-token-secret\u0000'),
@@ -764,13 +764,13 @@ test('it keeps the token out of a fetch error', () => {
   });
 
   // an older Bun puts the refused value after the header's name
-  expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
+  await expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
     /^(?!.*cf-token-secret)Header 'Authorization' has invalid value(?:: 'Bearer <token>')?$/v,
   );
 });
 
-test('it cuts the token out of a fetch error that names it', () => {
+test('it cuts the token out of a fetch error that names it', async () => {
   // an older Bun's error text, which no header value draws from the pinned Bun
   const refuse = mock(() =>
     Promise.reject(
@@ -784,7 +784,7 @@ test('it cuts the token out of a fetch error that names it', () => {
     clock: createFakeClock(),
   });
 
-  expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
+  await expect(provider.setA('imp.example.com', '100.64.0.7')).rejects.toThrowWithMessage(
     Error,
     "Header 'Authorization' has invalid value: 'Bearer <token>'",
   );

@@ -48,11 +48,12 @@ test('it ends a call’s tool only when the test ends it', async () => {
   await expect(ended).toResolve();
 });
 
-test('it rejects each request with the failure it was given, and records none', () => {
+test('it rejects each request with the failure it was given, and records none', async () => {
   const transport = buildStubMcpTransport({ failure: new Error('the transport broke') });
   const handled = transport.respond(new Request('http://imp.test/mcp', { method: 'POST' }));
 
-  expect(handled).rejects.toThrow(new Error('the transport broke'));
+  await expect(handled).rejects.toThrow(new Error('the transport broke'));
+
   expect(transport.calls).toStrictEqual([]);
 });
 

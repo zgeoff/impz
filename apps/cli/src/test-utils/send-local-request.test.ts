@@ -50,7 +50,7 @@ test('it rejects when the far end resets the connection', async () => {
 
   await listening.promise;
 
-  expect(sendLocalRequest('127.0.0.1', port, new Uint8Array(1))).rejects.toMatchObject({
+  await expect(sendLocalRequest('127.0.0.1', port, new Uint8Array(1))).rejects.toMatchObject({
     code: 'ECONNRESET',
   });
 });

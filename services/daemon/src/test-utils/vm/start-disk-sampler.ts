@@ -1,6 +1,7 @@
 import { onTestFinished } from 'bun:test';
 import { existsSync, rmSync, statfsSync } from 'node:fs';
 import { join } from 'node:path';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 
 export interface DiskTrial {
@@ -69,7 +70,9 @@ export async function startDiskSampler(
         clearInterval(timer);
       });
 
-      const outcome = await run().then(() => 'built', readOutcome);
+      const settled = await toSettledResult(run());
+
+      const outcome = settled.status === 'fulfilled' ? 'built' : readOutcome(settled.reason);
 
       clearInterval(timer);
       updateSeen();

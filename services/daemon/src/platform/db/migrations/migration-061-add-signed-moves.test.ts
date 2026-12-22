@@ -29,7 +29,7 @@ test('it keeps a nonce to one row for each issuer', async () => {
   await runSql(db, insert, ['host:a', 'n1']);
   await runSql(db, insert, ['host:b', 'n1']);
 
-  expect(runSql(db, insert, ['host:a', 'n1'])).rejects.toThrow();
+  await expect(runSql(db, insert, ['host:a', 'n1'])).rejects.toThrow();
 });
 
 test('it removes the trust of each issuer that shares a key, and keeps the rest', async () => {

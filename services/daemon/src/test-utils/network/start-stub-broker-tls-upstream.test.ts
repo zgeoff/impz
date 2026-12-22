@@ -41,7 +41,9 @@ test('it refuses a client that trusts only another CA', async () => {
 
   const other = await loadOrCreateBrokerCa(join(ctx.directoryPath, 'other-ca'), Date.now);
 
-  expect(fetch(`${upstream.origin}/x`, { tls: { ca: [other.certPem] } })).rejects.toMatchObject({
+  await expect(
+    fetch(`${upstream.origin}/x`, { tls: { ca: [other.certPem] } }),
+  ).rejects.toMatchObject({
     code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
   });
 });
@@ -55,7 +57,9 @@ test('it issues its certificate for the host it is given', async () => {
     respond: () => new Response('reached'),
   });
 
-  expect(fetch(`${upstream.origin}/x`, { tls: { ca: [upstream.caPem] } })).rejects.toMatchObject({
+  await expect(
+    fetch(`${upstream.origin}/x`, { tls: { ca: [upstream.caPem] } }),
+  ).rejects.toMatchObject({
     code: 'ERR_TLS_CERT_ALTNAME_INVALID',
   });
 });

@@ -223,7 +223,7 @@ test('it looks for an imp of its name only once impd has its default image', asy
   expect(get).toHaveBeenCalledAfter(info);
 });
 
-test('it removes the imp a failed create left behind', () => {
+test('it removes the imp a failed create left behind', async () => {
   const destroy = mock(() => Promise.resolve({}));
 
   const measured = runTouchedPages(
@@ -252,7 +252,7 @@ test('it removes the imp a failed create left behind', () => {
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'measure-touched-pages: the create of touched-pages failed',
   );
@@ -260,7 +260,7 @@ test('it removes the imp a failed create left behind', () => {
   expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
-test('it leaves an imp of its name that it found before the create', () => {
+test('it leaves an imp of its name that it found before the create', async () => {
   const create = mock(() => Promise.resolve(buildMockImp({ name: 'touched-pages' })));
   const destroy = mock(() => Promise.resolve({}));
   const runInContainer = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
@@ -287,7 +287,7 @@ test('it leaves an imp of its name that it found before the create', () => {
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'measure-touched-pages: touched-pages already exists, so this run leaves it',
   );
@@ -297,7 +297,7 @@ test('it leaves an imp of its name that it found before the create', () => {
   expect(runInContainer).not.toHaveBeenCalled();
 });
 
-test('it leaves an imp of its name that appeared during the run, when impd refuses the create', () => {
+test('it leaves an imp of its name that appeared during the run, when impd refuses the create', async () => {
   const destroy = mock(() => Promise.resolve({}));
   const runInContainer = mock(() => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }));
 
@@ -327,7 +327,7 @@ test('it leaves an imp of its name that appeared during the run, when impd refus
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'measure-touched-pages: touched-pages appeared during the run, so this run leaves it',
   );
@@ -336,7 +336,7 @@ test('it leaves an imp of its name that appeared during the run, when impd refus
   expect(runInContainer).not.toHaveBeenCalled();
 });
 
-test('it runs nothing while another bench holds the dev instance', () => {
+test('it runs nothing while another bench holds the dev instance', async () => {
   const info = mock(() => Promise.resolve(buildMockSystemInfo()));
 
   const measured = runTouchedPages(
@@ -362,7 +362,7 @@ test('it runs nothing while another bench holds the dev instance', () => {
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'process 4242 holds the dev instance imp-bench (/run/impz-dev-imp-bench.lock)',
   );
@@ -370,7 +370,7 @@ test('it runs nothing while another bench holds the dev instance', () => {
   expect(info).not.toHaveBeenCalled();
 });
 
-test('it reports a cleanup that failed after a failed create, and keeps the create error', () => {
+test('it reports a cleanup that failed after a failed create, and keeps the create error', async () => {
   const onStderr = mock<(text: string) => void>(() => {});
 
   const measured = runTouchedPages(
@@ -398,7 +398,7 @@ test('it reports a cleanup that failed after a failed create, and keeps the crea
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'measure-touched-pages: the create of touched-pages failed',
   );
@@ -408,7 +408,7 @@ test('it reports a cleanup that failed after a failed create, and keeps the crea
   );
 });
 
-test('it fails with the command error when the guest write fails, and removes its imp and copy', () => {
+test('it fails with the command error when the guest write fails, and removes its imp and copy', async () => {
   const shownImp = buildStubAnswerQueue([
     () => Promise.reject(new ORPCError('NOT_FOUND', { message: 'no imp named touched-pages' })),
     () => Promise.resolve(buildMockImp({ id: 'imp_1', name: 'touched-pages' })),
@@ -460,7 +460,7 @@ test('it fails with the command error when the guest write fails, and removes it
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     "measure-touched-pages: impz exec touched-pages -- sh -c dd if=/dev/urandom of=/dev/shm/written bs=1M count=128 exited 1: dd: error writing '/dev/shm/written': No space left on device\n",
   );
@@ -474,7 +474,7 @@ test('it fails with the command error when the guest write fails, and removes it
   expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
-test('it keeps the measurement error and still removes its imp when the copy removal cannot start', () => {
+test('it keeps the measurement error and still removes its imp when the copy removal cannot start', async () => {
   const shownImp = buildStubAnswerQueue([
     () => Promise.reject(new ORPCError('NOT_FOUND', { message: 'no imp named touched-pages' })),
     () => Promise.resolve(buildMockImp({ id: 'imp_1', name: 'touched-pages' })),
@@ -517,7 +517,7 @@ test('it keeps the measurement error and still removes its imp when the copy rem
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'measure-touched-pages: impz exec touched-pages -- sh -c dd if=/dev/urandom of=/dev/shm/written bs=1M count=128 exited 1: dd: /dev/shm/written: Read-only file system\n',
   );
@@ -529,7 +529,7 @@ test('it keeps the measurement error and still removes its imp when the copy rem
   );
 });
 
-test('it fails when stat gives no block count for the memory file, and removes its imp', () => {
+test('it fails when stat gives no block count for the memory file, and removes its imp', async () => {
   const shownImp = buildStubAnswerQueue([
     () => Promise.reject(new ORPCError('NOT_FOUND', { message: 'no imp named touched-pages' })),
     () => Promise.resolve(buildMockImp({ id: 'imp_1', name: 'touched-pages' })),
@@ -573,7 +573,7 @@ test('it fails when stat gives no block count for the memory file, and removes i
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     TypeError,
     'measure-touched-pages: stat gave no block count for /var/lib/imp/imps/imp_1/snapshot/mem',
   );
@@ -581,7 +581,7 @@ test('it fails when stat gives no block count for the memory file, and removes i
   expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
-test('it fails on a changed-page report it cannot read, and removes its imp', () => {
+test('it fails on a changed-page report it cannot read, and removes its imp', async () => {
   const shownImp = buildStubAnswerQueue([
     () => Promise.reject(new ORPCError('NOT_FOUND', { message: 'no imp named touched-pages' })),
     () => Promise.resolve(buildMockImp({ id: 'imp_1', name: 'touched-pages' })),
@@ -633,11 +633,12 @@ test('it fails on a changed-page report it cannot read, and removes its imp', ()
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toBeInstanceOf(z.ZodError);
+  await expect(measured).rejects.toBeInstanceOf(z.ZodError);
+
   expect(destroy).toHaveBeenCalledExactlyOnceWith({ name: 'touched-pages' });
 });
 
-test('it fails with the lookup error and creates nothing when impd cannot look up its imp', () => {
+test('it fails with the lookup error and creates nothing when impd cannot look up its imp', async () => {
   const lookupFailure = new ORPCError('INTERNAL_SERVER_ERROR', { message: 'the database is busy' });
 
   const create = mock(() => Promise.resolve(buildMockImp({ name: 'touched-pages' })));
@@ -664,11 +665,12 @@ test('it fails with the lookup error and creates nothing when impd cannot look u
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toBe(lookupFailure);
+  await expect(measured).rejects.toBe(lookupFailure);
+
   expect(create).not.toHaveBeenCalled();
 });
 
-test('it fails a measurement whose cleanup left the base copy behind, and says so', () => {
+test('it fails a measurement whose cleanup left the base copy behind, and says so', async () => {
   const shownImp = buildStubAnswerQueue([
     () => Promise.reject(new ORPCError('NOT_FOUND', { message: 'no imp named touched-pages' })),
     () => Promise.resolve(buildMockImp({ id: 'imp_1', name: 'touched-pages' })),
@@ -724,7 +726,7 @@ test('it fails a measurement whose cleanup left the base copy behind, and says s
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'measure-touched-pages: the cleanup failed, so the dev instance keeps a leftover',
   );
@@ -734,7 +736,7 @@ test('it fails a measurement whose cleanup left the base copy behind, and says s
   );
 });
 
-test('it fails a measurement whose cleanup left the imp behind', () => {
+test('it fails a measurement whose cleanup left the imp behind', async () => {
   const shownImp = buildStubAnswerQueue([
     () => Promise.reject(new ORPCError('NOT_FOUND', { message: 'no imp named touched-pages' })),
     () => Promise.resolve(buildMockImp({ id: 'imp_1', name: 'touched-pages' })),
@@ -777,7 +779,7 @@ test('it fails a measurement whose cleanup left the imp behind', () => {
     { memory: '1g', memoryMib: 1024, writeMib: 128 },
   );
 
-  expect(measured).rejects.toThrowWithMessage(
+  await expect(measured).rejects.toThrowWithMessage(
     Error,
     'measure-touched-pages: the cleanup failed, so the dev instance keeps a leftover',
   );

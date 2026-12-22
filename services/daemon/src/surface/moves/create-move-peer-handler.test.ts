@@ -169,7 +169,7 @@ test('it answers a signed open call with an answer signed for that request', asy
 
   const response = await ctx.respond(request);
 
-  expect(
+  await expect(
     readPeerResponse(
       { readIssuer: ctx.source.signer.readIssuer },
       {
@@ -601,7 +601,7 @@ test('it signs the answer of a refused call, with the status and the request it 
 
   expect(response.status).toBe(401);
 
-  expect(
+  await expect(
     readPeerResponse(
       { readIssuer: ctx.source.signer.readIssuer },
       {
@@ -626,7 +626,7 @@ test('it signs an answer so that another request is not the one it answers', asy
 
   const response = await ctx.respond(answered);
 
-  expect(
+  await expect(
     readPeerResponse(
       { readIssuer: ctx.source.signer.readIssuer },
       {
@@ -720,7 +720,7 @@ test('it answers a signed call to a step that does not exist with a signed 404, 
 
   expect(response.status).toBe(404);
 
-  expect(
+  await expect(
     readPeerResponse(
       { readIssuer: ctx.source.signer.readIssuer },
       {

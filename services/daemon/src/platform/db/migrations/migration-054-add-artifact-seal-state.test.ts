@@ -32,5 +32,5 @@ test('it refuses a deferral flag other than 0 and 1', async () => {
     VALUES ('img-1', 'image', 'img-1', 'ready', '["disk"]', 1, 1, 1, 2)
   `.execute(db);
 
-  expect(inserted).rejects.toThrow();
+  await expect(inserted).rejects.toThrow();
 });

@@ -31,7 +31,7 @@ test('it fails a create when the alias already exists', async () => {
 
   await ctx.impd.client.images.alias({ alias: 'stable', image: 'next' });
 
-  expect(ctx.provider.create(ctx.urn, { alias: 'stable', image: 'base' })).rejects.toThrow(
+  await expect(ctx.provider.create(ctx.urn, { alias: 'stable', image: 'base' })).rejects.toThrow(
     'images.alias with CONFLICT',
   );
 });
@@ -113,7 +113,7 @@ test('it removes the alias, and succeeds when it is gone', async () => {
 
   expect(images.find((image) => image.name === 'base')?.aliases).toStrictEqual([]);
 
-  expect(
+  await expect(
     ctx.provider.delete('stable', ctx.urn, { alias: 'stable', image: 'base' }),
   ).resolves.toBeUndefined();
 });

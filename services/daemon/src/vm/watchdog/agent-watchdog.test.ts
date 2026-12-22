@@ -52,6 +52,36 @@ test('it reports a silent agent once, past the timeout and a failed ping', async
   expect(recover).not.toHaveBeenCalled();
 });
 
+test('it logs a check that fails, and checks again on the next silent ping', async () => {
+  const ctx = setupTest();
+  const imp = buildMockImpRecord({ name: 'dev' });
+  const recover = mock(() => Promise.reject(new Error('the database is locked')));
+
+  const watchdog = createAgentWatchdog({
+    ...ctx.deps,
+    confirmSilent: () => Promise.resolve(true),
+    recover,
+    timeoutMs: 0,
+    action: 'restart',
+  });
+
+  watchdog.observe(imp, false);
+
+  await watchdog.settle();
+
+  watchdog.observe(imp, false);
+
+  await watchdog.settle();
+
+  expect(recover).toHaveBeenCalledTimes(2);
+
+  expect(ctx.logs).toStrictEqual([
+    'WARNING impd.imps imp=dev the agent has not answered for 0s; its VM still runs (watchdog: restart)',
+    'WARNING impd.imps imp=dev the watchdog check failed: the database is locked',
+    'WARNING impd.imps imp=dev the watchdog check failed: the database is locked',
+  ]);
+});
+
 test('it reports no silence before the timeout', async () => {
   const ctx = setupTest();
   const imp = buildMockImpRecord({ name: 'dev' });

@@ -36,7 +36,7 @@ test('it runs a key again once its run resolved', async () => {
   expect(task).toHaveBeenCalledTimes(2);
 });
 
-test('it rejects every joined call with the run that failed', () => {
+test('it rejects every joined call with the run that failed', async () => {
   const flight = createSingleFlight<number>();
   const gate = Promise.withResolvers<number>();
   const first = flight.run('a', () => gate.promise);
@@ -44,8 +44,8 @@ test('it rejects every joined call with the run that failed', () => {
 
   gate.reject(new Error('boom'));
 
-  expect(first).rejects.toThrowWithMessage(Error, 'boom');
-  expect(second).rejects.toThrowWithMessage(Error, 'boom');
+  await expect(first).rejects.toThrowWithMessage(Error, 'boom');
+  await expect(second).rejects.toThrowWithMessage(Error, 'boom');
 });
 
 test('it frees a key once its run rejected', async () => {
@@ -90,8 +90,7 @@ test('it waits for every run in flight to settle, a failed one included', async 
   gate.reject(new Error('boom'));
 
   await expect(waiting).toResolve();
-
-  expect(running).rejects.toThrowWithMessage(Error, 'boom');
+  await expect(running).rejects.toThrowWithMessage(Error, 'boom');
 });
 
 test('it finds the run in flight for a key', () => {

@@ -90,7 +90,7 @@ test('it prints only the named imp’s events, and reconnects after impd’s con
   );
 
   // an older Bun leaves the error's code out of a fetch error's message
-  expect(printing).rejects.toThrowWithMessage(
+  await expect(printing).rejects.toThrowWithMessage(
     Error,
     /^the event stream ended 5 times in a row: (?:ECONNREFUSED: )?Unable to connect\. Is the computer able to access the url\?$/v,
   );
@@ -167,7 +167,7 @@ test('it prints every imp’s events when no imp is named', async () => {
     },
   );
 
-  expect(printing).rejects.toThrow();
+  await expect(printing).rejects.toThrow();
 
   expect(lines.map((line): unknown => JSON.parse(line))).toStrictEqual([
     expect.objectContaining({
@@ -217,7 +217,7 @@ test('it starts the count and the backoff again after a stream that lasted', asy
   );
 
   // an older Bun leaves the error's code out of a fetch error's message
-  expect(printing).rejects.toThrowWithMessage(
+  await expect(printing).rejects.toThrowWithMessage(
     Error,
     /^the event stream ended 5 times in a row: (?:ECONNREFUSED: )?Unable to connect\. Is the computer able to access the url\?$/v,
   );
@@ -244,7 +244,7 @@ test('it reconnects after impd fails the stream with a server error', async () =
     () => {},
   );
 
-  expect(printing).rejects.toThrowWithMessage(
+  await expect(printing).rejects.toThrowWithMessage(
     Error,
     'the event stream ended 5 times in a row: Internal server error',
   );
@@ -277,7 +277,7 @@ test('it rethrows impd’s refusal of a token it does not know, without retrying
     () => {},
   );
 
-  expect(printing).rejects.toMatchObject({
+  await expect(printing).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
   });
@@ -314,7 +314,7 @@ test('it says to upgrade an impd that has no stream procedure, without retrying'
     () => {},
   );
 
-  expect(printing).rejects.toThrowWithMessage(
+  await expect(printing).rejects.toThrowWithMessage(
     Error,
     `impd ${info.version} has no event stream; upgrade it to ${CLIENT_VERSION}`,
   );
@@ -325,7 +325,7 @@ test('it says to upgrade an impd that has no stream procedure, without retrying'
 
 // no impd sends this; its input is the NOT_FOUND an oRPC router sends for a
 // procedure it does not have
-test('it says to upgrade an impd that answers NOT_FOUND for the stream', () => {
+test('it says to upgrade an impd that answers NOT_FOUND for the stream', async () => {
   const printing = printEvents(
     {
       events: { stream: () => Promise.reject(buildStubImpdError('NOT_FOUND')) },
@@ -339,7 +339,7 @@ test('it says to upgrade an impd that answers NOT_FOUND for the stream', () => {
     () => {},
   );
 
-  expect(printing).rejects.toThrowWithMessage(
+  await expect(printing).rejects.toThrowWithMessage(
     Error,
     'impd 0.2.2 has no event stream; upgrade it to 0.3.0',
   );

@@ -130,7 +130,7 @@ test.each([
 
   const head = await ctx.db.log.readHead();
 
-  expect(
+  await expect(
     updateImpSettings(ctx.db, imp.id, {
       cpu: { limit: null, weight: 100 },
       vcpus: imp.vcpus,

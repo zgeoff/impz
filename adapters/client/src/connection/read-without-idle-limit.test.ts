@@ -82,7 +82,6 @@ test('it ends the request when the caller’s signal aborts', async () => {
 
   caller.abort();
 
-  expect(call).rejects.toMatchObject({ name: 'AbortError' });
-
+  await expect(call).rejects.toMatchObject({ name: 'AbortError' });
   await expect(origin.longGone).toResolve();
 });

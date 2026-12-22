@@ -136,7 +136,7 @@ test('it keeps /health answering while an artifact has no disk file', async () =
 test('it refuses the key set while impd has no issuer', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.client.identity.jwks()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(ctx.client.identity.jwks()).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 });
 
 test('it refuses a key change while impd has no issuer', async () => {
@@ -144,7 +144,7 @@ test('it refuses a key change while impd has no issuer', async () => {
 
   const staging = ctx.client.identity.stageKey({ at: new Date(Date.UTC(2027, 0, 1)) });
 
-  expect(staging).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(staging).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 });
 
 test('it answers the features without measuring an awake imp', async () => {
@@ -288,7 +288,7 @@ test('it refuses a name a copy already has with a conflict', async () => {
 
   await ctx.client.system.copyDatabase({ name: 'before-upgrade' });
 
-  expect(ctx.client.system.copyDatabase({ name: 'before-upgrade' })).rejects.toMatchObject({
+  await expect(ctx.client.system.copyDatabase({ name: 'before-upgrade' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -296,7 +296,7 @@ test('it refuses a name a copy already has with a conflict', async () => {
 test.each([['../../etc/x'], ['/tmp/x']])('it refuses %s as a copy name', async (name) => {
   const ctx = await setupTest();
 
-  expect(ctx.client.system.copyDatabase({ name })).rejects.toMatchObject({
+  await expect(ctx.client.system.copyDatabase({ name })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -311,7 +311,7 @@ test('it refuses a copy to a manage token limited to some imps', async () => {
     fetch: ctx.sendToImpd,
   });
 
-  expect(scoped.system.copyDatabase({ name: 'scoped' })).rejects.toMatchObject({
+  await expect(scoped.system.copyDatabase({ name: 'scoped' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 });

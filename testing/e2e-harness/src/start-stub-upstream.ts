@@ -244,5 +244,5 @@ function parseCgiOutput(output: Uint8Array): Response {
     }
   }
 
-  return new Response(output.subarray(bodyStart), { status, headers });
+  return new Response(output.subarray(bodyStart), { status, headers: [...headers] });
 }

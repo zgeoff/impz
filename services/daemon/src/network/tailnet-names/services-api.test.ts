@@ -114,7 +114,7 @@ test('it asks for a new token in the old one’s last minute', async () => {
   expect(stub.requests.filter((request) => request.path === '/oauth/token')).toHaveLength(2);
 });
 
-test('it rejects with the token endpoint’s status and message when the client is refused', () => {
+test('it rejects with the token endpoint’s status and message when the client is refused', async () => {
   const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
 
   network.use(...stub.handlers);
@@ -125,7 +125,7 @@ test('it rejects with the token endpoint’s status and message when the client 
     now: createFakeClock().now,
   });
 
-  expect(api.listServices()).rejects.toMatchObject({
+  await expect(api.listServices()).rejects.toMatchObject({
     name: 'TailscaleApiError',
     status: 401,
     message: 'Tailscale OAuth token: 401 invalid client credentials',
@@ -271,7 +271,7 @@ test('it reads a service the API does not have as null', async () => {
   expect(read).toBeNull();
 });
 
-test('it rejects a read the API fails with anything but 404', () => {
+test('it rejects a read the API fails with anything but 404', async () => {
   const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
 
   network.use(
@@ -287,7 +287,7 @@ test('it rejects a read the API fails with anything but 404', () => {
     now: createFakeClock().now,
   });
 
-  expect(api.readService('svc:box')).rejects.toMatchObject({
+  await expect(api.readService('svc:box')).rejects.toMatchObject({
     name: 'TailscaleApiError',
     status: 500,
     message: 'Tailscale GET /tailnet/-/services/svc%3Abox: 500 internal error',
@@ -326,7 +326,7 @@ test('it counts a delete of a service that is already gone as done', async () =>
   await expect(api.removeService('svc:box')).toResolve();
 });
 
-test('it rejects a delete the API fails with anything but 404', () => {
+test('it rejects a delete the API fails with anything but 404', async () => {
   const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
 
   network.use(
@@ -342,7 +342,7 @@ test('it rejects a delete the API fails with anything but 404', () => {
     now: createFakeClock().now,
   });
 
-  expect(api.removeService('svc:box')).rejects.toMatchObject({
+  await expect(api.removeService('svc:box')).rejects.toMatchObject({
     name: 'TailscaleApiError',
     status: 403,
     message: 'Tailscale DELETE /tailnet/-/services/svc%3Abox: 403 forbidden',
@@ -364,7 +364,7 @@ test('it rejects a call whose token the API refuses with a 401', async () => {
 
   stub.revokeTokens();
 
-  expect(api.listServices()).rejects.toMatchObject({
+  await expect(api.listServices()).rejects.toMatchObject({
     name: 'TailscaleApiError',
     status: 401,
     message: 'Tailscale GET /tailnet/-/services: 401 invalid token',
@@ -439,7 +439,7 @@ test('it keeps the client secret and the token out of an API error', async () =>
   expect(String(settled.reason)).not.toInclude(token);
 });
 
-test('it puts the start of a body that is not Tailscale’s JSON into the error', () => {
+test('it puts the start of a body that is not Tailscale’s JSON into the error', async () => {
   const stub = createStubTailscaleApi({ client: { clientId: 'kExample', clientSecret: 'secret' } });
 
   network.use(
@@ -455,7 +455,7 @@ test('it puts the start of a body that is not Tailscale’s JSON into the error'
     now: createFakeClock().now,
   });
 
-  expect(api.listServices()).rejects.toThrowWithMessage(
+  await expect(api.listServices()).rejects.toThrowWithMessage(
     Error,
     `Tailscale GET /tailnet/-/services: 502 <html>${'x'.repeat(194)}`,
   );

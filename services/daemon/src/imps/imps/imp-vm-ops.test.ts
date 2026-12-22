@@ -4,7 +4,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { systemClock } from '@zgeoff/std';
+import { systemClock, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
@@ -183,7 +183,7 @@ test('it leaves an imp whose boot fails in error with no VM and no reservation',
 
   const creating = ctx.client.imps.create({ name: 'dev' });
 
-  expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   const imp = await readImpByName(ctx.db, 'dev');
   const usage = await ctx.governor.readUsage();
@@ -240,7 +240,7 @@ test('it leaves an imp in error when its wake and the cold boot after it fail', 
 
   const waking = ctx.client.imps.wake({ name: 'dev' });
 
-  expect(waking).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(waking).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   const imp = await readImpByName(ctx.db, 'dev');
   const broken = await readBrokenInvariants(ctx, false);
@@ -261,7 +261,7 @@ test('it leaves an imp in error with its snapshot, and boots nothing cold, when 
   ctx.fake.queue('wake', 'fail');
   ctx.fake.queue('wakeKill', 'fail');
 
-  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -305,7 +305,7 @@ test('it spends the memory, and sends the imp to error, when a wake lands on ano
 
   ctx.fake.queue('stop', 'fail');
 
-  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toThrow();
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toThrow();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -326,7 +326,7 @@ test('it sends a running imp to error, keeping its handle, when its stop leaves 
 
   ctx.fake.queue('stop', 'fail');
 
-  expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
+  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -365,7 +365,7 @@ test('it drops the used snapshot when the budget refuses the cold boot after a w
 
   const waking = ctx.client.imps.wake({ name: 'a' });
 
-  expect(waking).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  await expect(waking).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   const imp = await readImpByName(ctx.db, 'a');
   const broken = await readBrokenInvariants(ctx, false);
@@ -403,7 +403,7 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
 
   const waking = ctx.client.imps.wake({ name: 'a' });
 
-  expect(waking).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  await expect(waking).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   const imp = await readImpByName(ctx.db, 'a');
   const broken = await readBrokenInvariants(ctx, false);
@@ -441,9 +441,7 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   const refused = ctx.client.imps.wake({ name: 'a' });
 
-  expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-
-  await refused.catch(() => null);
+  await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
   const afterRefusal = await readImpByName(ctx.db, 'a');
 
@@ -492,7 +490,7 @@ test('it releases the reservation of a cold boot that fails after its admit', as
 
   const waking = ctx.client.imps.wake({ name: 'dev' });
 
-  expect(waking).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(waking).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   const imp = await readImpByName(ctx.db, 'dev');
   const usage = await ctx.governor.readUsage();
@@ -513,7 +511,7 @@ test('it keeps the VM running when its snapshot fails', async () => {
 
   const sleeping = ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(sleeping).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(sleeping).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   const imp = await readImpByName(ctx.db, 'dev');
   const broken = await readBrokenInvariants(ctx, true);
@@ -533,7 +531,7 @@ test('it stops the imp when its snapshot is lost after the kill', async () => {
 
   const sleeping = ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(sleeping).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(sleeping).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -661,7 +659,9 @@ test('it settles imps a restarted impd finds in every state', async () => {
   });
 
   expect(ctx.fake.stops).toContainEqual({ pid: orphanPid, graceful: false });
-  expect(oldImps.listImps()).rejects.toThrow('this impd was replaced');
+
+  await expect(oldImps.listImps()).rejects.toThrow('this impd was replaced');
+
   expect(broken).toBeEmpty();
 });
 
@@ -755,7 +755,7 @@ test('it refuses a stop of an imp that is still being made', async () => {
     buildMockNewImp({ name: 'stuck', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  expect(ctx.client.imps.stop({ name: 'stuck' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.stop({ name: 'stuck' })).rejects.toMatchObject({
     code: 'INVALID_STATE',
     data: { state: 'creating', allowed: ['running', 'sleeping', 'error'] },
   });
@@ -1069,10 +1069,9 @@ test.each([1, 2, 3])(
                   ops.map(async (op) => {
                     await scheduler.schedule(Promise.resolve());
 
-                    return runOp(op).then(
-                      () => null,
-                      (error: unknown) => error,
-                    );
+                    const result = await toSettledResult(runOp(op));
+
+                    return result.status === 'rejected' ? result.reason : null;
                   }),
                 );
 
@@ -1305,8 +1304,9 @@ test.each([
       maxMemoryMib: row.maxMemoryMib,
     });
 
-    expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    expect(creating).rejects.toThrow('of whole 2 MiB blocks');
+    await expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+    await expect(creating).rejects.toThrow('of whole 2 MiB blocks');
+
     expect(ctx.fake.bootPlans).toBeEmpty();
   },
 );
@@ -1350,7 +1350,7 @@ test('it refuses a 2M imp the huge page pool cannot hold before any VM starts', 
 
   await ctx.createTestImage('ubuntu');
 
-  expect(ctx.client.imps.create({ name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('not enough 2 MiB pages'),
   });
@@ -1373,7 +1373,7 @@ test('it refuses a 2M imp the pool could hold only with the pages an awake 2M im
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'first', memoryMib: 256 });
 
-  expect(ctx.client.imps.create({ name: 'second', memoryMib: 256 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'second', memoryMib: 256 })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('256 MiB requested'),
   });
@@ -1430,7 +1430,7 @@ test('it refuses to create an imp outside the priority patterns into the pool ke
   await ctx.client.imps.create({ name: 'agent-a', memoryMib: 512 });
   await ctx.client.imps.create({ name: 'agent-b', memoryMib: 512 });
 
-  expect(ctx.client.imps.create({ name: 'agent-c', memoryMib: 256 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'agent-c', memoryMib: 256 })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
       "not enough 2 MiB pages: 1024 of the host's 2048 MiB pool in use or promised to awake imps and 1024 MiB kept for priority imps (chat-*), 256 MiB requested",
@@ -1453,7 +1453,7 @@ test('it refuses to wake an imp outside the priority patterns into the pool kept
   await ctx.client.imps.create({ name: 'agent-b', memoryMib: 512 });
   await ctx.client.imps.create({ name: 'agent-c', memoryMib: 512 });
 
-  expect(ctx.client.imps.wake({ name: 'agent-a' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'agent-a' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('and 1024 MiB kept for priority imps (chat-*)'),
   });
@@ -1516,7 +1516,7 @@ test('it refuses a 2M imp on a host container with no userfaultfd device before 
 
   await ctx.createTestImage('ubuntu');
 
-  expect(ctx.client.imps.create({ name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'dev', memoryMib: 256 })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: expect.toInclude('needs /dev/userfaultfd'),
   });
@@ -1549,7 +1549,7 @@ test('it keeps a 2M imp asleep with its snapshot on a host container with no use
 
   const waking = ctx.client.imps.wake({ name: 'dev' });
 
-  expect(waking).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(waking).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   const after = await readImpByName(ctx.db, 'dev');
 
@@ -2074,7 +2074,7 @@ test.each([
 
     Object.assign(pool, { totalMib: 3968, freeMib: 3968 });
 
-    expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+    await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
       code: 'RAM_BUDGET_EXCEEDED',
       message: `the imp's memory, at its max (${String(maxMib)} MiB), is larger than the RAM budget outside the huge page pool (128 MiB)`,
     });
@@ -2121,7 +2121,7 @@ test('it keeps a fixed imp asleep with its snapshot when the pool is too short f
 
   Object.assign(pool, { freeMib: 128 });
 
-  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toStartWith('not enough 2 MiB pages'),
   });
@@ -2448,7 +2448,7 @@ test('it counts the maximum of a running elastic pool imp against the pool', asy
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
 
-  expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude("512 of the host's 768 MiB pool"),
   });
@@ -2491,7 +2491,7 @@ test('it refuses to wake an elastic pool imp that the pool cannot hold, and keep
 
   ctx.hugePool.freeMib = 384;
 
-  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('512 MiB requested'),
   });
@@ -2520,7 +2520,7 @@ test('it keeps an elastic imp off the pool asleep, never booting it onto the poo
 
   Object.assign(ctx.hugePool, { totalMib: 3968, freeMib: 3968 });
 
-  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('the RAM budget outside the huge page pool'),
   });
@@ -2544,7 +2544,7 @@ test('it charges an elastic pool imp its maximum again after a restart of impd',
   await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
   await ctx.restartImpd();
 
-  expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
     message: expect.toInclude("512 of the host's 768 MiB pool"),
   });
 });
@@ -2561,15 +2561,13 @@ test('it keeps charging and waking a pool imp on the pool once IMP_ELASTIC_POOL_
   await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
   await ctx.restartImpd(undefined, { env: { IMP_ELASTIC_POOL_PAGES: 'off' } });
 
-  const refused = await ctx.client.imps.create({ name: 'fixed', memoryMib: 512 }).then(
-    () => 'created',
-    () => 'refused',
-  );
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
 
   await ctx.client.imps.sleep({ name: 'elastic' });
   await ctx.client.imps.wake({ name: 'elastic' });
 
-  expect(refused).toBe('refused');
   expect(ctx.fake.wakePlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
 });
 
@@ -2777,7 +2775,7 @@ test('it wakes an elastic pool imp at its base and the plugged size its snapshot
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
-  expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).resolves.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).resolves.toMatchObject({
     state: 'running',
   });
 });
@@ -2812,7 +2810,7 @@ test('it wakes an elastic pool imp at its maximum when its snapshot saved no plu
 
   await ctx.client.imps.wake({ name: 'dev' });
 
-  expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
     message: expect.toInclude("768 of the host's 768 MiB pool"),
   });
 });
@@ -2831,7 +2829,7 @@ test('it charges a readable elastic pool imp what it reports again after a resta
   await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 768 });
   await ctx.restartImpd();
 
-  expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).resolves.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).resolves.toMatchObject({
     state: 'running',
   });
 });
@@ -2872,7 +2870,7 @@ test('it fails the sleep of an elastic pool imp whose full snapshot the pool has
   invariant(files);
   rmSync(files.memFile);
 
-  expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
   });
 
@@ -3112,10 +3110,9 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
   ctx.hugePool.totalMib = 256;
   ctx.hugePool.freeMib = 256;
 
-  const beside = await ctx.client.imps.wake({ name: 'peer' }).then(
-    (imp) => imp.state,
-    () => 'refused',
-  );
+  await expect(ctx.client.imps.wake({ name: 'peer' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
 
   // an impd that starts again knows no promise, and charges the survivor its maximum of 512 MiB
   await ctx.restartImpd();
@@ -3123,10 +3120,9 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
   ctx.hugePool.totalMib = 512;
   ctx.hugePool.freeMib = 512;
 
-  const restarted = await ctx.client.imps.wake({ name: 'peer' }).then(
-    (imp) => imp.state,
-    () => 'refused',
-  );
+  await expect(ctx.client.imps.wake({ name: 'peer' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
 
   const survivor = await readImpByName(ctx.db, 'dev');
 
@@ -3141,14 +3137,10 @@ test('it keeps the pool cap and charge of a failed wake whose VM will not die, u
 
   expect({
     survivorCap,
-    beside,
-    restarted,
     after: after.state,
     cap: caps.get(created.id),
   }).toStrictEqual({
     survivorCap: 256,
-    beside: 'refused',
-    restarted: 'refused',
     after: 'running',
     cap: null,
   });

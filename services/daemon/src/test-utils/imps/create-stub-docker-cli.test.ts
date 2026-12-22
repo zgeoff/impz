@@ -417,7 +417,7 @@ test('it ends a held export on a signal', async () => {
 
   child.kill();
 
-  expect(child.exited).resolves.toBeNumber();
+  await expect(child.exited).resolves.toBeNumber();
 });
 
 test('it fails a call it does not model and names it', async () => {

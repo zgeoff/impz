@@ -83,19 +83,15 @@ test('it boots a fresh impd after a case that fails', async () => {
   const pool = createTestImpdPool(ctx.stack);
   const seen: Impd[] = [];
 
-  const failed = await pool
-    .withImpd((lease) => {
+  await expect(
+    pool.withImpd((lease) => {
       seen.push(lease.ctx.impd);
       throw new Error('the case failed');
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ).rejects.toStrictEqual(new Error('the case failed'));
 
   const second = await pool.withImpd((lease) => Promise.resolve(lease.ctx.impd));
 
-  expect(failed).toStrictEqual(new Error('the case failed'));
   expect(seen).not.toContain(second);
 });
 
@@ -119,20 +115,16 @@ test('it fails the case and boots a fresh impd when the reset fails', async () =
 
   const seen: Impd[] = [];
 
-  const failed = await pool
-    .withImpd(async (lease) => {
+  await expect(
+    pool.withImpd(async (lease) => {
       seen.push(lease.ctx.impd);
 
       await lease.ctx.client.imps.create({ name: 'a' });
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
   const second = await pool.withImpd((lease) => Promise.resolve(lease.ctx.impd));
 
-  expect(failed).toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
   expect(seen).not.toContain(second);
 });
 
@@ -155,10 +147,7 @@ test('it releases an impd whose prepare fails and boots a fresh one for the next
 
   const firstCase = pool.withImpd(() => Promise.resolve());
 
-  const failed = await firstCase.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(firstCase).rejects.toStrictEqual(new Error('the image write failed'));
 
   const second = await pool.withImpd((lease) => Promise.resolve(lease.ctx.impd));
 
@@ -166,7 +155,6 @@ test('it releases an impd whose prepare fails and boots a fresh one for the next
 
   invariant(first !== undefined && retried !== undefined);
 
-  expect(failed).toStrictEqual(new Error('the image write failed'));
   expect(second).toBe(retried.impd);
   expect(existsSync(first.dataDir)).toBeFalse();
 });

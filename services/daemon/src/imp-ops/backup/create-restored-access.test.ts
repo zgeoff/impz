@@ -141,7 +141,9 @@ test('it refuses a copy from a newer impd and writes nothing', async () => {
 
   const tokens = { createRestored: mock() };
 
-  expect(createRestoredAccess(ctx.db, tokens, openDatabaseFile, ctx.copyPath)).rejects.toThrow(
+  await expect(
+    createRestoredAccess(ctx.db, tokens, openDatabaseFile, ctx.copyPath),
+  ).rejects.toThrow(
     /the database is at migration 999_from_a_newer_impd, newer than this impd's last/v,
   );
 

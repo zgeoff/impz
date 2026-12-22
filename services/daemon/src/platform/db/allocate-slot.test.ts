@@ -64,7 +64,7 @@ test('#allocateSlot throws when every slot is taken', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
   );
 
-  expect(allocateSlot(ctx.db, 2, Date.now())).rejects.toThrowWithMessage(
+  await expect(allocateSlot(ctx.db, 2, Date.now())).rejects.toThrowWithMessage(
     Error,
     'every one of the 2 slots is taken',
   );

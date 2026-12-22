@@ -32,5 +32,5 @@ test('it refuses a ticket of a format it does not know', async () => {
      VALUES ('t1', 'aa', 'web', 1, 1, 2, 'tar')`,
   );
 
-  expect(insert).rejects.toThrow();
+  await expect(insert).rejects.toThrow();
 });

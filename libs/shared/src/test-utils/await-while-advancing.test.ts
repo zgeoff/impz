@@ -19,7 +19,7 @@ test('it returns what the work returns once an advance fires its timer', async (
   expect(result).toBe('done');
 });
 
-test('it throws what the work throws', () => {
+test('it throws what the work throws', async () => {
   const clock = createFakeClock();
 
   const work = (async () => {
@@ -32,10 +32,10 @@ test('it throws what the work throws', () => {
     clock.advance(500);
   });
 
-  expect(waiting).rejects.toThrow('gave up');
+  await expect(waiting).rejects.toThrow('gave up');
 });
 
-test('it throws once its timeout passes before the work settles', () => {
+test('it throws once its timeout passes before the work settles', async () => {
   const clock = createFakeClock();
   const work = clock.sleep(60_000);
 
@@ -47,5 +47,5 @@ test('it throws once its timeout passes before the work settles', () => {
     { timeoutMs: 50 },
   );
 
-  expect(waiting).rejects.toThrow('timed out');
+  await expect(waiting).rejects.toThrow('timed out');
 });

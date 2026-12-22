@@ -56,6 +56,7 @@ import type { InnerCache } from './inner-cache';
 import type { KernelOopsWatch } from './kernel-oops-watch';
 import { createResourceSampler } from './resource-sampler';
 import type { ResourceSampler } from './resource-sampler';
+import type { createGenerationLog } from './session-logs/generation-log';
 import { createSessionLogs } from './session-logs/session-log-service';
 import type { SessionLogService } from './session-logs/session-log-service';
 import { createSessionCache } from './sessions/session-cache';
@@ -132,6 +133,7 @@ export interface ImpServiceDeps {
   readonly diskBudget?: DiskBudget;
 
   readonly openTap?: typeof openTapStream;
+  readonly createLog?: typeof createGenerationLog;
 
   readonly readDiskUsage?: (impId: string) => CachedDiskUsage | undefined;
 
@@ -331,6 +333,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       requireRoom: diskBudget.requireRoom,
       now,
       ...(deps.openTap !== undefined && { openTap: deps.openTap }),
+      ...(deps.createLog !== undefined && { createLog: deps.createLog }),
     }),
   };
 

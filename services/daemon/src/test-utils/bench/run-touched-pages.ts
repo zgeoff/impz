@@ -3,6 +3,7 @@ import type { ImpClient } from '@impz/client';
 import { parseHugetlbMib } from '@impz/e2e-harness/build-huge-page-settings';
 import type { CommandResult } from '@impz/e2e-harness/instance';
 import { waitFor } from '@impz/e2e-harness/wait-for';
+import { toSettledResult } from '@zgeoff/std';
 import { match } from 'ts-pattern';
 import { ChangedPagesReportSchema } from './changed-pages-report-schema';
 
@@ -51,29 +52,21 @@ export async function runTouchedPages(
   const touchedPages = await deps.withDevLock(async () => {
     await waitForReady(deps, "impd's default image", () => requireDefaultImage(deps));
 
-    const found = await deps.client.imps.get({ name: NAME }).then(
-      () => true,
-      (error: unknown) => {
-        if (isRPCCode(error, 'NOT_FOUND')) {
-          return false;
-        }
+    const found = await toSettledResult(deps.client.imps.get({ name: NAME }));
 
-        throw error;
-      },
-    );
+    if (found.status === 'rejected' && !isRPCCode(found.reason, 'NOT_FOUND')) {
+      throw found.reason;
+    }
 
-    if (found) {
+    if (found.status === 'fulfilled') {
       throw new Error(`measure-touched-pages: ${NAME} already exists, so this run leaves it`);
     }
 
-    const createFailure = await deps.client.imps
-      .create({ name: NAME, memoryMib: options.memoryMib })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const creation = await toSettledResult(
+      deps.client.imps.create({ name: NAME, memoryMib: options.memoryMib }),
+    );
 
-    if (isRPCCode(createFailure, 'CONFLICT')) {
+    if (creation.status === 'rejected' && isRPCCode(creation.reason, 'CONFLICT')) {
       throw new Error(
         `measure-touched-pages: ${NAME} appeared during the run, so this run leaves it`,
       );
@@ -83,9 +76,9 @@ export async function runTouchedPages(
     let isClean = false;
 
     try {
-      if (createFailure !== null) {
+      if (creation.status === 'rejected') {
         throw new Error(`measure-touched-pages: the create of ${NAME} failed`, {
-          cause: createFailure,
+          cause: creation.reason,
         });
       }
 
@@ -260,15 +253,18 @@ async function readAllocatedMib(deps: TouchedPagesDeps, path: string): Promise<n
 // which leaves nothing behind. Neither step throws, so both run and an
 // earlier failure stays the run's error.
 async function removeLeftovers(deps: TouchedPagesDeps): Promise<boolean> {
-  const copyFailure = await deps.runInContainer(['rm', '-f', BASE_COPY]).then(
-    (removed) => (removed.exitCode === 0 ? null : removed.stderr),
-    (error: unknown) => formatReason(error),
-  );
+  const copyRemoval = await toSettledResult(deps.runInContainer(['rm', '-f', BASE_COPY]));
+  const impRemoval = await toSettledResult(deps.client.imps.destroy({ name: NAME }));
 
-  const impFailure = await deps.client.imps.destroy({ name: NAME }).then(
-    () => null,
-    (error: unknown) => (isRPCCode(error, 'NOT_FOUND') ? null : formatReason(error)),
-  );
+  const copyFailure =
+    copyRemoval.status === 'rejected'
+      ? formatReason(copyRemoval.reason)
+      : pickStderr(copyRemoval.value);
+
+  const impFailure =
+    impRemoval.status === 'rejected' && !isRPCCode(impRemoval.reason, 'NOT_FOUND')
+      ? formatReason(impRemoval.reason)
+      : null;
 
   if (copyFailure !== null) {
     deps.onStderr(`measure-touched-pages: could not remove ${BASE_COPY}: ${copyFailure}`);
@@ -283,4 +279,8 @@ async function removeLeftovers(deps: TouchedPagesDeps): Promise<boolean> {
 
 function formatReason(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function pickStderr(removed: Readonly<{ exitCode: number; stderr: string }>): string | null {
+  return removed.exitCode === 0 ? null : removed.stderr;
 }

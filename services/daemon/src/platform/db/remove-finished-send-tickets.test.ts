@@ -97,9 +97,7 @@ test.each([
 
   const removing = removeFinishedSendTickets(ctx.db, () => 100);
 
-  expect(removing).rejects.toThrow(row.message);
-
-  await Promise.allSettled([removing]);
+  await expect(removing).rejects.toThrow(row.message);
 
   expect({
     tickets: await ctx.countTickets(),

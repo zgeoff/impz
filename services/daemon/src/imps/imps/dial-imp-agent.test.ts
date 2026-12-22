@@ -28,10 +28,11 @@ test('it returns the dial that the runtime gives for the VM of the imp', () => {
   });
 });
 
-test('it refuses a dial for an imp with no VM, and asks the runtime for none', () => {
+test('it refuses a dial for an imp with no VM, and asks the runtime for none', async () => {
   const ctx = setupTest();
   const dial = dialImpAgent(ctx.vms, { name: 'dev', vmId: null });
 
-  expect(dial.connect(1024)).rejects.toThrowWithMessage(Error, 'dev has no VM to dial');
+  await expect(dial.connect(1024)).rejects.toThrowWithMessage(Error, 'dev has no VM to dial');
+
   expect(ctx.dialed).toStrictEqual([]);
 });

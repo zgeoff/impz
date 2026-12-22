@@ -68,7 +68,7 @@ test('it writes its contents once the release settles', async () => {
   expect(readFileSync(join(ctx.directory, 'first.sqlite'), 'utf8')).toBe('a migrated template');
 });
 
-test('it rejects with its failure after it writes its contents', () => {
+test('it rejects with its failure after it writes its contents', async () => {
   const ctx = setupTest();
 
   const writer = buildStubTemplateWriter({
@@ -76,7 +76,7 @@ test('it rejects with its failure after it writes its contents', () => {
     failure: new Error('the disk went away'),
   });
 
-  expect(writer.writeTemplate(join(ctx.directory, 'first.sqlite'))).rejects.toThrow(
+  await expect(writer.writeTemplate(join(ctx.directory, 'first.sqlite'))).rejects.toThrow(
     'the disk went away',
   );
 });

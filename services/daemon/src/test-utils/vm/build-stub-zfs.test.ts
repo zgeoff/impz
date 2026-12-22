@@ -1087,14 +1087,14 @@ test('#buildStubZfs runs a matching command again after its one failure', async 
   expect(result).toStrictEqual({ exitCode: 0, stdout: '', stderr: '' });
 });
 
-test('#buildStubZfs throws a crash error instead of running the matching command', () => {
+test('#buildStubZfs throws a crash error instead of running the matching command', async () => {
   const fake = buildStubZfs({ root: 'tank/imp', rootDir: '/var/lib/imp' });
 
   fake.crashBefore((command) => command.startsWith('zfs create'));
 
   const result = fake.run(['zfs', 'create', 'tank/imp/a']);
 
-  expect(result).rejects.toThrowWithMessage(
+  await expect(result).rejects.toThrowWithMessage(
     StubZfsCrashError,
     'crashed before zfs create tank/imp/a',
   );
@@ -1111,7 +1111,7 @@ test('#buildStubZfs fails every command after a crash until a restart', async ()
 
   const result = fake.run(['zfs', 'version']);
 
-  expect(result).rejects.toThrowWithMessage(StubZfsCrashError, 'crashed before zfs version');
+  await expect(result).rejects.toThrowWithMessage(StubZfsCrashError, 'crashed before zfs version');
 });
 
 test('#buildStubZfs runs commands again after a restart', async () => {

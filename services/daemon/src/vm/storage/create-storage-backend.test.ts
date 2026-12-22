@@ -165,7 +165,7 @@ test('#createStorageBackend writes no marker when start fails', async () => {
     templateKeys: new Set(),
   });
 
-  expect(started).rejects.toThrowWithMessage(
+  await expect(started).rejects.toThrowWithMessage(
     Error,
     'zfs: the kernel module is not loaded (no /sys/module/zfs/version)',
   );

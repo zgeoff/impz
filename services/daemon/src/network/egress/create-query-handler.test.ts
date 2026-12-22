@@ -1686,7 +1686,7 @@ test('#startResolverServer drainSource fails when a query of the address is stil
 
   await entered.promise;
 
-  expect(server.drainSource('127.0.0.2')).rejects.toThrow(/over its limit/v);
+  await expect(server.drainSource('127.0.0.2')).rejects.toThrow(/over its limit/v);
 });
 
 test('#startResolverServer drainSource cuts the open TCP connection of the address', async () => {

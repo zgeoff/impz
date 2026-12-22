@@ -78,5 +78,5 @@ test('it ends the connections it holds when it stops', async () => {
 
   await target.stop();
 
-  expect(closed.promise).resolves.toBeUndefined();
+  await expect(closed.promise).resolves.toBeUndefined();
 });

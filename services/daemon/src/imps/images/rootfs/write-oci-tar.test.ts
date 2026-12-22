@@ -257,12 +257,8 @@ test('it stops a stalled export and fails the write when the signal aborts', asy
 
   stop.abort(new Error('the build was cancelled'));
 
-  const failure = await writing.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(writing).rejects.toStrictEqual(new Error('the build was cancelled'));
 
-  expect(failure).toStrictEqual(new Error('the build was cancelled'));
   expect(() => process.kill(pid, 0)).toThrow();
 });
 
@@ -304,7 +300,7 @@ test('it ends an export that sends nothing for its idle limit on the given timer
 
   fireNextTimer(timers);
 
-  expect(writing).rejects.toThrowWithMessage(
+  await expect(writing).rejects.toThrowWithMessage(
     Error,
     'oci-fetch export registry.test/builder@sha256:1 sent nothing in 120 s',
   );

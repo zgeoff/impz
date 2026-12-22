@@ -66,7 +66,5 @@ test('#runGitChecked rejects on a non-zero exit', async () => {
 
   const attempt = runGitChecked(['git', '-C', ctx.directoryPath, 'rev-parse', 'main']);
 
-  await Promise.allSettled([attempt]);
-
-  expect(attempt).rejects.toThrow(/^git -C .* rev-parse main exited 128: /u);
+  await expect(attempt).rejects.toThrow(/^git -C .* rev-parse main exited 128: /u);
 });

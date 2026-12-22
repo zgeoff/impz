@@ -77,7 +77,7 @@ test('it refuses a path the agent refuses as BAD_REQUEST', async () => {
   const ctx = await setupTest();
   const agent = await startStubFilesAgent(ctx.vsockPath, { knowsFiles: true });
 
-  expect(
+  await expect(
     sendFilesWrite(dialStubAgent(ctx.vsockPath), '../today.json', new TextEncoder().encode('{}')),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
@@ -91,7 +91,7 @@ test('it refuses data over the agent’s cap as BAD_REQUEST', async () => {
 
   await startStubFilesAgent(ctx.vsockPath, { knowsFiles: true });
 
-  expect(
+  await expect(
     sendFilesWrite(dialStubAgent(ctx.vsockPath), 'big.json', new Uint8Array(524_289)),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -104,7 +104,7 @@ test('it refuses a write while full as NO_SPACE', async () => {
 
   agent.full.isFull = true;
 
-  expect(
+  await expect(
     sendFilesWrite(
       dialStubAgent(ctx.vsockPath),
       'notes/today.json',
@@ -118,7 +118,7 @@ test('it answers UNKNOWN_OP as an agent from before the read-only files', async 
 
   await startStubFilesAgent(ctx.vsockPath, { knowsFiles: false });
 
-  expect(
+  await expect(
     sendAgentRequest(dialStubAgent(ctx.vsockPath), {
       op: 'files.remove',
       path: 'notes/today.json',
@@ -131,7 +131,9 @@ test('it turns an older agent’s UNKNOWN_OP into AGENT_OUTDATED', async () => {
 
   await startStubFilesAgent(ctx.vsockPath, { knowsFiles: false });
 
-  expect(sendFilesRemove(dialStubAgent(ctx.vsockPath), 'notes/today.json')).rejects.toMatchObject({
+  await expect(
+    sendFilesRemove(dialStubAgent(ctx.vsockPath), 'notes/today.json'),
+  ).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
   });
 });

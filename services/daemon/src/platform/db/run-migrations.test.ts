@@ -113,7 +113,7 @@ test('#runMigrations refuses a migrated database whose run of a migration has a 
     db,
   );
 
-  expect(runMigrations(db)).rejects.toThrow(/corrupted migrations/u);
+  await expect(runMigrations(db)).rejects.toThrow(/corrupted migrations/u);
 });
 
 test('#runMigrations keeps the name of each migration a released impd ran', () => {
@@ -163,7 +163,7 @@ test('#runMigrations refuses a database a newer impd migrated, naming both versi
 
   invariant(last !== undefined);
 
-  expect(runMigrations(db)).rejects.toThrowWithMessage(
+  await expect(runMigrations(db)).rejects.toThrowWithMessage(
     Error,
     `the database is at migration 999_from_a_newer_impd, newer than this impd's last, ${last}: start the impd that wrote it or a newer one, or restore an older database copy (docs/guides/operations.md#database-copy-and-restore)`,
   );
@@ -189,7 +189,7 @@ test('#runMigrations refuses a database with a durable migration this impd does 
   await sql`INSERT INTO kysely_migration_durable (name, timestamp)
     VALUES ('durable_999_from_a_newer_impd', '2030-01-01T00:00:00.000Z')`.execute(db);
 
-  expect(runMigrations(db)).rejects.toThrow(/durable_999_from_a_newer_impd/u);
+  await expect(runMigrations(db)).rejects.toThrow(/durable_999_from_a_newer_impd/u);
 });
 
 test('#runMigrations runs nothing on a database file a newer impd migrated', async () => {
@@ -218,7 +218,7 @@ test('#runMigrations runs nothing on a database file a newer impd migrated', asy
 
   // the refusal's own message: Kysely also rejects a migration it does not
   // know, so only the message shows that impd refused before Kysely ran
-  expect(runMigrations(db)).rejects.toThrowWithMessage(
+  await expect(runMigrations(db)).rejects.toThrowWithMessage(
     Error,
     `the database is at migration 999_from_a_newer_impd, newer than this impd's last, ${last}: start the impd that wrote it or a newer one, or restore an older database copy (docs/guides/operations.md#database-copy-and-restore)`,
   );
@@ -233,20 +233,23 @@ test('#runMigrations rethrows the error of a migration that fails', async () => 
 
   await sql`CREATE TABLE images (id TEXT)`.execute(db);
 
-  expect(runMigrations(db)).rejects.toThrowWithMessage(Error, 'table "images" already exists');
+  await expect(runMigrations(db)).rejects.toThrowWithMessage(
+    Error,
+    'table "images" already exists',
+  );
 });
 
-test('#runMigrationsTo rethrows the error a migration throws', () => {
+test('#runMigrationsTo rethrows the error a migration throws', async () => {
   const db = createUnmigratedDatabase();
 
   const failed = runMigrationsTo(db, '001_fails', {
     '001_fails': { up: () => Promise.reject(new Error('the disk went away')) },
   });
 
-  expect(failed).rejects.toThrowWithMessage(Error, 'the disk went away');
+  await expect(failed).rejects.toThrowWithMessage(Error, 'the disk went away');
 });
 
-test('#runMigrationsTo wraps a failure that is not an Error, keeping it as the cause', () => {
+test('#runMigrationsTo wraps a failure that is not an Error, keeping it as the cause', async () => {
   const db = createUnmigratedDatabase();
 
   const failed = runMigrationsTo(db, '001_fails', {
@@ -254,7 +257,7 @@ test('#runMigrationsTo wraps a failure that is not an Error, keeping it as the c
     '001_fails': { up: () => Promise.reject('the disk went away') },
   });
 
-  expect(failed).rejects.toMatchObject({
+  await expect(failed).rejects.toMatchObject({
     message: 'kysely migration failed',
     cause: 'the disk went away',
   });
@@ -992,7 +995,7 @@ test('#runMigrations refuses a second OAuth client with a name another holds', a
     VALUES ('c1', 'impc_one', 'conn', '[]')
   `.execute(db);
 
-  expect(
+  await expect(
     sql`
       INSERT INTO "oauthClient" ("id", "clientId", "name", "redirectUris")
       VALUES ('c2', 'impc_two', 'conn', '[]')

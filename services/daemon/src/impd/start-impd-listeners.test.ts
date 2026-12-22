@@ -127,15 +127,11 @@ test('it opens no public port without IMP_MCP_PUBLIC_URL', async () => {
     env: { IMP_MCP_PUBLIC_PORT: String(publicPort) },
   });
 
-  const reached = await fetch(
-    `http://127.0.0.1:${String(publicPort)}/.well-known/oauth-authorization-server`,
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    fetch(`http://127.0.0.1:${String(publicPort)}/.well-known/oauth-authorization-server`),
+  ).rejects.toMatchObject({ code: 'ECONNREFUSED' });
 
   expect(harness.impd.publicMcp).toBeNull();
-  expect(reached).toMatchObject({ code: 'ECONNREFUSED' });
 });
 
 test('it logs the port of the API and its data dir, and the port of the broker, when it starts', async () => {
@@ -222,17 +218,14 @@ test('it sends an MCP SDK client with no token to sign in, and a grant’s token
 
   const unsigned = buildProvider(undefined);
 
-  const refused = await new Client({ name: 'test', version: '1.0.0' })
-    .connect(
-      new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
-        authProvider: unsigned.provider,
-        fetch: sendThroughFront,
-      }),
-    )
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  const unsignedTransport = new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+    authProvider: unsigned.provider,
+    fetch: sendThroughFront,
+  });
+
+  await expect(
+    new Client({ name: 'test', version: '1.0.0' }).connect(unsignedTransport),
+  ).rejects.toBeInstanceOf(UnauthorizedError);
 
   const signed = buildProvider({
     access_token: grant.accessToken,
@@ -253,7 +246,6 @@ test('it sends an MCP SDK client with no token to sign in, and a grant’s token
 
   const called = await client.callTool({ name: 'imp_list', arguments: {} });
 
-  expect(refused).toBeInstanceOf(UnauthorizedError);
   expect(unsigned.saved.authorizationURL?.href).toStartWith(`${origin}/oauth2/authorize?`);
   expect(called).toMatchObject({ isError: false });
 });

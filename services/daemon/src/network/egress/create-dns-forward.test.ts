@@ -108,7 +108,7 @@ test('it rejects with every upstream failure when none answers', async () => {
 
   const forward = createDnsForward(['127.0.0.2', '127.0.0.1'], upstream.port, 50);
 
-  expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
+  await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error(
       'no upstream resolver answered (127.0.0.2: ECONNREFUSED: connection refused, recv; 127.0.0.1: timed out)',
     ),
@@ -136,7 +136,7 @@ test('it gives an upstream 2 s to answer by default', async () => {
 
   expect(pendingMs).toBe(2000);
 
-  expect(forwarded).rejects.toThrow(
+  await expect(forwarded).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: timed out)'),
   );
 });
@@ -146,7 +146,7 @@ test('it ignores a UDP reply for another id, and times out', async () => {
 
   const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
 
-  expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
+  await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: timed out)'),
   );
 });
@@ -160,7 +160,7 @@ test('it refuses a TCP reply for another query', async () => {
 
   const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
 
-  expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
+  await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: the reply is for another query)'),
   );
 });
@@ -174,7 +174,7 @@ test('it times out a TCP upstream that does not answer', async () => {
 
   const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
 
-  expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
+  await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: timed out)'),
   );
 });
@@ -188,7 +188,7 @@ test('it fails a TCP upstream that closes before a reply', async () => {
 
   const forward = createDnsForward(['127.0.0.1'], upstream.port, 50);
 
-  expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
+  await expect(forward(buildMockDnsQuery({ name: 'example.com', type: 'A' }))).rejects.toThrow(
     new Error('no upstream resolver answered (127.0.0.1: closed before a reply)'),
   );
 });

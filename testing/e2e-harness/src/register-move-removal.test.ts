@@ -90,14 +90,10 @@ test('it removes the imp from the target when the removal on the source fails', 
     'e2e-x-dev',
   );
 
-  const failure = await cleanup.disposeAsync().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(cleanup.disposeAsync()).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const targetImps = await ctx.clients.target.imps.list();
 
-  expect(failure).toMatchObject({ code: 'UNAUTHORIZED' });
   expect(targetImps).toBeEmpty();
 });
 

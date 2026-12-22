@@ -251,9 +251,8 @@ test('it counts each builder booted and lets it go when its build fails', async 
     },
   );
 
-  await building.catch(() => {});
+  await expect(building).rejects.toThrowWithMessage(Error, 'failed');
 
-  expect(building).rejects.toThrowWithMessage(Error, 'failed');
   expect(builder.readBoots()).toBe(1);
   expect(builder.readLive()).toBe(0);
 });
@@ -381,7 +380,8 @@ test('it keeps a stalled export open until the exec is closed', async () => {
 
   controller.abort();
 
-  expect(exporting).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(exporting).rejects.toMatchObject({ name: 'AbortError' });
+
   expect(builder.guest.runs.at(-1)?.closed).toBeTrue();
 });
 

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { makeLostAnswerFetch } from './make-lost-answer-fetch';
 
-test('it sends a call on the lost path and throws the error in place of its answer', () => {
+test('it sends a call on the lost path and throws the error in place of its answer', async () => {
   const send = mock<(request: Request) => Promise<Response>>(() =>
     Promise.resolve(new Response('{}')),
   );
@@ -12,7 +12,8 @@ test('it sends a call on the lost path and throws the error in place of its answ
 
   const answered = makeLostAnswerFetch(send, '/rpc/imps/create', reset)(request);
 
-  expect(answered).rejects.toBe(reset);
+  await expect(answered).rejects.toBe(reset);
+
   expect(send).toHaveBeenCalledExactlyOnceWith(request);
 });
 
@@ -37,13 +38,9 @@ test('it runs the lost hook after the send and before it throws', async () => {
 
   const request = new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' });
 
-  const failure = await lostFetch(request).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(lostFetch(request)).rejects.toBe(reset);
 
   expect(calls).toStrictEqual(['send', 'lost']);
-  expect(failure).toBe(reset);
 });
 
 test('it answers a retry on the lost path as impd does', async () => {

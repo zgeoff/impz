@@ -221,7 +221,7 @@ test('#setupSlot refuses a slot that the lease of another imp holds', async () =
     state: 'open',
   });
 
-  expect(refused).rejects.toThrow(/held by the lease of imp imp-a/u);
+  await expect(refused).rejects.toThrow(/held by the lease of imp imp-a/u);
 });
 
 test('#releaseSlot removes the namespace before it runs a drain, then deletes the row', async () => {
@@ -452,7 +452,7 @@ test('#openLease throws for a lease that is gone', async () => {
 
   await ctx.network.releaseSlot(lease);
 
-  expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
+  await expect(ctx.network.openLease(lease)).rejects.toThrow('is gone');
 });
 
 test('#openLease opens a lease once when two calls come at once', async () => {
@@ -727,5 +727,5 @@ test('#setupSlot refuses an open claim over a claiming lease', async () => {
     state: 'open',
   });
 
-  expect(refused).rejects.toThrow('is claiming, and the claim asks for open');
+  await expect(refused).rejects.toThrow('is claiming, and the claim asks for open');
 });

@@ -29,12 +29,12 @@ test('it reads no table before nft has taken one', () => {
   expect(nft.readTable()).toBeNull();
 });
 
-test('it refuses as runNft reports nft exiting 1, and takes nothing of the script', () => {
+test('it refuses as runNft reports nft exiting 1, and takes nothing of the script', async () => {
   const nft = buildStubNft();
 
   nft.refuse({ reason: 'Error: Could not process rule: No such file or directory' });
 
-  expect(
+  await expect(
     nft.runNft('add element inet imp_egress allow0 { 192.0.2.1 }\n'),
   ).rejects.toThrowWithMessage(
     Error,

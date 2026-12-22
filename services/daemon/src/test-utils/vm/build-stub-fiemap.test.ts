@@ -89,7 +89,7 @@ test('it rejects a read of a failed file with its error', async () => {
 
   fiemap.failAt(join(ctx.directoryPath, 'disk.ext4'), new Error('EIO: i/o error'));
 
-  expect(
+  await expect(
     fiemap.readFileExtents(
       join(ctx.directoryPath, 'disk.ext4'),
       Number.POSITIVE_INFINITY,
@@ -103,7 +103,7 @@ test('it rejects a read of a missing file, as the real FIEMAP read does', async 
 
   const fiemap = buildStubFiemap();
 
-  expect(
+  await expect(
     fiemap.readFileExtents(
       join(ctx.directoryPath, 'gone.ext4'),
       Number.POSITIVE_INFINITY,
@@ -111,7 +111,7 @@ test('it rejects a read of a missing file, as the real FIEMAP read does', async 
     ),
   ).rejects.toThrowWithMessage(Error, /^ENOENT: no such file or directory/u);
 
-  expect(
+  await expect(
     readExtents(join(ctx.directoryPath, 'gone.ext4'), Number.POSITIVE_INFINITY, Date.now),
   ).rejects.toThrowWithMessage(Error, /^ENOENT: no such file or directory/u);
 });
@@ -125,7 +125,7 @@ test('it removes a file marked to go just before its read, and rejects the read 
 
   fiemap.removeBefore(join(ctx.directoryPath, 'disk.ext4'));
 
-  expect(
+  await expect(
     fiemap.readFileExtents(
       join(ctx.directoryPath, 'disk.ext4'),
       Number.POSITIVE_INFINITY,

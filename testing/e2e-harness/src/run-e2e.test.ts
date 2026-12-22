@@ -287,18 +287,16 @@ test('it removes the run’s Headscale when the cleanup after the suites fails',
   ctx.deps.removeLeftovers.mockRejectedValue(new Error('scripts/dev/dev.sh down exited 1'));
   ctx.deps.now.mockReturnValue(1_767_225_600_000);
 
-  const failure = await runE2E({
-    argv: ['--only', 'egress'],
-    env: { PATH: '/usr/bin' },
-    bunPath: '/usr/local/bin/bun',
-    resultsDir: '/var/tmp/imp-e2e-results',
-    deps: ctx.deps,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    runE2E({
+      argv: ['--only', 'egress'],
+      env: { PATH: '/usr/bin' },
+      bunPath: '/usr/local/bin/bun',
+      resultsDir: '/var/tmp/imp-e2e-results',
+      deps: ctx.deps,
+    }),
+  ).rejects.toBeInstanceOf(Error);
 
-  expect(failure).toBeInstanceOf(Error);
   expect(ctx.deps.stopHeadscale).toHaveBeenCalledOnce();
 });
 
@@ -326,18 +324,16 @@ test('it removes the run’s Headscale when Pebble fails to stop', async () => {
   ctx.deps.stopPebble.mockRejectedValue(new Error('docker rm imp-e2e-a-pebble exited 1'));
   ctx.deps.now.mockReturnValue(1_767_225_600_000);
 
-  const failure = await runE2E({
-    argv: ['--only', 'https,egress'],
-    env: { PATH: '/usr/bin' },
-    bunPath: '/usr/local/bin/bun',
-    resultsDir: '/var/tmp/imp-e2e-results',
-    deps: ctx.deps,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    runE2E({
+      argv: ['--only', 'https,egress'],
+      env: { PATH: '/usr/bin' },
+      bunPath: '/usr/local/bin/bun',
+      resultsDir: '/var/tmp/imp-e2e-results',
+      deps: ctx.deps,
+    }),
+  ).rejects.toBeInstanceOf(Error);
 
-  expect(failure).toBeInstanceOf(Error);
   expect(ctx.deps.stopHeadscale).toHaveBeenCalledOnce();
 });
 

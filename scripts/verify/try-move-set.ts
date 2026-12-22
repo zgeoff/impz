@@ -1,5 +1,6 @@
 import { ORPCError } from '@impz/client';
 import type { Endpoints } from '@wringer/core';
+import { toSettledResult } from '@zgeoff/std';
 import { createRunClient } from './create-run-client.ts';
 
 // Reads whether this host takes moves over sets, and asks it to move the imp to a host it does not
@@ -10,10 +11,10 @@ export async function tryMoveSet(
 ): Promise<{ readonly moveSets: boolean; readonly refused: string; readonly message: string }> {
   const operator = await createRunClient(endpoints);
   const info = await operator.system.info();
+  const sent = await toSettledResult(operator.moves.send({ name, to: 'wv-untrusted-host' }));
 
-  const refusal = await operator.moves
-    .send({ name, to: 'wv-untrusted-host' })
-    .then(() => ({ refused: 'allowed', message: '' }), readRefusal);
+  const refusal =
+    sent.status === 'fulfilled' ? { refused: 'allowed', message: '' } : readRefusal(sent.reason);
 
   return { moveSets: info.features?.moveSets === true, ...refusal };
 }

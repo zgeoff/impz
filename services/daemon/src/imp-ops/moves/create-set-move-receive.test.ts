@@ -16,6 +16,7 @@ import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -502,16 +503,14 @@ test('it gives up a move over a set when the sender drops its blob reads past it
     });
   });
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   const kept = await readImpById(ctx.source.db, created.id);
   const targetImp = await readImpByName(ctx.target.db, 'dev');
 
-  expect({ answer, moveState: kept?.moveState, targetImp }).toStrictEqual({
-    answer: 'refused',
+  expect({ moveState: kept?.moveState, targetImp }).toStrictEqual({
     moveState: null,
     targetImp: undefined,
   });
@@ -600,17 +599,15 @@ test('it refuses a set whose header names another imp than its ticket, aborts it
 
   ctx.updateOpenedTicket({ name: 'renamed' });
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   const targetImp = await readImpByName(ctx.target.db, 'dev');
   const kept = await readImpById(ctx.source.db, created.id);
   const tickets = await listMoveTickets(ctx.target.db);
 
-  expect({ answer, moveState: kept?.moveState, targetImp, tickets }).toStrictEqual({
-    answer: 'refused',
+  expect({ moveState: kept?.moveState, targetImp, tickets }).toStrictEqual({
     moveState: null,
     targetImp: undefined,
     tickets: [],
@@ -628,7 +625,7 @@ test('it refuses a move over a set when the sender has the setting off', async (
 
   const refused = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
-  expect(refused).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(refused).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 });
 
 test('it reports moveSets in the features of a host that has the setting on', async () => {
@@ -657,10 +654,9 @@ test('it sends abort for a header it refuses while it still holds the fetched co
 
   ctx.updateOpenedTicket({ name: 'renamed' });
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   await waitFor(async () => {
     const holds = await ctx.countFetchHolds();
@@ -672,7 +668,6 @@ test('it sends abort for a header it refuses while it still holds the fetched co
   const kept = await readImpById(ctx.source.db, created.id);
   const dropped = await readImpByName(ctx.target.db, 'dev');
 
-  expect(answer).toBe('refused');
   expect(seen.heldAtAbort).toBeGreaterThan(0);
   expect(ctx.readSenderCalls()).toContain('abort');
   expect(ctx.readSenderCalls()).not.toContain('accept');
@@ -690,12 +685,13 @@ test('it logs the step and the reason of a refused set with its ticket, which th
 
   ctx.updateOpenedTicket({ name: 'renamed' });
 
-  const ticketId = await ctx.sourceApp.client.moves
-    .send({ name: 'dev', to: ctx.targetIssuer })
-    .then(
-      () => 'sent',
-      (error: unknown) => /ticket (?<id>[\w-]+)\)/u.exec(String(error))?.groups?.['id'] ?? 'none',
-    );
+  const sent = await toSettledResult(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  );
+
+  invariant(sent.status === 'rejected');
+
+  const ticketId = /ticket (?<id>[\w-]+)\)/u.exec(String(sent.reason))?.groups?.['id'] ?? 'none';
 
   // each host logs on its own, so either line may land after the refused send answers
   await waitFor(() => {
@@ -1035,10 +1031,9 @@ test('it drops the received imp and its holds on an aborted answer, and the send
 
   const created = await ctx.createStopped('dev');
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   await waitFor(async () => {
     const dropped = await readImpByName(ctx.target.db, 'dev');
@@ -1055,7 +1050,6 @@ test('it drops the received imp and its holds on an aborted answer, and the send
   const kept = await readImpById(ctx.source.db, created.id);
 
   expect(seen.moveState).toBe('receiving');
-  expect(answer).toBe('refused');
   expect(kept).toMatchObject({ name: 'dev', moveState: null });
   expect(ctx.commits).toStrictEqual([]);
 });
@@ -2058,9 +2052,7 @@ test('it refuses a move to a host name that no trust holds, and leaves the imp a
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: 'nowhere' });
 
-  expect(sending).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-
-  await Promise.allSettled([sending]);
+  await expect(sending).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   const kept = await readImpById(ctx.source.db, created.id);
 
@@ -2379,18 +2371,16 @@ test('it refuses a set that carries a zfs-stream for a ticket of the disk file b
 
   const created = await ctx.createStopped('dev');
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   const kept = await readImpById(ctx.source.db, created.id);
 
   expect({
-    answer,
     moveState: kept?.moveState,
     receives: targetZfs.readPool().commands.filter((command) => command.startsWith('zfs recv')),
-  }).toStrictEqual({ answer: 'refused', moveState: null, receives: [] });
+  }).toStrictEqual({ moveState: null, receives: [] });
 
   expect(logs).toSatisfyAny((line: string) =>
     /carries a zfs-stream part, which this fetch does not take/v.test(line),
@@ -2641,10 +2631,9 @@ test('it refuses a warm move whose system drive does not hash to its sha256, and
   writeFileSync(sourceDrive, 'x'.repeat(length));
   rmSync(ctx.target.readIdentity().systemDrivePath);
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   await waitFor(async () => {
     const tickets = await listMoveTickets(ctx.target.db);
@@ -2659,12 +2648,10 @@ test('it refuses a warm move whose system drive does not hash to its sha256, and
   const drives = readdirSync(buildSystemDrivesDir(ctx.target.dataDir));
 
   expect({
-    answer,
     kept: { state: kept?.state, moveState: kept?.moveState },
     received,
     drives,
   }).toStrictEqual({
-    answer: 'refused',
     kept: { state: 'sleeping', moveState: null },
     received: undefined,
     drives: [],
@@ -2730,7 +2717,7 @@ test.each(
 
     await ctx.waitForCommitted(created.id);
 
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -2775,7 +2762,8 @@ test.each(
     await ctx.waitForCommitted(created.id);
 
     expect(ctx.commits).toStrictEqual(['dev']);
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -2994,7 +2982,7 @@ test.each(
 
     await ctx[row.settle](created.id);
 
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -3028,7 +3016,7 @@ test('it finishes the move when impd restarts after the outcome of the accept wa
     isDone: true,
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it commits the ticket on the ask after a restart that cut the accept, and again after a restart that cut the ask', async () => {
@@ -3073,7 +3061,7 @@ test('it commits the ticket on the ask after a restart that cut the accept, and 
     outcome: ticket?.outcome,
   }).toStrictEqual({ phaseAtAsk: 'committed', phase: 'committed', outcome: 'moved' });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it frees the imp and drops the copy when impd restarts after the outcome of an abort was written, before its reply', async () => {
@@ -3107,7 +3095,7 @@ test('it frees the imp and drops the copy when impd restarts after the outcome o
     outcomes: [{ outcome: 'aborted' }],
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test.each([
@@ -3178,7 +3166,8 @@ test.each([
   }).toStrictEqual({ atDeath: row.atDeath, outcome: 'moved', isDone: true });
 
   expect(ctx.commits).toStrictEqual(['dev']);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test.each([
@@ -3204,7 +3193,8 @@ test.each([
     const outcomes = await ctx.readOutcomes();
 
     expect(outcomes).toStrictEqual([{ outcome: row.outcome }]);
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -3227,7 +3217,7 @@ test('it ends the move with one outcome when the last reply of its ask is lost a
     senderCalls: ['accept', 'ask', 'ask', 'done'],
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it frees the imp with one outcome when the last reply of its abort is lost once', async () => {
@@ -3246,7 +3236,8 @@ test('it frees the imp with one outcome when the last reply of its abort is lost
   const outcomes = await ctx.readOutcomes();
 
   expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it removes the imp of the sender once when the last reply of its done is lost and the receiver restarts', async () => {
@@ -3273,7 +3264,8 @@ test('it removes the imp of the sender once when the last reply of its done is l
   });
 
   expect(ctx.commits).toStrictEqual(['dev']);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it leaves the imp runnable on the sender alone when the last reply of the open is lost, and the receiver drops its ticket at its deadline', async () => {
@@ -3342,7 +3334,7 @@ test('it leaves the imp runnable on the sender alone when the last reply of the 
     outcomes: [],
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it records one outcome when an accept reaches the sender only after the receiver restarted and asked', async () => {
@@ -3395,7 +3387,8 @@ test('it records one outcome when an accept reaches the sender only after the re
   });
 
   expect(ctx.commits).toStrictEqual(['dev']);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it reports the ticket and the sender of the staged imp in the status of its imp on the receiver', async () => {
@@ -3767,9 +3760,7 @@ test('it aborts a move whose set names more artifacts than the bounded fetch lim
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
-  expect(sending).rejects.toThrow(/the move was aborted/v);
-
-  await Promise.allSettled([sending]);
+  await expect(sending).rejects.toThrow(/the move was aborted/v);
 });
 
 test('it moves an imp with more checkpoints than the 2 artifacts that a bounded fetch takes', async () => {
@@ -3835,7 +3826,8 @@ test.each(
     const received = await ctx.readCheckpointDisks('target', created.id);
 
     expect(received).toStrictEqual(sentCheckpoints);
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 

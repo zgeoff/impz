@@ -2,6 +2,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { HostKeySchema } from '@impz/api';
 import { ORPCError } from '@impz/client';
 import type { Endpoints } from '@wringer/core';
+import { toSettledResult } from '@zgeoff/std';
 import { createRunClient } from './create-run-client.ts';
 
 const PEER_NAME = 'wv-peer';
@@ -40,13 +41,13 @@ export async function tryHostTrust(endpoints: Endpoints): Promise<{
 
   const grantsOff = await operator.hosts.trust({ name: PEER_NAME, key, url: PEER_URL });
 
-  const refusal = await operator.hosts
-    .trust({ name: PEER_NAME, key: buildPeerKey() })
-    .then(() => 'allowed', readCode);
+  const rekeyed = await toSettledResult(
+    operator.hosts.trust({ name: PEER_NAME, key: buildPeerKey() }),
+  );
 
-  const urlRefusal = await operator.hosts
-    .trust({ name: PEER_NAME, key, url: 'http://100.64.0.98:7070' })
-    .then(() => 'allowed', readCode);
+  const moved = await toSettledResult(
+    operator.hosts.trust({ name: PEER_NAME, key, url: 'http://100.64.0.98:7070' }),
+  );
 
   await operator.hosts.untrust({ name: PEER_NAME });
 
@@ -58,8 +59,8 @@ export async function tryHostTrust(endpoints: Endpoints): Promise<{
     listed: trusted.map((host) => host.name).filter((name) => name === PEER_NAME),
     url: trusted.find((host) => host.name === PEER_NAME)?.url ?? null,
     grantsKept: [grantsOn.isGrantsKept, grantsOff.isGrantsKept],
-    refused: refusal,
-    refusedUrl: urlRefusal,
+    refused: rekeyed.status === 'fulfilled' ? 'allowed' : readCode(rekeyed.reason),
+    refusedUrl: moved.status === 'fulfilled' ? 'allowed' : readCode(moved.reason),
     remaining: remaining.map((host) => host.name).filter((name) => name === PEER_NAME),
   };
 }

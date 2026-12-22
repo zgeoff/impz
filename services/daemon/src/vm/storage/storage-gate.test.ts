@@ -209,13 +209,9 @@ test('it lets operations through again after a task alone throws', async () => {
   const gate = createStorageGate();
   const sweeping = gate.runAlone(() => Promise.reject(new Error('the sweep failed')), 5000);
 
-  const failed = await sweeping.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(sweeping).rejects.toMatchObject({ message: 'the sweep failed' });
 
   const after = await gate.join(() => Promise.resolve('ran'));
 
-  expect(failed).toMatchObject({ message: 'the sweep failed' });
   expect(after).toBe('ran');
 });

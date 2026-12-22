@@ -31,9 +31,9 @@ test('it joins the imp to the network', async () => {
 test('it fails a create for an imp that does not exist, with the code of impd', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.provider.create(ctx.urn, { network: 'backend', imp: 'missing' })).rejects.toThrow(
-    'networks.join with NOT_FOUND',
-  );
+  await expect(
+    ctx.provider.create(ctx.urn, { network: 'backend', imp: 'missing' }),
+  ).rejects.toThrow('networks.join with NOT_FOUND');
 });
 
 test('it replaces a member whose network or imp changes', async () => {
@@ -105,11 +105,11 @@ test('it removes the member, and succeeds when it or its network is gone', async
 
   expect(networks[0]?.imps).toStrictEqual([]);
 
-  expect(
+  await expect(
     ctx.provider.delete('backend/worker', ctx.urn, { network: 'backend', imp: 'worker' }),
   ).resolves.toBeUndefined();
 
-  expect(
+  await expect(
     ctx.provider.delete('missing/worker', ctx.urn, { network: 'backend', imp: 'worker' }),
   ).resolves.toBeUndefined();
 });
@@ -117,5 +117,5 @@ test('it removes the member, and succeeds when it or its network is gone', async
 test('it refuses an ID that is not <network>/<imp>', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.provider.read('backend', ctx.urn, {})).rejects.toThrow('<network>/<imp>');
+  await expect(ctx.provider.read('backend', ctx.urn, {})).rejects.toThrow('<network>/<imp>');
 });

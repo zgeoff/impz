@@ -18,7 +18,7 @@ test('it passes the output of a command that exits zero', async () => {
   expect(text).toBe('the whole output');
 });
 
-test('it errors the body of a command that exits with a failure after its output', () => {
+test('it errors the body of a command that exits with a failure after its output', async () => {
   const body = toCheckedStream(() =>
     Promise.resolve({
       stdout: new Response('a cut output').body ?? new ReadableStream(),
@@ -27,7 +27,7 @@ test('it errors the body of a command that exits with a failure after its output
     }),
   );
 
-  expect(new Response(body).text()).rejects.toThrow('zfs send exited 1');
+  await expect(new Response(body).text()).rejects.toThrow('zfs send exited 1');
 });
 
 test('it starts the command only when the body is first read', async () => {
@@ -46,11 +46,13 @@ test('it starts the command only when the body is first read', async () => {
   // a stream made later pulls after any pull of the body would have run
   const laterPull = Promise.withResolvers<void>();
 
-  void new ReadableStream({
+  const later = new ReadableStream({
     pull: () => {
       laterPull.resolve();
     },
   });
+
+  onTestFinished(() => later.cancel());
 
   await laterPull.promise;
 
@@ -149,7 +151,8 @@ test('it stops a running command at once when the reader cancels while its outpu
   const read = await reading;
 
   expect(read).toStrictEqual({ done: true, value: undefined });
-  expect(commands[0]?.done).resolves.toBeUndefined();
+
+  await expect(commands[0]?.done).resolves.toBeUndefined();
 });
 
 test('it stops the command when cancelling its output rejects', async () => {

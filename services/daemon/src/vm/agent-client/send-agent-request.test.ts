@@ -88,10 +88,9 @@ test('#sendAgentRequest rejects when the agent closes the connection without a r
     socket.end();
   });
 
-  expect(sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' })).rejects.toThrowWithMessage(
-    Error,
-    'agent ping: no response',
-  );
+  await expect(
+    sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' }),
+  ).rejects.toThrowWithMessage(Error, 'agent ping: no response');
 });
 
 test('#sendAgentRequest rejects when the agent answers with a frame that is not a response', async () => {
@@ -101,10 +100,9 @@ test('#sendAgentRequest rejects when the agent answers with a frame that is not 
     socket.end(encodeFrame(FRAME_TYPES.stdout, new TextEncoder().encode('early')));
   });
 
-  expect(sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' })).rejects.toThrowWithMessage(
-    Error,
-    'agent ping: no response',
-  );
+  await expect(
+    sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' }),
+  ).rejects.toThrowWithMessage(Error, 'agent ping: no response');
 });
 
 test('#readFrameWithin rejects when the agent does not answer within the timeout', async () => {
@@ -118,7 +116,7 @@ test('#readFrameWithin rejects when the agent does not answer within the timeout
     connection.close();
   });
 
-  expect(
+  await expect(
     readFrameWithin(connection, { call: 'ping response', timeoutMs: 1 }),
   ).rejects.toThrowWithMessage(Error, 'the agent sent no ping response within 1 ms');
 });
@@ -128,7 +126,7 @@ test('#sendAgentRequest names the guest and the operation when the agent never a
 
   await startStubAgent(ctx.vsockPath, () => {});
 
-  expect(
+  await expect(
     sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' }, 200),
   ).rejects.toThrowWithMessage(Error, 'the agent sent no ping response within 200 ms');
 });
@@ -148,7 +146,9 @@ test('#sendAgentRequest rejects with the error the agent answers', async () => {
     );
   });
 
-  expect(sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' })).rejects.toMatchObject({
+  await expect(
+    sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' }),
+  ).rejects.toMatchObject({
     name: 'AgentError',
     code: 'INVALID_RESUME',
     detail: 'offset 9999 is past the end',
@@ -167,7 +167,9 @@ test('#sendAgentRequest drops the fields of an error’s data it does not know',
     );
   });
 
-  expect(sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' })).rejects.toMatchObject({
+  await expect(
+    sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     data: create(ErrorDataSchema),
   });
@@ -188,7 +190,9 @@ test('#sendAgentRequest keeps an error’s code when its data is not readable', 
     );
   });
 
-  expect(sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' })).rejects.toMatchObject({
+  await expect(
+    sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'ping' }),
+  ).rejects.toMatchObject({
     name: 'AgentError',
     code: 'INVALID_RESUME',
     detail: 'offset 9999 is past the end',
@@ -207,7 +211,7 @@ test.each([
     socket.end(encodeJsonFrame(FRAME_TYPES.response, answer));
   });
 
-  expect(sendFreeze(dialStubAgent(ctx.vsockPath), 1000)).rejects.toThrowWithMessage(
+  await expect(sendFreeze(dialStubAgent(ctx.vsockPath), 1000)).rejects.toThrowWithMessage(
     Error,
     'imp.agent.v1.OK: the agent did not acknowledge the op',
   );
@@ -415,7 +419,7 @@ test('#sendSessionKill rejects with NO_SESSION for a session that does not exist
     );
   });
 
-  expect(sendSessionKill(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
+  await expect(sendSessionKill(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
     code: 'NO_SESSION',
   });
 });
@@ -431,7 +435,7 @@ test('#sendSessionKill rejects with AGENT_OUTDATED for an agent from before sess
     );
   });
 
-  expect(sendSessionKill(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
+  await expect(sendSessionKill(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
   });
 });
@@ -483,5 +487,5 @@ test('#sendReidentify says the agent is outdated when it answers UNKNOWN_OP', as
     seed: new Uint8Array(64),
   });
 
-  expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  await expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });

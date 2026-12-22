@@ -131,7 +131,7 @@ test('it refuses an add of a service that exists as CONFLICT', async () => {
 
   await ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } });
 
-  expect(
+  await expect(
     ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } }),
   ).rejects.toMatchObject({ code: 'CONFLICT', data: { kind: 'service', name: 'web' } });
 });
@@ -175,7 +175,7 @@ test('it returns the agent’s refusal of a command as BAD_REQUEST', async () =>
     stack: ctx.stack,
   });
 
-  expect(
+  await expect(
     ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['bad'] } }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
@@ -194,7 +194,7 @@ test('it refuses a remove of a service the agent lacks as NOT_FOUND', async () =
     stack: ctx.stack,
   });
 
-  expect(ctx.client.services.remove({ name: 'dev', service: 'web' })).rejects.toMatchObject({
+  await expect(ctx.client.services.remove({ name: 'dev', service: 'web' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'service', name: 'web' },
   });
@@ -214,7 +214,7 @@ test('it refuses a restart of a service the agent lacks as NOT_FOUND', async () 
     stack: ctx.stack,
   });
 
-  expect(ctx.client.services.restart({ name: 'dev', service: 'web' })).rejects.toMatchObject({
+  await expect(ctx.client.services.restart({ name: 'dev', service: 'web' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'service', name: 'web' },
   });
@@ -242,7 +242,8 @@ test.each([
 
   const added = ctx.client.services.add({ name: 'dev', service: { name: service, argv: ['x'] } });
 
-  expect(added).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(added).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
   expect(agent.requests).toStrictEqual([]);
 });
 
@@ -262,7 +263,8 @@ test('it refuses a remove of a service name with a slash before the agent', asyn
 
   const removed = ctx.client.services.remove({ name: 'dev', service: 'a/b' });
 
-  expect(removed).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(removed).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
   expect(agent.requests).toStrictEqual([]);
 });
 
@@ -284,7 +286,7 @@ test('it refuses an exec-scope add of a service that runs as root as FORBIDDEN',
 
   const exec = ctx.buildClient(token.secret);
 
-  expect(
+  await expect(
     exec.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'], user: 'root' } }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
@@ -351,7 +353,7 @@ test('it refuses an exec-scope remove of a service that runs as root as FORBIDDE
 
   const exec = ctx.buildClient(token.secret);
 
-  expect(exec.services.remove({ name: 'dev', service: 'db' })).rejects.toMatchObject({
+  await expect(exec.services.remove({ name: 'dev', service: 'db' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 
@@ -381,7 +383,7 @@ test('it refuses an exec-scope restart of a service that runs as root as FORBIDD
 
   const exec = ctx.buildClient(token.secret);
 
-  expect(exec.services.restart({ name: 'dev', service: 'db' })).rejects.toMatchObject({
+  await expect(exec.services.restart({ name: 'dev', service: 'db' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 
@@ -411,7 +413,7 @@ test('it refuses an exec-scope replace of a service that runs as root as FORBIDD
 
   const exec = ctx.buildClient(token.secret);
 
-  expect(
+  await expect(
     exec.services.add({ name: 'dev', service: { name: 'db', argv: ['postgres'] }, replace: true }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
@@ -436,7 +438,7 @@ test('it refuses an exec-scope restart of a service not started yet as FORBIDDEN
 
   const exec = ctx.buildClient(token.secret);
 
-  expect(exec.services.restart({ name: 'dev', service: 'late' })).rejects.toMatchObject({
+  await expect(exec.services.restart({ name: 'dev', service: 'late' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 });
@@ -455,7 +457,7 @@ test('it refuses an add on an agent from before the services API as AGENT_OUTDAT
     stack: ctx.stack,
   });
 
-  expect(
+  await expect(
     ctx.client.services.add({ name: 'dev', service: { name: 'web', argv: ['httpd'] } }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
@@ -792,7 +794,7 @@ test('it refuses a list of a stopped imp’s services as INVALID_STATE', async (
 
   await ctx.client.imps.stop({ name: 'dev' });
 
-  expect(ctx.client.services.list({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.services.list({ name: 'dev' })).rejects.toMatchObject({
     code: 'INVALID_STATE',
   });
 });
@@ -1324,7 +1326,7 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
 
   timers.advance(10_001);
 
-  expect(listing).rejects.toMatchObject({ code: 'INVALID_STATE' });
+  await expect(listing).rejects.toMatchObject({ code: 'INVALID_STATE' });
 });
 
 test('it refuses a list as INVALID_STATE once the impd clock passes 10 s while a step holds a running imp', async () => {

@@ -27,7 +27,7 @@ test('#toTerminalConnection fails the output when stdout fails', async () => {
 
   await stub.stdout.abort(new Error('the socket dropped'));
 
-  expect(reading).rejects.toThrowWithMessage(Error, 'the socket dropped');
+  await expect(reading).rejects.toThrowWithMessage(Error, 'the socket dropped');
 });
 
 test('#toTerminalConnection cancels stdout and stderr when the output is cancelled', async () => {
@@ -36,35 +36,40 @@ test('#toTerminalConnection cancels stdout and stderr when the output is cancell
 
   await connection.output.cancel();
 
-  expect(Promise.allSettled([stub.stdout.closed, stub.stderr.closed])).resolves.toMatchObject([
-    { status: 'rejected' },
-    { status: 'rejected' },
-  ]);
+  await expect(Promise.allSettled([stub.stdout.closed, stub.stderr.closed])).resolves.toMatchObject(
+    [{ status: 'rejected' }, { status: 'rejected' }],
+  );
 });
 
-test('#toTerminalConnection reports the exit of the program', () => {
+test('#toTerminalConnection reports the exit of the program', async () => {
   const stub = buildStubExecHandle({ exit: Promise.resolve({ code: 3, signal: null }) });
   const connection = readTerminalConnection(stub.handle);
 
-  expect(connection.ended).resolves.toStrictEqual({ kind: 'exit', code: 3, signal: null });
+  await expect(connection.ended).resolves.toStrictEqual({ kind: 'exit', code: 3, signal: null });
 });
 
-test('#toTerminalConnection reports a dropped connection as an error', () => {
+test('#toTerminalConnection reports a dropped connection as an error', async () => {
   const stub = buildStubExecHandle({
     exit: Promise.reject(new ExecError('CONNECTION_CLOSED', 'impd went away')),
   });
 
   const connection = readTerminalConnection(stub.handle);
 
-  expect(connection.ended).resolves.toStrictEqual({ kind: 'error', message: 'impd went away' });
+  await expect(connection.ended).resolves.toStrictEqual({
+    kind: 'error',
+    message: 'impd went away',
+  });
 });
 
-test('#toTerminalConnection reports a rejection that is not an Error by its text', () => {
+test('#toTerminalConnection reports a rejection that is not an Error by its text', async () => {
   // oxlint-disable-next-line prefer-promise-reject-errors -- the branch under test
   const stub = buildStubExecHandle({ exit: Promise.reject('impd went away') });
   const connection = readTerminalConnection(stub.handle);
 
-  expect(connection.ended).resolves.toStrictEqual({ kind: 'error', message: 'impd went away' });
+  await expect(connection.ended).resolves.toStrictEqual({
+    kind: 'error',
+    message: 'impd went away',
+  });
 });
 
 test('#createConsoleSource opens a login shell on the imp sized to the terminal', async () => {

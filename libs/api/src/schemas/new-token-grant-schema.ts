@@ -6,7 +6,7 @@ const MAX_SELECTOR_ENTRIES = 32;
 // A grant on a token that is being made. A stored grant, or one that an identity reports, may list
 // more entries, so only a new token holds to this limit.
 export const NewTokenGrantSchema = AccessGrantInputSchema.refine(isShortSelector, {
-  message: `a selector lists at most ${MAX_SELECTOR_ENTRIES} entries of each kind`,
+  error: `a selector lists at most ${MAX_SELECTOR_ENTRIES} entries of each kind`,
 });
 
 function isShortSelector(grant: Readonly<AccessGrant>): boolean {

@@ -43,10 +43,10 @@ test('it records the session and resume point of each tap', async () => {
   ]);
 });
 
-test('it refuses a tap with nothing queued', () => {
+test('it refuses a tap with nothing queued', async () => {
   const opener = buildStubTapOpener();
 
-  expect(
+  await expect(
     opener.openTap(dialStubAgent('/nonexistent/vsock.sock'), 'main'),
   ).rejects.toThrowWithMessage(Error, 'no tap queued');
 });

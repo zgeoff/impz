@@ -16,51 +16,51 @@ function setupTest() {
   return { socket: join(directory, 'api.sock') };
 }
 
-test('it gives up on a call to a Firecracker that never answers after the request timeout', () => {
+test('it gives up on a call to a Firecracker that never answers after the request timeout', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, { isWedged: true });
 
   const client = createFirecrackerClient(fetch, ctx.socket, { requestMs: 50, snapshotMs: 100 });
 
-  expect(client.pause()).rejects.toThrowWithMessage(
+  await expect(client.pause()).rejects.toThrowWithMessage(
     Error,
     'firecracker PATCH /vm: no answer within 50 ms',
   );
 });
 
-test('it gives up on a snapshot that never finishes after the snapshot timeout', () => {
+test('it gives up on a snapshot that never finishes after the snapshot timeout', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, { isWedged: true });
 
   const client = createFirecrackerClient(fetch, ctx.socket, { requestMs: 50, snapshotMs: 100 });
 
-  expect(
+  await expect(
     client.createSnapshot({ snapshotPath: '/i1/vmstate', memFilePath: '/i1/mem' }, 'Full'),
   ).rejects.toThrowWithMessage(Error, 'firecracker PUT /snapshot/create: no answer within 100 ms');
 });
 
-test('it refuses to call a path that is not a socket', () => {
+test('it refuses to call a path that is not a socket', async () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.socket, '');
 
-  expect(createFirecrackerClient(fetch, ctx.socket).pause()).rejects.toThrowWithMessage(
+  await expect(createFirecrackerClient(fetch, ctx.socket).pause()).rejects.toThrowWithMessage(
     Error,
     `${ctx.socket} is not a socket`,
   );
 });
 
-test('it refuses to call a socket path that does not exist', () => {
+test('it refuses to call a socket path that does not exist', async () => {
   const ctx = setupTest();
 
-  expect(createFirecrackerClient(fetch, ctx.socket).pause()).rejects.toThrow(
+  await expect(createFirecrackerClient(fetch, ctx.socket).pause()).rejects.toThrow(
     `ENOENT: no such file or directory, lstat '${ctx.socket}'`,
   );
 });
 
-test('it rejects a non-2xx answer with its status and body', () => {
+test('it rejects a non-2xx answer with its status and body', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, {
@@ -69,7 +69,7 @@ test('it rejects a non-2xx answer with its status and body', () => {
     },
   });
 
-  expect(createFirecrackerClient(fetch, ctx.socket).instanceStart()).rejects.toMatchObject({
+  await expect(createFirecrackerClient(fetch, ctx.socket).instanceStart()).rejects.toMatchObject({
     name: 'FirecrackerApiError',
     status: 400,
     message: 'firecracker PUT /actions: 400 {"fault_message":"The VM is already running"}',
@@ -159,9 +159,7 @@ test.each(['Transparent', '2M'] as const)(
       hugePages,
     });
 
-    expect(putting).rejects.toThrow('need a whole number of 2 MiB pages, and 513 MiB is not');
-
-    await putting.catch(() => null);
+    await expect(putting).rejects.toThrow('need a whole number of 2 MiB pages, and 513 MiB is not');
 
     expect(api.calls).toBeEmpty();
   },
@@ -610,27 +608,28 @@ test('it reads what the guest holds plugged and was asked for', async () => {
   expect(hotplug).toStrictEqual({ pluggedMib: 256, requestedMib: 0 });
 });
 
-test('it rejects a hot-plug answer that is not an object', () => {
+test('it rejects a hot-plug answer that is not an object', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, {
     answers: { 'GET /hotplug/memory': { status: 200, body: null } },
   });
 
-  expect(createFirecrackerClient(fetch, ctx.socket).readHotplugMemory()).rejects.toThrowWithMessage(
-    Error,
-    'firecracker GET /hotplug/memory: unexpected body null',
-  );
+  await expect(
+    createFirecrackerClient(fetch, ctx.socket).readHotplugMemory(),
+  ).rejects.toThrowWithMessage(Error, 'firecracker GET /hotplug/memory: unexpected body null');
 });
 
-test('it rejects a hot-plug answer without the plugged size', () => {
+test('it rejects a hot-plug answer without the plugged size', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, {
     answers: { 'GET /hotplug/memory': { status: 200, body: { requested_size_mib: 0 } } },
   });
 
-  expect(createFirecrackerClient(fetch, ctx.socket).readHotplugMemory()).rejects.toMatchObject({
+  await expect(
+    createFirecrackerClient(fetch, ctx.socket).readHotplugMemory(),
+  ).rejects.toMatchObject({
     message: 'firecracker GET /hotplug/memory: unexpected body {"requested_size_mib":0}',
     cause: { issues: expect.toPartiallyContain({ path: ['plugged_size_mib'] }) },
   });
@@ -689,17 +688,19 @@ test('it reads the swap-in, swap-out and major faults of the balloon statistics'
   });
 });
 
-test('it rejects balloon statistics without the available memory', () => {
+test('it rejects balloon statistics without the available memory', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, {
     answers: { 'GET /balloon/statistics': { status: 200, body: { total_memory: 1_048_576 } } },
   });
 
-  expect(createFirecrackerClient(fetch, ctx.socket).readBalloonStats()).rejects.toMatchObject({
-    message: 'firecracker GET /balloon/statistics: unexpected body {"total_memory":1048576}',
-    cause: { issues: expect.toPartiallyContain({ path: ['available_memory'] }) },
-  });
+  await expect(createFirecrackerClient(fetch, ctx.socket).readBalloonStats()).rejects.toMatchObject(
+    {
+      message: 'firecracker GET /balloon/statistics: unexpected body {"total_memory":1048576}',
+      cause: { issues: expect.toPartiallyContain({ path: ['available_memory'] }) },
+    },
+  );
 });
 
 test('it reads the Firecracker version', async () => {
@@ -714,14 +715,14 @@ test('it reads the Firecracker version', async () => {
   expect(version).toBe('1.17.0');
 });
 
-test('it rejects a version answer without the version', () => {
+test('it rejects a version answer without the version', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, {
     answers: { 'GET /version': { status: 200, body: { version: 1 } } },
   });
 
-  expect(createFirecrackerClient(fetch, ctx.socket).readVersion()).rejects.toThrowWithMessage(
+  await expect(createFirecrackerClient(fetch, ctx.socket).readVersion()).rejects.toThrowWithMessage(
     Error,
     'firecracker GET /version: unexpected body {"version":1}',
   );
@@ -739,14 +740,16 @@ test('it reads the state of the instance', async () => {
   expect(state).toBe('Paused');
 });
 
-test('it rejects an instance state Firecracker does not have', () => {
+test('it rejects an instance state Firecracker does not have', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, {
     answers: { 'GET /': { status: 200, body: { id: 'i1', state: 'Sleeping' } } },
   });
 
-  expect(createFirecrackerClient(fetch, ctx.socket).readInstanceState()).rejects.toMatchObject({
+  await expect(
+    createFirecrackerClient(fetch, ctx.socket).readInstanceState(),
+  ).rejects.toMatchObject({
     message: 'firecracker GET /: unexpected body {"id":"i1","state":"Sleeping"}',
     cause: { issues: expect.toPartiallyContain({ path: ['state'], code: 'invalid_value' }) },
   });

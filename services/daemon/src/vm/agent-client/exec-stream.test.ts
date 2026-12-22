@@ -83,7 +83,7 @@ test('#openExecStream rejects with the agent error when the process cannot start
     );
   });
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['nope'], tty: false }),
   ).rejects.toMatchObject({
     code: 'EXEC_FAILED',
@@ -101,7 +101,7 @@ test('#openExecStream rejects and closes its connection when STARTED never comes
     });
   });
 
-  expect(
+  await expect(
     openExecStream(
       dialStubAgent(ctx.vsockPath),
       { argv: ['sleep'], tty: false },
@@ -119,7 +119,7 @@ test('#openExecStream rejects when the agent closes the connection before the pr
     socket.end();
   });
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['true'], tty: false }),
   ).rejects.toThrowWithMessage(
     Error,
@@ -134,7 +134,7 @@ test('#openExecStream rejects when the first frame from the agent is not STARTED
     socket.write(encodeFrame(FRAME_TYPES.stdout, new TextEncoder().encode('early')));
   });
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['true'], tty: false }),
   ).rejects.toThrowWithMessage(Error, 'agent exec: expected STARTED, got frame type 8');
 });
@@ -151,7 +151,7 @@ test('#openExecStream rejects with AGENT_OUTDATED and closes the connection when
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42 }));
   });
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['sh'], tty: true, session: 'main' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 
@@ -292,7 +292,7 @@ test('#openExecStream rejects an outer exec with AGENT_OUTDATED for an agent fro
     );
   });
 
-  expect(
+  await expect(
     openExecStream(dialStubAgent(ctx.vsockPath), {
       argv: ['ls', '/user'],
       tty: false,
@@ -470,16 +470,16 @@ test("#openAttachStream rejects with NO_SESSION carrying the agent's data in the
     );
   });
 
-  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' })).rejects.toMatchObject(
-    {
-      code: 'NO_SESSION',
-      data: {
-        bootId: '11111111-1111-4111-8111-111111111111',
-        coldBoots: [],
-        previous: { executionGeneration: 'd'.repeat(32), end: 7, exitCode: 3 },
-      },
+  await expect(
+    openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' }),
+  ).rejects.toMatchObject({
+    code: 'NO_SESSION',
+    data: {
+      bootId: '11111111-1111-4111-8111-111111111111',
+      coldBoots: [],
+      previous: { executionGeneration: 'd'.repeat(32), end: 7, exitCode: 3 },
     },
-  );
+  });
 });
 
 test("#openAttachStream rejects with INVALID_RESUME carrying the agent's data in the API shape", async () => {
@@ -497,7 +497,7 @@ test("#openAttachStream rejects with INVALID_RESUME carrying the agent's data in
     );
   });
 
-  expect(
+  await expect(
     openAttachStream(dialStubAgent(ctx.vsockPath), {
       session: 'main',
       resumeFrom: { executionGeneration: 'e'.repeat(32), offset: 99 },
@@ -516,12 +516,12 @@ test('#openAttachStream drops error data that does not parse', async () => {
     );
   });
 
-  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' })).rejects.toMatchObject(
-    {
-      code: 'NO_SESSION',
-      data: undefined,
-    },
-  );
+  await expect(
+    openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' }),
+  ).rejects.toMatchObject({
+    code: 'NO_SESSION',
+    data: undefined,
+  });
 });
 
 test('#openAttachStream rejects with AGENT_OUTDATED for an agent from before sessions', async () => {
@@ -535,12 +535,12 @@ test('#openAttachStream rejects with AGENT_OUTDATED for an agent from before ses
     );
   });
 
-  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' })).rejects.toMatchObject(
-    {
-      code: 'AGENT_OUTDATED',
-      detail: "the imp's agent has no sessions yet; stop and start the imp to update it",
-    },
-  );
+  await expect(
+    openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' }),
+  ).rejects.toMatchObject({
+    code: 'AGENT_OUTDATED',
+    detail: "the imp's agent has no sessions yet; stop and start the imp to update it",
+  });
 });
 
 test('#openTapStream asks the agent to tap the session from the resume point', async () => {
@@ -621,7 +621,7 @@ test('#openTapStream rejects with AGENT_OUTDATED for an agent from before sessio
     );
   });
 
-  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
+  await expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
     detail: "the imp's agent has no session logs yet; stop and start the imp to update it",
   });
@@ -673,7 +673,7 @@ test.each([
     );
   });
 
-  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
+  await expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
     Error,
     'agent exec: STARTED names a session, generation or boot the agent never makes',
   );
@@ -723,7 +723,7 @@ test.each([
     );
   });
 
-  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
+  await expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
     Error,
     'agent exec: STARTED names a session, generation or boot the agent never makes',
   );
@@ -772,7 +772,7 @@ test.each([
     );
   });
 
-  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
+  await expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
     Error,
     'agent exec: STARTED names a session, generation or boot the agent never makes',
   );
@@ -818,7 +818,7 @@ test('#openExecStream starts when its dial answers after 2000 ms inside the conn
   expect(stream.pid).toBe(42);
 });
 
-test('#openExecStream rejects when its dial is still silent after the connect budget it is given', () => {
+test('#openExecStream rejects when its dial is still silent after the connect budget it is given', async () => {
   const dial: AgentDial = { connect: () => new Promise(() => {}) };
 
   jest.useFakeTimers();
@@ -835,10 +835,10 @@ test('#openExecStream rejects when its dial is still silent after the connect bu
 
   jest.advanceTimersByTime(20);
 
-  expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 20 });
+  await expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 20 });
 });
 
-test('#openExecStream gives a connection 10 s when no budget is given', () => {
+test('#openExecStream gives a connection 10 s when no budget is given', async () => {
   const dial: AgentDial = { connect: () => new Promise(() => {}) };
 
   jest.useFakeTimers();
@@ -851,5 +851,8 @@ test('#openExecStream gives a connection 10 s when no budget is given', () => {
 
   jest.advanceTimersByTime(10_000);
 
-  expect(opening).rejects.toMatchObject({ name: 'AgentConnectTimeoutError', timeoutMs: 10_000 });
+  await expect(opening).rejects.toMatchObject({
+    name: 'AgentConnectTimeoutError',
+    timeoutMs: 10_000,
+  });
 });

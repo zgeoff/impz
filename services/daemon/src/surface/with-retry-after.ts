@@ -22,5 +22,5 @@ export async function withRetryAfter(response: Response): Promise<Response> {
 
   headers.set('retry-after', String(MOVING_RETRY_AFTER_S));
 
-  return new Response(response.body, { status: response.status, headers });
+  return new Response(response.body, { status: response.status, headers: [...headers] });
 }

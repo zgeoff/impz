@@ -54,7 +54,7 @@ test('it refuses an upstream that no trusted CA vouches for when it is given no 
     respond: () => new Response('reached'),
   });
 
-  expect(
+  await expect(
     createSendWithCA(fetch)(`${upstream.origin}/token`, { method: 'POST' }),
   ).rejects.toMatchObject({
     code: expect.toBeOneOf(['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'SELF_SIGNED_CERT_IN_CHAIN']),

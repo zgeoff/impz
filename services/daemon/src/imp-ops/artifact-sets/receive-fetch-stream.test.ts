@@ -122,9 +122,7 @@ test.each([
       descriptor,
     );
 
-    expect(received).rejects.toThrow(refusal);
-
-    await received.catch(() => {});
+    await expect(received).rejects.toThrow(refusal);
 
     expect(ctx.listStaged()).toStrictEqual([]);
   },
@@ -143,9 +141,7 @@ test('it refuses a stream that declares more bytes than its ticket allows before
     quotaBytes: 64,
   });
 
-  expect(received).rejects.toThrow(/over the 64 bytes its ticket allows/v);
-
-  await received.catch(() => {});
+  await expect(received).rejects.toThrow(/over the 64 bytes its ticket allows/v);
 
   expect(ctx.listReceives()).toStrictEqual([]);
 });
@@ -159,9 +155,7 @@ test('it refuses a compound stream before zfs recv reads a byte', async () => {
     Buffer.concat([buildMockSendBegin({ versionInfo: 2n }), Buffer.from(document)]),
   );
 
-  expect(received).rejects.toThrow(/compound/v);
-
-  await received.catch(() => {});
+  await expect(received).rejects.toThrow(/compound/v);
 
   expect(ctx.listReceives()).toStrictEqual([]);
 });
@@ -177,9 +171,7 @@ test('it refuses a received disk that holds more than its rootfs.ext4, and leave
 
   const received = ctx.receive(Buffer.concat([buildMockSendBegin(), Buffer.from(document)]));
 
-  expect(received).rejects.toThrow(/the received disk holds \[.*payload\.sh/v);
-
-  await received.catch(() => {});
+  await expect(received).rejects.toThrow(/the received disk holds \[.*payload\.sh/v);
 
   expect(ctx.listStaged()).toStrictEqual([]);
 });

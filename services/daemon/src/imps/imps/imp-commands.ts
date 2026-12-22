@@ -613,6 +613,7 @@ async function removeImpFiles(
 
   context.sessionLogs.forgetImp(impId);
 
+  await context.sessionLogs.waitForCloses(impId);
   await context.storage.removeImpDisk(impId, checkpoints);
 
   rmSync(paths.directory, { recursive: true, force: true });

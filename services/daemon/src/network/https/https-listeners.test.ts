@@ -593,8 +593,8 @@ test('it stops serving an address that goes away', async () => {
 
   listeners.setAddresses([]);
 
-  await waitFor(() => {
-    expect(
+  await waitFor(async () => {
+    await expect(
       fetch(`https://127.0.0.1:${String(port)}/`, {
         headers: { host: 'imp.test' },
         tls: { rejectUnauthorized: false },

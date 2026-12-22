@@ -2946,9 +2946,7 @@ test('it refuses a refresh whose credential went during the secret read, and sen
     return checks.count === 1 ? Promise.resolve() : Promise.reject(new Error('credential gone'));
   });
 
-  expect(refreshing).rejects.toThrow('credential gone');
-
-  await Promise.allSettled([refreshing]);
+  await expect(refreshing).rejects.toThrow('credential gone');
 
   expect(endpoint.requests).toStrictEqual([]);
 });

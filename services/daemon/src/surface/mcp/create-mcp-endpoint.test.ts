@@ -137,7 +137,7 @@ test('it audits a tool call as the token that made it', async () => {
 
   invariant(session !== null);
 
-  await fetch(`${ctx.url}/mcp`, {
+  const answer = await fetch(`${ctx.url}/mcp`, {
     method: 'POST',
     headers: {
       authorization: `Bearer ${made.secret}`,
@@ -152,6 +152,9 @@ test('it audits a tool call as the token that made it', async () => {
       params: { name: 'imp_create', arguments: { name: 'agent-a', image: 'ubuntu' } },
     }),
   });
+
+  // the answer is a stream whose headers come first, so the call has ended once the body has
+  await answer.text();
 
   const calls = await listApiCalls(
     ctx.db,

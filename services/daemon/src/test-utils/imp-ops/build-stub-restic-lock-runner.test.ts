@@ -195,7 +195,7 @@ test('it refuses a second run of a command that still runs', async () => {
     expect(runner.events).toStrictEqual(['start backup']);
   });
 
-  expect(runner.run(['restic', 'backup', '--json', '/tree'])).rejects.toThrow(
+  await expect(runner.run(['restic', 'backup', '--json', '/tree'])).rejects.toThrow(
     'the stub restic already runs backup',
   );
 });

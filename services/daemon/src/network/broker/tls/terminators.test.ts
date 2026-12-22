@@ -203,7 +203,7 @@ test('it rejects an open whose server cannot start', async () => {
 
   ctx.stack.defer(() => terminators.stop());
 
-  expect(
+  await expect(
     terminators.open({
       leaseId: 'lease-1',
       impId: 'imp-1',

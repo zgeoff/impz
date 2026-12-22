@@ -43,7 +43,7 @@ export const MoveOpenSchema = z
     maxCheckpointDiskBytes: z.int().nonnegative().default(0),
   })
   .refine((open) => !open.formats.includes('zfs-stream') || open.streamBytes !== undefined, {
-    message: 'a move that offers a zfs-stream gives its streamBytes',
+    error: 'a move that offers a zfs-stream gives its streamBytes',
     path: ['streamBytes'],
   });
 

@@ -453,7 +453,7 @@ test('it refuses impz gc while operations keep storage busy', async () => {
     manualWaitMs: 0,
   });
 
-  expect(gc.runGc({ isDryRun: false, isOrphans: false })).rejects.toMatchObject({
+  await expect(gc.runGc({ isDryRun: false, isOrphans: false })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'storage is busy (1 operations in flight, a backup run among them perhaps); try again',
   });
@@ -658,9 +658,7 @@ test('it refuses an XFS collection whose credential went while it waited on the 
 
   stuck.resolve();
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refused]);
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   expect(existsSync(lost.disk)).toBeTrue();
 });

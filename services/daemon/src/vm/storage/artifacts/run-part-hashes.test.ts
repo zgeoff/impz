@@ -59,7 +59,9 @@ test('#runPartHashes hashes a file whose path holds a backslash', async () => {
 test('#runPartHashes rejects a file that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(runPartHashes([join(ctx.directory, 'missing')], ctx.signal, runCommand)).rejects.toThrow();
+  await expect(
+    runPartHashes([join(ctx.directory, 'missing')], ctx.signal, runCommand),
+  ).rejects.toThrow();
 });
 
 test('#runPartHashes kills the running hash and settles when the signal aborts', async () => {

@@ -103,7 +103,7 @@ test('it refuses a move the lifecycle table does not list', async () => {
     return updateLockedImpState(ctx.db, locked, { reason: 'slept', state: 'sleeping' });
   });
 
-  expect(refusal).rejects.toMatchObject({
+  await expect(refusal).rejects.toMatchObject({
     code: 'INVALID_STATE',
     data: { state: 'stopped', allowed: ['running'] },
   });
@@ -124,7 +124,7 @@ test('it refuses a record kept past the callback that held its lock', async () =
 
   const refusal = updateLockedImpState(ctx.db, kept, { reason: 'stopped', state: 'stopped' });
 
-  expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
+  await expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
 });
 
 test('it refuses a plain imp record that carries no lock, and leaves the database as it was', async () => {
@@ -153,7 +153,8 @@ test('it refuses a plain imp record that carries no lock, and leaves the databas
 
   const after = await readImpById(ctx.db, imp.id);
 
-  expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
+  await expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
+
   expect(after).toStrictEqual(plain);
 });
 

@@ -71,10 +71,12 @@ test('it resolves to the value of its task', async () => {
   expect(result).toBe('ok');
 });
 
-test('it rejects with the error of its task', () => {
+test('it rejects with the error of its task', async () => {
   const semaphore = createSemaphore(1);
 
-  expect(semaphore.run(() => Promise.reject(new Error('boom')))).rejects.toThrow(new Error('boom'));
+  await expect(semaphore.run(() => Promise.reject(new Error('boom')))).rejects.toThrow(
+    new Error('boom'),
+  );
 });
 
 test('it frees the slot of a task that rejects for the task waiting on it', async () => {
@@ -84,7 +86,8 @@ test('it frees the slot of a task that rejects for the task waiting on it', asyn
 
   const result = await waiting;
 
-  expect(failed).rejects.toThrow(new Error('boom'));
+  await expect(failed).rejects.toThrow(new Error('boom'));
+
   expect(result).toBe('ok');
 });
 
@@ -96,6 +99,7 @@ test('it frees the slot of a task that rejects for a task queued later', async (
 
   const result = await semaphore.run(() => Promise.resolve('ok'));
 
-  expect(failed).rejects.toThrow(new Error('boom'));
+  await expect(failed).rejects.toThrow(new Error('boom'));
+
   expect(result).toBe('ok');
 });

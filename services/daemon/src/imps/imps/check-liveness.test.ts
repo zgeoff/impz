@@ -319,7 +319,7 @@ test('it refuses to start an imp a kernel oops killed until the host reboots', a
 
   await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message:
       'the host needs a reboot: a kernel oops holds the disk of dev; reboot the host, then start it',
@@ -368,7 +368,7 @@ test('it refuses to wake an imp whose VM a kernel oops killed after its sleep wr
 
   await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message:
       'the host needs a reboot: a kernel oops holds the disk of dev; reboot the host, then start it',
@@ -665,7 +665,7 @@ test('it keeps the hold of an imp a kernel oops killed when impd starts with the
 
   await ctx.imps.reconcileImps();
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 });
@@ -861,7 +861,7 @@ test('it refuses to start an imp held in this boot until the host reboots', asyn
 
   await ctx.imps.reconcileImps();
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 });
@@ -949,11 +949,11 @@ test('it keeps every hold when impd starts without the taint file', async () => 
     'a kernel oops killed firecracker',
   ]);
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'build' })).rejects.toMatchObject({
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'build' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 });
@@ -983,7 +983,7 @@ test('it keeps the hold when impd starts with a taint file it cannot read', asyn
 
   expect(record?.error).toBe('a kernel oops killed firecracker');
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 });

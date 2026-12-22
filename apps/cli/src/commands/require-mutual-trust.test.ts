@@ -74,12 +74,10 @@ test('it names the command that makes the source trust the target when it does n
     toHost: 'b',
   });
 
-  expect(checking).rejects.toThrowWithMessage(
+  await expect(checking).rejects.toThrowWithMessage(
     UsageError,
     /^a and b must trust each other before a move; nothing was changed\. Compare the thumbprints each command prints, then run:\n {2}impz --host b host key \| impz --host a host trust b --key -$/u,
   );
-
-  await Promise.allSettled([checking]);
 });
 
 test('it names both commands when neither host trusts the other', async () => {
@@ -93,11 +91,9 @@ test('it names both commands when neither host trusts the other', async () => {
     toHost: 'b',
   });
 
-  expect(checking).rejects.toThrow(
+  await expect(checking).rejects.toThrow(
     /impz --host b host key \| impz --host a host trust b --key -\n {2}impz --host a host key \| impz --host b host trust a --key -/u,
   );
-
-  await Promise.allSettled([checking]);
 });
 
 test('it refuses a target whose impd signs no move request, and names the host', async () => {
@@ -111,12 +107,10 @@ test('it refuses a target whose impd signs no move request, and names the host',
     toHost: 'b',
   });
 
-  expect(checking).rejects.toThrowWithMessage(
+  await expect(checking).rejects.toThrowWithMessage(
     UsageError,
     'b signs no move request: upgrade its impd before a move; nothing was changed',
   );
-
-  await Promise.allSettled([checking]);
 });
 
 test('it asks the source to drop the key it holds for the target when the issuer is trusted under another key', async () => {
@@ -130,9 +124,7 @@ test('it asks the source to drop the key it holds for the target when the issuer
     toHost: 'b',
   });
 
-  expect(checking).rejects.toThrow(
+  await expect(checking).rejects.toThrow(
     /impz --host a host untrust <the name that impz --host a host trusted lists for b's issuer>\n {2}impz --host b host key \| impz --host a host trust b --key -$/u,
   );
-
-  await Promise.allSettled([checking]);
 });

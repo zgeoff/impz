@@ -81,10 +81,10 @@ test('#setUpBootLease lets the template go and sets the kernel lease up when the
   });
 });
 
-test('#setUpBootLease throws the kernel lease failure that follows a template lease failure', () => {
+test('#setUpBootLease throws the kernel lease failure that follows a template lease failure', async () => {
   const ctx = setupTest();
 
-  expect(
+  await expect(
     setUpBootLease(ctx.deps, { name: 'dev' }, ctx.template, ctx.buildSetUp(['template', 'kernel'])),
   ).rejects.toThrowWithMessage(Error, 'the kernel lease failed');
 });

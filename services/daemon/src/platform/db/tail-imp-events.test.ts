@@ -170,5 +170,5 @@ test('it ends with the failure of a read when nothing takes it', async () => {
 
   await sql`ALTER TABLE events RENAME TO events_away`.execute(ctx.db);
 
-  expect(ctx.tail(0, new AbortController().signal).next()).rejects.toThrow(/events/u);
+  await expect(ctx.tail(0, new AbortController().signal).next()).rejects.toThrow(/events/u);
 });

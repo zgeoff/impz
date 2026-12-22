@@ -20,8 +20,8 @@ test('it keeps the lease of each call', async () => {
   expect(drain.leases).toStrictEqual([lease]);
 });
 
-test('it answers a call with what its run returns', () => {
+test('it answers a call with what its run returns', async () => {
   const drain = buildStubLeaseDrain('egress', () => Promise.reject(new Error('down')));
 
-  expect(drain.drain(buildMockSlotLease())).rejects.toThrow('down');
+  await expect(drain.drain(buildMockSlotLease())).rejects.toThrow('down');
 });

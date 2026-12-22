@@ -28,12 +28,12 @@ test('it ends the events once impd closes the relay', async () => {
   expect(dial.state.isClosed).toBeTrue();
 });
 
-test('it throws from the events when the agent connection breaks', () => {
+test('it throws from the events when the agent connection breaks', async () => {
   const dial = buildStubDialStream();
 
   dial.fail(new Error('connection reset'));
 
-  expect(Array.fromAsync(dial.stream.events())).rejects.toThrowWithMessage(
+  await expect(Array.fromAsync(dial.stream.events())).rejects.toThrowWithMessage(
     Error,
     'connection reset',
   );

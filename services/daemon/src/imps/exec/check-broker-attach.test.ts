@@ -32,7 +32,7 @@ test('it refuses to start a session that requires the broker without a grant', a
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.16.0' });
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'main', require: ['broker'] }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -111,7 +111,7 @@ test('it refuses an attach that requires the broker to a session started without
     plain.close();
   });
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other', require: ['broker'] }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -149,7 +149,7 @@ test('it leaves the viewer of a session its output after a refused attach', asyn
     plain.close();
   });
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'other', require: ['broker'] }),
   ).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
@@ -250,7 +250,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
 
   plain.close();
 
-  expect(
+  await expect(
     restarted.imps.openExec('dev', {
       argv: ['sh'],
       tty: true,
@@ -360,7 +360,7 @@ test('it refuses a resume of an exited run started without the requirement befor
 
   agent.exitRun('job', { code: 0, signal: 0 });
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', {
       argv: ['sh'],
       tty: true,

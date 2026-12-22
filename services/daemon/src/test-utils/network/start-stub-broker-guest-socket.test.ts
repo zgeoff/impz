@@ -54,7 +54,7 @@ test('it resolves the reply with every byte sent before the close', async () => 
   socket.write('first ');
   socket.end('second');
 
-  expect(guest.reply).resolves.toBe('first second');
+  await expect(guest.reply).resolves.toBe('first second');
 });
 
 test('it sends what the test writes', async () => {
@@ -67,13 +67,13 @@ test('it sends what the test writes', async () => {
 
   guest.write('CONNECT a.test:443 HTTP/1.1\r\n\r\n');
 
-  expect(ctx.received).resolves.toBe('CONNECT a.test:443 HTTP/1.1\r\n\r\n');
+  await expect(ctx.received).resolves.toBe('CONNECT a.test:443 HTTP/1.1\r\n\r\n');
 });
 
-test('it rejects when nothing listens on the port', () => {
+test('it rejects when nothing listens on the port', async () => {
   const ctx = setupTest();
 
-  expect(
+  await expect(
     startStubBrokerGuestSocket(ctx.stack, { port: claimFreePorts(1).take(), address: '127.0.0.2' }),
   ).rejects.toThrow();
 });

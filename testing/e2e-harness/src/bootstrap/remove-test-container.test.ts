@@ -90,12 +90,7 @@ test('it fails and keeps the container when docker cannot remove it', async () =
 
   ctx.run.state.container = 'imp-bootstrap-test-debian-4242';
 
-  const failure = await removeTestContainer(ctx.run).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(removeTestContainer(ctx.run)).rejects.toMatchObject({
     name: 'BootstrapTestError',
     message: 'docker rm -f -v imp-bootstrap-test-debian-4242 failed; the container stays',
   });

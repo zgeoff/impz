@@ -41,5 +41,5 @@ test('it closes the second connection when the database’s stack is disposed', 
 
   const reading = db.selectFrom('event_log').select('log_id').execute();
 
-  expect(reading).rejects.toThrow();
+  await expect(reading).rejects.toThrow();
 });

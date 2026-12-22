@@ -35,7 +35,5 @@ test('it adds a table of set indexes keyed by the set name', async () => {
     VALUES ('move/t1', '{}', 'sha256:bb', 'set:move/t1', 2)
   `.execute(db);
 
-  expect(second).rejects.toThrow();
-
-  await Promise.allSettled([second]);
+  await expect(second).rejects.toThrow();
 });

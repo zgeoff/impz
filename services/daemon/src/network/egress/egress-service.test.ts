@@ -187,7 +187,7 @@ test('it keeps the policy a new imp was created with', async () => {
     policy: { mode: 'box', allow: ['github.com'] },
   });
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
     mode: 'box',
     allow: ['github.com'],
   });
@@ -220,7 +220,7 @@ test('it gives a fork the policy of its source', async () => {
   await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
   await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'copy' })).resolves.toStrictEqual({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'copy' })).resolves.toStrictEqual({
     mode: 'none',
     allow: [],
   });
@@ -762,7 +762,7 @@ test('it lets a builder, and no other public imp, reach the test registry on an 
   );
 });
 
-test('it fails to start when the test registry name does not resolve', () => {
+test('it fails to start when the test registry name does not resolve', async () => {
   updateEnv('IMP_E2E', '1');
   updateEnv('IMP_BUILD_TEST_REGISTRY', 'registry.example.test:5443');
   updateEnv('IMP_BUILD_TEST_REGISTRY_CA', '/data/registry-ca.pem');
@@ -773,7 +773,10 @@ test('it fails to start when the test registry name does not resolve', () => {
     },
   });
 
-  expect(starting).rejects.toThrowWithMessage(Error, 'getaddrinfo ENOTFOUND registry.example.test');
+  await expect(starting).rejects.toThrowWithMessage(
+    Error,
+    'getaddrinfo ENOTFOUND registry.example.test',
+  );
 });
 
 test('it ends every plain tunnel of an imp that becomes public', async () => {
@@ -894,13 +897,13 @@ test('it refuses a public policy whose routes cannot be read, and leaves the imp
     { mode: 'public', allow: [] },
   );
 
-  expect(change).rejects.toMatchObject({
+  await expect(change).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message:
       'impd cannot read the routes a public egress policy needs: ip -4 route show default exited 1',
   });
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
     mode: 'open',
     allow: [],
   });
@@ -968,7 +971,8 @@ test('it accepts a public policy once the routes are back', async () => {
     { mode: 'public', allow: [] },
   );
 
-  expect(refusal).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(refusal).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
   expect(policy).toStrictEqual({ mode: 'public', allow: [] });
 
   expect(() => {
@@ -1052,9 +1056,9 @@ test('it leaves the old policy in place, and flushes nothing, when nft refuses a
     { mode: 'box', allow: ['github.com'] },
   );
 
-  expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
+  await expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
     mode: 'open',
     allow: [],
   });
@@ -1088,10 +1092,11 @@ test('it takes a policy change once nft takes scripts again after a refusal', as
     { mode: 'box', allow: ['github.com'] },
   );
 
-  expect(refused).rejects.toThrow(new Error('nft exited 1: table busy'));
+  await expect(refused).rejects.toThrow(new Error('nft exited 1: table busy'));
+
   expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com'] });
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
     mode: 'box',
     allow: ['github.com'],
   });
@@ -1137,7 +1142,7 @@ test('it leaves nft and the database agreeing when a create meets a failing poli
     'fulfilled',
   ]);
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'dev' })).resolves.toStrictEqual({
     mode: 'open',
     allow: [],
   });
@@ -1160,7 +1165,7 @@ test('it refuses a box without nft', async () => {
     policy: { mode: 'box', allow: [] },
   });
 
-  expect(create).rejects.toMatchObject({
+  await expect(create).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'impd cannot enforce a box egress policy here: nft exited 1: nft is not installed',
   });
@@ -1177,7 +1182,7 @@ test('it refuses to boot an imp whose policy is none without nft', async () => {
 
   const restarted = await ctx.restartImpd();
 
-  expect(restarted.imps.startImp({ kind: 'name', name: 'shut' })).rejects.toMatchObject({
+  await expect(restarted.imps.startImp({ kind: 'name', name: 'shut' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'impd cannot enforce a none egress policy here: nft exited 1: nft is not installed',
   });
@@ -1391,7 +1396,7 @@ test('it builds the table from the rows when nft refuses a network change and th
     undo,
   });
 
-  expect(change).rejects.toThrow(
+  await expect(change).rejects.toThrow(
     new Error(
       'nft exited 1: table busy; the network change could not be undone and may have applied',
     ),
@@ -1436,7 +1441,7 @@ test('it rethrows the refusal of nft, and keeps the network, when the undo of a 
     },
   });
 
-  expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
+  await expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
 
   expect(ctx.nft.readTable()).toInclude(
     '  set net0 {\n    type ifname . ipv4_addr\n    elements = { "imp1" . 10.66.0.6, "imp0" . 10.66.0.2 }\n  }\n',
@@ -1539,7 +1544,7 @@ test('it logs a FORWARD chain it cannot read', async () => {
 test('it rejects a policy read of an imp that does not exist as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'ghost' })).rejects.toMatchObject({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name: 'ghost' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -1547,7 +1552,7 @@ test('it rejects a policy read of an imp that does not exist as NOT_FOUND', asyn
 test('it rejects a policy change of an imp that does not exist as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.impd.egress.setPolicy({ kind: 'name', name: 'ghost' }, { mode: 'none', allow: [] }),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -1563,7 +1568,7 @@ test('it rejects a policy change of an imp on the move as MOVING', async () => {
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
-  expect(
+  await expect(
     ctx.impd.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'none', allow: [] }),
   ).rejects.toMatchObject({
     code: 'MOVING',
@@ -1608,7 +1613,8 @@ test('it logs a rebuild of the table that nft refuses too after a failed change'
     { mode: 'none', allow: [] },
   );
 
-  expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
+  await expect(change).rejects.toThrow(new Error('nft exited 1: table busy'));
+
   expect(ctx.logs).toContain('WARNING impd.egress rebuilding the table: nft exited 1: table busy');
 });
 
@@ -1625,9 +1631,7 @@ test('#setPolicy refuses a caller whose token was removed, and keeps the policy 
     { mode: 'open', allow: [] },
   );
 
-  expect(setting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([setting]);
+  await expect(setting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const dev = await readImpByName(ctx.db, 'dev');
 

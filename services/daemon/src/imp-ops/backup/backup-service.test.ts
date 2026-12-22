@@ -835,7 +835,7 @@ test('#restoreBackup rejects a restore --at before every backup as NOT_FOUND', a
   await ctx.imps.createImp({ name: 'dev' });
   await backups.runBackup();
 
-  expect(
+  await expect(
     backups.restoreBackup({ name: 'dev', as: 'back', at: new Date('2026-10-01T00:00:00Z') }),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -855,7 +855,7 @@ test('#restoreBackup rejects a restore over an imp of the same name as CONFLICT'
   await ctx.imps.createImp({ name: 'dev' });
   await backups.runBackup();
 
-  expect(backups.restoreBackup({ name: 'dev' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'dev' })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'dev' },
   });
@@ -946,7 +946,7 @@ test('#restoreBackup rejects a restore over a namesake in the same project as CO
   await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
   await backups.runBackup();
 
-  expect(backups.restoreBackup({ name: 'forge/pr-52' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'forge/pr-52' })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'forge/pr-52' },
   });
@@ -967,7 +967,7 @@ test('#restoreBackup rejects a restore of a project imp whose host label an imp 
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
   await ctx.imps.createImp({ name: 'web--forge' });
 
-  expect(backups.restoreBackup({ name: forge.id })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: forge.id })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'forge/web' },
     message: expect.stringContaining('would share its host label web--forge with imp web--forge'),
@@ -986,7 +986,7 @@ test('#restoreBackup rejects a restore of a project imp --as a name too short fo
   await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
   await backups.runBackup();
 
-  expect(backups.restoreBackup({ name: 'forge/pr-52', as: 'ab' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'forge/pr-52', as: 'ab' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 });
@@ -1010,7 +1010,9 @@ test('#restoreBackup rejects a manifest that puts an imp in an invalid project, 
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
-  expect(backups.restoreBackup({ name: dev.id })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(backups.restoreBackup({ name: dev.id })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
 });
 
 test('#restoreBackup grants a restored project imp its secrets, and its namesake none', async () => {
@@ -1058,7 +1060,7 @@ test('#restoreBackup rejects a restore of all imps on a host with imps as PRECON
   await ctx.imps.createImp({ name: 'dev' });
   await backups.runBackup();
 
-  expect(backups.restoreBackup({ all: true })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ all: true })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: "impd has 1 imps already; restore --all --merge adds the backup's imps to them",
   });
@@ -1076,7 +1078,7 @@ test('#restoreBackup rejects a merged restore of all imps over a name in use as 
   await ctx.imps.createImp({ name: 'dev' });
   await backups.runBackup();
 
-  expect(backups.restoreBackup({ all: true, merge: true })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ all: true, merge: true })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'dev' },
   });
@@ -1087,7 +1089,7 @@ test('#restoreBackup rejects a restore that names neither an imp nor all of them
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
-  expect(backups.restoreBackup({})).rejects.toMatchObject({
+  await expect(backups.restoreBackup({})).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'restore one imp by name, or all of them',
   });
@@ -1098,7 +1100,7 @@ test('#restoreBackup rejects a restore of a malformed imp name as BAD_REQUEST, w
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
-  expect(backups.restoreBackup({ name: 'bad/ref/value' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'bad/ref/value' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'bad/ref/value is not an imp name or ID',
   });
@@ -1122,7 +1124,7 @@ test('#restoreBackup refuses a malformed imp name even when the caller clears it
     backup: buildMockBackupConfig(),
   });
 
-  expect(backups.restoreBackup(input)).rejects.toMatchObject({
+  await expect(backups.restoreBackup(input)).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'bad/ref/value is not an imp name or ID',
   });
@@ -1133,7 +1135,7 @@ test('#restoreBackup rejects a restore that names an imp and all of them as BAD_
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
-  expect(backups.restoreBackup({ name: 'dev', all: true })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'dev', all: true })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'restore one imp by name, or all of them',
   });
@@ -1144,7 +1146,7 @@ test('#restoreBackup rejects a restore of all imps under another name as BAD_REQ
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
-  expect(backups.restoreBackup({ all: true, as: 'back' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ all: true, as: 'back' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: '`as` renames one imp, not all of them',
   });
@@ -1257,7 +1259,7 @@ test('#restoreBackup refuses a restore of all imps whose entries share a host la
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
   });
 
-  expect(freshBackups.restoreBackup({ all: true })).rejects.toMatchObject({
+  await expect(freshBackups.restoreBackup({ all: true })).rejects.toMatchObject({
     code: 'CONFLICT',
     message: expect.stringContaining('would share its host label forge--yard with imp'),
   });
@@ -1377,7 +1379,7 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
 
   await seedImageName(fresh, { from: 'third', to: 'base-base' });
 
-  expect(freshBackups.restoreBackup({ name: 'dev' })).rejects.toMatchObject({
+  await expect(freshBackups.restoreBackup({ name: 'dev' })).rejects.toMatchObject({
     code: 'CONFLICT',
     message:
       'images base and base-base both exist, or an alias holds one of them; remove one to import this image',
@@ -1539,7 +1541,7 @@ test('#restoreBackup leaves no imp behind when a restore fails part way', async 
 
   rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk ?? ''));
 
-  expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
+  await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
   const copy = await readImpByName(ctx.db, 'copy');
   const checkpoints = await listCheckpoints(ctx.db, dev.id);
@@ -1576,7 +1578,7 @@ test('#restoreBackup logs an imp that a failed restore cannot remove', async () 
 
   const lines = captureImpdLogs();
 
-  expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
+  await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
   expect(lines).toContain(
     'WARNING impd.backup imp=copy a failed restore left the imp: imp rows kept',
@@ -1601,7 +1603,7 @@ test('#restoreBackup rejects a restore of a backup that holds no copy of the imp
 
   writeFileSync(manifestPath, JSON.stringify({ ...manifest, images: [] }));
 
-  expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow(
+  await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow(
     'the backup holds no image sha256:base',
   );
 });
@@ -2896,7 +2898,7 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
 
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  expect(
+  await expect(
     ctx.broker.removeGrant({ kind: 'name', name: 'back' }, 'gh', { tokenId, generation }),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -2938,7 +2940,7 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
 
   rmSync(join(ctx.repoDir, run.snapshotId, manifest.imps[0]?.disk ?? ''));
 
-  expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
+  await expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
   const impsAfter = await ctx.db
     .selectFrom('imps')
@@ -3040,7 +3042,7 @@ test('#restoreBackup rejects a restore of an imp created with backup off as PREC
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'chat' });
 
-  expect(backups.restoreBackup({ name: 'chat' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'chat' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: `imp chat is left out of backups (created with backup off): backup ${run.snapshotId} (2026-10-02T00:00:00.000Z) holds none of its files`,
   });
@@ -3068,7 +3070,7 @@ test('#restoreBackup refuses a project imp that the newest backup leaves out, no
   await backups.runBackup();
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
 
-  expect(backups.restoreBackup({ name: 'forge/web' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'forge/web' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 });
@@ -3133,7 +3135,7 @@ test.each(['forge/web', 'web'])(
 
     await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
 
-    expect(backups.restoreBackup({ name: reference })).rejects.toMatchObject({
+    await expect(backups.restoreBackup({ name: reference })).rejects.toMatchObject({
       code: 'PRECONDITION_FAILED',
       message: `backup ${run.snapshotId} (2026-10-02T01:00:00.000Z) leaves out an imp named web (created with backup off) without recording its project, so it may be ${reference}; restore it --at a time before that backup`,
     });
@@ -3202,7 +3204,7 @@ test('#restoreBackup refuses a plain name that a backup leaves out by name alone
 
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...plain, project: null } });
 
-  expect(backups.restoreBackup({ name: 'cache' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'cache' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: `backup ${run.snapshotId} (2026-10-02T00:00:00.000Z) leaves out an imp named cache (created with backup off) without recording its project, so it may be cache; restore it --at a time before that backup`,
   });
@@ -3285,7 +3287,7 @@ test('#restoreBackup refuses the imp that the newest backup leaves out by name a
 
   await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...plain, project: null } });
 
-  expect(backups.restoreBackup({ name: 'web' })).rejects.toMatchObject({
+  await expect(backups.restoreBackup({ name: 'web' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: `imp web is left out of backups (created with backup off): backup ${run.snapshotId} (2026-10-02T01:00:00.000Z) holds none of its files`,
   });
@@ -3662,7 +3664,7 @@ test('#restoreBackup refuses a backup whose manifest names its database copy at 
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
-  expect(backups.restoreBackup({ all: true })).rejects.toThrow(
+  await expect(backups.restoreBackup({ all: true })).rejects.toThrow(
     'the backup names its database copy at ../../x/impd.sqlite, not database/impd.sqlite',
   );
 });
@@ -3926,9 +3928,7 @@ test('#runBackup refuses a caller whose guard fails once it holds the backup loc
 
   const refused = backups.runBackup(() => Promise.reject(buildCredentialGoneError()));
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refused]);
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   expect([ctx.freezes, readdirSync(ctx.repoDir)]).toStrictEqual([[], []]);
 });
@@ -3942,9 +3942,7 @@ test('#restoreBackup refuses a caller whose guard fails once it holds the backup
     Promise.reject(buildCredentialGoneError()),
   );
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refused]);
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   const imps = await listImps(ctx.db);
 
@@ -3957,9 +3955,7 @@ test('#checkBackups refuses a caller whose guard fails once it holds the backup 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
   const refused = backups.checkBackups(undefined, () => Promise.reject(buildCredentialGoneError()));
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refused]);
+  await expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   expect(ctx.restic.calls).toStrictEqual([]);
 });

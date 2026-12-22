@@ -281,7 +281,7 @@ test('#startProxy fails at once naming a local port in use, before any call to i
     { now: () => 0, writeNotice: () => {} },
   );
 
-  expect(started).rejects.toThrowWithMessage(
+  await expect(started).rejects.toThrowWithMessage(
     Error,
     new RegExp(
       `^local port ${String(port)} is in use; map another one: impz proxy box \\d+:5432 \\(0:5432 takes any free port\\)$`,
@@ -311,7 +311,7 @@ test('#startProxy fails naming the local port when only its IPv6 loopback is in 
     { now: () => 0, writeNotice: () => {} },
   );
 
-  expect(started).rejects.toThrowWithMessage(
+  await expect(started).rejects.toThrowWithMessage(
     Error,
     new RegExp(`^local port ${String(port)} is in use; map another one: impz proxy box `, 'u'),
   );
@@ -320,7 +320,7 @@ test('#startProxy fails naming the local port when only its IPv6 loopback is in 
 test.skipIf(
   process.getuid?.() === 0 ||
     Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) <= 1,
-)('#startProxy fails naming a privileged local port, with one above 1023 to map', () => {
+)('#startProxy fails naming a privileged local port, with one above 1023 to map', async () => {
   const started = startProxy(
     { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
     'box',
@@ -328,7 +328,7 @@ test.skipIf(
     { now: () => 0, writeNotice: () => {} },
   );
 
-  expect(started).rejects.toThrowWithMessage(
+  await expect(started).rejects.toThrowWithMessage(
     Error,
     'local port 1 needs privileges; map a port above 1023: impz proxy box 8001:80',
   );
@@ -346,7 +346,7 @@ test('#startProxy rejects an imp that impd does not have, and frees its local po
     { now: () => 0, writeNotice: () => {} },
   );
 
-  expect(started).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(started).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   const again = createServer();
 
@@ -409,7 +409,7 @@ test('#startProxy reports impd’s refusal of a dial and resets the local connec
 
   const reply = sendLocalRequest('127.0.0.1', port, new Uint8Array(1));
 
-  expect(reply).rejects.toMatchObject({ code: 'ECONNRESET' });
+  await expect(reply).rejects.toMatchObject({ code: 'ECONNRESET' });
 
   await waitFor(() => {
     expect(writeNotice).toHaveBeenCalledExactlyOnceWith(
@@ -555,7 +555,7 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
 
   ctx.impd.api.closeExecSessions();
 
-  expect(reply).rejects.toMatchObject({ code: 'ECONNRESET' });
+  await expect(reply).rejects.toMatchObject({ code: 'ECONNRESET' });
 
   await waitFor(() => {
     expect(writeNotice).toHaveBeenCalledExactlyOnceWith('box:80: impd restarted');

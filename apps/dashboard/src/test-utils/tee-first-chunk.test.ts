@@ -31,7 +31,7 @@ test('it keeps the status and headers of the response', () => {
   expect(teed.response.headers.get('content-type')).toBe('text/plain');
 });
 
-test('it settles with the failure of a stream that errors before its first chunk', () => {
+test('it settles with the failure of a stream that errors before its first chunk', async () => {
   const teed = teeFirstChunk(
     new Response(
       new ReadableStream({
@@ -42,10 +42,10 @@ test('it settles with the failure of a stream that errors before its first chunk
     ),
   );
 
-  expect(teed.firstChunk).resolves.toStrictEqual(new Error('the connection dropped'));
+  await expect(teed.firstChunk).resolves.toStrictEqual(new Error('the connection dropped'));
 });
 
-test('it settles with a failure when the stream ends with no chunk', () => {
+test('it settles with a failure when the stream ends with no chunk', async () => {
   const teed = teeFirstChunk(
     new Response(
       new ReadableStream({
@@ -56,13 +56,13 @@ test('it settles with a failure when the stream ends with no chunk', () => {
     ),
   );
 
-  expect(teed.firstChunk).resolves.toStrictEqual(
+  await expect(teed.firstChunk).resolves.toStrictEqual(
     new Error('the stream ended before its first chunk'),
   );
 });
 
-test('it settles with a failure for a response with no body', () => {
+test('it settles with a failure for a response with no body', async () => {
   const teed = teeFirstChunk(new Response(null, { status: 204 }));
 
-  expect(teed.firstChunk).resolves.toStrictEqual(new Error('the response has no body'));
+  await expect(teed.firstChunk).resolves.toStrictEqual(new Error('the response has no body'));
 });

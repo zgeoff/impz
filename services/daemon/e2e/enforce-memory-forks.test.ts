@@ -62,6 +62,7 @@ test('it forks a running imp with its memory: the fork keeps what ran, drops its
 
   // The loop counts each answer that comes back over the connection, and notes when it ends. It
   // writes the count beside the file and renames it over, so a read never finds the file empty.
+  // rate: one ping, then a 1 s pause, so answers keep coming back after the fork without a busy loop
   await runShellInImp(
     source,
     "nohup sh -c 'n=0; while :; do echo ping; sleep 1; done | nc 127.0.0.1 9001 | while read line; do n=$((n+1)); echo $n > /dev/shm/pongs.new; mv /dev/shm/pongs.new /dev/shm/pongs; done; echo ended > /dev/shm/connection' >/dev/null 2>&1 &",

@@ -175,7 +175,8 @@ test('#startBudgetMonitor stops at a failed read, stops the sleep watch, and ret
     wait: () => Promise.resolve(),
   });
 
-  expect(monitor.stop()).rejects.toThrowWithMessage(Error, 'smaps read failed');
+  await expect(monitor.stop()).rejects.toThrowWithMessage(Error, 'smaps read failed');
+
   expect(watch.stop).toHaveBeenCalledOnce();
 });
 
@@ -238,14 +239,14 @@ test('#waitForSampleAfter waits until a sample lands the given time past the sta
   expect(clock.now()).toBe(1000);
 });
 
-test('#waitForSampleAfter rejects when no sample lands past the start before the deadline', () => {
+test('#waitForSampleAfter rejects when no sample lands past the start before the deadline', async () => {
   const clock = createFakeClock();
 
   const samples = [
     { at: 100, ramUsedMib: 900, awake: 3, firecrackerPssMib: 950, firecrackerOwnedMib: 900 },
   ];
 
-  expect(
+  await expect(
     waitForSampleAfter(
       { samples, sleeps: [], stop: () => Promise.resolve() },
       0,

@@ -42,7 +42,10 @@ test('it rejects the next move source open with the error a fault sets', async (
 
   faults.failOnce('openMoveSource', new Error('the disk is unreadable'));
 
-  expect(storage.openMoveSource([])).rejects.toThrowWithMessage(Error, 'the disk is unreadable');
+  await expect(storage.openMoveSource([])).rejects.toThrowWithMessage(
+    Error,
+    'the disk is unreadable',
+  );
 });
 
 test('it fails only one move source open for each fault', async () => {
@@ -53,14 +56,11 @@ test('it fails only one move source open for each fault', async () => {
 
   faults.failOnce('openMoveSource', new Error('the disk is unreadable'));
 
-  const failure = await storage.openMoveSource([]).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(storage.openMoveSource([])).rejects.toMatchObject({
+    message: 'the disk is unreadable',
+  });
 
   const source = await storage.openMoveSource([{ id: 'cp-1', key: 'imp-1/cp-1' }]);
-
-  expect(failure).toMatchObject({ message: 'the disk is unreadable' });
 
   expect(source.checkpointPaths).toStrictEqual([
     join(ctx.dataDir, 'imps', 'imp-1', 'checkpoints', 'cp-1', 'rootfs.ext4'),
@@ -77,7 +77,7 @@ test('it rejects the next move source close with the error a fault sets', async 
 
   const source = await storage.openMoveSource([]);
 
-  expect(source.close()).rejects.toThrowWithMessage(Error, 'the snapshot is busy');
+  await expect(source.close()).rejects.toThrowWithMessage(Error, 'the snapshot is busy');
 });
 
 test('it fails only one move source close for each fault', async () => {
@@ -91,13 +91,7 @@ test('it fails only one move source close for each fault', async () => {
   const first = await storage.openMoveSource([]);
   const second = await storage.openMoveSource([]);
 
-  const failure = await first.close().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({ message: 'the snapshot is busy' });
-
+  await expect(first.close()).rejects.toMatchObject({ message: 'the snapshot is busy' });
   await expect(second.close()).toResolve();
 });
 

@@ -76,7 +76,7 @@ test('it stops serving when the test finishes', () => {
 
   // Bun runs onTestFinished callbacks in registration order, so this runs after
   // the stub has stopped.
-  onTestFinished(() => {
-    expect(fetch(`${releases.url}/latest`)).rejects.toThrow();
+  onTestFinished(async () => {
+    await expect(fetch(`${releases.url}/latest`)).rejects.toThrow();
   });
 });

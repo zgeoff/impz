@@ -122,27 +122,29 @@ test('it refuses a restore with include patterns', async () => {
 
   const summary = await restic.restic.backup(ctx.treeDir, []);
 
-  expect(
+  await expect(
     restic.restic.restore(summary.snapshotId, ctx.treeDir, join(ctx.directoryPath, 'out'), [
       '/imps/i1',
     ]),
   ).rejects.toThrow('the stub restic restores whole dirs, without includes');
 });
 
-test('it rejects a restore of a snapshot that is not there as NOT_FOUND', () => {
+test('it rejects a restore of a snapshot that is not there as NOT_FOUND', async () => {
   const ctx = setupTest();
   const restic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date() });
 
-  expect(
+  await expect(
     restic.restic.restore('snap9', ctx.treeDir, join(ctx.directoryPath, 'out'), []),
   ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'backup snap9 not found' });
 });
 
-test('it rejects a dump of a snapshot that is not there as NOT_FOUND', () => {
+test('it rejects a dump of a snapshot that is not there as NOT_FOUND', async () => {
   const ctx = setupTest();
   const restic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date() });
 
-  expect(restic.restic.dump('snap9', join(ctx.treeDir, 'manifest.json'))).rejects.toMatchObject({
+  await expect(
+    restic.restic.dump('snap9', join(ctx.treeDir, 'manifest.json')),
+  ).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'backup snap9 not found',
   });
@@ -154,7 +156,7 @@ test('it fails a backup when the test sets failBackup, and lists nothing', async
 
   restic.state.failBackup = true;
 
-  expect(restic.restic.backup(ctx.treeDir, [])).rejects.toThrow(
+  await expect(restic.restic.backup(ctx.treeDir, [])).rejects.toThrow(
     'Fatal: unable to save snapshot: bucket full',
   );
 
@@ -163,25 +165,25 @@ test('it fails a backup when the test sets failBackup, and lists nothing', async
   expect(snapshots).toStrictEqual([]);
 });
 
-test('it fails a check when the test sets failCheck', () => {
+test('it fails a check when the test sets failCheck', async () => {
   const ctx = setupTest();
   const restic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date() });
 
   restic.state.failCheck = true;
 
-  expect(restic.restic.check('1/5')).rejects.toThrow(
+  await expect(restic.restic.check('1/5')).rejects.toThrow(
     'Fatal: pack 9f2c: ciphertext verification failed',
   );
 });
 
-test('it fails each prune with the next queued error, in order', () => {
+test('it fails each prune with the next queued error, in order', async () => {
   const ctx = setupTest();
   const restic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date() });
 
   restic.state.pruneErrors.push(new Error('locked'), new Error('bucket full'));
 
-  expect(restic.restic.prune()).rejects.toThrow('locked');
-  expect(restic.restic.prune()).rejects.toThrow('bucket full');
+  await expect(restic.restic.prune()).rejects.toThrow('locked');
+  await expect(restic.restic.prune()).rejects.toThrow('bucket full');
 });
 
 test('it records the repository commands in order', async () => {

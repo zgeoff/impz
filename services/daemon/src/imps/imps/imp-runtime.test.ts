@@ -25,6 +25,7 @@ import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { writeLease } from '../../platform/db/list-leases';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
+import { buildStubGenerationLogGate } from '../../test-utils/imps/build-stub-generation-log-gate';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -40,7 +41,9 @@ import { createJails } from '../../vm/backends/firecracker/create-jails';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 
 async function setupTest(
-  options: Pick<TestImpdOptions, 'env' | 'frozenClockMs' | 'installBundle'> = {},
+  options: Pick<TestImpdOptions, 'env' | 'frozenClockMs' | 'installBundle'> & {
+    readonly imps?: NonNullable<TestImpdOptions['boundaries']>['imps'];
+  } = {},
 ) {
   const stack = new AsyncDisposableStack();
 
@@ -69,7 +72,7 @@ async function setupTest(
   const harness = await startTestImpd(stack, {
     ...options,
     jails,
-    boundaries: { imps: { execStartTimer: execClock.schedule } },
+    boundaries: { imps: { execStartTimer: execClock.schedule, ...options.imps } },
   });
 
   return Object.assign(harness, { stack, chrootBase, processes, execClock });
@@ -380,7 +383,8 @@ test('it counts an exec before its wake and drops it when the wake fails', async
 
   gate.release();
 
-  expect(exec).rejects.toThrow('boot failed');
+  await expect(exec).rejects.toThrow('boot failed');
+
   expect(during).toBe(1);
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
 });
@@ -407,7 +411,8 @@ test('it counts a tunnel as a tunnel, not an exec, from before its wake', async 
 
   gate.release();
 
-  expect(dial).rejects.toThrow('boot failed');
+  await expect(dial).rejects.toThrow('boot failed');
+
   expect(tunnels).toBe(1);
   expect(execs).toBe(0);
   expect(ctx.imps.tracker.count(imp.id)).toBe(0);
@@ -450,7 +455,7 @@ test('it refuses a boot once impd is stopping', async () => {
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.imps.sleepAllImps();
 
-  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: 'impd is stopping',
   });
@@ -488,7 +493,7 @@ test('it refuses a create that impd stopping cuts short, and records it as an er
   await ctx.createTestImage('ubuntu');
   await ctx.imps.sleepAllImps();
 
-  expect(ctx.imps.createImp({ name: 'late' })).rejects.toMatchObject({
+  await expect(ctx.imps.createImp({ name: 'late' })).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
   });
 
@@ -591,7 +596,7 @@ test('it refuses a session exec on an agent from before sessions before it conne
     { stack: ctx.stack },
   );
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, session: 'main' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 
@@ -612,7 +617,7 @@ test('it refuses a unix socket dial on an agent from before 0.6.0', async () => 
   invariant(identity);
   writeVmIdentity(paths, { ...identity, agentVersion: '0.5.0' });
 
-  expect(
+  await expect(
     ctx.imps.openDial('dev', { network: 'unix', address: '/run/docker.sock' }, 'ssh'),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
@@ -668,8 +673,9 @@ test('it refuses an outer exec to an imp with no agent version on record', async
 
   const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec');
 
-  expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
-  expect(opening).rejects.toThrow("impd has no record of the imp's agent version");
+  await expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  await expect(opening).rejects.toThrow("impd has no record of the imp's agent version");
+
   expect(agent.received).toBeEmpty();
 });
 
@@ -697,7 +703,7 @@ test.each([
     { stack: ctx.stack },
   );
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 
@@ -762,7 +768,7 @@ test('it gives up a builder exec when its agent sends no start within 30 s', asy
 
   ctx.execClock.advance(30_000);
 
-  expect(opening).rejects.toThrow(/sent no exec start within 30000 ms$/u);
+  await expect(opening).rejects.toThrow(/sent no exec start within 30000 ms$/u);
 });
 
 test('it lets a builder exec and a plain exec each wait 9 s for its agent to answer the connection', async () => {
@@ -1051,9 +1057,7 @@ test('it fails an exec on an imp read before its name moved to another imp as no
     imp: read,
   });
 
-  expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
-
-  await Promise.allSettled([opening]);
+  await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
 
   expect(agent.received).toStrictEqual([]);
 });
@@ -1078,9 +1082,7 @@ test('it fails an exec on a name read as holding no imp as not found, and runs n
     name: 'dev',
   });
 
-  expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
-
-  await Promise.allSettled([opening]);
+  await expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
 
   expect(agent.received).toStrictEqual([]);
 });
@@ -1109,9 +1111,7 @@ test('it fails an attach on an imp read before its name moved to another imp as 
 
   const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { kind: 'resolved', imp: read });
 
-  expect(attaching).rejects.toMatchObject({ code: 'NOT_FOUND' });
-
-  await Promise.allSettled([attaching]);
+  await expect(attaching).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   expect(agent.received).toStrictEqual([]);
 });
@@ -1139,8 +1139,9 @@ test('it refuses an exec without CAP_SYS_ADMIN to an agent from before 0.20.0', 
 
   const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: true, dropSysAdmin: true });
 
-  expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
-  expect(opening).rejects.toThrow('no exec without CAP_SYS_ADMIN');
+  await expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  await expect(opening).rejects.toThrow('no exec without CAP_SYS_ADMIN');
+
   expect(agent.received).toBeEmpty();
 });
 
@@ -1163,7 +1164,7 @@ test('it refuses an exec without CAP_SYS_ADMIN to an imp with no agent version o
 
   rmSync(paths.vmIdentity);
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['sh'], tty: true, dropSysAdmin: true }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 
@@ -1232,7 +1233,7 @@ test('it refuses a dial into an image builder', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
 
-  expect(
+  await expect(
     ctx.imps.openDial('imp-build-x', { network: 'tcp', address: '127.0.0.1:80' }, 'ssh'),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -1246,7 +1247,7 @@ test('it refuses an attach without a wake to an image builder', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
 
-  expect(
+  await expect(
     ctx.imps.openAttach('imp-build-x', { session: 'main', wake: false }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -1260,7 +1261,7 @@ test('it refuses to find the agent of an image builder', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
 
-  expect(ctx.imps.readAgent({ kind: 'name', name: 'imp-build-x' })).rejects.toMatchObject({
+  await expect(ctx.imps.readAgent({ kind: 'name', name: 'imp-build-x' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -1322,6 +1323,92 @@ test("it removes an imp's session logs when the imp is destroyed", async () => {
 
   await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
+  expect(existsSync(paths.sessionLogsDir)).toBeFalse();
+});
+
+test('it waits for a session log still closing before it removes the folder of an imp', async () => {
+  const gate = buildStubGenerationLogGate({ operation: 'finish', call: 1 });
+
+  const ctx = await setupTest({ imps: { createLog: gate.createLog } });
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+  const taps: string[] = [];
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket, request, frames) => {
+      if (frames.length !== 1) {
+        return;
+      }
+
+      const isTap = decodeMessageFrame(RequestSchema, request).op === 'session.tap';
+
+      if (isTap) {
+        taps.push('main');
+      }
+
+      socket.write(
+        encodeMessageFrame(FRAME_TYPES.started, StartedSchema, {
+          pid: 9,
+          session: 'main',
+          created: !isTap,
+          output: {
+            bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+            executionGeneration: 'c'.repeat(32),
+            bufferStart: 0,
+            end: 0,
+            offset: 0,
+            prelude: 0,
+            log: true,
+          },
+        }),
+      );
+    },
+    { stack: ctx.stack },
+  );
+
+  const stream = await ctx.imps.openExec(
+    'dev',
+    { argv: ['sh'], tty: true, session: 'main', log: true },
+    'session-log',
+  );
+
+  // impd taps a session once its log is live, and a stop closes only a live log
+  await waitFor(() => {
+    expect(taps).toStrictEqual(['main']);
+  });
+
+  stream.close();
+
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  await gate.reached;
+
+  const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  // another imp's whole life: a destroy that does not wait has ended long before it does
+  await ctx.imps.createImp({ name: 'other' });
+  await ctx.imps.destroyImp({ kind: 'name', name: 'other' });
+
+  const whileClosing = {
+    destroy: Bun.peek.status(destroying),
+    hasLogs: existsSync(paths.sessionLogsDir),
+  };
+
+  gate.release();
+
+  await destroying;
+
+  expect(whileClosing).toStrictEqual({ destroy: 'pending', hasLogs: true });
   expect(existsSync(paths.sessionLogsDir)).toBeFalse();
 });
 
@@ -1556,7 +1643,7 @@ test('it refuses an exec that requires the broker without a grant', async () => 
     stack: ctx.stack,
   });
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -1601,7 +1688,7 @@ test('it refuses the exec when the CA bundle step fails', async () => {
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
   ).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -1633,12 +1720,15 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  const failed = await ctx.imps
-    .openExec('dev', { argv: ['true'], tty: false, require: ['broker'] })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
+  ).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: {
+      reason: 'broker_not_ready',
+      detail: 'the broker CA bundle is not in this boot of the guest: no /bin/sh',
+    },
+  });
 
   install.fail = false;
 
@@ -1649,14 +1739,6 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
   });
 
   stream.close();
-
-  expect(failed).toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'the broker CA bundle is not in this boot of the guest: no /bin/sh',
-    },
-  });
 
   expect(agent.readExecs()).toHaveLength(1);
 
@@ -1861,7 +1943,7 @@ test('it refuses an env that replaces a broker variable, and names it', async ()
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  expect(
+  await expect(
     ctx.imps.openExec('dev', {
       argv: ['true'],
       tty: false,
@@ -1919,7 +2001,7 @@ test('it refuses the broker requirement for an outer exec', async () => {
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  expect(
+  await expect(
     ctx.imps.openExec(
       'dev',
       { argv: ['true'], tty: false, require: ['broker'], outer: true },
@@ -2064,9 +2146,7 @@ test('#readAgent refuses a caller whose credential is gone, as a follow does on 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const reading = ctx.impd.imps.readAgent({ kind: 'name', name: 'dev', caller });
 
-  expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([reading]);
+  await expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 });
 
 test('it stamps the activity and the cold boot of a created imp with the clock', async () => {

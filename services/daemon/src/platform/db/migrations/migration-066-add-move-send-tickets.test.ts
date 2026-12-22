@@ -72,9 +72,7 @@ test('it refuses a ticket with an unknown phase', async () => {
 
   const inserted = ctx.writeTicket('half-open');
 
-  expect(inserted).rejects.toThrow();
-
-  await Promise.allSettled([inserted]);
+  await expect(inserted).rejects.toThrow();
 });
 
 test('it refuses an outcome other than moved or aborted', async () => {
@@ -89,9 +87,7 @@ test('it refuses an outcome other than moved or aborted', async () => {
     "INSERT INTO move_send_outcomes (ticket_id, outcome, at_ms) VALUES ('t1', 'maybe', 3)",
   );
 
-  expect(inserted).rejects.toThrow();
-
-  await Promise.allSettled([inserted]);
+  await expect(inserted).rejects.toThrow();
 });
 
 test('it keeps a ticket whose imp row is gone', async () => {

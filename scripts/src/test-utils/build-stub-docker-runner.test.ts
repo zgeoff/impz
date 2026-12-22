@@ -19,10 +19,10 @@ test('it passes over a missing container with no output, as docker rm -f does', 
   expect(docker.listContainers()).toStrictEqual(['imp-e2e-a']);
 });
 
-test('it refuses a docker command other than rm -f', () => {
+test('it refuses a docker command other than rm -f', async () => {
   const docker = buildStubDockerRunner([{ name: 'imp-e2e-a' }]);
 
-  expect(docker.runChecked(['docker', 'rm', 'imp-e2e-a'])).rejects.toThrowWithMessage(
+  await expect(docker.runChecked(['docker', 'rm', 'imp-e2e-a'])).rejects.toThrowWithMessage(
     Error,
     'docker rm imp-e2e-a: the stub runs only docker rm -f',
   );
@@ -76,10 +76,10 @@ test('it fails an inspect of a missing container with docker’s no-such-object 
   });
 });
 
-test('it refuses an inspect with a format other than one label', () => {
+test('it refuses an inspect with a format other than one label', async () => {
   const docker = buildStubDockerRunner([{ name: 'imp-e2e-a' }]);
 
-  expect(
+  await expect(
     docker.runCommand(['docker', 'inspect', '--format', '{{.State.Status}}', 'imp-e2e-a']),
   ).rejects.toThrowWithMessage(
     Error,

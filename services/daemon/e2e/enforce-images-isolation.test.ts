@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { buildConnectProbe } from '@impz/e2e-harness/build-connect-probe';
 import { buildReachScript } from '@impz/e2e-harness/build-reach-script';
 import { config } from '@impz/e2e-harness/config';
 import { E2E_IMAGES } from '@impz/e2e-harness/e2e-images';
@@ -159,7 +160,7 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
       '    out=$(wget -T 3 -O /dev/null "http://10.0.0.1:7070/" 2>&1) && echo "namespace gateway open" >> /probe.txt || { echo "$out" | grep -qi refused && echo "namespace gateway refused" >> /probe.txt || { echo "$out" | grep -qi "timed out" && echo "namespace gateway dropped" >> /probe.txt || echo "namespace gateway failed: $out" >> /probe.txt; }; }; \\',
       `    for t in ${[...refused, 'example.com:80'].join(' ')}; do \\`,
       '      d=$(echo "$t" | sed "s/^GW:/$gw:/"); \\',
-      '      reply=$( (printf \'CONNECT %s HTTP/1.1\\r\\nHost: %s\\r\\n\\r\\n\' "$d" "$d"; sleep 3) | nc -w 5 "$gw" 7081 | head -1 | cut -d \' \' -f 2); \\',
+      `      reply=$(${buildConnectProbe({ proxyHost: '$gw', target: '$d' })}); \\`,
       '      echo "$t $reply"; \\',
       '    done >> /probe.txt',
       '',
@@ -202,7 +203,7 @@ test.skipIf(ipv6RouteMissing)(
         `FROM ${E2E_IMAGES.busybox}`,
         "RUN gw=$(traceroute -n -m 2 -w 2 1.1.1.1 2>/dev/null | awk '$1 == 2 { print $2 }'); \\",
         '    t=[2606:4700:4700::1111]:80; \\',
-        '    reply=$( (printf \'CONNECT %s HTTP/1.1\\r\\nHost: %s\\r\\n\\r\\n\' "$t" "$t"; sleep 3) | nc -w 5 "$gw" 7081 | head -1 | cut -d \' \' -f 2); \\',
+        `    reply=$(${buildConnectProbe({ proxyHost: '$gw', target: '$t' })}); \\`,
         '    echo "$t $reply" > /probe.txt',
         '',
       ].join('\n'),

@@ -462,18 +462,17 @@ test('#readVersion reads the userland version from zfs version', async () => {
   expect(version).toBe('2.2.2-0ubuntu9');
 });
 
-test('#readWritten refuses a size that is not an exact byte count', () => {
+test('#readWritten refuses a size that is not an exact byte count', async () => {
   const run = mock<CommandRunner>(() =>
     Promise.resolve({ exitCode: 0, stdout: '12K\n', stderr: '' }),
   );
 
-  expect(createZfsCommands(run).readWritten('tank/imp/disks/a@cp-x')).rejects.toThrowWithMessage(
-    Error,
-    'zfs: expected a byte count, got "12K"',
-  );
+  await expect(
+    createZfsCommands(run).readWritten('tank/imp/disks/a@cp-x'),
+  ).rejects.toThrowWithMessage(Error, 'zfs: expected a byte count, got "12K"');
 });
 
-test('#destroy fails with the stderr of zfs when zfs exits non-zero', () => {
+test('#destroy fails with the stderr of zfs when zfs exits non-zero', async () => {
   const run = mock<CommandRunner>(() =>
     Promise.resolve({
       exitCode: 1,
@@ -482,18 +481,18 @@ test('#destroy fails with the stderr of zfs when zfs exits non-zero', () => {
     }),
   );
 
-  expect(createZfsCommands(run).destroy('tank/imp/disks/a@cp-x')).rejects.toThrowWithMessage(
+  await expect(createZfsCommands(run).destroy('tank/imp/disks/a@cp-x')).rejects.toThrowWithMessage(
     Error,
     "zfs destroy tank/imp/disks/a@cp-x exited 1: cannot destroy 'tank/imp/disks/a@cp-x': snapshot has dependent clones",
   );
 });
 
-test('#destroy fails with the stdout of zfs when its stderr is empty', () => {
+test('#destroy fails with the stdout of zfs when its stderr is empty', async () => {
   const run = mock<CommandRunner>(() =>
     Promise.resolve({ exitCode: 2, stdout: 'usage: zfs destroy ...\n', stderr: '' }),
   );
 
-  expect(createZfsCommands(run).destroy('tank/imp/disks/a')).rejects.toThrowWithMessage(
+  await expect(createZfsCommands(run).destroy('tank/imp/disks/a')).rejects.toThrowWithMessage(
     Error,
     'zfs destroy tank/imp/disks/a exited 2: usage: zfs destroy ...',
   );

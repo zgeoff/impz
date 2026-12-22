@@ -43,7 +43,7 @@ test('it keeps arrow keys, Esc, Tab and bracketed-paste markers out of the token
   expect(token).toBe('pastex');
 });
 
-test('it cancels on Ctrl-C and puts the terminal back', () => {
+test('it cancels on Ctrl-C and puts the terminal back', async () => {
   const terminal = buildStubTerminal();
 
   const reading = readToken('token: ', {
@@ -55,11 +55,12 @@ test('it cancels on Ctrl-C and puts the terminal back', () => {
 
   terminal.stdin.write('sec\u0003');
 
-  expect(reading).rejects.toThrow(PromptCancelledError);
+  await expect(reading).rejects.toThrow(PromptCancelledError);
+
   expect(terminal.modes).toStrictEqual([true, false]);
 });
 
-test('it cancels on a signal from elsewhere and stops listening for signals', () => {
+test('it cancels on a signal from elsewhere and stops listening for signals', async () => {
   const terminal = buildStubTerminal();
   const signals = buildStubSignals();
 
@@ -72,7 +73,8 @@ test('it cancels on a signal from elsewhere and stops listening for signals', ()
 
   signals.send('SIGHUP');
 
-  expect(reading).rejects.toThrow(PromptCancelledError);
+  await expect(reading).rejects.toThrow(PromptCancelledError);
+
   expect(terminal.modes).toStrictEqual([true, false]);
   expect(signals.listening()).toBeEmpty();
 });

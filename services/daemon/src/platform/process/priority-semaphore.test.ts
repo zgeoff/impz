@@ -32,7 +32,7 @@ test('it frees the slot when a task fails, so the next one runs', async () => {
   const failing = semaphore.run('foreground', () => Promise.reject(new Error('refused')));
   const next = semaphore.run('background', () => Promise.resolve('ran'));
 
-  expect(failing).rejects.toThrow('refused');
+  await expect(failing).rejects.toThrow('refused');
 
   const ran = await next;
 

@@ -12,7 +12,9 @@ interface RunInNetnsOptions {
 export interface NetnsRun {
   readonly stdout: string;
   readonly stderr: string;
-  readonly exitCode: number;
+
+  // null when a signal ended the script
+  readonly exitCode: number | null;
 }
 
 export function runInNetns(options: RunInNetnsOptions): NetnsRun {
