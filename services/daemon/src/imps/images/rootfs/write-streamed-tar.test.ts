@@ -181,10 +181,12 @@ test('it keeps the write failure when closing the file fails after it', async ()
     spyOn(Bun, 'file').mockReturnValueOnce(file),
   ];
 
-  onTestFinished(() => {
+  onTestFinished(async () => {
     for (const spy of spies) {
       spy.mockRestore();
     }
+
+    await Promise.allSettled([sink.end()]);
   });
 
   const writing = writeStreamedTar({
