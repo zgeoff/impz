@@ -4,6 +4,7 @@ import { readStatFields } from '../../../platform/process/read-stat-fields';
 import { probeProcessAlive } from './start-firecracker';
 
 const KIB_PER_MIB = 1024;
+const BYTES_PER_MIB = 1024 * KIB_PER_MIB;
 
 /* @internal */
 export function parseProcFields(text: string): ReadonlyMap<string, number> {
@@ -105,6 +106,43 @@ export async function readHugetlbMibAsync(
   } catch {
     return null;
   }
+}
+
+// The anonymous hugetlb memory that the process may read. Firecracker keeps a hot-plug slot with no
+// block plugged at PROT_NONE, so this is the base memory and every slot that a snapshot reads.
+export async function readMappedHugetlbMib(
+  pid: number,
+  apiSocket: string,
+  procRoot = '/proc',
+): Promise<number | null> {
+  if (!probeProcessAlive(pid, apiSocket, procRoot)) {
+    return null;
+  }
+
+  try {
+    const maps = await readFile(`${procRoot}/${String(pid)}/maps`, 'utf8');
+
+    return parseMappedHugetlbMib(maps);
+  } catch {
+    return null;
+  }
+}
+
+/* @internal */
+export function parseMappedHugetlbMib(maps: string): number {
+  const readable = maps.matchAll(
+    /^(?<start>[0-9a-f]+)-(?<end>[0-9a-f]+) r\S+ .*\/anon_hugepage(?: \(deleted\))?$/gmu,
+  );
+
+  const bytes = [...readable].reduce(
+    (sum, match) =>
+      sum +
+      Number.parseInt(match.groups?.['end'] ?? '0', 16) -
+      Number.parseInt(match.groups?.['start'] ?? '0', 16),
+    0,
+  );
+
+  return bytes / BYTES_PER_MIB;
 }
 
 export function readUnsharedRamMib(

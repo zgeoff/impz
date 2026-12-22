@@ -655,7 +655,7 @@ test('#setup keeps the cap of a VM already in its cgroup when another setting ca
   expect({ cgroup, isCapped }).toStrictEqual({ cgroup: null, isCapped: true });
 });
 
-test('#probePoolCapped tells a VM outside its cgroup from a capped one, after a setup that worked again', () => {
+test('#readPoolMib tells a VM outside its cgroup from one inside, after a setup that worked again', () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
@@ -672,26 +672,27 @@ test('#probePoolCapped tells a VM outside its cgroup from a capped one, after a 
 
   cgroups.setup('dev', { limit: null, weight: 100 }, 256);
 
-  const outside = cgroups.probePoolCapped('dev', 10, 256);
+  const outside = cgroups.readPoolMib('dev', 10);
 
   writeFileSync(join(ctx.procRoot, '10', 'cgroup'), '0::/imps/dev\n');
 
-  expect({ outside, inside: cgroups.probePoolCapped('dev', 10, 256) }).toStrictEqual({
-    outside: false,
-    inside: true,
+  expect({ outside, inside: cgroups.readPoolMib('dev', 10) }).toStrictEqual({
+    outside: null,
+    inside: 256,
   });
 });
 
-test('#probePoolCapped finds no cap on a VM that took pages before it joined its cgroup', () => {
+test('#adopt moves a VM that holds pool pages into its cgroup too, so its other limits hold', () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.root, 'imps', 'cgroup.subtree_control'), 'cpu hugetlb\n');
-  mkdirSync(join(ctx.root, 'imps', 'dev'));
-  writeFileSync(join(ctx.root, 'imps', 'dev', 'hugetlb.2MB.current'), '2097152\n');
   mkdirSync(join(ctx.procRoot, '10'));
-  writeFileSync(join(ctx.procRoot, '10', 'cgroup'), '0::/imps/dev\n');
+  writeFileSync(join(ctx.procRoot, '10', 'cgroup'), '0::/init\n');
+  writeFileSync(join(ctx.procRoot, '10', 'status'), 'HugetlbPages:\t  131072 kB\n');
 
   const cgroups = createCpuCgroups({ root: ctx.root, procRoot: ctx.procRoot });
 
-  expect(cgroups.probePoolCapped('dev', 10, 256)).toBeFalse();
+  cgroups.adopt('a', 10, { limit: 1, weight: 100 }, 512);
+
+  expect(readFileSync(join(ctx.root, 'imps', 'a', 'cgroup.procs'), 'utf8')).toBe('10');
 });

@@ -184,6 +184,7 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
       }),
 
     settlePool: async (request) => {
+      const isCapped = await deps.host.poolCap?.probeCapped(request.id, request.handle);
       const readMib = await deps.host.hugePages?.readHugetlbMib(request.handle);
 
       const heldMib = readMib ?? 0;
@@ -193,7 +194,7 @@ export function createPoolClaims<Imp extends PoolImp>(deps: PoolClaimsDeps<Imp>)
         pluggedMib: request.pluggedMib,
         requestedMib: request.requestedMib,
         heldMib,
-        isCapped: deps.host.poolCap?.probeCapped(request.id, request.handle, heldMib) === true,
+        isCapped: isCapped === true,
       });
     },
   };

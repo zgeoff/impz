@@ -874,7 +874,7 @@ test('it fails the memory fork of an elastic pool imp whose full snapshot the po
   const ctx = await setupTest(stack, {
     env: { IMP_HUGE_PAGES: '2M', IMP_ELASTIC_POOL_PAGES: 'on' },
     readHugePagePool: () => ({ totalMib: 512, freeMib: 512 }),
-    poolCap: { setMib: () => true, probeCapped: () => true },
+    poolCap: { setMib: () => true, probeCapped: () => Promise.resolve(true) },
   });
 
   const created = await ctx.client.imps.create({

@@ -384,6 +384,7 @@ test("it takes a guest's pool pages from the reading of its RAM, never from a se
     host: {
       ...host.deps.host,
       hugePages: {
+        readMappedMib: () => Promise.resolve(null),
         readPool: () => host.deps.host.hugePages?.readPool() ?? null,
         readHugetlbMib: () => Promise.resolve(0),
       },
@@ -2270,6 +2271,7 @@ test('it takes the pages of a VM that no awake imp holds off its charge', () => 
     host: {
       ...host.deps.host,
       hugePages: {
+        readMappedMib: () => Promise.resolve(null),
         readPool: () => ({ totalMib: 1024, freeMib: 256 }),
         readHugetlbMib: () => Promise.resolve(768),
       },
@@ -2306,6 +2308,7 @@ test('it counts once the pages that an awake guest gives back while the pool is 
     host: {
       ...host.deps.host,
       hugePages: {
+        readMappedMib: () => Promise.resolve(null),
         readPool: () => ({ ...pool }),
         readHugetlbMib: () => {
           const mib = held.mib;
@@ -2364,6 +2367,7 @@ test('it counts the whole charge of an awake guest that gives pages back and tak
       ...host.deps.host,
       hugePages: {
         // both reads of the guest see 384 MiB, and the pool is read while the guest holds none of it
+        readMappedMib: () => Promise.resolve(null),
         readPool: () => ({ totalMib: 512, freeMib: 512 }),
         readHugetlbMib: () => Promise.resolve(384),
       },
@@ -2391,6 +2395,7 @@ test('it counts once the pages that an awake guest with no recorded page type ho
     host: {
       ...host.deps.host,
       hugePages: {
+        readMappedMib: () => Promise.resolve(null),
         readPool: () => ({ ...pool }),
         readHugetlbMib: () => Promise.resolve(held.mib),
       },
@@ -2552,6 +2557,7 @@ test('it takes spare memory from idle pool imps before it refuses a grow, and gr
   host.findImp('idle').hugetlbMib = 256;
 
   Object.assign(host.deps.host.hugePages ?? {}, {
+    readMappedMib: () => Promise.resolve(null),
     readPool: () => ({ totalMib: 768, freeMib: 256 }),
   });
 
@@ -2733,7 +2739,10 @@ test('it charges an elastic pool imp its maximum where its cap cannot be written
 
   const governor = createRamGovernor({
     ...host.deps,
-    host: { ...host.deps.host, poolCap: { setMib: () => false, probeCapped: () => false } },
+    host: {
+      ...host.deps.host,
+      poolCap: { setMib: () => false, probeCapped: () => Promise.resolve(false) },
+    },
   });
 
   const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };
@@ -2755,7 +2764,10 @@ test('it refuses an elastic pool imp that it cannot cap when the pool holds its 
 
   const governor = createRamGovernor({
     ...host.deps,
-    host: { ...host.deps.host, poolCap: { setMib: () => false, probeCapped: () => false } },
+    host: {
+      ...host.deps.host,
+      poolCap: { setMib: () => false, probeCapped: () => Promise.resolve(false) },
+    },
   });
 
   const boot = { reserveMib: 64, memoryMib: 768, hugePagesMib: 768, elasticPoolMib: 256 };

@@ -16,7 +16,7 @@ function setupTest() {
 
       return true;
     },
-    probeCapped: () => true,
+    probeCapped: () => Promise.resolve(true),
   });
 
   return { caps, refused, commitments };

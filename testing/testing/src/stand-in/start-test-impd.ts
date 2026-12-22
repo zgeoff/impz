@@ -118,6 +118,9 @@ export interface TestImpdOptions {
   // the pool pages that a VM holds, none when left out
   readonly readHugetlbMib?: HugePageReaders['readHugetlbMib'];
 
+  // the pool pages that a VM has mapped readable, unknown when left out
+  readonly readMappedMib?: HugePageReaders['readMappedMib'];
+
   // the hugetlb cap of each VM's cgroup, none when left out
   readonly poolCap?: PoolCap;
   readonly jails?: Jails;
@@ -442,6 +445,7 @@ export async function startTestImpd(
     hugePages: {
       readPool: options.readHugePagePool ?? (() => null),
       readHugetlbMib: options.readHugetlbMib ?? (() => Promise.resolve(0)),
+      readMappedMib: options.readMappedMib ?? (() => Promise.resolve(null)),
     },
     ksm: {
       readProfitMib,

@@ -16,6 +16,10 @@ export type GuestMerge = boolean | null;
 export interface HugePageReaders {
   readonly readPool: () => HugePagePool | null;
   readonly readHugetlbMib: (handle: VmHandle) => Promise<number>;
+
+  // the pool pages that the VM's process has mapped readable, held or not: the most that a full
+  // snapshot can read; null where they cannot be told
+  readonly readMappedMib: (handle: VmHandle) => Promise<number | null>;
 }
 
 // The hard limit on the pool pages one VM can take; null lifts it. False where the host refused the
@@ -26,7 +30,7 @@ export interface PoolCap {
   // Whether the limit reaches a running VM: its process is in the imp's cgroup, and that cgroup was
   // charged for every pool page the VM holds. The kernel moves no charge with a process, so a VM
   // that joined later can hold pages the limit never counts.
-  readonly probeCapped: (impId: string, handle: VmHandle, heldMib: number) => boolean;
+  readonly probeCapped: (impId: string, handle: VmHandle) => Promise<boolean>;
 }
 
 export interface KsmReaders {

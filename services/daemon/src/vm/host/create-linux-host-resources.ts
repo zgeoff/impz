@@ -15,6 +15,7 @@ import {
 import {
   readCpuTicks,
   readHugetlbMibAsync,
+  readMappedHugetlbMib,
   readOwnedRamAsync,
   readResidentRamAsync,
   readThreadIds,
@@ -130,11 +131,22 @@ export function createLinuxHostResources(
     poolCap: cgroups.isPoolCapEnforced
       ? {
           setMib: cgroups.setPoolMib,
-          probeCapped: (impId, handle, heldMib) => {
-            const vm = readProcess(handle);
+          probeCapped: (impId, handle) =>
+            readFromVm(handle, false, async (vm) => {
+              // read on both sides, so pages that move while the VM is counted hide none
+              const beforeMib = cgroups.readPoolMib(impId, vm.pid);
 
-            return vm !== null && cgroups.probePoolCapped(impId, vm.pid, heldMib);
-          },
+              const heldMib = await readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot);
+
+              const afterMib = cgroups.readPoolMib(impId, vm.pid);
+
+              return (
+                beforeMib !== null &&
+                heldMib !== null &&
+                afterMib !== null &&
+                heldMib <= Math.min(beforeMib, afterMib)
+              );
+            }),
         }
       : null,
     hostLoad: {
@@ -147,6 +159,8 @@ export function createLinuxHostResources(
     hugePages: {
       readPool: () => readHugePagePool(sysRoot),
       readHugetlbMib,
+      readMappedMib: (handle) =>
+        readFromVm(handle, null, (vm) => readMappedHugetlbMib(vm.pid, vm.apiSocket, procRoot)),
     },
     ksm: {
       readProfitMib,

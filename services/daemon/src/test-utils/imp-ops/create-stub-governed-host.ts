@@ -172,7 +172,8 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
 
       return true;
     },
-    probeCapped: (id: string): boolean => options.outsideCap?.includes(id) !== true,
+    probeCapped: (id: string): Promise<boolean> =>
+      Promise.resolve(options.outsideCap?.includes(id) !== true),
   };
 
   const deps = {
@@ -195,6 +196,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
     host: buildStubHostResources({
       ...(options.isPoolCapped === true && { poolCap }),
       hugePages: {
+        readMappedMib: () => Promise.resolve(null),
         readPool: (): HugePagePool | null => (pool === null ? null : { ...pool }),
         readHugetlbMib: (handle: VmHandle): Promise<number> => {
           const imp = imps.get(handle.vmId);

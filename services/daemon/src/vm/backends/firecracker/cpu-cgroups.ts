@@ -51,8 +51,8 @@ export interface CpuCgroups {
   // the hugetlb limit of the imp's cgroup, now or at its next setup; see PoolCap
   readonly setPoolMib: (impId: string, mib: number | null) => boolean;
 
-  // whether that limit reaches a running VM that holds heldMib of the pool; see PoolCap
-  readonly probePoolCapped: (impId: string, pid: number, heldMib: number) => boolean;
+  // the pool pages charged to the imp's cgroup, or null for a VM that runs outside it
+  readonly readPoolMib: (impId: string, pid: number) => number | null;
   readonly removeOrphans: (impIds: ReadonlySet<string>) => string[];
   readonly readCpuStat: (impId: string) => CpuStat | null;
   readonly readOomKills: (impId: string) => number | null;
@@ -122,7 +122,7 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
   const poolMibs = new Map<string, number | null>();
 
   // The imps whose next VM starts outside its cgroup, as their last setup left it. A setup for a VM
-  // that already runs clears an entry too, so a running VM is asked through probePoolCapped.
+  // that already runs clears an entry too, so a running VM is asked through readPoolMib.
   const uncapped = new Set<string>();
 
   const writePoolMax = (impId: string, mib: number | null): void => {
@@ -253,17 +253,17 @@ export function createCpuCgroups(options: CpuCgroupOptions): CpuCgroups {
 
       return true;
     },
-    probePoolCapped: (impId, pid, heldMib) => {
+    readPoolMib: (impId, pid) => {
       if (!isPoolCapEnforced || readProcessCgroup(pid, procRoot) !== `/imps/${impId}`) {
-        return false;
+        return null;
       }
 
       try {
         const current = readFileSync(join(getDir(impId), 'hugetlb.2MB.current'), 'utf8');
 
-        return Number(current) >= heldMib * BYTES_PER_MIB;
+        return Number(current) / BYTES_PER_MIB;
       } catch {
-        return false;
+        return null;
       }
     },
     apply: (impId, cpu) => {

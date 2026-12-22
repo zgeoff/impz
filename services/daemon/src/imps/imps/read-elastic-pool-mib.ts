@@ -21,14 +21,15 @@ export async function readElasticPoolMib(
 
   try {
     const memory = await hotplug.readGuestMemory(handle);
-    const readMib = await context.host.hugePages?.readHugetlbMib(handle);
+    const isCapped = await context.host.poolCap?.probeCapped(imp.id, handle);
 
-    const heldMib = readMib ?? 0;
-
-    if (context.host.poolCap?.probeCapped(imp.id, handle, heldMib) !== true) {
+    if (isCapped !== true) {
       return wholeMib;
     }
 
+    const readMib = await context.host.hugePages?.readHugetlbMib(handle);
+
+    const heldMib = readMib ?? 0;
     const seenMib = imp.memoryMib + Math.max(memory.pluggedMib, memory.requestedMib);
 
     return Math.min(getPoolChargeMib(imp, hugePages), Math.max(seenMib, heldMib));

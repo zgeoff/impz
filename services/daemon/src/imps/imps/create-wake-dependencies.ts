@@ -6,6 +6,7 @@ import { findImpHandle } from './find-imp-handle';
 import { findElasticPoolMib, getPoolChargeMib } from './get-pool-charge-mib';
 import type { ImpContext } from './imp-context';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
+import { pickSnapshotPoolMib } from './pick-snapshot-pool-mib';
 import { readElasticPoolMib } from './read-elastic-pool-mib';
 
 // What a wake's steps ask of impd, by imp ID: the durable wake runs them for a wake that this
@@ -74,15 +75,25 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         return;
       }
 
-      // A guest with nothing plugged has no plugged slot to read. impd cannot see which slots hold
-      // the blocks of one that does, so the snapshot may read all of the region.
       const memory = await context.vms.hotplug?.readGuestMemory(handle).catch(() => null);
 
+      // a guest with nothing plugged has no plugged slot to read
       if (memory?.pluggedMib === 0 && memory.requestedMib === 0) {
         return;
       }
 
-      await context.admission.commitPool({ id: imp.id, name: imp.name, mib: wholeMib });
+      const mappedMib = await context.host.hugePages?.readMappedMib(handle);
+
+      await context.admission.commitPool({
+        id: imp.id,
+        name: imp.name,
+        mib: pickSnapshotPoolMib({
+          wholeMib,
+          baseMib: imp.memoryMib,
+          memory: memory ?? null,
+          mappedMib: mappedMib ?? null,
+        }),
+      });
     },
     probeRunningVm: async (impId, vmId) => {
       const imp = await readImpById(context.db, impId);
