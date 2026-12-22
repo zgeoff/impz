@@ -57,10 +57,18 @@ export function createTestGuests(
   const guests = new Map<string, Guest>();
 
   const errors: unknown[] = [];
-  const state = { stopped: false, nextPid: 100 };
+  const state = { stopped: false, areErrorsTaken: false, nextPid: 100 };
 
+  // A handler can still be cleaning up when `stop` resolves. What it throws then has no caller left
+  // to reject, so it goes to the test runner as an uncaught error.
   const reportError = (error: unknown): void => {
-    errors.push(error);
+    if (state.areErrorsTaken) {
+      queueMicrotask(() => {
+        throw error;
+      });
+    } else {
+      errors.push(error);
+    }
   };
 
   const readEntry = (impId: string): Guest => {
@@ -201,7 +209,11 @@ export function createTestGuests(
     },
     readGuest: (impId) => readEntry(impId).relay.guest,
     stop,
-    takeErrors: () => errors.splice(0),
+    takeErrors: () => {
+      state.areErrorsTaken = true;
+
+      return errors.splice(0);
+    },
   };
 }
 

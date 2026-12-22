@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs';
 import { ImageRefSchema } from '@impz/api';
 import {
   formatFamiliarRepository,
@@ -23,7 +24,8 @@ export interface StubImageRegistry {
   // the builder imp's exec, as its Docker answers the commands of an add
   readonly openBuilderExec: (request: AgentExecRequest) => Promise<ExecStream>;
 
-  // the runners, with oci-fetch's reads of the builder image answered in place of the host's
+  // the runners, with oci-fetch's reads of the builder image and the format of an image's disk
+  // answered in place of the host's
   readonly buildFetchRunners: (runners: Readonly<FetchRunners>) => FetchRunners;
 }
 
@@ -32,6 +34,9 @@ const BUILDER_DIGEST = `sha256:${new Bun.CryptoHasher('sha256').update('the buil
 
 // the two zero blocks that end an archive, padded to tar's record size: an empty root filesystem
 const EMPTY_TAR_BYTES = 10_240;
+
+// the disk of an image in its stage
+const IMAGE_DISK = '/rootfs.ext4';
 
 // The registry behind the builders' stand-in Docker: a pull of a reference that no test stubbed
 // fails as Docker's own pull of a missing image does.
@@ -62,14 +67,25 @@ export function createStubImageRegistry(): StubImageRegistry {
   return {
     openBuilderExec: builder.guest.open,
     buildFetchRunners: (runners) => ({
-      runCommand: (argv, options) =>
-        argv[0] === 'oci-fetch' && argv[1] === 'config'
-          ? Promise.resolve({
-              exitCode: 0,
-              stdout: JSON.stringify({ digest: BUILDER_DIGEST, config: {} }),
-              stderr: '',
-            })
-          : runners.runCommand(argv, options),
+      runCommand: (argv, options) => {
+        const [program, verb] = argv;
+        const path = argv.at(-1) ?? '';
+
+        if (program === 'oci-fetch' && verb === 'config') {
+          return answerCommand(JSON.stringify({ digest: BUILDER_DIGEST, config: {} }));
+        }
+
+        // no VM reads the disk, so a few bytes stand in for a filesystem of 4 GiB or more
+        if (program === 'truncate' && path.endsWith(IMAGE_DISK)) {
+          writeFileSync(path, 'rootfs');
+
+          return answerCommand('');
+        }
+
+        return program === 'mkfs.ext4' && path.endsWith(IMAGE_DISK)
+          ? answerCommand('')
+          : runners.runCommand(argv, options);
+      },
       runStreamed: async (argv, onStdout, signal) => {
         if (argv[0] !== 'oci-fetch' || argv[1] !== 'export') {
           return runners.runStreamed(argv, onStdout, signal);
@@ -113,4 +129,8 @@ export function createStubImageRegistry(): StubImageRegistry {
       }
     },
   };
+}
+
+function answerCommand(stdout: string): ReturnType<CommandRunner> {
+  return Promise.resolve({ exitCode: 0, stdout, stderr: '' });
 }

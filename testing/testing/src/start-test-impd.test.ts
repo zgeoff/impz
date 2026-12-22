@@ -81,6 +81,20 @@ test('it creates an imp from an added image and runs a command in it', async () 
   expect(ctx.argvs).toStrictEqual(['true']);
 });
 
+test('it adds an image and creates an imp from it on disks smaller than a real image needs', async () => {
+  const impd = await startTestImpd({ env: { IMP_BUILD_DISK_GIB: '1' } });
+
+  onTestFinished(impd.stop);
+
+  impd.stubImage('registry.example/tools:1', { digest: `sha256:${'a'.repeat(64)}` });
+
+  await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+
+  const imp = await impd.client.imps.create({ name: 'small', image: 'tools', diskMib: 1024 });
+
+  expect(imp.state).toBe('running');
+});
+
 test('it leaves no builder imp, and an imp that ran before the add still runs', async () => {
   const ctx = await setupTest();
 
