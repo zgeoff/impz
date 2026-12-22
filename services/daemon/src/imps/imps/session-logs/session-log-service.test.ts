@@ -4227,3 +4227,249 @@ test('it removes the tombstone of a deleted generation once the agent no longer 
   expect(isMarkedBefore).toBe(true);
   expect(existsSync(tombstone)).toBe(false);
 });
+
+test('#endImp closes the other logs and names the imp when one log fails to close', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+    onLookDone: ctx.onLookDone,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  const tapA = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tapA.stream));
+
+  const tapB = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'b'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tapB.stream));
+
+  const lines = captureImpdLogs();
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+    buildMockAgentSession({
+      name: 'other',
+      executionGeneration: 'b'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  await waitFor(() => {
+    expect(ctx.looks.done).toBe(1);
+  });
+
+  // a folder where the meta's next copy goes fails the closing write of the first log
+  mkdirSync(join(ctx.sessionLogsDir, 'a'.repeat(32), 'meta.json.new'));
+
+  await logs.endImp(imp);
+
+  const metaDir = join(ctx.sessionLogsDir, 'b'.repeat(32));
+
+  expect(readGenerationMeta(metaDir)?.state).toBe('ended');
+  expect(lines).toContainEqual(expect.toInclude('session logs of imp imp-1: '));
+});
+
+test('#endImp closes the other logs when one log fails to load', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+    onLookDone: ctx.onLookDone,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  const tapA = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tapA.stream));
+
+  const tapB = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'b'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tapB.stream));
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+    buildMockAgentSession({
+      name: 'other',
+      executionGeneration: 'b'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  await waitFor(() => {
+    expect(ctx.looks.done).toBe(1);
+  });
+
+  // a second service over the same folder, as after a restart, loads both live logs from disk
+  const restarted = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 20_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+  });
+
+  ctx.stack.defer(() => {
+    restarted.forgetImp(imp.id);
+  });
+
+  mkdirSync(join(ctx.sessionLogsDir, 'a'.repeat(32), 'meta.json.new'));
+
+  const lines = captureImpdLogs();
+
+  await restarted.endImp(imp);
+
+  const metaDir = join(ctx.sessionLogsDir, 'b'.repeat(32));
+
+  expect(readGenerationMeta(metaDir)?.state).toBe('ended');
+  expect(lines).toContainEqual(expect.toInclude('session logs of imp imp-1: '));
+});
+
+test('#waitForCloses resolves only once a close that began before the imp was forgotten ends', async () => {
+  const ctx = await setupTest();
+
+  const imp: SessionLogImp = {
+    id: 'imp-1',
+    state: 'running',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
+    sessionLogsDir: ctx.sessionLogsDir,
+  };
+
+  const gate = buildStubGenerationLogGate({ operation: 'finish', call: 1 });
+
+  const logs = createSessionLogs({
+    limits: { generationMaxBytes: 1024, impMaxBytes: 4096, impMaxLive: 8, maxAgeMs: 1000 },
+    requireRoom: () => Promise.resolve(),
+    now: () => 10_000,
+    startTimer: ctx.timers.schedule,
+    openTap: ctx.openTap,
+    onLookDone: ctx.onLookDone,
+    createLog: gate.createLog,
+  });
+
+  ctx.stack.defer(() => {
+    logs.forgetImp(imp.id);
+  });
+
+  const tapA = buildStubTapStream(
+    buildMockSessionOutput({
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      bufferStart: 0,
+      end: 0,
+      offset: 0,
+    }),
+  );
+
+  ctx.answers.push(() => Promise.resolve(tapA.stream));
+
+  logs.observe(imp, [
+    buildMockAgentSession({
+      name: 'main',
+      executionGeneration: 'a'.repeat(32),
+      bootId: '4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11',
+      log: true,
+    }),
+  ]);
+
+  await waitFor(() => {
+    expect(ctx.looks.done).toBe(1);
+  });
+
+  const ending = logs.endImp(imp);
+
+  await gate.reached;
+
+  logs.forgetImp(imp.id);
+
+  const metaDir = join(ctx.sessionLogsDir, 'a'.repeat(32));
+
+  const readStateOnceClosed = async () => {
+    await logs.waitForCloses(imp.id);
+
+    return readGenerationMeta(metaDir)?.state;
+  };
+
+  const reading = readStateOnceClosed();
+
+  gate.release();
+
+  const stateOnceClosed = await reading;
+
+  await ending;
+
+  expect(stateOnceClosed).toBe('ended');
+});

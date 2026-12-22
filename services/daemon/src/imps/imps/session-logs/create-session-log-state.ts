@@ -42,6 +42,9 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
 
   actor.start();
 
+  // the closes under way, which a destroy waits for before it removes the folder they write in
+  const closes = new Map<string, Set<Promise<void>>>();
+
   const send = actor.send.bind(actor);
   const getContext = () => actor.getSnapshot().context;
   const findLive = (key: string) => getContext().live.get(key);
@@ -90,11 +93,33 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     return entry;
   };
 
-  const writeEnd = async (entry: LiveLog, end: GenerationEnd): Promise<void> => {
-    send({ type: 'log.end', entry });
+  const runClose = async (impId: string, close: () => Promise<void>): Promise<void> => {
+    const running = close();
+    const underWay = closes.get(impId) ?? new Set();
 
-    await entry.log.finish(end);
+    closes.set(impId, underWay.add(running));
+
+    try {
+      await running;
+    } finally {
+      underWay.delete(running);
+
+      if (underWay.size === 0) {
+        closes.delete(impId);
+      }
+    }
   };
+
+  const waitForCloses = async (impId: string): Promise<void> => {
+    await Promise.allSettled(closes.get(impId) ?? []);
+  };
+
+  const writeEnd = (entry: LiveLog, end: GenerationEnd): Promise<void> =>
+    runClose(entry.impId, async () => {
+      send({ type: 'log.end', entry });
+
+      await entry.log.finish(end);
+    });
 
   return {
     send,
@@ -114,6 +139,8 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     listLive,
     printError,
     setLive,
+    runClose,
+    waitForCloses,
     writeEnd,
     limitCheckBytes,
   };

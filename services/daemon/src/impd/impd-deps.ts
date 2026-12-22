@@ -62,6 +62,7 @@ export type ImpBoundaries = Partial<
     | 'sleepTiming'
     | 'execStartTimer'
     | 'openTap'
+    | 'createLog'
     | 'kernelOops'
     | 'readNetBytes'
   >

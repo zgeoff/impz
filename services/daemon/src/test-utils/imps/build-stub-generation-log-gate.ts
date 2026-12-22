@@ -1,7 +1,7 @@
 import { createGenerationLog } from '../../imps/imps/session-logs/generation-log';
 import type { GenerationLog } from '../../imps/imps/session-logs/generation-log';
 
-type HeldOperation = 'create' | 'append' | 'removeOldestSegment';
+type HeldOperation = 'create' | 'append' | 'removeOldestSegment' | 'finish';
 
 interface GateOptions {
   readonly operation: HeldOperation;
@@ -45,6 +45,11 @@ export function buildStubGenerationLogGate(options: Readonly<GateOptions>) {
         await holdChosenCall('removeOldestSegment');
 
         return log.removeOldestSegment();
+      },
+      finish: async (end) => {
+        await holdChosenCall('finish');
+
+        return log.finish(end);
       },
     };
 
