@@ -254,12 +254,15 @@ counts an elastic imp's base memory plus what it has plugged. An imp with 1024 M
 - the memory of the fixed imps awake at once;
 - the base memory of the elastic imps awake at once;
 - the growth you expect those elastic imps to hold at once, in steps of 256 MiB;
-- what `IMP_PRIORITY_RAM_MIB` keeps for priority imps beyond what the awake ones count.
+- the part of `IMP_PRIORITY_RAM_MIB` that awake priority imps on the pool don't already count;
+- the memory of a boot template for the largest fixed imp, as in step 1.
 
-For 12 awake elastic imps of 1024 MiB that may each grow to 3072 MiB, beside fixed imps that use
-3072 MiB, the base is 12 × 1024 + 3072 = 15360 MiB. On that pool all 12 are awake and none can grow.
-For 4 of them at their maximum at once, add 4 × 2048 MiB, which makes 23552 MiB, or 11776 pages. For
-all 12 at their maximum, reserve 39936 MiB, or 19968 pages. Sleeping an imp needs no spare pool.
+Take 12 awake elastic imps of 1024 MiB that may each grow to 3072 MiB, beside fixed imps that use
+3072 MiB. Before any boot template or priority share, they need 12 × 1024 + 3072 = 15360 MiB. On
+that pool all 12 can be awake and none can grow. For 4 of them at their maximum at once, add 4 ×
+2048 MiB, which makes 23552 MiB, or 11776 pages. For all 12 at their maximum, reserve 39936 MiB, or
+19968 pages. Sleeping an imp needs no spare pool, unless impd can't copy the memory that the imp
+last woke from.
 
 When every imp grows at once, the pool runs out before their maximums. impd then refuses further
 grows and logs `no room to grow it`. A guest refused this way reclaims, swaps or runs out of memory

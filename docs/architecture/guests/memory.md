@@ -58,14 +58,15 @@ ordinary budget.
 - **Shrink.** The charge falls only once the unplug has settled and the host counts no more pool
   pages in the guest than the smaller size holds. A plug that stalls settles at what the guest has
   plugged.
-- **Sleep and fork.** A guest on the pool sleeps with a snapshot of the pages it holds, copied over
-  the memory it last woke from, if any. That takes no page the guest wasn't charged for, so a guest
-  can sleep on a spent pool. A failed snapshot leaves the next one the same way to go, because
-  Firecracker reads what the guest holds afresh each time and needs no dirty page log. Only a woken
-  guest whose earlier memory can't be copied takes a full snapshot. That one reads every plugged
-  slot, and impd can't see which slots hold the plugged blocks, so it first charges the whole region
-  of a guest with memory plugged. If the pool has no room, the sleep or the fork fails and the imp
-  keeps running.
+- **Sleep and fork.** A snapshot of a guest on the pool writes only the pages the guest holds. For a
+  woken guest, Firecracker writes them over a copy of the memory it last woke from. That takes no
+  page the guest wasn't charged for, so a guest can sleep on a spent pool. After a failed snapshot,
+  the next one works the same way, because Firecracker reads what the guest holds afresh each time
+  and needs no dirty page log. Only a woken guest whose earlier memory can't be copied takes a full
+  snapshot. That one reads the base memory and every slot with a block plugged. If the guest has
+  memory plugged, impd first charges the pool memory that the VM has mapped readable, or the base
+  and whole hot-plug region where that is unknown or the guest is still moving blocks. If the pool
+  has no room, the sleep or the fork fails and the imp keeps running.
 - **Wake.** impd charges the base plus the plugged size saved with the snapshot, or the maximum when
   no size is saved.
 - **Restart.** impd reads each running guest's plugged and requested sizes, and the pool pages it
