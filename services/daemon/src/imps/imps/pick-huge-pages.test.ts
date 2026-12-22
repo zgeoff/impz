@@ -74,6 +74,33 @@ test.each([
     maxMemoryMib: 513,
     expected: 'None',
   },
+  {
+    label: 'an elastic imp with elastic pool pages on',
+    isOn: true,
+    isElasticTransparent: true,
+    isElasticPool: true,
+    memoryMib: 512,
+    maxMemoryMib: 2048,
+    expected: '2M',
+  },
+  {
+    label: 'an elastic imp with elastic pool pages on and huge pages off',
+    isOn: false,
+    isElasticTransparent: true,
+    isElasticPool: true,
+    memoryMib: 512,
+    maxMemoryMib: 2048,
+    expected: 'Transparent',
+  },
+  {
+    label: 'an elastic imp with an odd max memory and elastic pool pages on',
+    isOn: true,
+    isElasticTransparent: true,
+    isElasticPool: true,
+    memoryMib: 256,
+    maxMemoryMib: 513,
+    expected: 'None',
+  },
 ] as const)('it boots $label on $expected', (row) => {
   expect(pickHugePages(row, row)).toBe(row.expected);
 });

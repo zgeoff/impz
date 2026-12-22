@@ -2065,3 +2065,135 @@ test('it commits the sleep of an imp whose restart cut it after its staged files
 
   expect({ state: imp?.state, broken }).toStrictEqual({ state: 'sleeping', broken: [] });
 });
+
+// In each of these a pool of 2 MiB pages takes the whole budget and leaves nothing outside it, so a
+// pool imp's VM resumes only when admission is told its pages.
+test('it adopts the VM a cut wake left of a pool imp with no RAM left outside the pool', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+  const pool = { totalMib: 4096, freeMib: 4096 };
+
+  const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.spawnOrphan({ paths, state: 'Paused' });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('running');
+});
+
+test('it leaves a pool imp asleep with its memory when the pool cannot hold the VM a cut wake left', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+  const pool = { totalMib: 4096, freeMib: 4096 };
+
+  const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 512,
+  });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.spawnOrphan({ paths, state: 'Paused' });
+
+  pool.freeMib = 384;
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    state: imp?.state,
+    hasMemory: (await readSleepMeta(ctx.db, created.id)) !== null,
+  }).toStrictEqual({ state: 'sleeping', hasMemory: true });
+});
+
+test('it resumes a pool imp that an older impd’s cut sleep left paused, with no RAM left outside the pool', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+  const pool = { totalMib: 4096, freeMib: 4096 };
+
+  const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(running);
+
+  // an older impd's sleep left no operation
+  await seedNoOperations(ctx.db);
+
+  await ctx.restartImpd();
+
+  expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
+});
+
+test.each([
+  { freeMib: 4096, expected: 'Running' },
+  { freeMib: 384, expected: 'Paused' },
+])(
+  'it rolls back a cut sleep of a pool imp to a $expected VM with $freeMib MiB of the pool free',
+  async (row) => {
+    updateEnv('IMP_HUGE_PAGES', '2M');
+    updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+    updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+    const pool = { totalMib: 4096, freeMib: 4096 };
+
+    const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+    const sleeping = ctx.fake.hold('sleep');
+
+    void ctx.client.imps.sleep({ name: 'dev' });
+
+    await sleeping.reached;
+
+    const running = await readImpByName(ctx.db, 'dev');
+
+    invariant(running);
+
+    pool.freeMib = row.freeMib;
+
+    await ctx.restartImpd();
+
+    expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe(row.expected);
+  },
+);

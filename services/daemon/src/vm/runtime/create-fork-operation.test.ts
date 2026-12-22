@@ -2,7 +2,9 @@ import { expect, test } from 'bun:test';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
+import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -18,6 +20,8 @@ import { FORK_KIND, ForkParamsSchema } from './fork-params';
 interface TestOptions {
   readonly frozenClockMs?: number;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+  readonly env?: NodeJS.ProcessEnv;
+  readonly readHugePagePool?: () => { totalMib: number; freeMib: number };
 }
 
 // An impd that forks memory, with the source of the fork on an agent that knows the new identity
@@ -26,7 +30,8 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
 
   const ctx = await startTestImpd(stack, {
     cgroups: cgroups.cgroups,
-    env: { IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
+    env: { ...options.env, IMP_JAILER: 'true', IMP_GUEST_NETNS: 'true', IMP_MEMORY_FORKS: 'true' },
+    ...(options.readHugePagePool !== undefined && { readHugePagePool: options.readHugePagePool }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     ...(options.frozenClockMs !== undefined && { frozenClockMs: options.frozenClockMs }),
   });
@@ -374,3 +379,41 @@ test('it keeps a source running when a restart cuts its fork after the resume an
     vm: 'Running',
   });
 });
+
+test.each([
+  { freeMib: 4096, expected: 'Running' },
+  { freeMib: 256, expected: 'Paused' },
+])(
+  'it rolls back a cut fork of a pool imp to a $expected source with $freeMib MiB of the pool free',
+  async (row) => {
+    updateEnv('IMP_HUGE_PAGES', '2M');
+    updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+    updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+    // a pool that takes the whole budget leaves nothing outside it
+    const pool = { totalMib: 4096, freeMib: 4096 };
+
+    await using stack = new AsyncDisposableStack();
+
+    const ctx = await setupTest(stack, {
+      env: readImpEnv(),
+      readHugePagePool: () => ({ ...pool }),
+    });
+
+    await ctx.createWokenDev();
+
+    const forking = ctx.fake.hold('sleep');
+
+    void Promise.allSettled([ctx.forkDev()]);
+
+    await forking.reached;
+
+    pool.freeMib = row.freeMib;
+
+    await ctx.restartImpd();
+
+    const sourceState = await ctx.readSourceVmState();
+
+    expect(sourceState).toBe(row.expected);
+  },
+);

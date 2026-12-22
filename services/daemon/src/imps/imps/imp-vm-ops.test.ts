@@ -2387,3 +2387,173 @@ test('it boots cold a sleeping imp on a host tap that wakes after a restart onto
     host: 'ip saddr != 10.77.0.2 drop',
   });
 });
+
+test('it boots an elastic imp on 2 MiB pages with IMP_ELASTIC_POOL_PAGES on, and records them', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
+  expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('2M');
+});
+
+test('it counts the maximum of a running elastic pool imp against the pool', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+
+  expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude("512 of the host's 768 MiB pool"),
+  });
+});
+
+test('it boots an elastic imp off a pool that cannot hold its maximum, on the pages it has with the setting off', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  // room for the base, and none for the whole maximum
+  Object.assign(ctx.hugePool, { totalMib: 384, freeMib: 384 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
+  expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('Transparent');
+
+  expect(ctx.logs).toSatisfyAny((line: string) =>
+    line.includes('imp=dev booting off the huge page pool: not enough 2 MiB pages'),
+  );
+});
+
+test('it refuses to wake an elastic pool imp that the pool cannot hold, and keeps it asleep with its memory', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.hugePool.freeMib = 384;
+
+  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude('512 MiB requested'),
+  });
+
+  expect(ctx.fake.wakePlans).toBeEmpty();
+  expect(ctx.fake.bootPlans).toHaveLength(1);
+
+  const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+  expect(sleptMeta).not.toBeNull();
+});
+
+test('it keeps an elastic imp off the pool asleep, never booting it onto the pool, when its wake does not fit the RAM outside it', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  // the pool is empty at the boot, so the imp boots off it
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  Object.assign(ctx.hugePool, { totalMib: 3968, freeMib: 3968 });
+
+  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    message: expect.toInclude('the RAM budget outside the huge page pool'),
+  });
+
+  expect(ctx.fake.bootPlans).toHaveLength(1);
+
+  const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+  expect(sleptMeta).not.toBeNull();
+});
+
+test('it charges an elastic pool imp its maximum again after a restart of impd', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.restartImpd();
+
+  expect(ctx.client.imps.create({ name: 'fixed', memoryMib: 512 })).rejects.toMatchObject({
+    message: expect.toInclude("512 of the host's 768 MiB pool"),
+  });
+});
+
+test('it keeps charging and waking a pool imp on the pool once IMP_ELASTIC_POOL_PAGES is turned off', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+
+  const ctx = await setupTest();
+
+  Object.assign(ctx.hugePool, { totalMib: 768, freeMib: 768 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'elastic', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.restartImpd(undefined, { env: { IMP_ELASTIC_POOL_PAGES: 'off' } });
+
+  const refused = await ctx.client.imps.create({ name: 'fixed', memoryMib: 512 }).then(
+    () => 'created',
+    () => 'refused',
+  );
+
+  await ctx.client.imps.sleep({ name: 'elastic' });
+  await ctx.client.imps.wake({ name: 'elastic' });
+
+  expect(refused).toBe('refused');
+  expect(ctx.fake.wakePlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
+});
+
+test('it boots an elastic imp outside the priority patterns off the pool when its maximum would take the priority share', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+  updateEnv('IMP_PRIORITY_RAM_MIB', '1024');
+  updateEnv('IMP_PRIORITY_IMPS', 'chat-*');
+
+  const ctx = await setupTest();
+
+  // the base fits beside the share, and the maximum does not
+  Object.assign(ctx.hugePool, { totalMib: 1536, freeMib: 1536 });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'agent', memoryMib: 256, maxMemoryMib: 1024 });
+
+  expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
+});
