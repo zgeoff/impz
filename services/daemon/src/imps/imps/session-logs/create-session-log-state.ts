@@ -51,6 +51,8 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   const send = actor.send.bind(actor);
   const getContext = () => actor.getSnapshot().context;
   const findLive = (key: string) => getContext().live.get(key);
+  const findUnsaved = (key: string) => getContext().unsaved.get(key);
+  const findOpen = (key: string) => findLive(key) ?? findUnsaved(key);
   const findTap = (key: string) => getContext().taps.get(key);
   const isTapped = (key: string) => getContext().taps.has(key);
   const isDropped = (key: string) => getContext().dropped.has(key);
@@ -77,10 +79,13 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
   });
 
   const readLive = (impId: string) => (generation: string) =>
-    findLive(buildLogKey(impId, generation))?.log.readMeta() ?? null;
+    findOpen(buildLogKey(impId, generation))?.log.readMeta() ?? null;
 
   const listLive = (impId: string) =>
     [...getContext().live.values()].filter((entry) => entry.impId === impId);
+
+  const listUnsaved = (impId: string) =>
+    [...getContext().unsaved.values()].filter((entry) => entry.impId === impId);
 
   const setLive = (options: SetLiveOptions) => {
     const entry: LiveLog = {
@@ -146,16 +151,32 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     return loading;
   };
 
-  const writeEnd = (entry: LiveLog, end: GenerationEnd): Promise<void> =>
-    runClose(entry.impId, async () => {
+  const writeEnd = (entry: LiveLog, end: GenerationEnd): Promise<void> => {
+    const life = getLife(entry.impId);
+
+    return runClose(entry.impId, async () => {
       send({ type: 'log.end', entry });
 
-      await entry.log.finish(end);
+      try {
+        await entry.log.finish(end);
+      } catch (error) {
+        if (isForgotten(entry.impId, life)) {
+          entry.log.abandon();
+        } else {
+          send({ type: 'log.keep', entry });
+        }
+
+        throw error;
+      }
+
+      send({ type: 'log.release', entry });
     });
+  };
 
   return {
     send,
     findLive,
+    findUnsaved,
     findTap,
     isTapped,
     isDropped,
@@ -168,6 +189,7 @@ export function createSessionLogState(deps: SessionLogStateDeps) {
     buildOptions,
     readLive,
     listLive,
+    listUnsaved,
     printError,
     setLive,
     runClose,

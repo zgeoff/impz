@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { SessionInfo } from '@impz/agent-protocol';
 import type { PreviousGeneration, ResumeFrom, SessionLog, SessionLogRead } from '@impz/api';
 import { PreviousGenerationSchema } from '@impz/api';
@@ -451,6 +452,22 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
   const stopImpLogs = (imp: SessionLogImp): Promise<void> =>
     ctx.runClose(imp.id, () => closeImpLogs(imp));
 
+  // only the sweep tries again, so a stop never waits for a disk that refuses the write
+  const writeUnsavedEnds = async (imp: SessionLogImp): Promise<void> => {
+    for (const entry of ctx.listUnsaved(imp.id)) {
+      if (!existsSync(getGenerationDir(imp.sessionLogsDir, entry.generation))) {
+        ctx.send({ type: 'log.release', entry });
+        continue;
+      }
+
+      try {
+        await ctx.writeEnd(entry, {});
+      } catch (error) {
+        ctx.printError(imp, error);
+      }
+    }
+  };
+
   const removeExpired = (imp: SessionLogImp, cutoff: number): void => {
     for (const meta of readImpMetas(imp.sessionLogsDir, ctx.readLive(imp.id))) {
       if (meta.state === 'ended' && (meta.endedAt ?? 0) < cutoff) {
@@ -548,6 +565,12 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
           ctx.send({ type: 'log.remove', key });
         }
 
+        const unsaved = ctx.findUnsaved(key);
+
+        if (unsaved !== undefined) {
+          ctx.send({ type: 'log.release', entry: unsaved });
+        }
+
         writeTombstone(imp.sessionLogsDir, meta.executionGeneration);
         removeGenerationDir(imp.sessionLogsDir, meta.executionGeneration);
       }
@@ -560,6 +583,8 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
 
       for (const imp of imps) {
         try {
+          await writeUnsavedEnds(imp);
+
           if (imp.state !== 'running' && imp.state !== 'sleeping') {
             await stopImpLogs(imp);
           }
