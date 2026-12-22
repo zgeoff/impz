@@ -2288,3 +2288,38 @@ test('it takes the pages of a VM that no awake imp holds off its charge', () => 
     }),
   ).resolves.toBeUndefined();
 });
+
+test('it counts once the pages that an awake guest gives back while the pool is read', () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['shrinking', 'x'],
+    awake: [{ id: 'shrinking', rssMib: 300, hugePagesMib: 512, hugetlbMib: 384 }],
+    hugePool: { totalMib: 512, freeMib: 128 },
+  });
+
+  // the guest gives back all 384 MiB between the first read of its pages and the read of the pool
+  const pool = { totalMib: 512, freeMib: 128 };
+  const held = { mib: 384 };
+
+  const governor = createRamGovernor({
+    ...host.deps,
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readPool: () => ({ ...pool }),
+        readHugetlbMib: () => {
+          const mib = held.mib;
+
+          pool.freeMib = 512;
+          held.mib = 0;
+
+          return Promise.resolve(mib);
+        },
+      },
+    },
+  });
+
+  expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 64, memoryMib: 128, hugePagesMib: 128 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+});
