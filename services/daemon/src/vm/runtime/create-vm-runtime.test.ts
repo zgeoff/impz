@@ -1577,7 +1577,7 @@ test('#wakeVm throws the survivor that the release of a failed jail prepare find
 
   const [operationId] = queued;
 
-  invariant(operationId);
+  invariant(operationId !== undefined);
 
   const wake = await base.readOperation(operationId);
 
