@@ -121,6 +121,9 @@ export interface TestImpd {
   readonly impdUrl: string;
   readonly client: ImpClient;
   readonly seedImage: (name: string) => Promise<void>;
+
+  // says what a registry holds, so a later images.add of the reference succeeds
+  readonly stubImage: (ref: string, image: StubImage) => void;
   readonly startGuest: (impName: string) => Promise<TestGuest>;
   readonly fireTicker: (label: string) => Promise<void>;
   readonly stop: () => Promise<void>;
@@ -151,6 +154,11 @@ export interface TestImpd {
 
   // each oRPC call the proxy forwarded or faulted, in order; the array grows as calls arrive
   readonly calls: readonly RecordedCall[];
+}
+
+export interface StubImage {
+  // the registry's digest of the image: `sha256:` and 64 hex characters
+  readonly digest: string;
 }
 
 export interface TestGuest {

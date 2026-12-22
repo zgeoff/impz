@@ -99,6 +99,23 @@ test('it runs a command in an imp through the guest’s handler', async () => {
   expect(new TextDecoder().decode(result.stdout)).toBe('ran uname -a');
 });
 
+// A stubbed reference is added through impd's own add, and an imp boots from the image.
+test('it adds a stubbed image and creates an imp from it', async () => {
+  const impd = await startTestImpd();
+
+  onTestFinished(impd.stop);
+
+  const digest = `sha256:${'a'.repeat(64)}`;
+
+  impd.stubImage('registry.example/tools:1', { digest });
+
+  await impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+
+  const imp = await impd.client.imps.create({ name: 'box', image: 'tools' });
+
+  expect(imp.state).toBe('running');
+});
+
 // A fault answers in place of impd, and the next call reaches it.
 test('it refuses one call with a fault and answers the next', async () => {
   const impd = await startTestImpd();

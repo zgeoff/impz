@@ -7,7 +7,7 @@ import type { StubAnswer, StubRun } from './build-stub-guest';
 
 type StubBuilderStep = 'pin' | 'tag' | 'config' | 'create' | 'export';
 
-interface StubBuilderImage {
+export interface StubBuilderImage {
   readonly Id: string;
   readonly RepoDigests: readonly string[];
   readonly Architecture?: string;

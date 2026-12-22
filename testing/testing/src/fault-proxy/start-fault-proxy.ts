@@ -22,6 +22,9 @@ export interface FaultProxyOptions {
   readonly impdUrl: string;
   readonly version?: string;
   readonly features?: Readonly<Record<string, boolean>>;
+
+  // awaited before an images/add reaches impd
+  readonly prepareImageAdd?: () => Promise<void>;
 }
 
 export interface FaultProxy {
@@ -130,6 +133,10 @@ export async function startFaultProxy(
     }
 
     await gate.wait();
+
+    if (procedure === 'images/add') {
+      await options.prepareImageAdd?.();
+    }
 
     const headers = new Headers(request.headers);
 

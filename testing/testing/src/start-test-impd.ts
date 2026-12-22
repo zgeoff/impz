@@ -15,6 +15,7 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
     const harness = await startHarness(stack, {
       ...(options.env !== undefined && { env: options.env }),
       ...(options.onLog !== undefined && { onLog: options.onLog }),
+      hasStubRegistry: true,
     });
 
     harness.fake.agent.version = GUEST_AGENT_VERSION;
@@ -32,6 +33,7 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
 
     const proxy = await startFaultProxy(stack, {
       impdUrl: harness.url,
+      prepareImageAdd: harness.seedBuilderImage,
       ...(options.version !== undefined && { version: options.version }),
       ...(options.features !== undefined && { features: options.features }),
     });
@@ -57,6 +59,7 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
       seedImage: async (name) => {
         await harness.createTestImage(name);
       },
+      stubImage: harness.stubImage,
       startGuest: async (impName) => {
         const imp = await guestClient.imps.get({ name: impName });
 

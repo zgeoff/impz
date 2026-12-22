@@ -53,6 +53,7 @@ import { createStreamRunner, runCommand, runStreamed } from '@impz/process-bun';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
+import { ignoreRejection } from '@zgeoff/std';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { $ } from 'bun';
@@ -60,6 +61,8 @@ import invariant from 'tiny-invariant';
 import { TEST_TOKEN } from '../test-token';
 import { buildImpsWithResolvedImages } from './build-imps-with-resolved-images';
 import type { SeedImps } from './build-imps-with-resolved-images';
+import { createBuilderImage } from './images/create-builder-image';
+import { createStubImageRegistry } from './images/create-stub-image-registry';
 import { readNoTailscale } from './network/read-no-tailscale';
 import { buildStubTickerTimer } from './platform/build-stub-ticker-timer';
 import { formatRunPrefix } from './platform/format-run-prefix';
@@ -132,6 +135,9 @@ export interface TestImpdOptions {
   // opening migrates
   readonly openDatabase?: (now: () => number) => Promise<ImpDatabase>;
   readonly boundaries?: Partial<ImpdBoundaries>;
+
+  // answers the builders' Docker from a registry that `stubImage` fills, so an image add succeeds
+  readonly hasStubRegistry?: boolean;
 }
 
 const FAKE_VM_RAM_MIB = 300;
@@ -250,6 +256,7 @@ export async function startTestImpd(
     ipv6: options.ipv6 ?? null,
   };
 
+  const registry = options.hasStubRegistry === true ? createStubImageRegistry() : null;
   const fake = buildStubVmm();
   const tickers = buildStubTickerTimer();
   const taps: string[] = [];
@@ -472,6 +479,12 @@ export async function startTestImpd(
 
     return {
       ...extra,
+      ...(registry !== null && {
+        agent: {
+          openBuilderExec: (_name, request) => registry.openBuilderExec(request),
+          ...extra.agent,
+        },
+      }),
       db: options.wrapDatabase?.(db) ?? db,
       openDatabase: extra.openDatabase ?? openDatabaseFile,
       rootToken: options.rootToken ?? TEST_TOKEN,
@@ -756,8 +769,27 @@ export async function startTestImpd(
     return imp === undefined || imp.kind === 'builder' ? null : imp.name;
   };
 
+  const builderImage: { seeded: Promise<unknown> | null } = { seeded: null };
+
+  // the builder image that impd would fetch with oci-fetch at the first add
+  const seedBuilderImage = async (): Promise<void> => {
+    builderImage.seeded ??= createBuilderImage({ db, dataDir, ref: settings.config.build.image });
+
+    await builderImage.seeded;
+  };
+
   return {
     readGuestImpName,
+    seedBuilderImage,
+
+    // says what the registry holds, and seeds the builder that pulls it
+    stubImage: (ref: string, image: Readonly<{ digest: string }>): void => {
+      invariant(registry !== null, 'stubImage needs hasStubRegistry');
+
+      registry.stubImage(ref, image);
+
+      ignoreRejection(seedBuilderImage(), 'the add that needs the builder reads the failure');
+    },
     get config(): Config {
       return settings.config;
     },

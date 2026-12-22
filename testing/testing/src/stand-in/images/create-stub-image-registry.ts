@@ -1,0 +1,74 @@
+import { ImageRefSchema } from '@impz/api';
+import {
+  formatFamiliarRepository,
+  parseImageReference,
+} from '@impz/daemon/host/imps/docker-contract/parse-image-reference';
+import type { AgentExecRequest, ExecStream } from '@impz/daemon/host/vm/agent-client/exec-stream';
+import { buildStubImageBuilder } from './build-stub-image-builder';
+import type { StubBuilderImage } from './build-stub-image-builder';
+
+export interface StubImageRegistry {
+  // says what the registry holds under the reference
+  readonly stubImage: (ref: string, image: Readonly<{ digest: string }>) => void;
+
+  // the builder imp's exec, as its Docker answers the commands of an add
+  readonly openBuilderExec: (request: AgentExecRequest) => Promise<ExecStream>;
+}
+
+const DIGEST_PATTERN = /^sha256:[a-f0-9]{64}$/v;
+
+// the two zero blocks that end an archive, padded to tar's record size: an empty root filesystem
+const EMPTY_TAR_BYTES = 10_240;
+
+// The registry behind the builders' stand-in Docker: a pull of a reference that no test stubbed
+// fails as Docker's own pull of a missing image does.
+export function createStubImageRegistry(): StubImageRegistry {
+  const images: Record<string, StubBuilderImage> = {};
+
+  const builder = buildStubImageBuilder({
+    exported: [new Uint8Array(EMPTY_TAR_BYTES)],
+
+    // unread, because every image the builder holds is in `images`
+    repoDigest: '',
+    images,
+    onPull: (run) => {
+      const ref = run.argv.at(-1) ?? '';
+
+      return images[ref] === undefined
+        ? {
+            code: 1,
+            stderr: `Error response from daemon: manifest for ${ref} not found: manifest unknown: manifest unknown\n`,
+          }
+        : {};
+    },
+    onBuild: () => ({ code: 1, stderr: 'the test impd builds no image from a Dockerfile\n' }),
+  });
+
+  return {
+    openBuilderExec: builder.guest.open,
+    stubImage: (ref, image) => {
+      if (!ImageRefSchema.safeParse(ref).success) {
+        throw new Error(`stubImage: ${JSON.stringify(ref)} is no image reference`);
+      }
+
+      if (!DIGEST_PATTERN.test(image.digest)) {
+        throw new Error(`stubImage: the digest of ${ref} must be sha256: and 64 hex characters`);
+      }
+
+      const parsed = parseImageReference(ref);
+
+      // a reference with a digest names its image by it, whatever a registry would say
+      if (parsed.digest !== null && parsed.digest !== image.digest) {
+        throw new Error(`stubImage: ${ref} names another digest than ${image.digest}`);
+      }
+
+      // impd pulls a reference with no tag and no digest at `latest`
+      const pulled = parsed.tag === null && parsed.digest === null ? `${ref}:latest` : ref;
+
+      images[pulled] = {
+        Id: `sha256:${new Bun.CryptoHasher('sha256').update(pulled).digest('hex')}`,
+        RepoDigests: [`${formatFamiliarRepository(parsed)}@${image.digest}`],
+      };
+    },
+  };
+}

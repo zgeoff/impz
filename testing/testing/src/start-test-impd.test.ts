@@ -1,15 +1,28 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createImpClient } from '@impz/client';
 import { startTestImpd } from './start-test-impd';
 
+// an impd whose guest records each command, with an imp named box from a seeded image
 async function setupTest() {
-  const impd = await startTestImpd();
+  const argvs: string[] = [];
+
+  const impd = await startTestImpd({
+    guest: {
+      exec: (run) => {
+        argvs.push(run.argv.join(' '));
+
+        return { code: 0 };
+      },
+    },
+  });
 
   onTestFinished(impd.stop);
 
   await impd.seedImage('ubuntu');
   await impd.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  return { impd };
+  // a registry digest, for the images a test stubs
+  return { impd, argvs, digest: `sha256:${'a'.repeat(64)}` };
 }
 
 test('it serves impd at its url to a client that holds its token', async () => {
@@ -37,4 +50,86 @@ test('it stops impd, which then answers no request', async () => {
   await impd.stop();
 
   await expect(fetch(`${url}/health`)).rejects.toThrow();
+});
+
+test('it adds a stubbed image, which impd then lists with its reference and digest', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
+
+  await ctx.impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+
+  const images = await ctx.impd.client.images.list();
+
+  const added = images.find((image) => image.name === 'tools');
+
+  expect(added).toMatchObject({ ref: 'registry.example/tools:1', digest: ctx.digest });
+});
+
+test('it creates an imp from an added image and runs a command in it', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stubImage('registry.example/tools', { digest: ctx.digest });
+
+  await ctx.impd.client.images.add({ name: 'tools', ref: 'registry.example/tools' });
+  await ctx.impd.client.imps.create({ name: 'tooled', image: 'tools' });
+  await ctx.impd.client.run('tooled', ['true']);
+
+  // the builder's own commands never reach the test's handler
+  expect(ctx.argvs).toStrictEqual(['true']);
+});
+
+test('it leaves no builder imp, and an imp that ran before the add still runs', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
+
+  await ctx.impd.client.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+
+  const imps = await ctx.impd.client.imps.list();
+
+  expect(imps.map((imp) => [imp.name, imp.state])).toStrictEqual([['box', 'running']]);
+});
+
+test('it lists no builder image before a test stubs or adds one', async () => {
+  const ctx = await setupTest();
+  const images = await ctx.impd.client.images.list();
+
+  expect(images.map((image) => image.name)).toStrictEqual(['ubuntu']);
+});
+
+test('it fails an add of a reference that no test stubbed as a missing image', async () => {
+  const ctx = await setupTest();
+
+  const adding = ctx.impd.client.images.add({ name: 'none', ref: 'registry.example/none:1' });
+
+  await expect(adding).rejects.toThrow(
+    'the pull of registry.example/none:1 in the builder failed: Error response from daemon: manifest for registry.example/none:1 not found',
+  );
+});
+
+test('it refuses an add under the builder image’s name', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
+
+  const adding = ctx.impd.client.images.add({
+    name: 'imp-builder',
+    ref: 'registry.example/tools:1',
+  });
+
+  await expect(adding).rejects.toThrow("the image name imp-builder is impd's");
+});
+
+test('it refuses an add from a token that may not add images', async () => {
+  const ctx = await setupTest();
+
+  ctx.impd.stubImage('registry.example/tools:1', { digest: ctx.digest });
+
+  const created = await ctx.impd.client.tokens.create({ name: 'reader', scope: 'read' });
+
+  const reader = createImpClient({ url: ctx.impd.url, token: created.secret });
+  const adding = reader.images.add({ name: 'tools', ref: 'registry.example/tools:1' });
+
+  await expect(adding).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
