@@ -430,3 +430,32 @@ test('it rejects when the caller fails to take output after the tool exits with 
 
   await expect(exec.waitExit()).rejects.toThrowWithMessage(Error, 'the disk is full');
 });
+
+test('it rejects when one write fails and another never ends after the tool exits', async () => {
+  const peer = buildStubExecPeer((link, message) => {
+    if (message.type === 'start') {
+      link.send({ type: 'started', pid: 9 });
+      link.sendFrame(1, 'stuck');
+      link.sendFrame(1, 'lost');
+      link.send({ type: 'exit', code: 0, signal: null });
+    }
+  });
+
+  const exec = await openToolExec({
+    baseUrl: 'http://impd.test',
+    token: 'root-token',
+    name: 'box',
+    tool: 'tar',
+    args: ['create', 'x'],
+    onStdout: (data) =>
+      new TextDecoder().decode(data) === 'stuck'
+        ? new Promise(() => {})
+        : Promise.reject(new Error('the disk is full')),
+    onStderr: () => {},
+    connect: peer.connect,
+  });
+
+  onTestFinished(exec.close);
+
+  await expect(exec.waitExit()).rejects.toThrowWithMessage(Error, 'the disk is full');
+});

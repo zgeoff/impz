@@ -51,6 +51,7 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
   const exited = Promise.withResolvers<ExecOutcome>();
   const waiter: AckWaiter = { wake: null };
   const state = { unacked: 0, done: false };
+  const outputFailed = Promise.withResolvers<void>();
 
   // a tool can exit while the caller still writes its last output
   const output: { written: Promise<unknown>; error: Error | null } = {
@@ -72,6 +73,7 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
 
       stopWithError(output.error);
 
+      outputFailed.resolve();
       ws.close();
 
       return;
@@ -201,7 +203,8 @@ export async function openToolExec(options: ToolExecOptions): Promise<ToolExec> 
         throw outcome.error;
       }
 
-      await output.written;
+      // one failed write settles this, even while another never ends
+      await Promise.race([output.written, outputFailed.promise]);
 
       if (output.error !== null) {
         throw output.error;
