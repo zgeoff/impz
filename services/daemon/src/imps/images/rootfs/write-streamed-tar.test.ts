@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { symlinkSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -124,4 +124,84 @@ test('it stops tar when the output file cannot be opened', async () => {
   await waitFor(() => {
     expect(tar.hasExited).toBe(true);
   });
+});
+
+test('it keeps the write failure when tar exits while the export is unwinding', async () => {
+  const ctx = await setupTest();
+
+  const exited = Promise.withResolvers<number>();
+
+  const writing = writeStreamedTar({
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    source: 'the export',
+    run: runCommand,
+    startTar: () => ({
+      stdin: { write: () => 0, flush: () => 0, end: () => 0 },
+      stdout: new Blob([]).stream(),
+      stderr: new Blob(['bad archive']).stream(),
+      exited: exited.promise,
+      kill: () => {},
+    }),
+    countTreeBytes,
+    startTimer: startRealTimer,
+    runExport: async (onStdout, signal) => {
+      await onStdout(new Uint8Array(10_240)).catch(async (error: unknown) => {
+        const aborted = Promise.withResolvers<undefined>();
+
+        signal.addEventListener('abort', () => {
+          aborted.resolve(undefined);
+        });
+
+        exited.resolve(2);
+
+        await aborted.promise;
+
+        throw error;
+      });
+
+      return { exitCode: 0, stdout: '', stderr: '' };
+    },
+  });
+
+  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+});
+
+test('it keeps the write failure when closing the file fails after it', async () => {
+  const ctx = await setupTest();
+
+  // no real device fails the close after it has failed a write, so the close is made to fail
+  const file = Bun.file(ctx.tarPath);
+  const sink = file.writer();
+
+  const spies = [
+    spyOn(sink, 'end').mockImplementation(() => Promise.reject(new Error('cleanup EIO'))),
+    spyOn(file, 'writer').mockReturnValue(sink),
+    spyOn(Bun, 'file').mockReturnValueOnce(file),
+  ];
+
+  onTestFinished(() => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  });
+
+  const writing = writeStreamedTar({
+    tarPath: ctx.tarPath,
+    limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
+    signal: new AbortController().signal,
+    source: 'the export',
+    run: runCommand,
+    startTar: createTarStarter(Bun.spawn),
+    countTreeBytes,
+    startTimer: startRealTimer,
+    runExport: async (onStdout) => {
+      await onStdout(new Uint8Array(10_240));
+
+      return { exitCode: 0, stdout: '', stderr: '' };
+    },
+  });
+
+  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
 });

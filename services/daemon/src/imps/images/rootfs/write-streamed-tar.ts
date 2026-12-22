@@ -65,6 +65,20 @@ export async function writeStreamedTar(
 
   const stopExport = new AbortController();
 
+  // the first write or flush of the file to fail, which is the cause whatever else then fails
+  const failed: { write?: unknown } = {};
+
+  const writeSink = async (chunk: Uint8Array) => {
+    try {
+      // a large write reports its failure on its own promise, and flush still resolves
+      await sink.write(chunk);
+      await sink.flush();
+    } catch (error) {
+      failed.write = error;
+      throw error;
+    }
+  };
+
   const readMax = (limit: 'bytes' | 'files') => (limit === 'bytes' ? maxBytes : limits.maxFiles);
 
   // tar's listing can arrive only as tar exits, after the end of the archive and before the
@@ -161,9 +175,8 @@ export async function writeStreamedTar(
 
         scanner.add(chunk);
 
-        // a large write reports its failure on its own promise, and flush still resolves
-        await sink.write(chunk);
-        await sink.flush();
+        await writeSink(chunk);
+
         await tar.stdin.write(chunk);
         await tar.stdin.flush();
       },
@@ -197,9 +210,13 @@ export async function writeStreamedTar(
 
     tar.kill();
 
-    await sink.end();
+    await endFailedSink(sink);
 
     assertWithinLimits();
+
+    if (failed.write !== undefined) {
+      throw failed.write;
+    }
 
     if (isTarStopped) {
       const [exitCode, stderr] = await Promise.all([tar.exited, stderrText]);
@@ -282,5 +299,14 @@ async function countListed(options: Readonly<CountListedOptions>): Promise<void>
 function assertListed(result: CommandResult): void {
   if (result.exitCode !== 0) {
     throw buildExitError(['tar'], result);
+  }
+}
+
+// the export has already failed, and that failure is the one to report
+async function endFailedSink(sink: Bun.FileSink): Promise<void> {
+  try {
+    await sink.end();
+  } catch {
+    // a second failure of a file that is thrown away
   }
 }
