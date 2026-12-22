@@ -1446,10 +1446,7 @@ test('#start drops the clone a restore whose halt failed could not drop', async 
     Promise.reject(new Error('stop failed')),
   );
 
-  const failure = await restoring.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(restoring).rejects.toMatchObject({ message: 'stop failed' });
 
   ctx.fake.restart(true);
 
@@ -1464,7 +1461,6 @@ test('#start drops the clone a restore whose halt failed could not drop', async 
     templateKeys: new Set(),
   });
 
-  expect(failure).toMatchObject({ message: 'stop failed' });
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
 });
 
@@ -4138,10 +4134,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     const restoring = dying.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
 
-    const failure = await restoring.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    await expect(restoring).rejects.toMatchObject({ message: 'impd died' });
 
     // A container restart drops every mount but the root.
     await runChecked(['umount', join(pool.dataDir, 'mem')], {}, runCommand);
@@ -4160,7 +4153,6 @@ test.skipIf(readZfsTestPool() === null)(
       templateKeys: new Set(),
     });
 
-    expect(failure).toMatchObject({ message: 'impd died' });
     expect(readFileSync(restarted.resolveImpPaths('a').disk, 'utf8')).toBe('one');
   },
 );

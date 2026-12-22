@@ -90,29 +90,27 @@ test('it refuses a run on an impd that cannot check the id on a destroy, and mak
     fetch: older.fetch,
   });
 
-  const failure = await runBench(
-    {
-      client,
-      watchEvents,
-      now: () => performance.now(),
-      wait: () => setImmediatePromise(),
-      onProgress: () => {},
-    },
-    {
-      namePrefix: 'bench-0ld1mpd00001-',
-      scenarios: [ctx.create],
-      levels: [1],
-      samples: 1,
-      settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    runBench(
+      {
+        client,
+        watchEvents,
+        now: () => performance.now(),
+        wait: () => setImmediatePromise(),
+        onProgress: () => {},
+      },
+      {
+        namePrefix: 'bench-0ld1mpd00001-',
+        scenarios: [ctx.create],
+        levels: [1],
+        samples: 1,
+        settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
+      },
+    ),
+  ).rejects.toBeInstanceOf(MissingFeatureError);
 
   const imps = await ctx.box.client.imps.list();
 
-  expect(failure).toBeInstanceOf(MissingFeatureError);
   expect(imps).toStrictEqual([]);
 });
 
@@ -233,31 +231,29 @@ test('it leaves the imp made under a name after a destroy whose answer was lost,
 
   const lines: string[] = [];
 
-  const failure = await runBench(
-    {
-      client,
-      watchEvents,
-      now: () => performance.now(),
-      wait: () => setImmediatePromise(),
-      onProgress: (line) => {
-        lines.push(line);
+  await expect(
+    runBench(
+      {
+        client,
+        watchEvents,
+        now: () => performance.now(),
+        wait: () => setImmediatePromise(),
+        onProgress: (line) => {
+          lines.push(line);
+        },
       },
-    },
-    {
-      namePrefix: 'bench-0dd0bead0001-',
-      scenarios: [ctx.create],
-      levels: [1],
-      samples: 1,
-      settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
-  );
+      {
+        namePrefix: 'bench-0dd0bead0001-',
+        scenarios: [ctx.create],
+        levels: [1],
+        samples: 1,
+        settings: { memoryMib: null, image: 'base', awakeMs: 0, asleepMs: 0 },
+      },
+    ),
+  ).rejects.toBeInstanceOf(AggregateError);
 
   const imps = await ctx.box.client.imps.list();
 
-  expect(failure).toBeInstanceOf(AggregateError);
   expect(imps.map((imp) => imp.state)).toStrictEqual(['running']);
 
   expect(lines).toContain(

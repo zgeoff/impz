@@ -63,14 +63,9 @@ test('it refuses a guest on 2 MiB pages that the pool cannot hold, and sleeps no
 
   const governor = createRamGovernor({ ...host.deps });
 
-  const refusal = await governor
-    .admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-  expect(refusal).toMatchObject({
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 }),
+  ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
       "not enough 2 MiB pages: 1024 of the host's 2048 MiB pool in use or promised to awake imps, 1026 MiB requested",
@@ -121,14 +116,9 @@ test('it refuses a guest on 2 MiB pages that fits only the pool an awake guest f
 
   const governor = createRamGovernor({ ...host.deps });
 
-  const refusal = await governor
-    .admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1024, hugePagesMib: 1024 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-  expect(refusal).toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 512, memoryMib: 1024, hugePagesMib: 1024 }),
+  ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 });
 
 test('it counts a guest on 2 MiB pages it admitted against the next one until that guest is awake', async () => {
@@ -235,14 +225,9 @@ test('it refuses a guest on 4 KiB pages that fits the whole budget but not the R
   const events = buildStubEventWriter();
   const governor = createRamGovernor({ ...host.deps, events });
 
-  const refusal = await governor
-    .admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600, maySleepImps: false })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-  expect(refusal).toMatchObject({
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600, maySleepImps: false }),
+  ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message:
       'not enough RAM outside the huge page pool: 800 of 1000 MiB in use, 300 MiB requested on 4 KiB pages, and no idle imp left to sleep',
@@ -275,14 +260,9 @@ test('it counts an awake elastic guest on transparent huge pages against the RAM
 
   const governor = createRamGovernor({ ...host.deps });
 
-  const refusal = await governor
-    .admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600, maySleepImps: false })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-  expect(refusal).toMatchObject({
+  await expect(
+    governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600, maySleepImps: false }),
+  ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: { budgetMib: 1000, usedMib: 800, requestedMib: 300 },
   });

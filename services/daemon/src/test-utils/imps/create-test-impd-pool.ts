@@ -1,5 +1,6 @@
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { listImps } from '../../platform/db/list-imps';
 
 export interface TestImpdPoolOptions {
@@ -75,22 +76,21 @@ export function createTestImpdPool(
 
       sink.onLog = (message) => caseOptions.onLog?.(message, ctx);
 
-      const outcome = await Promise.try(run, {
-        ctx,
-        retire: () => {
-          state.isRetired = true;
-        },
-      }).then(
-        (value) => ({ isOk: true as const, value }),
-        (error: unknown) => ({ isOk: false as const, error }),
+      const outcome = await toSettledResult(
+        Promise.try(run, {
+          ctx,
+          retire: () => {
+            state.isRetired = true;
+          },
+        }),
       );
 
       sink.onLog = undefined;
 
-      if (!outcome.isOk) {
+      if (outcome.status === 'rejected') {
         await releaseImpd();
 
-        throw outcome.error;
+        throw outcome.reason;
       }
 
       if (state.isRetired) {

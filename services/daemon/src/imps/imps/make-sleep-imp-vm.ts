@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs';
 import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
 import { requireTransition } from '../../platform/db/require-transition';
@@ -69,10 +70,12 @@ export function makeSleepImpVm(
   const writeIdentity = deps.writeIdentity;
 
   const readSessionsForSleep = async (imp: LockedImp) => {
-    const seen = await sendActivity(dialImpAgent(context.vms, imp)).then(
-      (activity) => toSeenSessions(activity.sessions, new Date(context.now())),
-      () => context.sessions.read(imp.id) ?? [],
-    );
+    const activity = await toSettledResult(sendActivity(dialImpAgent(context.vms, imp)));
+
+    const seen =
+      activity.status === 'fulfilled'
+        ? toSeenSessions(activity.value.sessions, new Date(context.now()))
+        : (context.sessions.read(imp.id) ?? []);
 
     return seen.map((session) => setDetached(session));
   };

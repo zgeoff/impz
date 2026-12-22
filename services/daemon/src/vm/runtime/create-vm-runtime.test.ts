@@ -1433,10 +1433,7 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
     ctx.lease,
   );
 
-  const failure = await starting.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(starting).rejects.toBeInstanceOf(Error);
 
   await api.cut();
 
@@ -1444,7 +1441,6 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
   // so one macrotask turn after the reject is enough to see it
   await setImmediatePromise();
 
-  expect(failure).toBeInstanceOf(Error);
   expect(unhandled).toStrictEqual([]);
 });
 

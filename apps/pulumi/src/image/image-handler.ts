@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import type { ImpClient } from '@impz/client';
 import { listContextEntries } from '@impz/local-tar';
+import { toSettledResult } from '@zgeoff/std';
 import { callImpd } from '../impd/call-impd';
 import { removeImage } from '../impd/remove-image';
 import type { CheckOutcome, ResourceDiff, ResourceHandler, ResourceState } from '../types';
@@ -40,21 +41,21 @@ async function checkImage(_olds: Props, news: Props): Promise<CheckOutcome> {
   const dockerfile = source.build.dockerfile ?? 'Dockerfile';
 
   // The reason names neither the path nor the error: the context may be a Pulumi secret.
-  const isReadable = await listContextEntries(resolve(source.build.context), dockerfile).then(
-    () => true,
-    () => false,
+  const entries = await toSettledResult(
+    listContextEntries(resolve(source.build.context), dockerfile),
   );
 
   return {
     inputs: news,
-    failures: isReadable
-      ? []
-      : [
-          {
-            property: 'source.build.context',
-            reason: 'the context folder or its Dockerfile cannot be read',
-          },
-        ],
+    failures:
+      entries.status === 'fulfilled'
+        ? []
+        : [
+            {
+              property: 'source.build.context',
+              reason: 'the context folder or its Dockerfile cannot be read',
+            },
+          ],
   };
 }
 

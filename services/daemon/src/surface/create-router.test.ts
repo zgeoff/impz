@@ -306,17 +306,12 @@ test('#imps.destroy refuses the id of an imp that a new imp under the name repla
 
   const second = await ctx.client.imps.create({ name: 'scratch', image: 'base' });
 
-  const failure = await ctx.client.imps.destroy({ name: 'scratch', id: first.id }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const kept = await readImpByName(ctx.db, 'scratch');
-
-  expect(failure).toMatchObject({
+  await expect(ctx.client.imps.destroy({ name: 'scratch', id: first.id })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'scratch', reason: 'id_changed' },
   });
+
+  const kept = await readImpByName(ctx.db, 'scratch');
 
   expect(kept?.id).toBe(second.id);
 });

@@ -335,10 +335,9 @@ test('#resetBaseline removes an imp that a failed boot left in error', async () 
 
   ctx.vmm.queue('boot', 'fail');
 
-  const failure = await ctx.client.imps.create({ name: 'e2e-x-dev' }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(ctx.client.imps.create({ name: 'e2e-x-dev' })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
 
   const before = await ctx.client.imps.list();
 
@@ -346,7 +345,6 @@ test('#resetBaseline removes an imp that a failed boot left in error', async () 
 
   const after = await ctx.client.imps.list();
 
-  expect(failure).toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
   expect(before.map((imp) => [imp.name, imp.state])).toStrictEqual([['e2e-x-dev', 'error']]);
   expect(after).toBeEmpty();
 });

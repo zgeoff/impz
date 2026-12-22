@@ -954,19 +954,16 @@ test('it ends a streamed add that fails after its first event with the declared 
   const events = await harness.client.images.addStream({ ref: 'registry.test/big:1' });
   const first = await events.next();
 
-  const failure: unknown = await events.next().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const next = events.next();
 
-  expect(first.value).toMatchObject({ type: 'progress', phase: 'pull' });
-
-  expect(failure).toMatchObject({
+  await expect(next).rejects.toMatchObject({
     defined: true,
     code: 'DISK_FULL',
     message: 'the pull needs 3 bytes more than the host has free',
     data: { availableBytes: 1, reserveBytes: 2, requestedBytes: 6 },
   });
 
-  expect(readErrorStatus(failure)).toBe(507);
+  await expect(next).rejects.toSatisfy((error) => readErrorStatus(error) === 507);
+
+  expect(first.value).toMatchObject({ type: 'progress', phase: 'pull' });
 });

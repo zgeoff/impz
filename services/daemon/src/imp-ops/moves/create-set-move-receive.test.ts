@@ -16,6 +16,7 @@ import { readOpenOperations, readOperationsOfKind } from '@impz/durable';
 import { runCommand } from '@impz/process-bun';
 import { network } from '@impz/shared/test-utils/network';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
+import { toSettledResult } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import * as z from 'zod';
@@ -502,16 +503,14 @@ test('it gives up a move over a set when the sender drops its blob reads past it
     });
   });
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   const kept = await readImpById(ctx.source.db, created.id);
   const targetImp = await readImpByName(ctx.target.db, 'dev');
 
-  expect({ answer, moveState: kept?.moveState, targetImp }).toStrictEqual({
-    answer: 'refused',
+  expect({ moveState: kept?.moveState, targetImp }).toStrictEqual({
     moveState: null,
     targetImp: undefined,
   });
@@ -600,17 +599,15 @@ test('it refuses a set whose header names another imp than its ticket, aborts it
 
   ctx.updateOpenedTicket({ name: 'renamed' });
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   const targetImp = await readImpByName(ctx.target.db, 'dev');
   const kept = await readImpById(ctx.source.db, created.id);
   const tickets = await listMoveTickets(ctx.target.db);
 
-  expect({ answer, moveState: kept?.moveState, targetImp, tickets }).toStrictEqual({
-    answer: 'refused',
+  expect({ moveState: kept?.moveState, targetImp, tickets }).toStrictEqual({
     moveState: null,
     targetImp: undefined,
     tickets: [],
@@ -657,10 +654,9 @@ test('it sends abort for a header it refuses while it still holds the fetched co
 
   ctx.updateOpenedTicket({ name: 'renamed' });
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   await waitFor(async () => {
     const holds = await ctx.countFetchHolds();
@@ -672,7 +668,6 @@ test('it sends abort for a header it refuses while it still holds the fetched co
   const kept = await readImpById(ctx.source.db, created.id);
   const dropped = await readImpByName(ctx.target.db, 'dev');
 
-  expect(answer).toBe('refused');
   expect(seen.heldAtAbort).toBeGreaterThan(0);
   expect(ctx.readSenderCalls()).toContain('abort');
   expect(ctx.readSenderCalls()).not.toContain('accept');
@@ -690,12 +685,13 @@ test('it logs the step and the reason of a refused set with its ticket, which th
 
   ctx.updateOpenedTicket({ name: 'renamed' });
 
-  const ticketId = await ctx.sourceApp.client.moves
-    .send({ name: 'dev', to: ctx.targetIssuer })
-    .then(
-      () => 'sent',
-      (error: unknown) => /ticket (?<id>[\w-]+)\)/u.exec(String(error))?.groups?.['id'] ?? 'none',
-    );
+  const sent = await toSettledResult(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  );
+
+  invariant(sent.status === 'rejected');
+
+  const ticketId = /ticket (?<id>[\w-]+)\)/u.exec(String(sent.reason))?.groups?.['id'] ?? 'none';
 
   // each host logs on its own, so either line may land after the refused send answers
   await waitFor(() => {
@@ -1035,10 +1031,9 @@ test('it drops the received imp and its holds on an aborted answer, and the send
 
   const created = await ctx.createStopped('dev');
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   await waitFor(async () => {
     const dropped = await readImpByName(ctx.target.db, 'dev');
@@ -1055,7 +1050,6 @@ test('it drops the received imp and its holds on an aborted answer, and the send
   const kept = await readImpById(ctx.source.db, created.id);
 
   expect(seen.moveState).toBe('receiving');
-  expect(answer).toBe('refused');
   expect(kept).toMatchObject({ name: 'dev', moveState: null });
   expect(ctx.commits).toStrictEqual([]);
 });
@@ -2379,18 +2373,16 @@ test('it refuses a set that carries a zfs-stream for a ticket of the disk file b
 
   const created = await ctx.createStopped('dev');
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   const kept = await readImpById(ctx.source.db, created.id);
 
   expect({
-    answer,
     moveState: kept?.moveState,
     receives: targetZfs.readPool().commands.filter((command) => command.startsWith('zfs recv')),
-  }).toStrictEqual({ answer: 'refused', moveState: null, receives: [] });
+  }).toStrictEqual({ moveState: null, receives: [] });
 
   expect(logs).toSatisfyAny((line: string) =>
     /carries a zfs-stream part, which this fetch does not take/v.test(line),
@@ -2641,10 +2633,9 @@ test('it refuses a warm move whose system drive does not hash to its sha256, and
   writeFileSync(sourceDrive, 'x'.repeat(length));
   rmSync(ctx.target.readIdentity().systemDrivePath);
 
-  const answer = await ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }).then(
-    () => 'sent',
-    () => 'refused',
-  );
+  await expect(
+    ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer }),
+  ).rejects.toThrow();
 
   await waitFor(async () => {
     const tickets = await listMoveTickets(ctx.target.db);
@@ -2659,12 +2650,10 @@ test('it refuses a warm move whose system drive does not hash to its sha256, and
   const drives = readdirSync(buildSystemDrivesDir(ctx.target.dataDir));
 
   expect({
-    answer,
     kept: { state: kept?.state, moveState: kept?.moveState },
     received,
     drives,
   }).toStrictEqual({
-    answer: 'refused',
     kept: { state: 'sleeping', moveState: null },
     received: undefined,
     drives: [],

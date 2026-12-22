@@ -117,14 +117,13 @@ test('it refuses a dataset name zfs already shows and never touches that dataset
     return ctx.fake.run(argv);
   };
 
-  const failure = await createZfsTestDataset(ctx.stack, {
+  const creating = createZfsTestDataset(ctx.stack, {
     parent: 'tank/imp',
     parentDir: ctx.parentDir,
     run,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  });
+
+  await expect(creating).rejects.toThrow();
 
   const taken = ctx.fake.listDatasets().find((name) => name !== 'tank/imp');
 
@@ -132,7 +131,7 @@ test('it refuses a dataset name zfs already shows and never touches that dataset
 
   await ctx.stack.disposeAsync();
 
-  expect(failure).toMatchObject({
+  await expect(creating).rejects.toMatchObject({
     message: `zfs: ${taken} exists already, and this run did not make it`,
   });
 
@@ -151,22 +150,19 @@ test('it removes only its dir when the dataset cannot be made', async () => {
 
   ctx.fake.failOnce((command) => command.startsWith('zfs create'));
 
-  const failure = await createZfsTestDataset(ctx.stack, {
-    parent: 'tank/imp',
-    parentDir: ctx.parentDir,
-    run: ctx.fake.run,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  await ctx.stack.disposeAsync();
-
-  expect(failure).toMatchObject({
+  await expect(
+    createZfsTestDataset(ctx.stack, {
+      parent: 'tank/imp',
+      parentDir: ctx.parentDir,
+      run: ctx.fake.run,
+    }),
+  ).rejects.toMatchObject({
     message: expect.stringMatching(
       /^zfs create -o mountpoint=legacy tank\/imp\/dataset-\w+ exited 1: /u,
     ),
   });
+
+  await ctx.stack.disposeAsync();
 
   expect(ctx.fake.commands.filter((command) => !command.startsWith('zfs list'))).toStrictEqual([]);
   expect(ctx.fake.listDatasets()).toStrictEqual(['tank/imp']);
@@ -178,22 +174,19 @@ test('it destroys its dataset and removes its dir when the mount fails', async (
 
   ctx.fake.failOnce((command) => command.startsWith('mount'));
 
-  const failure = await createZfsTestDataset(ctx.stack, {
-    parent: 'tank/imp',
-    parentDir: ctx.parentDir,
-    run: ctx.fake.run,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    createZfsTestDataset(ctx.stack, {
+      parent: 'tank/imp',
+      parentDir: ctx.parentDir,
+      run: ctx.fake.run,
+    }),
+  ).rejects.toMatchObject({
+    message: expect.stringMatching(/^mount -t zfs tank\/imp\/dataset-\w+ \S+ exited 1: /u),
+  });
 
   const made = ctx.fake.listDatasets();
 
   await ctx.stack.disposeAsync();
-
-  expect(failure).toMatchObject({
-    message: expect.stringMatching(/^mount -t zfs tank\/imp\/dataset-\w+ \S+ exited 1: /u),
-  });
 
   expect(made).toHaveLength(2);
   expect(ctx.fake.listDatasets()).toStrictEqual(['tank/imp']);

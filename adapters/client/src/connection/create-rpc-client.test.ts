@@ -107,12 +107,7 @@ test('it rejects a redirect that a browser hides, in place of an empty output', 
     fetch: () => Promise.resolve(hiddenRedirect),
   });
 
-  const failure: unknown = await rpc.system.features().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(rpc.system.features()).rejects.toMatchObject({
     code: 'UNEXPECTED_ANSWER',
     message: 'impd answered with a redirect',
     cause: { response: { status: 0 } },
@@ -158,12 +153,7 @@ test('it rejects a redirect with its status, and sends the token to no other hos
 
   const rpc = createRpcClient({ url: 'http://impd.test', token: 'root-token' });
 
-  const failure: unknown = await rpc.system.features().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(rpc.system.features()).rejects.toMatchObject({
     code: 'UNEXPECTED_ANSWER',
     message: 'impd answered with 307',
     cause: { response: { status: 307 } },

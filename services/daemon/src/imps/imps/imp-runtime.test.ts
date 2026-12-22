@@ -1722,12 +1722,15 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  const failed = await ctx.imps
-    .openExec('dev', { argv: ['true'], tty: false, require: ['broker'] })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
+  ).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: {
+      reason: 'broker_not_ready',
+      detail: 'the broker CA bundle is not in this boot of the guest: no /bin/sh',
+    },
+  });
 
   install.fail = false;
 
@@ -1738,14 +1741,6 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
   });
 
   stream.close();
-
-  expect(failed).toMatchObject({
-    code: 'PRECONDITION_FAILED',
-    data: {
-      reason: 'broker_not_ready',
-      detail: 'the broker CA bundle is not in this boot of the guest: no /bin/sh',
-    },
-  });
 
   expect(agent.readExecs()).toHaveLength(1);
 

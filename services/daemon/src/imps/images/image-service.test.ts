@@ -411,18 +411,13 @@ test('#ensureBuilderImage fails with the error of the given export runner and pu
     runStreamed: () => Promise.reject(new Error('the registry hung up')),
   });
 
-  const failure = await images.ensureBuilderImage().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
-  const disk = await ctx.diskBudget.readStatus();
-
-  expect(failure).toMatchObject({
+  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(': the registry hung up'),
   });
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+  const disk = await ctx.diskBudget.readStatus();
 
   expect(builder).toBeUndefined();
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
@@ -453,17 +448,12 @@ test('#ensureBuilderImage reads the builder config through the given command run
     readBuilders: () => null,
   });
 
-  const failure = await images.ensureBuilderImage().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
-
-  expect(failure).toMatchObject({
+  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(': oci-fetch: the mirror is offline'),
   });
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
 
   expect(run).toHaveBeenCalledExactlyOnceWith(['oci-fetch', 'config', config.build.image], {
     signal: expect.any(AbortSignal),
@@ -559,17 +549,12 @@ test('#ensureBuilderImage unpacks the export through the given tar starter', asy
     readBuilders: () => null,
   });
 
-  const failure = await images.ensureBuilderImage().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
-
-  expect(failure).toMatchObject({
+  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(': tar is not installed'),
   });
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
 
   expect(builder).toBeUndefined();
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
@@ -608,20 +593,15 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_MIB and pub
     readBuilders: () => null,
   });
 
-  const failure = await images.ensureBuilderImage().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
-  const disk = await ctx.diskBudget.readStatus();
-
-  expect(failure).toMatchObject({
+  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(
       ": the built image's filesystem is over 1 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
     ),
   });
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+  const disk = await ctx.diskBudget.readStatus();
 
   expect(builder).toBeUndefined();
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
@@ -661,20 +641,15 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_FILES and p
     readBuilders: () => null,
   });
 
-  const failure = await images.ensureBuilderImage().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
-  const disk = await ctx.diskBudget.readStatus();
-
-  expect(failure).toMatchObject({
+  await expect(images.ensureBuilderImage()).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(
       ": the built image's filesystem is over 2 files (IMP_BUILD_IMAGE_MAX_FILES)",
     ),
   });
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+  const disk = await ctx.diskBudget.readStatus();
 
   expect(builder).toBeUndefined();
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
@@ -1038,14 +1013,10 @@ test('#addImage evicts an old image under storage pressure, even when the add fa
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
 
-  const failure = await images.addImage('--help', 'x').then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(images.addImage('--help', 'x')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
   const remaining = await listImages(ctx.db);
 
-  expect(failure).toMatchObject({ code: 'BAD_REQUEST' });
   expect(remaining).toStrictEqual([]);
 });
 
@@ -1077,14 +1048,12 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
 
-  const failure = await images.runImageBuild('--file=/etc/passwd', 'x').then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(images.runImageBuild('--file=/etc/passwd', 'x')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
 
   const remaining = await listImages(ctx.db);
 
-  expect(failure).toMatchObject({ code: 'BAD_REQUEST' });
   expect(remaining).toStrictEqual([]);
 });
 
@@ -1116,18 +1085,14 @@ test('#buildImageFromContext evicts an old image under storage pressure, even wh
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await seedImageLastUsed(ctx, { atMs: 0 });
 
-  const failure = await images
-    .buildImageFromContext('/nowhere.tar', BUILDER_IMAGE, undefined, {
+  await expect(
+    images.buildImageFromContext('/nowhere.tar', BUILDER_IMAGE, undefined, {
       signal: new AbortController().signal,
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
   const remaining = await listImages(ctx.db);
 
-  expect(failure).toMatchObject({ code: 'BAD_REQUEST' });
   expect(remaining).toStrictEqual([]);
 });
 
@@ -1201,19 +1166,14 @@ test('#updateImagePin refuses a prefix the pin of an image whose ref does not st
     readBuilders: () => null,
   });
 
-  const refusal = await images
-    .updateImagePin('acme-x', { isPinned: true, subject: 'tester' }, 'ghcr.io/acme/')
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-  const stored = await readImageByName(ctx.db, 'acme-x');
-
-  expect(refusal).toMatchObject({
+  await expect(
+    images.updateImagePin('acme-x', { isPinned: true, subject: 'tester' }, 'ghcr.io/acme/'),
+  ).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'image acme-x has a ref that does not start with ghcr.io/acme/',
   });
+
+  const stored = await readImageByName(ctx.db, 'acme-x');
 
   expect(stored?.isPinned).toBeFalse();
 });

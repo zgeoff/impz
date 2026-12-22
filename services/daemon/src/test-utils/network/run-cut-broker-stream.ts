@@ -1,3 +1,5 @@
+import { toSettledResult } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { createForwarder } from '../../network/broker/tls/create-forwarder';
 import { createSendWithCA } from '../../platform/http/send-with-ca';
 import { setupLogging } from '../../platform/process/setup-logging';
@@ -34,17 +36,22 @@ const response = await fetch(`http://127.0.0.1:${String(server.port)}/v1/events`
 
 const reader = response.body?.getReader();
 
-await reader?.read();
+invariant(reader);
+
+await reader.read();
 
 upstream.cut();
 
-const outcome = await reader?.read().then(
-  () => 'more',
-  (error: unknown) => (error instanceof Error && 'code' in error ? error.code : String(error)),
-);
+const next = await toSettledResult(reader.read());
+
+const outcome = next.status === 'fulfilled' ? 'more' : readCode(next.reason);
 
 process.stdout.write(`${JSON.stringify({ client: outcome })}\n`);
 
 await stack.disposeAsync();
 
 process.exit(0);
+
+function readCode(error: unknown): unknown {
+  return error instanceof Error && 'code' in error ? error.code : String(error);
+}

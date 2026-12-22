@@ -95,15 +95,11 @@ test('#createImpClient names the plain 401 that impd answers outside oRPC UNAUTH
   );
 
   const client = createImpClient({ url: 'http://impd.test/', token: 'wrong' });
+  const call = client.system.info();
 
-  const failure: unknown = await client.system.info().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toBeInstanceOf(ORPCError);
-  expect(failure).toMatchObject({ code: 'UNAUTHORIZED', defined: false });
-  expect(readErrorStatus(failure)).toBe(401);
+  await expect(call).rejects.toBeInstanceOf(ORPCError);
+  await expect(call).rejects.toMatchObject({ code: 'UNAUTHORIZED', defined: false });
+  await expect(call).rejects.toSatisfy((error) => readErrorStatus(error) === 401);
 });
 
 test('#createImpClient calls the contract with the query string of the base url', async () => {
@@ -150,12 +146,7 @@ test('#createImpClient rejects a redirect with its status, and sends the token t
 
   const client = createImpClient({ url: 'http://impd.test/', token: 'root-token' });
 
-  const failure: unknown = await client.imps.list().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(client.imps.list()).rejects.toMatchObject({
     code: 'UNEXPECTED_ANSWER',
     message: 'impd answered with 307',
     cause: { response: { status: 307 } },
@@ -176,12 +167,7 @@ test('#createImpClient rejects a redirect that a browser hides, in place of an e
     fetch: () => Promise.resolve(hiddenRedirect),
   });
 
-  const failure: unknown = await client.imps.list().then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(client.imps.list()).rejects.toMatchObject({
     code: 'UNEXPECTED_ANSWER',
     message: 'impd answered with a redirect',
     cause: { response: { status: 0 } },

@@ -37,13 +37,9 @@ test('it runs the lost hook after the send and before it throws', async () => {
 
   const request = new Request('http://impd.test/rpc/imps/destroy', { method: 'POST' });
 
-  const failure = await lostFetch(request).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(lostFetch(request)).rejects.toBe(reset);
 
   expect(calls).toStrictEqual(['send', 'lost']);
-  expect(failure).toBe(reset);
 });
 
 test('it answers a retry on the lost path as impd does', async () => {

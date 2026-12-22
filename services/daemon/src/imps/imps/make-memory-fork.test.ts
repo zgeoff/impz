@@ -510,12 +510,8 @@ test('it takes a diff for the first fork of a woken source and a full snapshot f
 
   expect({
     snapshots: ctx.fake.snapshotTypes,
-    marker: await Bun.file(`${buildImpPaths(ctx.dataDir, created.id).snapshotDir}/mem.base-lost`)
-      .text()
-      .then(
-        (text) => text.length > 0,
-        () => false,
-      ),
+    marker:
+      Bun.file(`${buildImpPaths(ctx.dataDir, created.id).snapshotDir}/mem.base-lost`).size > 0,
   }).toStrictEqual({ snapshots: ['Full', 'Diff', 'Full', 'Full'], marker: true });
 });
 

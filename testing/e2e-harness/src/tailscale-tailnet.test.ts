@@ -22,12 +22,7 @@ test('#stopTailscaleTailnet removes the member this harness started and no other
 test('#stopTailscaleTailnet never removes a container of the member’s name that no harness started', async () => {
   const docker = buildStubDockerRunner([{ name: `${instance.container}-ts-member` }]);
 
-  const refusal = await stopTailscaleTailnet(docker).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(refusal).toMatchObject({
+  await expect(stopTailscaleTailnet(docker)).rejects.toMatchObject({
     message: `${instance.container}-ts-member is not a tailnet member this harness started for ${instance.container}, so it stays: remove it or set another IMP_DEV_NAME`,
   });
 

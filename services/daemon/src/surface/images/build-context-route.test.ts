@@ -1675,25 +1675,22 @@ test('it refuses a base image with ONBUILD triggers once the builder has it', as
     Dockerfile: 'FROM base.test/onbuild:1\nRUN true\n',
   });
 
-  const failure = await runUploadedBuild(harness, {
+  const building = runUploadedBuild(harness, {
     token: ctx.rootToken,
     query: 'name=web',
     body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  });
 
-  const calls = builder.guest.runs.map((run) =>
-    run.argv.slice(1).join(' ').replace(PIN_INSPECT_FORMAT, 'PIN'),
-  );
-
-  expect(failure).toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'FROM base.test/onbuild:1 has ONBUILD triggers, which impd refuses',
   });
 
-  expect(readErrorStatus(failure)).toBe(400);
+  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 400);
+
+  const calls = builder.guest.runs.map((run) =>
+    run.argv.slice(1).join(' ').replace(PIN_INSPECT_FORMAT, 'PIN'),
+  );
 
   expect(calls).toStrictEqual([
     'info --format {{.ServerVersion}}',
@@ -1742,23 +1739,20 @@ test('it pulls COPY --from and RUN --mount images first, like a FROM, by tag or 
     Dockerfile: `FROM base.test/a:1 AS build\nCOPY --from=tools.test/b@sha256:${'b'.repeat(64)} /x /x\nCOPY --from=build /x /y\nRUN --mount=type=bind,from=mnt.test/c:3,target=/m true`,
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'RUN --mount from mnt.test/c:3: the pull failed: no such registry',
+  });
 
   const calls = builder.guest.runs.map((run) =>
     run.argv.slice(1).join(' ').replace(PIN_INSPECT_FORMAT, 'PIN'),
   );
-
-  expect(failure).toMatchObject({
-    code: 'BAD_REQUEST',
-    message: 'RUN --mount from mnt.test/c:3: the pull failed: no such registry',
-  });
 
   expect(calls).toStrictEqual([
     'info --format {{.ServerVersion}}',
@@ -1810,16 +1804,13 @@ test('it sends the builder the Dockerfile with each image pinned and the platfor
       'FROM --platform=$BUILDPLATFORM base.test/a:1 AS build\nCOPY --from=pulled.test/p:2 /x /x\nFROM base.test/retag:1\nRUN --mount=from=build,target=/b --mount=from=base.test/a:1,target=/a true\n',
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'docker build failed:\nthe stub builder builds nothing',
   });
@@ -1860,16 +1851,13 @@ test('it refuses a COPY --from image with ONBUILD triggers, which the frontend w
     Dockerfile: 'FROM scratch\nCOPY --from=base.test/onbuild:1 / /\n',
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'COPY --from base.test/onbuild:1 has ONBUILD triggers, which impd refuses',
   });
@@ -1909,16 +1897,13 @@ test('it refuses a RUN --mount image with ONBUILD triggers, which the frontend w
     Dockerfile: 'FROM base.test/a:1\nRUN --mount=from=base.test/onbuild:1,target=/m true\n',
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'RUN --mount from base.test/onbuild:1 has ONBUILD triggers, which impd refuses',
   });
@@ -2086,16 +2071,13 @@ test('it refuses a FROM image with no registry digest before the build', async (
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/local:1\n' });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'FROM base.test/local:1: this image exists only on this host and has no registry digest, so impd cannot bind the build to it; build FROM a registry image by tag or digest. Local base images are not supported yet (#156).',
@@ -2123,16 +2105,13 @@ test('it refuses a COPY --from image with no registry digest before the build', 
     Dockerfile: 'FROM scratch\nCOPY --from=base.test/local:1 / /\n',
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'COPY --from base.test/local:1: this image exists only on this host and has no registry digest, so impd cannot bind the build to it; name a registry image by tag or digest. Local base images are not supported yet (#156).',
@@ -2164,16 +2143,13 @@ test('it refuses an arm64 image on an amd64 host before the build', async () => 
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/arm:1\n' });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'FROM base.test/arm:1 is for linux/arm64, and the builder builds for linux/amd64',
   });
@@ -2204,16 +2180,13 @@ test('it refuses a 32-bit arm image on an amd64 host before the build', async ()
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/arm32:1\n' });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'FROM base.test/arm32:1 is for linux/arm, and the builder builds for linux/amd64',
   });
@@ -2246,16 +2219,13 @@ test('it refuses an image whose registry digests name only registries impd refus
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/private:1\n' });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: `FROM base.test/private:1: its registry digests name only registries impd refuses: localhost:5000/x@sha256:${'a'.repeat(64)}, 10.0.0.5:5000/y@sha256:${'b'.repeat(64)}`,
   });
@@ -2276,21 +2246,18 @@ test('it refuses an image under an IP address registry before any call on it', a
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM 127.0.0.1:5000/x:1\n' });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const calls = builder.guest.runs.map((run) => run.argv.slice(1).join(' '));
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'FROM 127.0.0.1:5000/x:1: registry 127.0.0.1:5000 is an IP address',
   });
+
+  const calls = builder.guest.runs.map((run) => run.argv.slice(1).join(' '));
 
   expect(calls).toStrictEqual([
     'info --format {{.ServerVersion}}',
@@ -2314,21 +2281,18 @@ test("it refuses an image under the host's own registry, in any case, before any
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM LocalHost/name:1\n' });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const calls = builder.guest.runs.map((run) => run.argv.slice(1).join(' '));
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: "FROM LocalHost/name:1: registry LocalHost is the host's own",
   });
+
+  const calls = builder.guest.runs.map((run) => run.argv.slice(1).join(' '));
 
   expect(calls).toStrictEqual([
     'info --format {{.ServerVersion}}',
@@ -2353,16 +2317,13 @@ test('it refuses a global ARG that sets the build platform before any call', asy
     Dockerfile: 'ARG BUILDPLATFORM=linux/arm64\nFROM --platform=$BUILDPLATFORM base.test/a:1\n',
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('line 1: ARG BUILDPLATFORM is refused'),
   });
@@ -2385,16 +2346,13 @@ test('it refuses a stage ARG that sets the target platform before any call', asy
     Dockerfile: 'FROM base.test/a:1\nARG TARGETPLATFORM\n',
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('line 2: ARG TARGETPLATFORM is refused'),
   });
@@ -2417,16 +2375,13 @@ test('it refuses a braced platform variable before any call', async () => {
     Dockerfile: ['FROM --platform=$', '{BUILDPLATFORM} base.test/a:1\n'].join(''),
   });
 
-  const failure = await runUploadedBuild(harness, {
-    token: ctx.rootToken,
-    query: 'name=web',
-    body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(failure).toMatchObject({
+  await expect(
+    runUploadedBuild(harness, {
+      token: ctx.rootToken,
+      query: 'name=web',
+      body: tar,
+    }),
+  ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining(['FROM --platform=$', '{BUILDPLATFORM} is refused'].join('')),
   });
@@ -2532,21 +2487,19 @@ test('it fails a build with 502 before the builder builds it when the frontend p
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/a:1\n' });
 
-  const failure = await runUploadedBuild(harness, {
+  const building = runUploadedBuild(harness, {
     token: ctx.rootToken,
     query: 'name=web',
     body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  });
 
-  expect(failure).toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_GATEWAY',
     message: `the Dockerfile frontend ${DOCKERFILE_FRONTEND}: the pull failed: no route to host`,
   });
 
-  expect(readErrorStatus(failure)).toBe(502);
+  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 502);
+
   expect(builder.builtDockerfiles).toStrictEqual([]);
 });
 
@@ -2567,23 +2520,21 @@ test('it ends a build that fails after the builder built it with an internal err
 
   const tar = createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM scratch\n' });
 
-  const failure = await runUploadedBuild(harness, {
+  const building = runUploadedBuild(harness, {
     token: ctx.rootToken,
     query: 'name=web',
     body: tar,
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  });
 
-  const uploads = await readdir(buildUploadsDir(ctx.dataDir));
-
-  expect(failure).toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
     message: 'docker create in the builder: no space left on device',
   });
 
-  expect(readErrorStatus(failure)).toBe(500);
+  await expect(building).rejects.toSatisfy((error) => readErrorStatus(error) === 500);
+
+  const uploads = await readdir(buildUploadsDir(ctx.dataDir));
+
   expect(uploads).toStrictEqual([]);
 });
 

@@ -4,7 +4,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { StubVmError } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import type { VmOutcome } from '@impz/testing/stand-in/vm/build-stub-vmm';
-import { systemClock } from '@zgeoff/std';
+import { systemClock, toSettledResult } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
@@ -1036,10 +1036,9 @@ test.each([1, 2, 3])(
                   ops.map(async (op) => {
                     await scheduler.schedule(Promise.resolve());
 
-                    return runOp(op).then(
-                      () => null,
-                      (error: unknown) => error,
-                    );
+                    const result = await toSettledResult(runOp(op));
+
+                    return result.status === 'rejected' ? result.reason : null;
                   }),
                 );
 

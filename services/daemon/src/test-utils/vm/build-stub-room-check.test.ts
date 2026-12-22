@@ -16,18 +16,8 @@ test('it rejects every check past the ones it passes with the given error', asyn
 
   await room.requireRoom(10);
 
-  const second = await room.requireRoom(10).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const third = await room.requireRoom(4).then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  expect(second).toBe(full);
-  expect(third).toBe(full);
+  await expect(room.requireRoom(10)).rejects.toBe(full);
+  await expect(room.requireRoom(4)).rejects.toBe(full);
 });
 
 test('it records the bytes of each check in order', async () => {

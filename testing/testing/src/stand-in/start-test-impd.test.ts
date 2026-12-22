@@ -229,19 +229,17 @@ test('it has its data dir removed by the stack after a setup step throws', async
 
   const seen: string[] = [];
 
-  const failure = await startTestImpd(stack, {
-    createStorage: (dataDir) => {
-      seen.push(dataDir);
-      throw new Error('no storage');
-    },
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(
+    startTestImpd(stack, {
+      createStorage: (dataDir) => {
+        seen.push(dataDir);
+        throw new Error('no storage');
+      },
+    }),
+  ).rejects.toMatchObject({ message: 'no storage' });
 
   await stack.disposeAsync();
 
-  expect(failure).toMatchObject({ message: 'no storage' });
   expect(seen.map((dataDir) => existsSync(dataDir))).toStrictEqual([false]);
 });
 

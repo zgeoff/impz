@@ -2,6 +2,7 @@ import { callerContract, formatImpRef, parseImpRef } from '@impz/api';
 import type { ImpRef } from '@impz/api';
 import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { implement } from '@orpc/server';
+import { toSettledResult } from '@zgeoff/std';
 import { toCallerError } from '../identity/auth/require-lease-holder';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { AuditedImp } from '../platform/audit/api-audit';
@@ -100,13 +101,11 @@ export function createImplementer(deps: ImplementerDeps) {
       const audited = isAuditedAccess(access) || isRefusalAuditedAccess(access);
 
       const read = audited
-        ? await readAuditedImp(procedure, input, readImp).then(
-            (found) => ({ imp: found, error: null }),
-            (error: unknown) => ({ imp: unresolvedImp(procedure, input), error }),
-          )
-        : { imp: null, error: null };
+        ? await toSettledResult(readAuditedImp(procedure, input, readImp))
+        : null;
 
-      const imp = read.imp;
+      const imp =
+        read?.status === 'rejected' ? unresolvedImp(procedure, input) : (read?.value ?? null);
 
       const buildCall = (touched: Readonly<AuditedImp> | null) => ({
         procedure,
@@ -120,9 +119,9 @@ export function createImplementer(deps: ImplementerDeps) {
         toORPCError(toCallerError(error, { principal, nowMs }));
 
       // the read failed, so the call never ran; it still leaves its row, by the name it was given
-      if (read.error !== null) {
-        deps.audit.record(buildCall(imp), read.error);
-        throw toApiError(read.error);
+      if (read?.status === 'rejected') {
+        deps.audit.record(buildCall(imp), read.reason);
+        throw toApiError(read.reason);
       }
 
       if (!isAuditedAccess(access)) {

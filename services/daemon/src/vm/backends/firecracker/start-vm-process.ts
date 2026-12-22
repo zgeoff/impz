@@ -1,3 +1,4 @@
+import { toSettledResult } from '@zgeoff/std';
 import type { Clock } from '@zgeoff/std';
 import { buildNetnsPath } from '../../../host-net/net/constants';
 import type { ImpVmPaths } from '../../storage/vm-paths';
@@ -42,10 +43,9 @@ export async function startVmProcess(
     });
   } catch (error) {
     // the release can find a survivor of its own, and it outranks the start's error
-    const failure = await deps.removeVmMounts(paths).then(
-      () => error,
-      (releaseError: unknown) => releaseError,
-    );
+    const release = await toSettledResult(deps.removeVmMounts(paths));
+
+    const failure = release.status === 'rejected' ? release.reason : error;
 
     throw buildGroupNamedFailure(failure, group.handle.vmId);
   }

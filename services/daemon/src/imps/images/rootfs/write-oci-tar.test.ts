@@ -257,12 +257,8 @@ test('it stops a stalled export and fails the write when the signal aborts', asy
 
   stop.abort(new Error('the build was cancelled'));
 
-  const failure = await writing.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(writing).rejects.toStrictEqual(new Error('the build was cancelled'));
 
-  expect(failure).toStrictEqual(new Error('the build was cancelled'));
   expect(() => process.kill(pid, 0)).toThrow();
 });
 

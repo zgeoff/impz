@@ -356,18 +356,13 @@ test('it fails the build when the builder refuses the test registry, and removes
     () => Promise.resolve('built'),
   );
 
-  const failure = await building.then(
-    () => null,
-    (error: unknown) => error,
-  );
-
-  const imps = await listImps(ctx.db);
-
-  expect(failure).toStrictEqual(
+  await expect(building).rejects.toStrictEqual(
     new Error(
       'writing the test registry registry.example.test into the builder: sh: read-only file system',
     ),
   );
+
+  const imps = await listImps(ctx.db);
 
   expect(imps).toStrictEqual([]);
 });

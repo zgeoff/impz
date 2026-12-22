@@ -41,11 +41,10 @@ test('it lets a tailnet member a rule names reach the API without a token, with 
 
   const identity = await member.tokens.whoami();
 
-  const stop = await member.imps.stop({ name }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await expect(member.imps.stop({ name })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    cause: { response: { status: 403 } },
+  });
 
   expect(identity).toMatchObject({ kind: 'tailnet', scope: 'read', imps: null });
-  expect(stop).toMatchObject({ code: 'FORBIDDEN', cause: { response: { status: 403 } } });
 });

@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { toSettledResult } from '@zgeoff/std';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { listImps, readMemoryForkPendingIds } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -54,10 +55,12 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
       return;
     }
 
-    const pluggedMib = await context.vms.hotplug.readGuestMemory(handle).then(
-      (memory) => Math.max(memory.pluggedMib, memory.requestedMib),
-      () => imp.maxMemoryMib - imp.memoryMib,
-    );
+    const memory = await toSettledResult(context.vms.hotplug.readGuestMemory(handle));
+
+    const pluggedMib =
+      memory.status === 'fulfilled'
+        ? Math.max(memory.value.pluggedMib, memory.value.requestedMib)
+        : imp.maxMemoryMib - imp.memoryMib;
 
     context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
   };

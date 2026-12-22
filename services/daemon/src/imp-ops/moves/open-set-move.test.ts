@@ -273,19 +273,13 @@ test('it refuses a move with room to fetch its checkpoints but not to replay the
     },
   });
 
-  const refusal: unknown = await ctx
-    .open({ bytes: 1024 ** 2, checkpointBytes: 4 * 1024 ** 2 })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  await expect(
+    ctx.open({ bytes: 1024 ** 2, checkpointBytes: 4 * 1024 ** 2 }),
+  ).rejects.toStrictEqual(expect.objectContaining({ code: 'DISK_FULL' }));
 
   const tickets = await ctx.readTickets();
 
-  expect({ refusal, tickets }).toStrictEqual({
-    refusal: expect.objectContaining({ code: 'DISK_FULL' }),
-    tickets: [],
-  });
+  expect(tickets).toStrictEqual([]);
 });
 
 test('it records the checkpoints of a move and counts their deltas twice in its bytes', async () => {
@@ -386,19 +380,17 @@ test.each([
 ])('it refuses $cause with a fixed text that names no imp and no byte count', async (row) => {
   const ctx = await setupTest(row.overrides);
 
-  const refusal: unknown = await ctx.open().then(
-    () => null,
-    (error: unknown) => error,
+  const opening = ctx.open();
+
+  await expect(opening).rejects.toStrictEqual(expect.objectContaining(row.refusal));
+
+  await expect(opening).rejects.not.toSatisfy((error) =>
+    /acme|web|8192|100/u.test(`${String(error)} ${JSON.stringify(error)}`),
   );
 
   const tickets = await ctx.readTickets();
 
-  expect({ refusal, tickets }).toStrictEqual({
-    refusal: expect.objectContaining(row.refusal),
-    tickets: [],
-  });
-
-  expect(`${String(refusal)} ${JSON.stringify(refusal)}`).not.toMatch(/acme|web|8192|100/u);
+  expect(tickets).toStrictEqual([]);
 });
 
 test('it refuses a ninth open ticket of one sender', async () => {
@@ -546,23 +538,19 @@ test.each([
 
     const opening = ctx.open({ warm: ctx.buildWarm({ snapshot: row.snapshot }) });
 
-    const refusal: unknown = await opening.then(
-      () => null,
-      (error: unknown) => error,
-    );
-
-    const tickets = await ctx.readTickets();
-
     const pattern = new RegExp(`${row.text}[\\s\\S]*impz move --stop moves it cold`, 'u');
 
-    expect({ refusal, tickets }).toStrictEqual({
-      refusal: expect.objectContaining({
+    await expect(opening).rejects.toStrictEqual(
+      expect.objectContaining({
         code: 'PRECONDITION_FAILED',
         data: { refusal: 'warm' },
         message: expect.stringMatching(pattern),
       }),
-      tickets: [],
-    });
+    );
+
+    const tickets = await ctx.readTickets();
+
+    expect(tickets).toStrictEqual([]);
   },
 );
 
