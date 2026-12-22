@@ -7,7 +7,11 @@ import {
 } from '@impz/e2e-harness/build-huge-page-settings';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { readImpdLogSince, runInContainer } from '@impz/e2e-harness/instance';
+import {
+  checkFirecrackerRunning,
+  readImpdLogSince,
+  runInContainer,
+} from '@impz/e2e-harness/instance';
 import { readPluggedMib } from '@impz/e2e-harness/read-mem-total-mib';
 import {
   removeShapeTemplates,
@@ -312,7 +316,7 @@ test.skipIf(!checkHostHasHugePagePool())(
     await waitFor(`${taker} to be refused a grow`, async () => {
       const log = await readImpdLogSince(started);
 
-      expect(log).toInclude('no room to grow it');
+      expect(log).toMatch(new RegExp(`imp=${taker} .*no room to grow it`, 'u'));
     });
 
     const refusedPluggedMib = await readPluggedMib(taker);
@@ -331,7 +335,9 @@ test.skipIf(!checkHostHasHugePagePool())(
 
         expect(pluggedMib).toBeGreaterThan(0);
       },
-      { timeoutMs: 30_000, intervalMs: 1000 },
+
+      // the shrink delay, then the unplug, then the taker's backoff
+      { timeoutMs: 40_000, intervalMs: 1000 },
     );
 
     const grownSums = await Promise.all([
@@ -395,11 +401,11 @@ test.skipIf(!checkHostHasHugePagePool())(
     await waitFor(
       `${capped} to stop once it passes its cap`,
       async () => {
-        const row = await requireImp(capped);
+        const isRunning = await checkFirecrackerRunning(imp.id);
 
-        expect(row.state).not.toBe('running');
+        expect(isRunning).toBeFalse();
       },
-      { timeoutMs: 30_000, intervalMs: 500 },
+      { timeoutMs: 20_000, intervalMs: 500 },
     );
 
     const bystanderAfter = await runShellInImp(bystander, 'sha256sum /dev/shm/sentinel');

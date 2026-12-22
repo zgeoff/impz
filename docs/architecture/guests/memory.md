@@ -74,9 +74,10 @@ touch blocks that were never plugged. impd caps each elastic pool VM's cgroup at
 cgroup's hugetlb limit, raising the cap before a plug and lowering it after an unplug settles. The
 page handler of a woken VM runs in the same cgroup, so the pages it serves count too.
 
-A guest that touches a page past its cap gets none. The kernel raises `SIGBUS` in the process that
-faulted, which ends the VM. The imp loses its processes, and no other imp is affected. A guest that
-keeps to its plugged memory never reaches the cap, so impd charges blocks rather than whole slots.
+A guest that touches a page past its cap gets none, and its VM dies. The imp loses its processes,
+and no other imp is affected. On a woken VM, the page handler that fails to copy the page kills
+Firecracker. A guest that keeps to its plugged memory never reaches the cap, so impd charges blocks
+rather than whole slots.
 
 Without the hugetlb cgroup controller impd can't cap a VM. It then charges each elastic pool imp its
 base and whole hot-plug region from admission until its VM exits, and logs that once at start.

@@ -12,7 +12,9 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import type { PoolCap } from '../../vm/host/host-resources';
 import { FORK_KIND } from '../../vm/runtime/fork-params';
 import { listSleepKeys } from '../../vm/storage/artifacts/list-sleep-keys';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -23,6 +25,7 @@ interface TestOptions {
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
   readonly cloneDisk?: (source: string, target: string) => Promise<void>;
   readonly readHugePagePool?: () => { totalMib: number; freeMib: number };
+  readonly poolCap?: PoolCap;
 }
 
 // An impd that forks memory: a jail and a namespace on, with the setting at its default and an agent that knows the
@@ -35,6 +38,7 @@ async function setupTest(stack: AsyncDisposableStack, options: Readonly<TestOpti
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     ...(options.cloneDisk !== undefined && { cloneDisk: options.cloneDisk }),
     ...(options.readHugePagePool !== undefined && { readHugePagePool: options.readHugePagePool }),
+    ...(options.poolCap !== undefined && { poolCap: options.poolCap }),
     env: {
       IMP_JAILER: 'true',
       IMP_GUEST_NETNS: 'true',
@@ -861,4 +865,37 @@ test('it writes restoredFrom fork on the first wake of a fork, and nothing on a 
   );
 
   expect(woke).toStrictEqual(['fork', undefined]);
+});
+
+test('it fails the memory fork of an elastic pool imp whose full snapshot the pool has no room for, and leaves it running', async () => {
+  await using stack = new AsyncDisposableStack();
+
+  const ctx = await setupTest(stack, {
+    env: { IMP_HUGE_PAGES: '2M', IMP_ELASTIC_POOL_PAGES: 'on' },
+    readHugePagePool: () => ({ totalMib: 512, freeMib: 512 }),
+    poolCap: { setMib: () => true },
+  });
+
+  const created = await ctx.client.imps.create({
+    name: 'dev',
+    memoryMib: 256,
+    maxMemoryMib: 768,
+  });
+
+  // a guest with memory plugged, whose whole region a full snapshot may read
+  ctx.fake.guestMemory.set(buildTestVmPaths(ctx.dataDir, created.id).directory, {
+    baseMib: 256,
+    pluggedMib: 128,
+    requestedMib: 128,
+    usedMib: 100,
+    unplugFloorMib: 128,
+  });
+
+  expect(ctx.client.imps.fork({ source: 'dev', name: 'copy', memory: true })).rejects.toMatchObject(
+    { code: 'RAM_BUDGET_EXCEEDED' },
+  );
+
+  const state = await ctx.readImpState('dev');
+
+  expect(state).toBe('running');
 });
