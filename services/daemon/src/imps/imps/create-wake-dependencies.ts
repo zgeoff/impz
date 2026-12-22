@@ -33,6 +33,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         memoryMib: imp.maxMemoryMib,
         hugePagesMib: getPoolChargeMib(imp, options.hugePages),
         maySleepImps: options.maySleepImps,
+        ...(options.handle !== undefined && { handle: options.handle }),
       });
     },
     readHugePages: (impId) => readVmIdentity(context.findPaths(impId))?.hugePages ?? null,

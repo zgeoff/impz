@@ -59,6 +59,9 @@ async function setupTest(
   // the host's pool of 2 MiB pages, empty until a test sizes it
   const hugePool = { totalMib: 0, freeMib: 0 };
 
+  // the pool pages that each VM holds
+  const held = { mib: 0 };
+
   // whether the host kernel has transparent huge pages
   const kernel = { hasTransparentHugePages: true };
 
@@ -67,6 +70,7 @@ async function setupTest(
     ...(options.runNft !== undefined && { runNft: options.runNft }),
     ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
     readHugePagePool: () => ({ ...hugePool }),
+    readHugetlbMib: () => Promise.resolve(held.mib),
     boundaries: { imps: { probeTransparentHugePages: () => kernel.hasTransparentHugePages } },
   });
 
@@ -103,7 +107,13 @@ async function setupTest(
     });
   };
 
-  return Object.assign(harness, { hugePool, kernel, wakeOnAHandlerThatServes, awaitWarmLine });
+  return Object.assign(harness, {
+    hugePool,
+    held,
+    kernel,
+    wakeOnAHandlerThatServes,
+    awaitWarmLine,
+  });
 }
 
 test('it lets a restore waiting for admission past the governor sleeping its imp', async () => {
@@ -2570,7 +2580,59 @@ test('it boots an elastic imp outside the priority patterns off the pool when it
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
 });
 
-test('it keeps an elastic pool imp asleep with its memory when the pool is short for a wake that a restart cut before its resume', async () => {
+test.each([
+  { kind: 'an elastic', memoryMib: 256, elasticPool: 'on' },
+  { kind: 'a fixed', memoryMib: 512, elasticPool: 'off' },
+])(
+  'it keeps $kind pool imp asleep with its memory when the pool is short for a wake that a restart cut before its resume',
+  async (row) => {
+    updateEnv('IMP_HUGE_PAGES', '2M');
+    updateEnv('IMP_ELASTIC_POOL_PAGES', row.elasticPool);
+
+    // the sleep tags the imp's memory, and the resume step's start takes the tag off
+    const killer = buildOperationKiller({
+      stopAt: 2,
+      moment: 'after-commit',
+      table: 'artifact_tags',
+    });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+    Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await ctx.client.imps.create({
+      name: 'dev',
+      memoryMib: row.memoryMib,
+      maxMemoryMib: 512,
+    });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+    await killer.stopped;
+
+    ctx.hugePool.freeMib = 384;
+
+    await ctx.restartImpd();
+
+    const imp = await readImpByName(ctx.db, 'dev');
+    const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+    expect(imp?.state).toBe('sleeping');
+    expect(sleptMeta).not.toBeNull();
+
+    ctx.hugePool.freeMib = 512;
+
+    await ctx.client.imps.wake({ name: 'dev' });
+
+    expect(ctx.fake.bootPlans).toHaveLength(1);
+  },
+);
+
+test('it counts the pool pages that a loaded VM holds once when it replays a wake that a restart cut', async () => {
   updateEnv('IMP_HUGE_PAGES', '2M');
   updateEnv('IMP_ELASTIC_POOL_PAGES', 'on');
 
@@ -2586,8 +2648,37 @@ test('it keeps an elastic pool imp asleep with its memory when the pool is short
   Object.assign(ctx.hugePool, { totalMib: 512, freeMib: 512 });
 
   await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  await ctx.client.imps.sleep({ name: 'dev' });
 
-  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
+  void Promise.allSettled([ctx.client.imps.wake({ name: 'dev' })]);
+
+  await killer.stopped;
+
+  // the load took 128 MiB of the pool, so the pool still holds the rest of the imp's charge
+  ctx.hugePool.freeMib = 384;
+  ctx.held.mib = 128;
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('running');
+});
+
+test('it keeps an imp asleep with its memory when the RAM budget refuses a wake that a restart cut before its resume', async () => {
+  // the sleep tags the imp's memory, and the resume step's start takes the tag off
+  const killer = buildOperationKiller({
+    stopAt: 2,
+    moment: 'after-commit',
+    table: 'artifact_tags',
+  });
+
+  const ctx = await setupTest({ wrapDatabase: killer.wrap });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -2595,21 +2686,13 @@ test('it keeps an elastic pool imp asleep with its memory when the pool is short
 
   await killer.stopped;
 
-  ctx.hugePool.freeMib = 384;
-
-  await ctx.restartImpd();
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '256' } });
 
   const imp = await readImpByName(ctx.db, 'dev');
   const sleptMeta = await readSleepMeta(ctx.db, created.id);
 
   expect(imp?.state).toBe('sleeping');
   expect(sleptMeta).not.toBeNull();
-
-  ctx.hugePool.freeMib = 512;
-
-  await ctx.client.imps.wake({ name: 'dev' });
-
-  expect(ctx.fake.bootPlans).toHaveLength(1);
 });
 
 test('it takes the memory off its tag again when a replayed wake resumes a guest whose tag a cut refusal put back', async () => {

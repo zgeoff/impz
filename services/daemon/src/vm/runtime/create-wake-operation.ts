@@ -11,7 +11,6 @@ import type { JailUser } from '../backends/firecracker/create-jails';
 import { createMarks } from '../backends/firecracker/setup-vm';
 import type { UffdStats } from '../backends/firecracker/start-uffd-handler';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
-import { isHugePoolError } from '../imps-contract/ram-budget-error';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { VmSurvivedError } from '../imps-contract/vm-survived-error';
@@ -362,9 +361,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     },
   };
 
-  // A restart cut this wake, so admission sleeps no other imp for it. No guest ran yet: a short
-  // pool puts the memory back on its `sleep` tag and leaves the imp asleep. A RAM budget refusal
-  // leaves the tag off, and the imp boots cold next.
+  // A restart cut this wake, so admission sleeps no other imp for it. No guest ran yet, so a refusal
+  // puts the memory back on its `sleep` tag and leaves the imp asleep.
   const admitCutWake = async (params: WakeParams): Promise<void> => {
     const artifactId = requireWakeMemory(params).artifactId;
 
@@ -372,9 +370,10 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       await deps.wake.admitImp(params.impId, {
         hugePages: params.hugePages,
         maySleepImps: false,
+        handle: buildFirecrackerHandle(params.vmId),
       });
     } catch (error) {
-      if (artifactId !== null && isHugePoolError(error)) {
+      if (artifactId !== null) {
         await deps.wake.restoreMemory(params.impId, artifactId);
       }
 

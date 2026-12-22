@@ -2235,3 +2235,84 @@ test('it keeps the guest of a pool imp that a cut wake left running, however sho
 
   expect(imp?.state).toBe('running');
 });
+
+test.each([
+  { phase: 'Paused', state: 'sleeping', hasMemory: true },
+  { phase: 'Running', state: 'running', hasMemory: false },
+] as const)(
+  'it keeps the processes of an imp whose cut wake left a $phase VM that the RAM budget refuses',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+
+    const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    ctx.fake.spawnOrphan({ paths, state: row.phase });
+
+    await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '256' } });
+
+    const imp = await readImpByName(ctx.db, 'dev');
+
+    expect({
+      state: imp?.state,
+      hasMemory: (await readSleepMeta(ctx.db, created.id)) !== null,
+    }).toStrictEqual({ state: row.state, hasMemory: row.hasMemory });
+  },
+);
+
+test('it leaves an imp asleep with its memory when admission refuses a paused VM whose adoption a restart cut', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  // the adoption took the memory off its tag, and impd stopped before the guest ran
+  await seedSpentSleepMemory(ctx, created.id);
+
+  ctx.fake.spawnOrphan({ paths, state: 'Paused' });
+
+  await ctx.restartImpd(undefined, { env: { IMP_RAM_BUDGET_MIB: '256' } });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    state: imp?.state,
+    hasMemory: (await readSleepMeta(ctx.db, created.id)) !== null,
+  }).toStrictEqual({ state: 'sleeping', hasMemory: true });
+});
+
+test('it charges the paused VM of a pool imp for its pool pages after IMP_HUGE_PAGES is turned off', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+
+  const pool = { totalMib: 1024, freeMib: 1024 };
+
+  const ctx = await setupTest({ env: readImpEnv(), readHugePagePool: () => ({ ...pool }) });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 512 });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.spawnOrphan({ paths, state: 'Paused' });
+
+  pool.freeMib = 256;
+
+  await ctx.restartImpd(undefined, { env: { IMP_HUGE_PAGES: 'off' } });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.state).toBe('sleeping');
+});

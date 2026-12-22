@@ -44,11 +44,11 @@ hot-plug region the guest's page size. Without that setting they can use transpa
 enabled and supported, and those pages still count as ordinary RAM because they come from outside
 the pool.
 
-An elastic guest on the pool is charged its base memory and its whole hot-plug region from admission
-until its VM exits, whatever it has plugged. The charge already holds the pages a grow takes, so the
-ordinary budget never refuses that grow. impd takes the charge from the page type recorded for the
-running VM, never from the setting, so turning the setting off leaves a running guest's pages
-reserved.
+impd charges an elastic guest on the pool its base memory and its whole hot-plug region from
+admission until its VM exits, whatever it has plugged. The charge already holds the pages a grow
+takes, so the ordinary budget never refuses that grow. impd takes the charge from the page type
+recorded for the VM or its saved memory, never from the setting, so turning the setting off leaves a
+running guest's pages reserved.
 
 Keep the pool check separate from the RAM reservation. Firecracker can fault in pool pages after
 admission and can die if the pool runs dry. impd therefore requires enough free pages for the whole
@@ -84,10 +84,12 @@ space, it can return that disk error. In a RAM refusal, the user can see the nam
 they can manage. See [authorization](../access/authorization.md).
 
 Background boot template builds and replays of the wake operation's resume step can use only free
-RAM. A replay that the pool refuses leaves the imp asleep with its memory. When replaying the undo
-of a sleep or resuming a fork source after restart, the same kind of admission refusal leaves the VM
-paused for reconciliation. Keep these checks even when the VM or its saved memory already exists,
-because reservations live in daemon memory.
+RAM. When a restart cuts a wake before the guest runs and impd then has no room for it, impd leaves
+the imp asleep with its memory, because the guest has written nothing since the sleep. impd adopts a
+guest that already runs even without room, because stopping it would end its processes. When
+replaying the undo of a sleep or resuming a fork source after restart, an admission refusal leaves
+the VM paused for reconciliation. Keep these checks even when the VM or its saved memory already
+exists, because reservations live in daemon memory.
 
 ## Which imps can sleep
 

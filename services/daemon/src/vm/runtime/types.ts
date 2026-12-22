@@ -1,6 +1,7 @@
 import type { SlotLease } from '../../platform/db/slot-lease';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
+import type { VmHandle } from '../imps-contract/vm-handle';
 import type { RunningVm, VmPlacement } from './vm-runtime';
 import type { GuestClaim } from './wake-params';
 
@@ -119,4 +120,7 @@ interface AdmitImpOptions {
 
   // whether admission may sleep other imps to make room
   readonly maySleepImps: boolean;
+
+  // a VM that is loaded already and that no running imp's row names
+  readonly handle?: VmHandle;
 }

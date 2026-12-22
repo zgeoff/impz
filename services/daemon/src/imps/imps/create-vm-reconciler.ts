@@ -3,7 +3,6 @@ import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { isHugePoolError } from '../../vm/imps-contract/ram-budget-error';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
@@ -15,7 +14,6 @@ import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-contex
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
-import { pickWakeHugePages } from './pick-wake-huge-pages';
 
 // The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
 // included. Booted ones belong to a boot in any state. Wakes and sleeps belong to one that is still
@@ -104,10 +102,18 @@ export function createVmReconciler(
     await vm.resume();
   };
 
-  const leaveAsleep = async (imp: LockedImp, vm: AdoptedVm, reason: string): Promise<LockedImp> => {
+  const leaveAsleep = async (
+    imp: LockedImp,
+    vm: AdoptedVm,
+    artifactId: string,
+    reason: string,
+  ): Promise<LockedImp> => {
     getImpdLogger('imps')
       .with({ imp: imp.name })
       .warning('cannot adopt the VM a wake left: {reason}; it stays asleep', { reason });
+
+    // an adoption that a restart cut before the guest ran may have taken the tag off
+    await context.sleepMemory.restore(imp.id, artifactId);
 
     if (!(await stopOrphan(imp.name, vm))) {
       return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
@@ -150,11 +156,8 @@ export function createVmReconciler(
       // memory that a guest has run past.
       const tagged = await context.sleepMemory.read(imp.id);
 
-      const wakePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
-      const chargeMib = getPoolChargeMib(imp, wakePages);
-
-      // A guest that already runs takes its pages whatever admission says, so a short pool refuses
-      // it nothing: the refusal would only end its processes.
+      // A guest that already runs keeps its RAM and its pages whatever admission says, so a refusal
+      // would only end its processes.
       const admit = async (): Promise<void> => {
         try {
           await context.admission.admit({
@@ -162,29 +165,31 @@ export function createVmReconciler(
             name: imp.name,
             reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
             memoryMib: imp.maxMemoryMib,
-            hugePagesMib: chargeMib,
+            hugePagesMib: getPoolChargeMib(imp, meta?.hugePages),
             handle,
           });
         } catch (error) {
-          if (vm.phase !== 'running' || !isHugePoolError(error)) {
+          if (vm.phase !== 'running') {
             throw error;
           }
+
+          getImpdLogger('imps')
+            .with({ imp: imp.name })
+            .warning('adopting the running VM a wake left without the room for it: {reason}', {
+              reason: getErrorMessage(error),
+            });
         }
       };
 
-      // A paused guest never ran from the memory it is tagged with. Asked before that memory is
-      // spent, a short pool leaves the imp asleep with it.
-      const isAdmittedFirst = tagged !== null && vm.phase === 'paused' && chargeMib > 0;
+      // A paused guest never ran from the memory it holds. Asked before that memory is spent, a
+      // refusal leaves the imp asleep with it.
+      const isAdmittedFirst = memory !== null && vm.phase === 'paused';
 
       if (isAdmittedFirst) {
         try {
           await admit();
         } catch (error) {
-          if (!isHugePoolError(error)) {
-            throw error;
-          }
-
-          return await leaveAsleep(imp, vm, getErrorMessage(error));
+          return await leaveAsleep(imp, vm, memory.artifact.id, getErrorMessage(error));
         }
       }
 
