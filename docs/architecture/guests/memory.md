@@ -69,10 +69,10 @@ ordinary budget.
 
 ### The hard cap
 
-Firecracker maps a whole 128 MiB slot while any 2 MiB block in it is plugged, so root in a guest can
-touch blocks that were never plugged. impd caps each elastic pool VM's cgroup at its charge with
-`hugetlb.2MB.max`, raising the cap before a plug and lowering it after an unplug settles. The page
-handler of a woken VM runs in the same cgroup, so the pages it serves count too.
+Firecracker maps a whole hot-plug slot while any block in it is plugged, so root in a guest can
+touch blocks that were never plugged. impd caps each elastic pool VM's cgroup at its charge with the
+cgroup's hugetlb limit, raising the cap before a plug and lowering it after an unplug settles. The
+page handler of a woken VM runs in the same cgroup, so the pages it serves count too.
 
 A guest that touches a page past its cap gets none. The kernel raises `SIGBUS` in the process that
 faulted, which ends the VM. The imp loses its processes, and no other imp is affected. A guest that
