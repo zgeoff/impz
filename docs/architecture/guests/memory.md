@@ -55,12 +55,14 @@ admission and can die if the pool runs dry. impd therefore requires enough free 
 incoming guest, the pages awake guests can still take, and guests already admitted but not yet
 awake. A VM that resumes counts only the part of its charge it doesn't hold yet. Guests take pages
 and give them back while impd reads, so impd samples each guest's pool usage before and after it
-counts the free pages, and keeps the lower figure. If the pool is short of pages, impd refuses the
-request before the governor tries to sleep other imps. A cold boot of an elastic imp is the
-exception: it boots off the pool, as it would with `IMP_ELASTIC_POOL_PAGES` off, and records the
-pages it got. A short pool never moves a wake off the pool. With `IMP_HUGE_PAGES` off, a guest saved
-on 2 MiB pages wakes on ordinary pages, because the host may have no pool left. For snapshot
-restores on the pool, Firecracker needs access to `userfaultfd`.
+counts the free pages, and keeps the lower figure.
+
+If the pool is short of pages, impd refuses the request before the governor tries to sleep other
+imps. A cold boot of an elastic imp is the exception: it boots off the pool, as it would with
+`IMP_ELASTIC_POOL_PAGES` off, and records the pages it got. A short pool never moves a wake off the
+pool. With `IMP_HUGE_PAGES` off, a guest saved on pool pages wakes on ordinary pages, because the
+host may have no pool left. For snapshot restores on the pool, Firecracker needs access to
+`userfaultfd`.
 
 impd keeps RAM for imps whose names match `IMP_PRIORITY_IMPS`. For builders, impd can match the
 image name. The unused share counts against other admissions. impd calculates that share separately
