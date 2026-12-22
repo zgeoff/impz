@@ -58,14 +58,14 @@ test('it reads back the index that a publish stored', async () => {
 test('it reads no index for a set that was never published', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.repository.readIndex('move/other', ctx.signal)).resolves.toBeUndefined();
+  await expect(ctx.repository.readIndex('move/other', ctx.signal)).resolves.toBeUndefined();
 });
 
 test('it has the blobs that an artifact of this host serves', async () => {
   const ctx = await setupTest();
   const digest = await ctx.readDiskDigest();
 
-  expect(
+  await expect(
     ctx.repository.hasBlob(
       { mediaType: 'application/vnd.impz.part.disk.v1', digest, sizeBytes: 8 },
       ctx.signal,
@@ -76,7 +76,7 @@ test('it has the blobs that an artifact of this host serves', async () => {
 test('it lacks a blob that no artifact serves', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.repository.hasBlob(
       {
         mediaType: 'application/vnd.impz.part.disk.v1',
@@ -110,7 +110,7 @@ test('it refuses to take the body of a blob that no artifact serves, and reads n
     ctx.signal,
   );
 
-  expect(putting).rejects.toMatchObject({ code: 'BLOB_MISSING' });
+  await expect(putting).rejects.toMatchObject({ code: 'BLOB_MISSING' });
 
   await Promise.allSettled([putting]);
 
@@ -123,7 +123,7 @@ test('it lacks the blobs of an artifact that has no part digests', async () => {
 
   await seedMissingPartDigests(ctx.host.db);
 
-  expect(
+  await expect(
     ctx.repository.hasBlob(
       { mediaType: 'application/vnd.impz.part.disk.v1', digest, sizeBytes: 8 },
       ctx.signal,

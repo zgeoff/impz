@@ -126,10 +126,10 @@ test('it gives a call that starts during another build a whole copy', async () =
   ]).toStrictEqual(['a migrated template', 'a migrated template']);
 });
 
-test('it throws when the destination folder does not exist', () => {
+test('it throws when the destination folder does not exist', async () => {
   const ctx = setupTest();
 
-  expect(
+  await expect(
     copyMigratedTemplate(
       join(ctx.directory, 'missing', 'imp.sqlite'),
       '003_add_broker',
@@ -269,12 +269,12 @@ test('it builds the template again when a sweep removes it between the check and
   expect(readFileSync(join(ctx.directory, 'imp.sqlite'), 'utf8')).toBe('a migrated template');
 });
 
-test('it throws when the destination links to a missing path', () => {
+test('it throws when the destination links to a missing path', async () => {
   const ctx = setupTest();
 
   symlinkSync(join(ctx.directory, 'missing', 'imp.sqlite'), join(ctx.directory, 'imp.sqlite'));
 
-  expect(
+  await expect(
     copyMigratedTemplate(join(ctx.directory, 'imp.sqlite'), '003_add_broker', ctx.dependencies),
   ).rejects.toThrow('ENOENT');
 });
@@ -297,7 +297,7 @@ test('it skips a file that leaves the cache while it sweeps', async () => {
   expect(readFileSync(join(ctx.directory, 'imp.sqlite'), 'utf8')).toBe('a migrated template');
 });
 
-test('it leaves no build file when the build fails', () => {
+test('it leaves no build file when the build fails', async () => {
   const ctx = setupTest();
 
   const copied = copyMigratedTemplate(join(ctx.directory, 'imp.sqlite'), '003_add_broker', {
@@ -308,7 +308,8 @@ test('it leaves no build file when the build fails', () => {
     }).writeTemplate,
   });
 
-  expect(copied).rejects.toThrow('the disk went away');
+  await expect(copied).rejects.toThrow('the disk went away');
+
   expect(readdirSync(ctx.cacheDirectory)).toStrictEqual([]);
 });
 
@@ -343,6 +344,7 @@ test('it fails a build whose build ID another build holds, and leaves that build
 
   await first;
 
-  expect(second).rejects.toThrow('EEXIST');
+  await expect(second).rejects.toThrow('EEXIST');
+
   expect(readFileSync(join(ctx.directory, 'first.sqlite'), 'utf8')).toBe('a migrated template');
 });

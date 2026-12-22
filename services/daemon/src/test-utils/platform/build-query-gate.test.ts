@@ -98,7 +98,7 @@ test('it lets the held select finish with its rows after release', async () => {
 
   gate.release();
 
-  expect(held).resolves.toStrictEqual([{ name: 'ubuntu' }]);
+  await expect(held).resolves.toStrictEqual([{ name: 'ubuntu' }]);
 });
 
 test('it holds only the first matching select', async () => {

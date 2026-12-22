@@ -83,7 +83,7 @@ test('#withAuditedImpOpen records a call whose read fails, with that failure, an
     },
   );
 
-  expect(opening).rejects.toBe(failure);
+  await expect(opening).rejects.toBe(failure);
 
   await Promise.allSettled([opening]);
 

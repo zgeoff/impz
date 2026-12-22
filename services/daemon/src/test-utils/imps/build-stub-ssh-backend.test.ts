@@ -31,12 +31,12 @@ test('it counts each imp lookup', async () => {
   expect(ssh.stub.lookups).toBe(2);
 });
 
-test('it rejects a lookup with the find error a test sets', () => {
+test('it rejects a lookup with the find error a test sets', async () => {
   const ssh = buildStubSshBackend();
 
   ssh.stub.findError = new Error('database is locked');
 
-  expect(ssh.backend.readImp('box')).rejects.toThrowWithMessage(Error, 'database is locked');
+  await expect(ssh.backend.readImp('box')).rejects.toThrowWithMessage(Error, 'database is locked');
 });
 
 test('it answers a wake with the imp as it holds it, already running', async () => {
@@ -75,23 +75,22 @@ test('it answers a wake with the imp put last under its name', async () => {
   expect(running.imp.vmId).toBe('v_101');
 });
 
-test('it rejects a wake of an imp it does not hold as NOT_FOUND', () => {
+test('it rejects a wake of an imp it does not hold as NOT_FOUND', async () => {
   const ssh = buildStubSshBackend();
 
-  expect(ssh.backend.requireRunning({ kind: 'name', name: 'nobody' })).rejects.toMatchObject({
+  await expect(ssh.backend.requireRunning({ kind: 'name', name: 'nobody' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
 
-test('it rejects a wake with the wake error a test sets, and counts it', () => {
+test('it rejects a wake with the wake error a test sets, and counts it', async () => {
   const ssh = buildStubSshBackend();
 
   ssh.stub.wakeError = new Error('no room');
 
-  expect(ssh.backend.requireRunning({ kind: 'name', name: 'box' })).rejects.toThrowWithMessage(
-    Error,
-    'no room',
-  );
+  await expect(
+    ssh.backend.requireRunning({ kind: 'name', name: 'box' }),
+  ).rejects.toThrowWithMessage(Error, 'no room');
 
   expect(ssh.stub.wakes).toBe(1);
 });
@@ -210,17 +209,17 @@ test('it counts an open exec on the tracker as an exec until it closes', async (
   expect(ssh.tracker.count(imp.id)).toBe(0);
 });
 
-test('it rejects an exec on an imp it does not hold as NOT_FOUND', () => {
+test('it rejects an exec on an imp it does not hold as NOT_FOUND', async () => {
   const ssh = buildStubSshBackend();
 
   const exec = ssh.backend.openExec('nobody', { argv: ['true'], tty: false }, undefined, {
     actor: { kind: 'ssh', display: 'ci' },
   });
 
-  expect(exec).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(exec).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
-test('it rejects an exec with the exec error a test sets, and counts nothing', () => {
+test('it rejects an exec with the exec error a test sets, and counts nothing', async () => {
   const ssh = buildStubSshBackend();
   const imp = buildMockImpRecord({ name: 'box' });
 
@@ -232,7 +231,8 @@ test('it rejects an exec with the exec error a test sets, and counts nothing', (
     actor: { kind: 'ssh', display: 'ci' },
   });
 
-  expect(exec).rejects.toThrowWithMessage(Error, 'agent outdated');
+  await expect(exec).rejects.toThrowWithMessage(Error, 'agent outdated');
+
   expect(ssh.tracker.count(imp.id)).toBe(0);
 });
 
@@ -296,7 +296,7 @@ test('it counts an open dial on the tracker under its kind until it closes', asy
   expect(ssh.tracker.count(imp.id)).toBe(0);
 });
 
-test('it rejects a dial with the dial error a test sets', () => {
+test('it rejects a dial with the dial error a test sets', async () => {
   const ssh = buildStubSshBackend();
 
   ssh.putImp(buildMockImpRecord({ name: 'box' }));
@@ -305,14 +305,14 @@ test('it rejects a dial with the dial error a test sets', () => {
 
   const dial = ssh.backend.openDial('box', { network: 'tcp', address: '127.0.0.1:9' }, 'ssh');
 
-  expect(dial).rejects.toThrowWithMessage(Error, 'connection refused');
+  await expect(dial).rejects.toThrowWithMessage(Error, 'connection refused');
 });
 
-test('it rejects a dial on an imp it does not hold as NOT_FOUND', () => {
+test('it rejects a dial on an imp it does not hold as NOT_FOUND', async () => {
   const ssh = buildStubSshBackend();
   const dial = ssh.backend.openDial('nobody', { network: 'tcp', address: '127.0.0.1:80' }, 'ssh');
 
-  expect(dial).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(dial).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it puts an ssh-agent listener’s socket under /run/imp/ssh-agent', async () => {
@@ -427,18 +427,18 @@ test('it counts nothing on the tracker for a listener of no kind', async () => {
   expect(ssh.tracker.count(imp.id)).toBe(0);
 });
 
-test('it rejects a listen on an imp it does not hold as NOT_FOUND', () => {
+test('it rejects a listen on an imp it does not hold as NOT_FOUND', async () => {
   const ssh = buildStubSshBackend();
   const listen = ssh.backend.openListener('nobody', { network: 'ssh-agent' }, 'ssh');
 
-  expect(listen).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(listen).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
-test('it rejects an accept on an imp it does not hold as NOT_FOUND', () => {
+test('it rejects an accept on an imp it does not hold as NOT_FOUND', async () => {
   const ssh = buildStubSshBackend();
   const accept = ssh.backend.openAccept({ kind: 'name', name: 'nobody' }, 'stub1', 1, 'ssh');
 
-  expect(accept).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(accept).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it yields the guest clients a test connects, until the listener ends', async () => {
@@ -473,7 +473,7 @@ test('it marks a listener closed when the gateway closes it', async () => {
   expect(ssh.listeners[0]?.state.closed).toBeTrue();
 });
 
-test('it rejects a listen with the listen error a test sets', () => {
+test('it rejects a listen with the listen error a test sets', async () => {
   const ssh = buildStubSshBackend();
 
   ssh.putImp(buildMockImpRecord({ name: 'box' }));
@@ -482,7 +482,7 @@ test('it rejects a listen with the listen error a test sets', () => {
 
   const listen = ssh.backend.openListener('box', { network: 'ssh-agent' }, 'ssh');
 
-  expect(listen).rejects.toThrowWithMessage(Error, 'agent outdated');
+  await expect(listen).rejects.toThrowWithMessage(Error, 'agent outdated');
 });
 
 test('it counts a held listen before it opens', () => {

@@ -36,7 +36,7 @@ test('it ends once as cancel and cancels the source when the reader cancels', as
   expect(sourceCancel).toHaveBeenCalledExactlyOnceWith('client left');
 });
 
-test('it ends once as error with the cause, and errors the stream with no reason, when the source fails', () => {
+test('it ends once as error with the cause, and errors the stream with no reason, when the source fails', async () => {
   const onEnd = mock<(end: StreamEnd) => void>();
 
   const failure = new Error('the upstream hung up');
@@ -47,6 +47,7 @@ test('it ends once as error with the cause, and errors the stream with no reason
 
   const reading = tapStream(source, { onEnd }).getReader().read();
 
-  expect(reading).rejects.toBeUndefined();
+  await expect(reading).rejects.toBeUndefined();
+
   expect(onEnd).toHaveBeenCalledExactlyOnceWith({ kind: 'error', error: failure });
 });

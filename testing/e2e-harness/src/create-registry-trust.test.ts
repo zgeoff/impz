@@ -57,7 +57,9 @@ test('#createRegistryTrust refuses a registry whose directory is already there, 
 
   await Promise.allSettled([attempt]);
 
-  expect(attempt).rejects.toThrow(/^refusing to trust imp-e2e-registry\.test:43210: mkdir: /u);
+  await expect(attempt).rejects.toThrow(
+    /^refusing to trust imp-e2e-registry\.test:43210: mkdir: /u,
+  );
 
   const kept = await readFile(join(owned, 'ca.crt'), 'utf8');
 
@@ -143,7 +145,7 @@ test('#createRegistryTrust removes the directory it made when the certificate co
 
   await Promise.allSettled([attempt]);
 
-  expect(attempt).rejects.toThrow(/^cp .* exited 1: /u);
+  await expect(attempt).rejects.toThrow(/^cp .* exited 1: /u);
 
   const left = await readdir(ctx.certsRoot);
 
@@ -198,7 +200,7 @@ test('#createRegistryTrust makes nothing when this process’s start time is unr
 
   await Promise.allSettled([attempt]);
 
-  expect(attempt).rejects.toThrow(
+  await expect(attempt).rejects.toThrow(
     "refusing to trust imp-e2e-registry.test:43210: this process's start time is unreadable",
   );
 

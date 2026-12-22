@@ -386,7 +386,7 @@ test('it fills the part digests of an artifact that exists here with the same di
     tags: 'drop',
   });
 
-  expect(readPartDigest(ctx.source.db, image.id, 'disk')).resolves.toBe(sealed);
+  await expect(readPartDigest(ctx.source.db, image.id, 'disk')).resolves.toBe(sealed);
 });
 
 test('it refuses a fetch of a blob whose bytes do not match its digest and leaves no row', async () => {
@@ -430,7 +430,7 @@ test('it refuses a fetch of a blob whose bytes do not match its digest and leave
     tags: 'keep',
   });
 
-  expect(fetching).rejects.toThrow(`${layer.digest} does not match its digest`);
+  await expect(fetching).rejects.toThrow(`${layer.digest} does not match its digest`);
 
   expect({
     rows: await readArtifacts(ctx.target.db),
@@ -472,7 +472,7 @@ test('it refuses a fetch of a set whose artifact names a parent that is neither 
     tags: 'keep',
   });
 
-  expect(fetching).rejects.toThrow('which the set and this host lack');
+  await expect(fetching).rejects.toThrow('which the set and this host lack');
 
   expect({
     rows: await readArtifacts(ctx.target.db),
@@ -579,7 +579,7 @@ test('it refuses a set whose layers declare more than the byte limit, and stages
     maxBytes: 1024 * 1024,
   });
 
-  expect(fetching).rejects.toMatchObject({ code: 'SET_INVALID' });
+  await expect(fetching).rejects.toMatchObject({ code: 'SET_INVALID' });
 
   await Promise.allSettled([fetching]);
 
@@ -650,7 +650,7 @@ test('it refuses a fetch of an ID that exists here with another digest and leave
     tags: 'keep',
   });
 
-  expect(fetching).rejects.toThrow(`artifact ${local.id} exists here with digest`);
+  await expect(fetching).rejects.toThrow(`artifact ${local.id} exists here with digest`);
 
   const rows = await readArtifacts(ctx.target.db);
 
@@ -699,7 +699,7 @@ test('it refuses a fetch whose tag names another artifact here, and leaves no ro
     tags: 'keep',
   });
 
-  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+  await expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
 
   const rows = await readArtifacts(ctx.target.db);
 
@@ -743,7 +743,7 @@ test('it refuses a fetch of a set that no one published', async () => {
     tags: 'keep',
   });
 
-  expect(fetching).rejects.toThrow('no set named nothing');
+  await expect(fetching).rejects.toThrow('no set named nothing');
 });
 
 test('it refuses a publish of an artifact that does not exist', async () => {
@@ -757,7 +757,7 @@ test('it refuses a publish of an artifact that does not exist', async () => {
     annotations: {},
   });
 
-  expect(publishing).rejects.toThrow('artifact im-missing is missing');
+  await expect(publishing).rejects.toThrow('artifact im-missing is missing');
 });
 
 test.each([
@@ -1310,7 +1310,7 @@ test('it keeps the set holder on every artifact of a publish that fails before t
     annotations: {},
   });
 
-  expect(publishing).rejects.toThrow('the registry refused the index');
+  await expect(publishing).rejects.toThrow('the registry refused the index');
 
   await Promise.allSettled([publishing]);
 

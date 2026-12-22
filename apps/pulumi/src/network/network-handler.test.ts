@@ -27,7 +27,7 @@ test('it fails a create that impd refuses with the procedure and the code', asyn
 
   await ctx.provider.create(ctx.urn, { name: 'backend' });
 
-  expect(ctx.provider.create(ctx.urn, { name: 'backend' })).rejects.toThrow(
+  await expect(ctx.provider.create(ctx.urn, { name: 'backend' })).rejects.toThrow(
     'networks.create with CONFLICT',
   );
 });
@@ -90,7 +90,10 @@ test('it deletes the network, and succeeds when it is gone', async () => {
   const networks = await ctx.impd.client.networks.list();
 
   expect(networks).toStrictEqual([]);
-  expect(ctx.provider.delete('backend', ctx.urn, { name: 'backend' })).resolves.toBeUndefined();
+
+  await expect(
+    ctx.provider.delete('backend', ctx.urn, { name: 'backend' }),
+  ).resolves.toBeUndefined();
 });
 
 test('it calls no procedure in a preview of a create', async () => {

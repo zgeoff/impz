@@ -393,7 +393,7 @@ test('it records an audit row when the upstream body fails midway', async () => 
 
   firstRead.resolve();
 
-  expect(reader.read()).rejects.toBeUndefined();
+  await expect(reader.read()).rejects.toBeUndefined();
 
   expect(audits).toStrictEqual([
     {

@@ -109,7 +109,7 @@ test('#writeTrustedIssuer refuses a caller whose token row is gone, and writes n
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(writing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(writing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([writing]);
 
@@ -174,7 +174,7 @@ test('#removeTrustedIssuer refuses a caller whose token row is gone, and removes
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([removing]);
 

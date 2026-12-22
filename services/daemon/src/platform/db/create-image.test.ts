@@ -77,7 +77,7 @@ test('#createImage rejects a duplicate image name', async () => {
 
   await createImage(ctx.db, buildMockNewImage({ name: 'dev', digest: 'sha256:1111' }));
 
-  expect(
+  await expect(
     createImage(ctx.db, buildMockNewImage({ name: 'dev', digest: 'sha256:2222' })),
   ).rejects.toThrowWithMessage(Error, /UNIQUE constraint failed/u);
 });
@@ -115,7 +115,7 @@ test('#createImage refuses a name an alias holds', async () => {
   await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
   await updateImageAlias(ctx.db, 'agent', 'base', {});
 
-  expect(createImage(ctx.db, buildMockNewImage({ name: 'agent' }))).rejects.toMatchObject({
+  await expect(createImage(ctx.db, buildMockNewImage({ name: 'agent' }))).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -323,7 +323,7 @@ test('#updateImagePin refuses a caller whose token row is gone, and leaves the i
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([pinning]);
 
@@ -367,7 +367,7 @@ test('#updateImageAlias refuses a caller whose token row is gone, and sets no al
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  expect(aliasing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(aliasing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([aliasing]);
 

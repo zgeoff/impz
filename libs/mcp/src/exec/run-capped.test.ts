@@ -48,7 +48,7 @@ test.each(['connect', 'start'])(
     clock.fire(42);
     clock.fire(20);
 
-    expect(run).rejects.toThrow('Timed out');
+    await expect(run).rejects.toThrow('Timed out');
 
     connection.resolve();
 

@@ -1769,7 +1769,7 @@ test('it queues no operation once stopped', async () => {
 
   await runner.stop();
 
-  expect(
+  await expect(
     runner.start(shelf, {
       params: { label: 'oak' },
       principal: 'owner',

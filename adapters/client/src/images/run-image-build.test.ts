@@ -68,9 +68,9 @@ test('it throws PAYLOAD_TOO_LARGE for a context over the limit impd keeps', asyn
 
   const building = client.createImage('big', context, { size: 1024 ** 3 + 1 });
 
-  expect(building).rejects.toBeInstanceOf(ORPCError);
+  await expect(building).rejects.toBeInstanceOf(ORPCError);
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'PAYLOAD_TOO_LARGE',
     cause: { response: { status: 413 } },
   });
@@ -85,7 +85,7 @@ test('it throws BAD_REQUEST for a Dockerfile outside the context', async () => {
 
   const client = createImpClient({ url: host.url, token: ctx.rootToken });
 
-  expect(
+  await expect(
     client.createImage('web', new Blob(['tar']), { dockerfile: '../Dockerfile' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST', cause: { response: { status: 400 } } });
 });
@@ -99,7 +99,7 @@ test('it throws UNAUTHORIZED for a wrong token', async () => {
 
   const client = createImpClient({ url: host.url, token: 'wrong' });
 
-  expect(client.createImage('web', new Blob(['tar']))).rejects.toMatchObject({
+  await expect(client.createImage('web', new Blob(['tar']))).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
   });

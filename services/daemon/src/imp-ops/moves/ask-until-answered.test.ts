@@ -183,7 +183,7 @@ test('it refuses with an error when the sender cannot be dialed and no call may 
   const ctx = setupTest(['undialable'], false, true);
   const asking = askUntilAnswered(ctx.deps, 'accept');
 
-  expect(asking).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(asking).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   await Promise.allSettled([asking]);
 
@@ -202,7 +202,7 @@ test('it ends with the call’s error and logs no failure when its run is aborte
   const ctx = setupTest(['aborted']);
   const asking = askUntilAnswered(ctx.deps, 'accept');
 
-  expect(asking).rejects.toThrow('the connection dropped');
+  await expect(asking).rejects.toThrow('the connection dropped');
 
   await Promise.allSettled([asking]);
 

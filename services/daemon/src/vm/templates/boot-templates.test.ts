@@ -468,7 +468,7 @@ test('#buildTemplate refuses a jailed build without its cgroup before any VM sta
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     'a jailed template build needs its own cgroup, and it has none',
   );
@@ -533,7 +533,8 @@ test('#buildTemplate leaves no template behind a failed build', async () => {
 
   await building.catch(() => {});
 
-  expect(building).rejects.toThrowWithMessage(Error, 'no agent');
+  await expect(building).rejects.toThrowWithMessage(Error, 'no agent');
+
   expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual(['placeholder.ext4']);
 });
 
@@ -573,7 +574,7 @@ test('#buildTemplate refuses a shape while its failed build backs off', async ()
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     'boot template builds of this shape back off; try again later',
   );
@@ -625,7 +626,8 @@ test('#buildTemplate turns a key off at its third failed build', async () => {
 
   await building.catch(() => {});
 
-  expect(building).rejects.toThrowWithMessage(Error, 'no agent');
+  await expect(building).rejects.toThrowWithMessage(Error, 'no agent');
+
   expect(ctx.logs.at(-1)).toInclude('build failed (off until impd restarts): no agent');
 });
 
@@ -653,7 +655,7 @@ test('#buildTemplate refuses a key that is off however long it waits', async () 
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     'boot templates of this shape are off until impd restarts',
   );
@@ -702,7 +704,7 @@ test('#buildTemplate refuses a build the RAM turns away with the admission error
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
+  await expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
 });
 
 test('#buildTemplate refuses a build the disk has no room for', async () => {
@@ -720,7 +722,7 @@ test('#buildTemplate refuses a build the disk has no room for', async () => {
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     /^not enough free disk: 1\.0 GiB free, 0\.5 GiB wanted, /u,
   );
@@ -740,7 +742,8 @@ test('#buildTemplate backs off a minute after a refused build', async () => {
 
   await building.catch(() => {});
 
-  expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
+  await expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
+
   expect(ctx.logs.at(-1)).toInclude('build refused (next try in 60s): no room: ram');
 });
 
@@ -760,7 +763,8 @@ test('#buildTemplate gives back the admission of a refused build and leaves no w
 
   await building.catch(() => {});
 
-  expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
+  await expect(building).rejects.toThrowWithMessage(Error, 'no room: ram');
+
   expect(release).toHaveBeenCalledOnce();
   expect(existsSync(join(ctx.dataDir, 'templates'))).toBeFalse();
 });
@@ -949,7 +953,7 @@ test('#buildTemplate refuses a key its restore faults turned off', async () => {
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     'boot templates of this shape are off until impd restarts',
   );

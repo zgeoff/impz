@@ -150,7 +150,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     const received = ctx.receive(new Blob([stream]).stream(), Math.ceil(stream.byteLength * 1.5));
 
-    expect(received).rejects.toThrow();
+    await expect(received).rejects.toThrow();
 
     await received.catch(() => {});
 
@@ -170,7 +170,7 @@ test.skipIf(readZfsTestPool() === null)(
     const cut = whole.subarray(0, whole.byteLength - 4096);
     const received = ctx.receive(new Blob([cut]).stream(), 64 * 1024 * 1024);
 
-    expect(received).rejects.toThrow();
+    await expect(received).rejects.toThrow();
 
     await received.catch(() => {});
 

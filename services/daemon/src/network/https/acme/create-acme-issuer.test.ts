@@ -42,7 +42,8 @@ test('it rejects an order whose authorization offers no dns-01 challenge', async
 
   const issued = issue('imp.test');
 
-  expect(issued).rejects.toThrow(new Error('the CA offers no dns-01 challenge for imp.test'));
+  await expect(issued).rejects.toThrow(new Error('the CA offers no dns-01 challenge for imp.test'));
+
   expect(acmeServer.unexpected).toStrictEqual([]);
 });
 
@@ -93,7 +94,7 @@ test('it asks the ACME directory through the fetch it is given', async () => {
 
   const issued = issue('imp.test');
 
-  expect(issued).rejects.toThrowWithMessage(
+  await expect(issued).rejects.toThrowWithMessage(
     Error,
     'cannot reach the ACME server at https://acme.test/directory: HTTP 503',
   );

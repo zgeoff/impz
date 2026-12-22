@@ -75,11 +75,11 @@ test('it reads back what it served from tailscale serve status', async () => {
   );
 });
 
-test('it rejects a read when tailscale serve status fails', () => {
+test('it rejects a read when tailscale serve status fails', async () => {
   const tailscale = buildStubTailscaleServe();
   const serve = createServiceServe(tailscale.runChecked);
 
   tailscale.failNext('tailscaled is not running');
 
-  expect(serve.readServed()).rejects.toThrow('tailscaled is not running');
+  await expect(serve.readServed()).rejects.toThrow('tailscaled is not running');
 });

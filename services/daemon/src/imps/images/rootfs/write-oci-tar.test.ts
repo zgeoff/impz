@@ -300,7 +300,7 @@ test('it ends an export that sends nothing for its idle limit on the given timer
 
   fireNextTimer(timers);
 
-  expect(writing).rejects.toThrowWithMessage(
+  await expect(writing).rejects.toThrowWithMessage(
     Error,
     'oci-fetch export registry.test/builder@sha256:1 sent nothing in 120 s',
   );

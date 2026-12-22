@@ -126,7 +126,7 @@ test('it refuses an image whose etc is a symlink', async () => {
 
   symlinkSync('/tmp', join(ctx.root, 'etc'));
 
-  expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
+  await expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       "the image's /etc is a symlink; impd writes /etc/imp/image.json there, so it must be a directory",
@@ -139,7 +139,7 @@ test('it refuses an image whose etc/imp is a symlink', async () => {
   mkdirSync(join(ctx.root, 'etc'));
   symlinkSync('../../outside', join(ctx.root, 'etc', 'imp'));
 
-  expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
+  await expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       "the image's /etc/imp is a symlink; impd writes /etc/imp/image.json there, so it must be a directory",
@@ -151,7 +151,7 @@ test('it refuses an image whose etc is a file', async () => {
 
   writeFileSync(join(ctx.root, 'etc'), '');
 
-  expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
+  await expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       "the image's /etc is not a directory; impd writes /etc/imp/image.json there, so it must be a directory",
@@ -163,7 +163,7 @@ test('it refuses an image whose image.json is a directory', async () => {
 
   mkdirSync(join(ctx.root, 'etc', 'imp', 'image.json'), { recursive: true });
 
-  expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
+  await expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       "the image's /etc/imp/image.json is a directory; impd writes its config there, so it must be a file or absent",

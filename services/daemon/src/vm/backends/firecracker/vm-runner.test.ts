@@ -333,7 +333,7 @@ test('#resumeVm seals the run dir, then patches the VM to resumed', async () => 
   expect(readFileSync(ctx.logPath, 'utf8')).toBe('PATCH /vm {"state":"Resumed"}\n');
 });
 
-test('#finishWake waits 15 s for the agent, so a guest that reads its memory file cold can answer', () => {
+test('#finishWake waits 15 s for the agent, so a guest that reads its memory file cold can answer', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const clock = createFakeClock();
@@ -346,7 +346,7 @@ test('#finishWake waits 15 s for the agent, so a guest that reads its memory fil
     clock: buildAdvancingClock(clock),
   }).finishWake(paths);
 
-  expect(finishing).rejects.toThrow(/^agent did not answer within 15000 ms \(last error: /u);
+  await expect(finishing).rejects.toThrow(/^agent did not answer within 15000 ms \(last error: /u);
 });
 
 test('#resumeVm kills a VM whose seal finds anything planted in run/, and never resumes it', async () => {
@@ -727,7 +727,7 @@ test('#watchUffdHandler stops a VM whose page handler dies', async () => {
 
   process.kill(handlerPid, 'SIGKILL');
 
-  expect(vm.exited).resolves.not.toBe(0);
+  await expect(vm.exited).resolves.not.toBe(0);
 });
 
 test('#resume only reads the state of a group with no stage whose VM runs', async () => {
@@ -901,7 +901,7 @@ test('#releaseVm stops the page handler of a VM whose mounts fail to release, an
     fetch,
   }).releaseVm(paths);
 
-  expect(released).rejects.toThrowWithMessage(
+  await expect(released).rejects.toThrowWithMessage(
     VmSurvivedError,
     'jail vm: uid 900000 still runs processes',
   );

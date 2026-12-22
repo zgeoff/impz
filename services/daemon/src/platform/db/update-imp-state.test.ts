@@ -164,7 +164,7 @@ test('#updateImpState leaves the imp as it was when its event fails to write', a
 
   const update = updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
 
-  expect(update).rejects.toThrow('fail point');
+  await expect(update).rejects.toThrow('fail point');
 
   const after = await readImpById(ctx.db, imp.id);
 
@@ -232,7 +232,7 @@ test('#updateImpState keeps the awake span of a running imp marked running again
 test('#updateImpState throws for an imp that is not there', async () => {
   const ctx = await createTestDatabase();
 
-  expect(
+  await expect(
     updateImpState(ctx.db, 'imp-missing', { reason: 'stopped', state: 'stopped' }),
   ).rejects.toThrow();
 });
@@ -419,7 +419,7 @@ test('#updateImpState refuses a move the lifecycle table does not list', async (
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
-  expect(
+  await expect(
     updateImpState(ctx.db, imp.id, { reason: 'repaired', state: 'sleeping' }),
   ).rejects.toMatchObject({ code: 'INVALID_STATE' });
 });
@@ -435,7 +435,7 @@ test('#updateImpState refuses a compare-and-set move the lifecycle table does no
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
-  expect(
+  await expect(
     updateImpState(
       ctx.db,
       imp.id,

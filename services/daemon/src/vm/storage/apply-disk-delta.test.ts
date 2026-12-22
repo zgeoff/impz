@@ -230,7 +230,7 @@ test.each([
     diskBytes: 2 * 1024 ** 2,
   });
 
-  expect(applied).rejects.toBeInstanceOf(DiskDeltaError);
+  await expect(applied).rejects.toBeInstanceOf(DiskDeltaError);
 
   await Promise.allSettled([applied]);
 

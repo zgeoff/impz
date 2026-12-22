@@ -124,7 +124,7 @@ test.each([
 
     const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-    expect(fetching).rejects.toThrow(message);
+    await expect(fetching).rejects.toThrow(message);
 
     expect({
       rows: await readArtifacts(ctx.target.db),
@@ -166,7 +166,7 @@ test('it refuses an ID that reads as a legacy image key and leaves the files of 
 
   const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-  expect(fetching).rejects.toThrow('"imp-example" cannot name an artifact');
+  await expect(fetching).rejects.toThrow('"imp-example" cannot name an artifact');
 
   const kept = await Bun.file(join(legacy, 'rootfs.ext4')).text();
 
@@ -182,7 +182,7 @@ test('it refuses a fetch whose image tag names another artifact here, and leaves
 
   const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+  await expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
 
   const tags = await ctx.target.db
     .selectFrom('artifact_tags')
@@ -223,7 +223,7 @@ test('it refuses a fetch whose sleep tag names another artifact here, and leaves
 
   const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+  await expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
 
   const tags = await ctx.target.db
     .selectFrom('artifact_tags')
@@ -267,7 +267,7 @@ test('it refuses a fetch that would eat into the disk reserve before it stages a
     tags: 'keep',
   });
 
-  expect(fetching).rejects.toThrow('not enough free disk');
+  await expect(fetching).rejects.toThrow('not enough free disk');
 
   expect({ rows: await readArtifacts(target.db), keys: target.readStoredKeys() }).toStrictEqual({
     rows: [],
@@ -392,7 +392,9 @@ test('it refuses a fetch whose data passes the room it was given, and removes wh
     roomBytes: 1_048_576,
   });
 
-  expect(fetching).rejects.toThrow('more data than the 1048576 bytes of room its fetch holds');
+  await expect(fetching).rejects.toThrow(
+    'more data than the 1048576 bytes of room its fetch holds',
+  );
 
   await Promise.allSettled([fetching]);
 

@@ -38,7 +38,7 @@ test('it sends no authorization header without a token', async () => {
   expect(received).toHaveBeenCalledExactlyOnceWith(null);
 });
 
-test('it rejects a plain-text error answer as an ORPCError with its status', () => {
+test('it rejects a plain-text error answer as an ORPCError with its status', async () => {
   network.use(
     http.post(
       'http://impd.test/rpc/system/features',
@@ -48,14 +48,14 @@ test('it rejects a plain-text error answer as an ORPCError with its status', () 
 
   const rpc = createRpcClient({ url: 'http://impd.test', token: 'root-token' });
 
-  expect(rpc.system.features()).rejects.toMatchObject({
+  await expect(rpc.system.features()).rejects.toMatchObject({
     code: 'UNEXPECTED_ANSWER',
     cause: { response: { status: 503 } },
     message: 'impd answered with 503',
   });
 });
 
-test('it passes impd’s own JSON error through as oRPC reads it', () => {
+test('it passes impd’s own JSON error through as oRPC reads it', async () => {
   network.use(
     http.post('http://impd.test/rpc/system/features', () =>
       HttpResponse.json(
@@ -67,7 +67,7 @@ test('it passes impd’s own JSON error through as oRPC reads it', () => {
 
   const rpc = createRpcClient({ url: 'http://impd.test', token: 'wrong' });
 
-  expect(rpc.system.features()).rejects.toMatchObject({
+  await expect(rpc.system.features()).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
   });

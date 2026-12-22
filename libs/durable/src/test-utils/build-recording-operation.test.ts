@@ -91,7 +91,8 @@ test('it throws from a failing step without recording an effect', async () => {
 
   await run?.catch(() => {});
 
-  expect(run).rejects.toThrowWithMessage(Error, /cut failed/u);
+  await expect(run).rejects.toThrowWithMessage(Error, /cut failed/u);
+
   expect(effects).toStrictEqual([]);
 });
 
@@ -108,7 +109,7 @@ test('it ends a waiting step with an error once the signal aborts', async () => 
 
   ctx.controller.abort();
 
-  expect(run).rejects.toThrowWithMessage(Error, /cut saw the cancel/u);
+  await expect(run).rejects.toThrowWithMessage(Error, /cut saw the cancel/u);
 });
 
 test('it records the effect of a hung step, which never returns', async () => {
@@ -166,7 +167,7 @@ test('it records the effect of a hung undo, which never returns', () => {
   expect(effects).toStrictEqual(['undo cut']);
 });
 
-test('it throws from a failing undo', () => {
+test('it throws from a failing undo', async () => {
   const operation = buildRecordingOperation(
     'shelf.build',
     [buildRecordingStep({ name: 'cut', undo: 'fail' })],
@@ -181,7 +182,7 @@ test('it throws from a failing undo', () => {
     undoRecord: null,
   });
 
-  expect(undo).rejects.toThrowWithMessage(Error, /the undo of cut failed/u);
+  await expect(undo).rejects.toThrowWithMessage(Error, /the undo of cut failed/u);
 });
 
 test('it refuses params without a label', () => {

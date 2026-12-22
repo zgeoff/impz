@@ -137,12 +137,14 @@ test('it fails only the next call after failNext', async () => {
   expect(next.exitCode).toBe(0);
 });
 
-test('it throws the stderr from runChecked on a non-zero exit', () => {
+test('it throws the stderr from runChecked on a non-zero exit', async () => {
   const serve = buildStubTailscaleServe();
 
   serve.failNext('tailscaled is not running');
 
-  expect(serve.runChecked(['tailscale', 'serve', 'status', '--json'])).rejects.toThrowWithMessage(
+  await expect(
+    serve.runChecked(['tailscale', 'serve', 'status', '--json']),
+  ).rejects.toThrowWithMessage(
     Error,
     'tailscale serve status --json exited 1: tailscaled is not running',
   );

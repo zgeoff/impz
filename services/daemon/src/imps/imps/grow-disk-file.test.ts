@@ -93,7 +93,7 @@ test('it refuses a disk smaller than its image filesystem', async () => {
 
   truncateSync(`${ctx.dataDir}/images/big/rootfs.ext4`, 3 * 1024 ** 3);
 
-  expect(
+  await expect(
     ctx.client.imps.create({ name: 'small', image: 'big', diskMib: 2048 }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -170,7 +170,7 @@ test('it refuses to shrink a disk', async () => {
   await ctx.client.imps.create({ name: 'dev', diskMib: 4096 });
   await ctx.client.imps.stop({ name: 'dev' });
 
-  expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'a disk of 3.0 GiB is smaller than the disk now; a disk only grows (4.0 GiB)',
   });
@@ -185,7 +185,7 @@ test('it refuses to resize the disk of an imp still being created', async () => 
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
   );
 
-  expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 4096 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 4096 })).rejects.toMatchObject({
     code: 'INVALID_STATE',
   });
 });
@@ -217,9 +217,9 @@ test('it marks the grow pending when a running guest fails to grow', async () =>
   const lines = captureImpdLogs();
   const resizing = ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 4096 });
 
-  expect(resizing).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(resizing).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
-  expect(resizing).rejects.toThrow(
+  await expect(resizing).rejects.toThrow(
     'the disk grew, but the guest did not grow its filesystem (its next wake or boot does)',
   );
 
@@ -268,7 +268,7 @@ test('it leaves the grow to the next boot for an agent from before grow', async 
 
   ctx.fake.queue('grow', 'die');
 
-  expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 5120 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 5120 })).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
     message:
       "the disk grew, but the imp's agent is too old to grow its filesystem while it runs; its next boot does (stop and start the imp)",
@@ -387,7 +387,7 @@ test('it refuses a sleep the disk has no room for, and keeps the VM running', as
   ctx.diskUsage.usedBytes = 94.5 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 5.5 * 1024 ** 3;
 
-  expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({ code: 'DISK_FULL' });
+  await expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({ code: 'DISK_FULL' });
 
   const dev = await ctx.client.imps.get({ name: 'dev' });
 
@@ -402,7 +402,9 @@ test('it refuses a create past the disk reserve', async () => {
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
 
-  expect(ctx.client.imps.create({ name: 'more' })).rejects.toMatchObject({ code: 'DISK_FULL' });
+  await expect(ctx.client.imps.create({ name: 'more' })).rejects.toMatchObject({
+    code: 'DISK_FULL',
+  });
 });
 
 test('it refuses a resize past the disk reserve', async () => {
@@ -414,7 +416,7 @@ test('it refuses a resize past the disk reserve', async () => {
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
 
-  expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 3072 })).rejects.toMatchObject({
     code: 'DISK_FULL',
   });
 });
@@ -428,7 +430,7 @@ test('it refuses a checkpoint past the disk reserve', async () => {
   ctx.diskUsage.usedBytes = 96 * 1024 ** 3;
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
 
-  expect(ctx.client.checkpoints.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.checkpoints.create({ name: 'dev' })).rejects.toMatchObject({
     code: 'DISK_FULL',
   });
 });

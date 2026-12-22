@@ -251,7 +251,10 @@ test('it refuses a login to an imp that does not exist', async () => {
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it refuses a key that authorized_keys does not list', async () => {
@@ -270,7 +273,10 @@ test('it refuses a key that authorized_keys does not list', async () => {
     privateKey: generateEd25519Key().private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it never wakes the imp for a refused login', async () => {
@@ -289,7 +295,11 @@ test('it never wakes the imp for a refused login', async () => {
     privateKey: generateEd25519Key().private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
   expect(ctx.ssh.stub.wakes).toBe(0);
 });
 
@@ -309,7 +319,11 @@ test('it never counts a refused login as activity on the imp', async () => {
     privateKey: generateEd25519Key().private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
   expect(ctx.ssh.tracker.count(imp.id)).toBe(0);
 });
 
@@ -327,7 +341,10 @@ test('it refuses a password login', async () => {
     password: 'secret',
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it refuses a listed key whose signature does not verify', async () => {
@@ -364,7 +381,11 @@ test('it refuses a listed key whose signature does not verify', async () => {
     authHandler: [method],
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
   expect(ctx.ssh.stub.wakes).toBe(0);
 });
 
@@ -387,7 +408,11 @@ test('it logs and refuses a login whose imp lookup fails', async () => {
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
   expect(ctx.logs).toContain('WARNING impd.ssh login check failed: database is locked');
 });
 
@@ -1470,7 +1495,8 @@ test('it prohibits a forward to a host other than the guest’s loopback', async
   });
 
   // RFC 4254 5.1: administratively prohibited.
-  expect(forward).rejects.toMatchObject({ reason: 1 });
+  await expect(forward).rejects.toMatchObject({ reason: 1 });
+
   expect(ctx.ssh.dials).toStrictEqual([]);
 });
 
@@ -1498,7 +1524,7 @@ test('it fails the open of a forward whose dial is refused as connect failed', a
   });
 
   // RFC 4254 5.1: connect failed.
-  expect(forward).rejects.toMatchObject({ reason: 2 });
+  await expect(forward).rejects.toMatchObject({ reason: 2 });
 });
 
 test('it dials a streamlocal forward at the unix socket in the guest', async () => {
@@ -1551,7 +1577,8 @@ test('it prohibits a streamlocal forward to impd’s sockets under /run/imp', as
     client.openssh_forwardOutStreamLocal('/run/imp/ssh-agent/ab/agent.sock', done);
   });
 
-  expect(forward).rejects.toMatchObject({ reason: 1 });
+  await expect(forward).rejects.toMatchObject({ reason: 1 });
+
   expect(ctx.ssh.dials).toStrictEqual([]);
 });
 
@@ -1645,7 +1672,10 @@ test('it refuses a key from an authorized_keys file that others can write', asyn
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 
   expect(ctx.logs).toContain(
     `WARNING impd.ssh ${ctx.keysPath} is writable by group or others; no key can log in until it is not`,
@@ -2376,7 +2406,11 @@ test('it refuses a key bound to dev-* on another imp before any imp lookup', asy
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
   expect(ctx.ssh.stub.lookups).toBe(0);
   expect(ctx.ssh.stub.wakes).toBe(0);
 });
@@ -2402,7 +2436,10 @@ test('it refuses a key bound to dev-* on an imp in a project, with one lookup an
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 
   await Promise.allSettled([login]);
 
@@ -2429,7 +2466,10 @@ test('it refuses a key bound to dev-* on an imp that does not exist, with one lo
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 
   await Promise.allSettled([login]);
 
@@ -2459,7 +2499,11 @@ test('it refuses a key on a read-only token as it refuses an unknown key', async
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
   expect(ctx.ssh.stub.wakes).toBe(0);
   expect(ctx.ssh.tracker.count(imp.id)).toBe(0);
 });
@@ -2491,7 +2535,10 @@ test('it logs a bound key that authorized_keys lists later in only as its token'
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it refuses a key once its binding is removed after its file line was', async () => {
@@ -2530,7 +2577,11 @@ test('it refuses a key once its binding is removed after its file line was', asy
   });
 
   expect(bound).toBeInstanceOf(Client);
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it refuses a key whose binding was removed', async () => {
@@ -2564,7 +2615,11 @@ test('it refuses a key whose binding was removed', async () => {
   });
 
   expect(bound).toBeInstanceOf(Client);
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it refuses a key from authorized_keys when the file is off', async () => {
@@ -2595,7 +2650,10 @@ test('it refuses a key from authorized_keys when the file is off', async () => {
     privateKey: key.private,
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it logs a bound key in while authorized_keys is off', async () => {
@@ -2694,7 +2752,7 @@ test('it ends a live ssh connection when its token is removed', async () => {
 
   await ctx.tokens.remove('ci');
 
-  expect(closed.promise).resolves.toBeUndefined();
+  await expect(closed.promise).resolves.toBeUndefined();
 });
 
 test('it ends a live ssh connection when its bound key is removed', async () => {
@@ -2724,7 +2782,7 @@ test('it ends a live ssh connection when its bound key is removed', async () => 
 
   await ctx.tokens.removeKey('ci', added.fingerprint);
 
-  expect(closed.promise).resolves.toBeUndefined();
+  await expect(closed.promise).resolves.toBeUndefined();
 });
 
 test('it ends at once a login whose key was removed as it logged in', async () => {
@@ -2765,7 +2823,7 @@ test('it ends at once a login whose key was removed as it logged in', async () =
 
   client.once('close', closed.resolve);
 
-  expect(closed.promise).resolves.toBeUndefined();
+  await expect(closed.promise).resolves.toBeUndefined();
 });
 
 test('it listens for ssh -R 0 on the guest loopback at the port the agent picks', async () => {
@@ -3010,7 +3068,8 @@ test('it refuses ssh -R on a bind address other than the loopback', async () => 
     client.forwardIn('10.0.0.5', 8000, done);
   });
 
-  expect(forward).rejects.toThrowWithMessage(Error, 'Unable to bind to 10.0.0.5:8000');
+  await expect(forward).rejects.toThrowWithMessage(Error, 'Unable to bind to 10.0.0.5:8000');
+
   expect(ctx.ssh.listeners).toStrictEqual([]);
 });
 
@@ -3038,7 +3097,8 @@ test.each([
     client.openssh_forwardInStreamLocal(socketPath, done);
   });
 
-  expect(forward).rejects.toThrowWithMessage(Error, `Unable to bind to ${socketPath}`);
+  await expect(forward).rejects.toThrowWithMessage(Error, `Unable to bind to ${socketPath}`);
+
   expect(ctx.ssh.listeners).toStrictEqual([]);
 });
 

@@ -139,7 +139,7 @@ test('#withAuditedOpen records the code of a refused open and rethrows its error
     () => Promise.reject(refusal),
   );
 
-  expect(opening).rejects.toBe(refusal);
+  await expect(opening).rejects.toBe(refusal);
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
@@ -166,7 +166,7 @@ test('#withAuditedOpen records an open that throws a plain error as INTERNAL_SER
     () => Promise.reject(new Error('socket closed')),
   );
 
-  expect(opening).rejects.toThrowWithMessage(Error, 'socket closed');
+  await expect(opening).rejects.toThrowWithMessage(Error, 'socket closed');
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);

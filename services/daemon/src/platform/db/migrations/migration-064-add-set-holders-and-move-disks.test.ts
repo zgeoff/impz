@@ -130,7 +130,7 @@ test.each([
 
     const migrating = runMigrations(old);
 
-    expect(migrating).rejects.toThrow(`artifact img-1 has the holder ${row.shown}`);
+    await expect(migrating).rejects.toThrow(`artifact img-1 has the holder ${row.shown}`);
 
     await Promise.allSettled([migrating]);
 
@@ -160,7 +160,7 @@ test.each(['owner:t1', 'set:', 'sets:t1'])('it refuses the holder "%s"', async (
 
   await ctx.insertArtifact('img-1', 'image');
 
-  expect(ctx.insertHolder('img-1', holder)).rejects.toThrow();
+  await expect(ctx.insertHolder('img-1', holder)).rejects.toThrow();
 });
 
 test.each([
@@ -188,11 +188,11 @@ test.each([
 test('it refuses an artifact of an unknown kind', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.insertArtifact('xx-1', 'move')).rejects.toThrow();
+  await expect(ctx.insertArtifact('xx-1', 'move')).rejects.toThrow();
 });
 
 test('it refuses a holder for an artifact that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.insertHolder('img-missing', 'set:move/t1')).rejects.toThrow();
+  await expect(ctx.insertHolder('img-missing', 'set:move/t1')).rejects.toThrow();
 });

@@ -77,13 +77,13 @@ test("it opens an exec in a ticket's own imp by the imp's ID", async () => {
   await expect(granted.openExec('id-a', { argv: ['true'], tty: false })).toResolve();
 });
 
-test("it refuses an exec in an imp other than the ticket's", () => {
+test("it refuses an exec in an imp other than the ticket's", async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ kind: 'dashboard' });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
 
-  expect(granted.openExec('b', { argv: ['true'], tty: false })).rejects.toMatchObject({
+  await expect(granted.openExec('b', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'the exec ticket is for another imp',
   });
@@ -91,13 +91,13 @@ test("it refuses an exec in an imp other than the ticket's", () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
-test("it refuses an attach in an imp other than the ticket's", () => {
+test("it refuses an attach in an imp other than the ticket's", async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ kind: 'dashboard' });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
 
-  expect(granted.openAttach('b', { session: 'main' })).rejects.toMatchObject({
+  await expect(granted.openAttach('b', { session: 'main' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'the exec ticket is for another imp',
   });
@@ -119,13 +119,13 @@ test('it checks a ticket against the imp an exec opens on, not the imp its name 
   ).toResolve();
 });
 
-test("it refuses a ticket an exec that opens on another imp than the ticket's, whatever the name holds now", () => {
+test("it refuses a ticket an exec that opens on another imp than the ticket's, whatever the name holds now", async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ kind: 'dashboard' });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('a', { argv: ['true'], tty: false }, undefined, {
       kind: 'resolved',
       imp: { id: 'id-b', project: null, name: 'b' },
@@ -138,25 +138,25 @@ test("it refuses a ticket an exec that opens on another imp than the ticket's, w
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses an attach on an imp that its name no longer reaches, for a ticket', () => {
+test('it refuses an attach on an imp that its name no longer reaches, for a ticket', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ kind: 'dashboard' });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
 
-  expect(
+  await expect(
     granted.openAttach('a', { session: 'main' }, { kind: 'none', name: 'a' }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'the exec ticket is for another imp' });
 
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses an exec on a socket with no grant', () => {
+test('it refuses an exec on a socket with no grant', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const granted = buildGrantedBackend(stub.backend, undefined, ctx.view);
 
-  expect(granted.openExec('a', { argv: ['true'], tty: false })).rejects.toMatchObject({
+  await expect(granted.openExec('a', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: 'the exec socket was not authorized',
   });
@@ -164,13 +164,13 @@ test('it refuses an exec on a socket with no grant', () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses an exec for a read token', () => {
+test('it refuses an exec for a read token', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
+  await expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: `token ${principal.display} may not exec in imp dev-a`,
   });
@@ -178,13 +178,13 @@ test('it refuses an exec for a read token', () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
-test("it refuses an attach outside a patterned token's imps", () => {
+test("it refuses an attach outside a patterned token's imps", async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: { names: ['dev-*'] } }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(granted.openAttach('prod', { session: 'main' })).rejects.toMatchObject({
+  await expect(granted.openAttach('prod', { session: 'main' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: `token ${principal.display} may not exec in imp prod`,
   });
@@ -205,13 +205,13 @@ test("it opens an exec in one of a patterned token's imps", async () => {
   ]);
 });
 
-test("it refuses a tool on a ticket's own imp", () => {
+test("it refuses a tool on a ticket's own imp", async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ kind: 'dashboard' });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec(
       'a',
       { argv: ['/run/imp/sys/imp-agent', 'tar', 'create', '/etc'], tty: false, user: 'root' },
@@ -242,13 +242,13 @@ test('it opens a tool with its feature for a manage token', async () => {
   ]);
 });
 
-test('it refuses a tool for a read token', () => {
+test('it refuses a tool for a read token', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -258,13 +258,13 @@ test('it refuses a tool for a read token', () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses a tool for an exec token', () => {
+test('it refuses a tool for an exec token', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -274,13 +274,13 @@ test('it refuses a tool for an exec token', () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
-test("it refuses a tool outside a patterned manage token's imps", () => {
+test("it refuses a tool outside a patterned manage token's imps", async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('prod', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -310,7 +310,7 @@ test("it opens a tool in one of a patterned manage token's imps", async () => {
   ]);
 });
 
-test("it names only the imps the caller may manage in an exec's refused boot", () => {
+test("it names only the imps the caller may manage in an exec's refused boot", async () => {
   const ctx = setupTest();
 
   const stub = buildStubExecBackend({
@@ -340,7 +340,7 @@ test("it names only the imps the caller may manage in an exec's refused boot", (
   const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
+  await expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: {
       neededMib: 100,
@@ -350,7 +350,7 @@ test("it names only the imps the caller may manage in an exec's refused boot", (
   });
 });
 
-test("it names only the imps the caller may manage in an attach's refused boot", () => {
+test("it names only the imps the caller may manage in an attach's refused boot", async () => {
   const ctx = setupTest();
 
   const stub = buildStubExecBackend({
@@ -380,7 +380,7 @@ test("it names only the imps the caller may manage in an attach's refused boot",
   const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(granted.openAttach('dev-a', { session: 'main' })).rejects.toMatchObject({
+  await expect(granted.openAttach('dev-a', { session: 'main' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: {
       protected: [{ name: 'dev-b', ramMib: 300, leased: true, busy: false }],
@@ -389,7 +389,7 @@ test("it names only the imps the caller may manage in an attach's refused boot",
   });
 });
 
-test('it passes a failure that hides no imps through unchanged', () => {
+test('it passes a failure that hides no imps through unchanged', async () => {
   const ctx = setupTest();
 
   const failure = new Error('dev is stopped');
@@ -402,7 +402,7 @@ test('it passes a failure that hides no imps through unchanged', () => {
     ctx.view,
   );
 
-  expect(granted.openExec('dev', { argv: ['true'], tty: false })).rejects.toBe(failure);
+  await expect(granted.openExec('dev', { argv: ['true'], tty: false })).rejects.toBe(failure);
 });
 
 test('it opens an exec in the agent for a host-wide manage token', async () => {
@@ -425,13 +425,13 @@ test('it opens an exec in the agent for a host-wide manage token', async () => {
   ]);
 });
 
-test('it refuses an exec in the agent for an exec token', () => {
+test('it refuses an exec in the agent for an exec token', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -441,13 +441,13 @@ test('it refuses an exec in the agent for an exec token', () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses an exec in the agent for a manage token limited to some imps', () => {
+test('it refuses an exec in the agent for a manage token limited to some imps', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev'] } }] });
   const granted = buildGrantedBackend(stub.backend, { principal, impId: null }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -457,7 +457,7 @@ test('it refuses an exec in the agent for a manage token limited to some imps', 
   expect(stub.opens).toStrictEqual([]);
 });
 
-test("it refuses an exec in the agent on a ticket's own imp", () => {
+test("it refuses an exec in the agent on a ticket's own imp", async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
 
@@ -468,7 +468,7 @@ test("it refuses an exec in the agent on a ticket's own imp", () => {
 
   const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-dev' }, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
   ).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -478,12 +478,12 @@ test("it refuses an exec in the agent on a ticket's own imp", () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses an exec in the agent on a socket with no grant', () => {
+test('it refuses an exec in the agent on a socket with no grant', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const granted = buildGrantedBackend(stub.backend, undefined, ctx.view);
 
-  expect(
+  await expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
   ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'the exec socket was not authorized' });
 
@@ -516,7 +516,7 @@ test('it refuses an exec in an imp outside the grant the same way as in a missin
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses an exec in an imp in a project for a name-only grant', () => {
+test('it refuses an exec in an imp in a project for a name-only grant', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: { names: ['dev-*'] } }] });
@@ -528,14 +528,14 @@ test('it refuses an exec in an imp in a project for a name-only grant', () => {
     { ...ctx.view, imps: { readImpRecord: () => Promise.resolve(hidden) } },
   );
 
-  expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
+  await expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
 
   expect(stub.opens).toStrictEqual([]);
 });
 
-test('it refuses a tool in an imp in a project for a patterned manage token', () => {
+test('it refuses a tool in an imp in a project for a patterned manage token', async () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();
   const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
@@ -547,7 +547,7 @@ test('it refuses a tool in an imp in a project for a patterned manage token', ()
     { ...ctx.view, imps: { readImpRecord: () => Promise.resolve(hidden) } },
   );
 
-  expect(
+  await expect(
     granted.openExec('dev-a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
   ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 

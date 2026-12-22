@@ -139,7 +139,7 @@ test('it removes the builder and its egress policy when the build ends', async (
 
   expect(imps).toStrictEqual([]);
 
-  expect(ctx.impd.egress.readPolicy({ kind: 'name', name })).rejects.toMatchObject({
+  await expect(ctx.impd.egress.readPolicy({ kind: 'name', name })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: `imp ${name} not found`,
   });
@@ -392,7 +392,7 @@ test('it fails the build when the builder engine does not answer in 60 s, and re
     () => Promise.resolve('built'),
   );
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     "the builder's engine did not answer in 60 s: Cannot connect to the Docker daemon",
   );
@@ -463,7 +463,7 @@ test('it fails the build in 60 s when the agent never sends an exec start', asyn
     () => Promise.resolve('built'),
   );
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     "the builder's engine did not answer in 60 s: agent at builder.sock sent no exec start within 10000 ms",
   );
@@ -499,7 +499,7 @@ test('it names the time the engine wait took when each exec start stalls past th
     () => Promise.resolve('built'),
   );
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     "the builder's engine did not answer in 76 s: agent at builder.sock sent no exec start within 25000 ms",
   );
@@ -527,7 +527,7 @@ test('it fails the build at once with the error of an exec open that is no late 
     () => Promise.resolve('built'),
   );
 
-  expect(building).rejects.toThrowWithMessage(Error, 'imp imp-build-a is in error');
+  await expect(building).rejects.toThrowWithMessage(Error, 'imp imp-build-a is in error');
 });
 
 test("it gives the tail of the builder engine's log when the engine does not answer in 60 s", async () => {
@@ -559,7 +559,7 @@ test("it gives the tail of the builder engine's log when the engine does not ans
     () => Promise.resolve('built'),
   );
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     [
       "the builder's engine did not answer in 60 s: Cannot connect to the Docker daemon",
@@ -593,7 +593,7 @@ test('it removes the builder of a failed build and rethrows the build error', as
     () => Promise.reject(new Error('the build failed')),
   );
 
-  expect(building).rejects.toThrowWithMessage(Error, 'the build failed');
+  await expect(building).rejects.toThrowWithMessage(Error, 'the build failed');
 
   const imps = await listImps(ctx.db);
 
@@ -877,7 +877,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
       }),
   );
 
-  expect(exporting).rejects.toThrowWithMessage(
+  await expect(exporting).rejects.toThrowWithMessage(
     Error,
     "the built image's filesystem is over 1 files (IMP_BUILD_IMAGE_MAX_FILES)",
   );
@@ -950,7 +950,7 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
 
   exportOpen.resolve();
 
-  expect(exporting).rejects.toThrowWithMessage(
+  await expect(exporting).rejects.toThrowWithMessage(
     Error,
     'docker export in the builder sent nothing in 120 s',
   );
@@ -979,7 +979,7 @@ test('it refuses an exec in a builder', async () => {
 
   const opening = ctx.impd.imps.openExec('imp-build-x', { argv: ['sh'], tty: false });
 
-  expect(opening).rejects.toMatchObject({
+  await expect(opening).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -1018,7 +1018,7 @@ test('it leaves the imp that holds a name a builder create fails on', async () =
     () => Promise.resolve('built'),
   );
 
-  expect(building).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(building).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const imps = await listImps(ctx.db);
 

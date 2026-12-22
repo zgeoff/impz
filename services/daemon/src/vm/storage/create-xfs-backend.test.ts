@@ -307,7 +307,7 @@ test('#dropUnnamed runs beforeDrop after listing, and removes nothing when it re
     beforeDrop: () => Promise.reject(new Error('credential gone')),
   });
 
-  expect(refused).rejects.toThrow('credential gone');
+  await expect(refused).rejects.toThrow('credential gone');
 
   await Promise.allSettled([refused]);
 
@@ -624,7 +624,8 @@ test('#restoreImpDisk keeps the disk and removes the staged copy when halt fails
     Promise.reject(new Error('the VM would not stop')),
   );
 
-  expect(restored).rejects.toThrowWithMessage(Error, 'the VM would not stop');
+  await expect(restored).rejects.toThrowWithMessage(Error, 'the VM would not stop');
+
   expect(readFileSync(ctx.backend.resolveImpPaths('a').disk, 'utf8')).toBe('since cp-1');
   expect(existsSync(`${ctx.backend.resolveImpPaths('a').disk}.new`)).toBeFalse();
 });
@@ -1049,7 +1050,7 @@ test('#measureUsage rethrows a FIEMAP failure on a file that still exists', asyn
 
   fiemap.failAt(ctx.backend.resolveImpPaths('a').disk, new Error('EIO: i/o error'));
 
-  expect(
+  await expect(
     ctx.backend.measureUsage([{ impId: 'a', checkpointIds: [], sleepKeys: [] }]),
   ).rejects.toThrowWithMessage(Error, 'EIO: i/o error');
 });
@@ -1144,7 +1145,7 @@ test('#renameArtifact finds the files moved when it runs again', async () => {
 
   const repeated = ctx.backend.renameArtifact('new-op1', 'img-one');
 
-  expect(repeated).resolves.toBeUndefined();
+  await expect(repeated).resolves.toBeUndefined();
 });
 
 test('#renameArtifact refuses files that exist under neither name', async () => {
@@ -1152,7 +1153,7 @@ test('#renameArtifact refuses files that exist under neither name', async () => 
 
   mkdirSync(buildArtifactsDir(ctx.dataDir), { recursive: true });
 
-  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
+  await expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
 });
 
 test('#removeArtifact removes the files of one artifact and leaves the others', async () => {
@@ -1172,19 +1173,21 @@ test('#readArtifactKeys lists the keys that start with the prefix', async () => 
   await ctx.backend.writeArtifactTree('fetch-bb-img-two', () => Promise.resolve());
   await ctx.backend.writeArtifactTree('img-three', () => Promise.resolve());
 
-  expect(ctx.backend.readArtifactKeys('fetch-aa-')).resolves.toStrictEqual(['fetch-aa-img-one']);
+  await expect(ctx.backend.readArtifactKeys('fetch-aa-')).resolves.toStrictEqual([
+    'fetch-aa-img-one',
+  ]);
 });
 
 test('#readArtifactKeys lists nothing when no artifact was ever written', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.backend.readArtifactKeys('fetch-')).resolves.toStrictEqual([]);
+  await expect(ctx.backend.readArtifactKeys('fetch-')).resolves.toStrictEqual([]);
 });
 
 test('#removeArtifact does nothing for files that are already gone', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
+  await expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
 });
 
 test.each([{ key: '../victim' }, { key: '..' }, { key: '/etc' }, { key: '' }])(
@@ -1195,7 +1198,8 @@ test.each([{ key: '../victim' }, { key: '..' }, { key: '/etc' }, { key: '' }])(
     mkdirSync(join(ctx.dataDir, 'victim'), { recursive: true });
     writeFileSync(join(ctx.dataDir, 'victim', 'keep'), 'keep');
 
-    expect(ctx.backend.removeArtifact(row.key)).rejects.toThrow(/is not a storage key/u);
+    await expect(ctx.backend.removeArtifact(row.key)).rejects.toThrow(/is not a storage key/u);
+
     expect(readFileSync(join(ctx.dataDir, 'victim', 'keep'), 'utf8')).toBe('keep');
   },
 );
@@ -1203,7 +1207,7 @@ test.each([{ key: '../victim' }, { key: '..' }, { key: '/etc' }, { key: '' }])(
 test('#writeArtifactTree refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
+  await expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
     /is not a storage key/u,
   );
 });
@@ -1211,7 +1215,9 @@ test('#writeArtifactTree refuses a key outside the artifacts folder', async () =
 test('#captureArtifactDisk refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(
+    /is not a storage key/u,
+  );
 });
 
 test('#openPart returns the path of a captured disk', async () => {
@@ -1247,7 +1253,7 @@ test('#openPart returns the path of the root filesystem that a tar built', async
 test('#openPart refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.backend.openPart('../x', 'disk')).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.openPart('../x', 'disk')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('#readPartState says present for a disk file that is there', async () => {
@@ -1334,7 +1340,9 @@ test('#readPartState says missing for a key the backend cannot place', async () 
 test('#renameArtifact refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(
+    /is not a storage key/u,
+  );
 });
 
 test('#start keeps the artifact files that no image row names', async () => {
@@ -1552,7 +1560,7 @@ test('#renameArtifact finds a sleep stage moved when it runs again', async () =>
   await ctx.backend.openStage(key);
   await ctx.backend.renameArtifact(key, 'sl-op1');
 
-  expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
+  await expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
 });
 
 test('#renameArtifact flushes the artifact folder and the folder it left before it returns', async () => {

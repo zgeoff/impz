@@ -118,7 +118,7 @@ test('#create refuses a caller whose token row is gone, and stores no token', as
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([creating]);
 
@@ -362,7 +362,7 @@ test('#remove refuses a name no token has', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(tokens.remove('ci')).rejects.toMatchObject({
+  await expect(tokens.remove('ci')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'token ci not found',
   });
@@ -374,7 +374,7 @@ test('#create refuses a name a token has', async () => {
 
   await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
-  expect(
+  await expect(
     tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal()),
   ).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -386,7 +386,7 @@ test('#create refuses the name root', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(
+  await expect(
     tokens.create({ name: 'root', scope: 'read', imps: null }, buildMockPrincipal()),
   ).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -577,7 +577,7 @@ test('#addKey refuses a key bound to another token', async () => {
 
   await tokens.create({ name: 'b', scope: 'read', imps: null }, buildMockPrincipal());
 
-  expect(tokens.addKey('b', line)).rejects.toMatchObject({
+  await expect(tokens.addKey('b', line)).rejects.toMatchObject({
     code: 'CONFLICT',
     message: `key ${fingerprint} is bound to a token`,
   });
@@ -589,7 +589,7 @@ test('#create refuses the same key given twice', async () => {
 
   const line = `${generateEd25519Key().public} me@laptop`;
 
-  expect(
+  await expect(
     tokens.create(
       { name: 'c', scope: 'read', imps: null, sshKeys: [line, line] },
       buildMockPrincipal(),
@@ -603,7 +603,7 @@ test('#create makes no token when one of its keys is refused', async () => {
 
   const line = `${generateEd25519Key().public} me@laptop`;
 
-  expect(
+  await expect(
     tokens.create(
       { name: 'c', scope: 'read', imps: null, sshKeys: [line, line] },
       buildMockPrincipal(),
@@ -624,7 +624,7 @@ test('#addKey refuses a key authorized_keys lists', async () => {
 
   await tokens.create({ name: 'b', scope: 'read', imps: null }, buildMockPrincipal());
 
-  expect(tokens.addKey('b', line)).rejects.toMatchObject({
+  await expect(tokens.addKey('b', line)).rejects.toMatchObject({
     code: 'CONFLICT',
     message: `key ${formatKeyFingerprint(blob)} is in authorized_keys, where it has every imp; delete that line, then bind it`,
   });
@@ -655,7 +655,7 @@ test('#addKey refuses a key that a group-writable authorized_keys lists', async 
 
   await tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
 
-  expect(tokens.addKey('ci', key.public)).rejects.toMatchObject({
+  await expect(tokens.addKey('ci', key.public)).rejects.toMatchObject({
     code: 'CONFLICT',
     message: `key ${formatKeyFingerprint(blob)} is in authorized_keys, where it has every imp; delete that line, then bind it`,
   });
@@ -665,12 +665,12 @@ test('#addKey refuses a name no token has', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(tokens.addKey('nobody', `${generateEd25519Key().public} me@laptop`)).rejects.toMatchObject(
-    {
-      code: 'NOT_FOUND',
-      message: 'token nobody not found',
-    },
-  );
+  await expect(
+    tokens.addKey('nobody', `${generateEd25519Key().public} me@laptop`),
+  ).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    message: 'token nobody not found',
+  });
 });
 
 test.each([
@@ -686,7 +686,7 @@ test.each([
 
   await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
-  expect(tokens.addKey('ci', line)).rejects.toMatchObject({ code: 'BAD_REQUEST', message });
+  await expect(tokens.addKey('ci', line)).rejects.toMatchObject({ code: 'BAD_REQUEST', message });
 });
 
 test('#addKey refuses a key whose data does not parse', async () => {
@@ -695,7 +695,7 @@ test('#addKey refuses a key whose data does not parse', async () => {
 
   await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
-  expect(tokens.addKey('ci', 'ssh-ed25519 !!!')).rejects.toMatchObject({
+  await expect(tokens.addKey('ci', 'ssh-ed25519 !!!')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.toStartWith('not an SSH public key: '),
   });
@@ -715,7 +715,7 @@ test('#addKey refuses a 17th key', async () => {
     buildMockPrincipal(),
   );
 
-  expect(tokens.addKey('ci', generateEd25519Key().public)).rejects.toMatchObject({
+  await expect(tokens.addKey('ci', generateEd25519Key().public)).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'token ci holds 16 keys, the most it may',
   });
@@ -736,7 +736,7 @@ test('#removeKey refuses to unbind a key authorized_keys lists since it was boun
 
   ctx.fileKeys.add(blob.toString('base64'));
 
-  expect(tokens.removeKey('a', fingerprint)).rejects.toMatchObject({
+  await expect(tokens.removeKey('a', fingerprint)).rejects.toMatchObject({
     code: 'CONFLICT',
     message: `key ${fingerprint} is in authorized_keys too, where it has every imp; delete that line, then unbind it`,
   });
@@ -776,7 +776,7 @@ test('#remove refuses a token while authorized_keys lists one of its keys, which
 
   ctx.fileKeys.add(blob.toString('base64'));
 
-  expect(tokens.remove('a')).rejects.toMatchObject({
+  await expect(tokens.remove('a')).rejects.toMatchObject({
     code: 'CONFLICT',
     message: `key ${formatKeyFingerprint(blob)} is in authorized_keys too, where it has every imp; delete that line, then unbind it`,
   });
@@ -905,7 +905,7 @@ test('#removeKey refuses a fingerprint no key has', async () => {
 
   await tokens.create({ name: 'a', scope: 'read', imps: null }, buildMockPrincipal());
 
-  expect(tokens.removeKey('a', 'SHA256:nothing')).rejects.toMatchObject({
+  await expect(tokens.removeKey('a', 'SHA256:nothing')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'ssh-key SHA256:nothing not found',
   });
@@ -926,7 +926,7 @@ test('#removeKey refuses a key bound to another token', async () => {
     buildMockPrincipal(),
   );
 
-  expect(tokens.removeKey('a', fingerprint)).rejects.toMatchObject({
+  await expect(tokens.removeKey('a', fingerprint)).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: `ssh-key ${fingerprint} not found`,
   });
@@ -936,7 +936,7 @@ test('#removeKey refuses a name no token has', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(tokens.removeKey('nobody', 'SHA256:nothing')).rejects.toMatchObject({
+  await expect(tokens.removeKey('nobody', 'SHA256:nothing')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'token nobody not found',
   });
@@ -1073,7 +1073,7 @@ test('#update refuses an image ref prefix for a token below manage', async () =>
 
   await tokens.create({ name: 'viewer', scope: 'exec', imps: ['tansy-*'] }, buildMockPrincipal());
 
-  expect(
+  await expect(
     tokens.update('viewer', { imageRefPrefix: 'ghcr.io/zgeoff/tansy-' }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -1135,7 +1135,7 @@ test('#create refuses a grantable list for a host-wide token', async () => {
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  expect(
+  await expect(
     tokens.create(
       { name: 'a', scope: 'manage', imps: null, grantable: ['gh'] },
       buildMockPrincipal(),
@@ -1152,7 +1152,7 @@ test('#create refuses a grantable list for a token below manage', async () => {
 
   await seedSecret(ctx, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  expect(
+  await expect(
     tokens.create(
       { name: 'b', scope: 'exec', imps: ['dev-*'], grantable: ['gh'] },
       buildMockPrincipal(),
@@ -1167,7 +1167,7 @@ test('#create refuses a grantable list naming a secret that does not exist', asy
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(
+  await expect(
     tokens.create(
       { name: 'c', scope: 'manage', imps: ['dev-*'], grantable: ['nope'] },
       buildMockPrincipal(),
@@ -1266,7 +1266,7 @@ test('#update refuses a name no token has', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(tokens.update('nobody', { grantable: [] })).rejects.toMatchObject({
+  await expect(tokens.update('nobody', { grantable: [] })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'token nobody not found',
   });
@@ -1285,7 +1285,7 @@ test('#update refuses a token removed from the database since it was loaded', as
 
   await removeTokenRecord(ctx.db, tokenId);
 
-  expect(tokens.update('agent', { grantable: [] })).rejects.toMatchObject({
+  await expect(tokens.update('agent', { grantable: [] })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'token agent not found',
   });
@@ -1297,7 +1297,7 @@ test('#update refuses a secret that does not exist', async () => {
 
   await tokens.create({ name: 'agent', scope: 'manage', imps: ['dev-*'] }, buildMockPrincipal());
 
-  expect(tokens.update('agent', { grantable: ['nope'] })).rejects.toMatchObject({
+  await expect(tokens.update('agent', { grantable: ['nope'] })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'secret', name: 'nope' },
   });
@@ -1311,7 +1311,7 @@ test('#update refuses a list for a host-wide token', async () => {
 
   await tokens.create({ name: 'host', scope: 'manage', imps: null }, buildMockPrincipal());
 
-  expect(tokens.update('host', { grantable: ['gh'] })).rejects.toMatchObject({
+  await expect(tokens.update('host', { grantable: ['gh'] })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'a token that may grant secrets needs a manage grant and none on all imps',
   });
@@ -1468,7 +1468,8 @@ test('#create refuses with FORBIDDEN a grant that none of the caller’s grants 
     caller,
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
   expect(tokens.list()).toStrictEqual([]);
 });
 
@@ -1479,7 +1480,7 @@ test('#create refuses with FORBIDDEN the legacy grant that the caller’s grants
   const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: { names: ['dev-*'] } }] });
   const creating = tokens.create({ name: 'ci', scope: 'exec', imps: null }, caller);
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#create refuses a self grant with BAD_REQUEST', async () => {
@@ -1491,7 +1492,7 @@ test('#create refuses a self grant with BAD_REQUEST', async () => {
     buildMockPrincipal(),
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test('#authenticate gives a token made with grants those grants after a restart', async () => {
@@ -1610,5 +1611,5 @@ test('#create refuses grantable for grants that include all imps or no manage', 
     buildMockPrincipal(),
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });

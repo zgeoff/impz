@@ -45,7 +45,7 @@ test('it resets the connection of an open answer on a cut', async () => {
 
   upstream.cut();
 
-  expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
+  await expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
 });
 
 test('it resets the connection of an open answer on a unix socket on a cut', async () => {
@@ -69,7 +69,8 @@ test('it resets the connection of an open answer on a unix socket on a cut', asy
   upstream.cut();
 
   expect(first.value).toBe('data: first\n\n');
-  expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
+
+  await expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
 });
 
 test('it holds an answer that starts after a cut', async () => {

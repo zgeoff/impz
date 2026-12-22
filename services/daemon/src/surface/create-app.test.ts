@@ -611,7 +611,7 @@ test('it rejects a request with the wrong token', async () => {
     }),
   );
 
-  expect(client.system.info()).rejects.toMatchObject({ response: { status: 401 } });
+  await expect(client.system.info()).rejects.toMatchObject({ response: { status: 401 } });
 });
 
 test('it answers 404 for a procedure the API does not have', async () => {
@@ -912,7 +912,7 @@ test('it refuses an imp named like the API host’s first label', async () => {
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  expect(ctx.client.imps.create({ name: 'dash' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'dash' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.toInclude("dash.imp.example.com serves impd's API and dashboard"),
   });
@@ -1233,7 +1233,7 @@ test('it refuses an expose when impd has no public mode', async () => {
 
   await ctx.client.imps.create({ name: 'web' });
 
-  expect(ctx.client.imps.expose({ name: 'web', auth: 'none' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.expose({ name: 'web', auth: 'none' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
 });
@@ -1256,7 +1256,7 @@ test('it refuses to expose an imp that does not exist', async () => {
     cgroups: buildStubCpuCgroups().cgroups,
   });
 
-  expect(ctx.client.imps.expose({ name: 'nope', auth: 'none' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.expose({ name: 'nope', auth: 'none' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'imp', name: 'nope' },
   });
@@ -1272,7 +1272,7 @@ test('it refuses a user name on an expose without basic auth', async () => {
     cgroups: buildStubCpuCgroups().cgroups,
   });
 
-  expect(
+  await expect(
     ctx.client.imps.expose({ name: 'nope', auth: 'token', user: 'ann' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
@@ -1326,7 +1326,7 @@ test('it rejects a duplicate name', async () => {
 
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toMatchObject({
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'dev' },
   });
@@ -1335,7 +1335,7 @@ test('it rejects a duplicate name', async () => {
 test('it rejects an unknown image', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
-  expect(ctx.client.imps.create({ name: 'other', image: 'nope' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'other', image: 'nope' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
     data: { kind: 'image', name: 'nope' },
   });
@@ -1372,7 +1372,7 @@ test('it refuses to remove an image an imp uses', async () => {
 
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(ctx.client.images.delete({ name: 'ubuntu' })).rejects.toMatchObject({
+  await expect(ctx.client.images.delete({ name: 'ubuntu' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -1404,7 +1404,7 @@ test('it unpins a pinned image', async () => {
 test('it refuses to pin an image this impd does not have', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
-  expect(ctx.client.images.pin({ name: 'missing' })).rejects.toMatchObject({
+  await expect(ctx.client.images.pin({ name: 'missing' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -1648,7 +1648,7 @@ test('it refuses a wake that needs more RAM than the held imps leave', async () 
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
-  expect(ctx.client.imps.wake({ name: 'a' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'a' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: { budgetMib: 800, requestedMib: 300 },
   });
@@ -1683,7 +1683,7 @@ test('it keeps the sleeping imp and its snapshot when the budget turns away a co
 
   await seedSleepMeta(ctx.db, asleep.id, { ...meta, firecrackerVersion: 'v0.1.0' });
 
-  expect(ctx.client.imps.wake({ name: 'a' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'a' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
   });
 
@@ -1710,7 +1710,7 @@ test('it leaves nothing behind when an imp is larger than the RAM budget', async
     buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
   );
 
-  expect(ctx.client.imps.create({ name: 'huge', memoryMib: 900 })).rejects.toMatchObject({
+  await expect(ctx.client.imps.create({ name: 'huge', memoryMib: 900 })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: { requestedMib: 900 },
   });
@@ -1755,7 +1755,7 @@ test('it records a boot failure as the error state with its first line', async (
 
   ctx.fake.queue('boot', 'fail');
 
-  expect(ctx.client.imps.create({ name: 'dev' })).rejects.toThrow();
+  await expect(ctx.client.imps.create({ name: 'dev' })).rejects.toThrow();
 
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
@@ -2144,7 +2144,9 @@ test('it closes tunnels with 1012 when impd stops', async () => {
 test('it refuses an exec ticket for an imp that does not exist', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups().cgroups });
 
-  expect(ctx.client.exec.ticket({ name: 'nope' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(ctx.client.exec.ticket({ name: 'nope' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
 });
 
 test('it refuses a wake of an imp in error when restartError is false', async () => {
@@ -2161,7 +2163,7 @@ test('it refuses a wake of an imp in error when restartError is false', async ()
 
   await Promise.allSettled([ctx.client.imps.create({ name: 'dev' })]);
 
-  expect(ctx.client.imps.wake({ name: 'dev', restartError: false })).rejects.toMatchObject({
+  await expect(ctx.client.imps.wake({ name: 'dev', restartError: false })).rejects.toMatchObject({
     code: 'INVALID_STATE',
     data: { state: 'error', allowed: ['running', 'sleeping', 'stopped'] },
   });

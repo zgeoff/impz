@@ -68,7 +68,7 @@ test('it sends a file to the step as its stdin', async () => {
     signal: new AbortController().signal,
   });
 
-  expect(stdin.promise).resolves.toBe('the context');
+  await expect(stdin.promise).resolves.toBe('the context');
 });
 
 test('it rethrows at the exit the error that stopped the stdin', async () => {
@@ -76,7 +76,7 @@ test('it rethrows at the exit the error that stopped the stdin', async () => {
 
   const guest = buildStubGuest(() => ({}));
 
-  expect(
+  await expect(
     createGuestExec(guest.open)(['docker', 'build', '-'], {
       stdinPath: join(ctx.directoryPath, 'missing.tar'),
       signal: new AbortController().signal,
@@ -104,12 +104,12 @@ test('it hands each stdout chunk to onStdout and keeps none of it', async () => 
   expect(result.stdout).toBe('');
 });
 
-test('it refuses a step that writes past the stdout impd keeps', () => {
+test('it refuses a step that writes past the stdout impd keeps', async () => {
   const guest = buildStubGuest(() => ({
     stdout: ['x'.repeat(1024 ** 2), 'y'].map((text) => new TextEncoder().encode(text)),
   }));
 
-  expect(
+  await expect(
     createGuestExec(guest.open)(['cat'], { signal: new AbortController().signal }),
   ).rejects.toThrowWithMessage(GuestOutputError, 'cat: wrote more than 1048576 bytes');
 });
@@ -130,7 +130,7 @@ test('it fails a step that does not exit within its timeout', async () => {
 
   fireNextTimer(timers);
 
-  expect(running).rejects.toThrowWithMessage(Error, 'sleep inf: no exit in 20 ms');
+  await expect(running).rejects.toThrowWithMessage(Error, 'sleep inf: no exit in 20 ms');
 });
 
 test('it kills and closes a step that does not exit within its timeout', async () => {
@@ -149,7 +149,8 @@ test('it kills and closes a step that does not exit within its timeout', async (
 
   fireNextTimer(timers);
 
-  expect(running).rejects.toThrowWithMessage(Error, 'sleep inf: no exit in 20 ms');
+  await expect(running).rejects.toThrowWithMessage(Error, 'sleep inf: no exit in 20 ms');
+
   expect(guest.runs[0]).toMatchObject({ signals: [9], closed: true });
 });
 
@@ -185,11 +186,12 @@ test('it kills and closes a running step whose signal aborts', async () => {
 
   controller.abort();
 
-  expect(running).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+
   expect(guest.runs[0]).toMatchObject({ signals: [9], closed: true });
 });
 
-test('it closes a step whose signal aborts while it opens', () => {
+test('it closes a step whose signal aborts while it opens', async () => {
   const guest = buildStubGuest(() => new Promise<StubAnswer>(() => {}));
 
   const controller = new AbortController();
@@ -198,11 +200,12 @@ test('it closes a step whose signal aborts while it opens', () => {
 
   controller.abort();
 
-  expect(running).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+
   expect(guest.runs[0]).toMatchObject({ signals: [], closed: true });
 });
 
-test("it fails a step at its signal's abort while the agent has not yet started it", () => {
+test("it fails a step at its signal's abort while the agent has not yet started it", async () => {
   const controller = new AbortController();
 
   const running = createGuestExec(() => new Promise<never>(() => {}))(['docker', 'build', '.'], {
@@ -211,7 +214,7 @@ test("it fails a step at its signal's abort while the agent has not yet started 
 
   controller.abort();
 
-  expect(running).rejects.toMatchObject({ name: 'AbortError' });
+  await expect(running).rejects.toMatchObject({ name: 'AbortError' });
 });
 
 test('it closes a step that the agent starts after its signal aborted', async () => {
@@ -237,20 +240,20 @@ test('it closes a step that the agent starts after its signal aborted', async ()
   });
 });
 
-test('it opens no step once its signal aborted', () => {
+test('it opens no step once its signal aborted', async () => {
   const guest = buildStubGuest(() => ({}));
 
-  expect(
+  await expect(
     createGuestExec(guest.open)(['docker', 'version'], { signal: AbortSignal.abort() }),
   ).rejects.toMatchObject({ name: 'AbortError' });
 
   expect(guest.runs).toStrictEqual([]);
 });
 
-test("it fails a step whose builder's agent closed the exec before its exit", () => {
+test("it fails a step whose builder's agent closed the exec before its exit", async () => {
   const guest = buildStubGuest(() => ({ stdout: 'partial', isDropped: true }));
 
-  expect(
+  await expect(
     createGuestExec(guest.open)(['docker', 'version'], { signal: new AbortController().signal }),
   ).rejects.toThrowWithMessage(
     Error,

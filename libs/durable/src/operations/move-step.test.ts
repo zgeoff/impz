@@ -91,5 +91,5 @@ test('#moveStep refuses a move from a state the step has left', async () => {
     to: 'succeeded',
   });
 
-  expect(move).rejects.toThrowWithMessage(Error, /is no longer running/u);
+  await expect(move).rejects.toThrowWithMessage(Error, /is no longer running/u);
 });

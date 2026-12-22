@@ -1127,7 +1127,7 @@ test('#createPlaced reports each RAM refusal with its host', async () => {
   );
 });
 
-test('#createPlaced ends placement on a timeout, with no second create', () => {
+test('#createPlaced ends placement on a timeout, with no second create', async () => {
   const failure = new Error('no answer in 5 s');
 
   const create = mock<(host: string) => Promise<string>>(() => Promise.reject(failure));
@@ -1142,11 +1142,12 @@ test('#createPlaced ends placement on a timeout, with no second create', () => {
     () => {},
   );
 
-  expect(placed).rejects.toBe(failure);
+  await expect(placed).rejects.toBe(failure);
+
   expect(create.mock.calls).toStrictEqual([['a']]);
 });
 
-test('#createPlaced ends placement on a missing image, with no second create', () => {
+test('#createPlaced ends placement on a missing image, with no second create', async () => {
   const failure = new ORPCError('NOT_FOUND', { message: 'no image myapp' });
 
   const create = mock<(host: string) => Promise<string>>(() => Promise.reject(failure));
@@ -1161,11 +1162,12 @@ test('#createPlaced ends placement on a missing image, with no second create', (
     () => {},
   );
 
-  expect(placed).rejects.toBe(failure);
+  await expect(placed).rejects.toBe(failure);
+
   expect(create.mock.calls).toStrictEqual([['a']]);
 });
 
-test('#createPlaced ends placement on a refusal other than RAM, with no second create', () => {
+test('#createPlaced ends placement on a refusal other than RAM, with no second create', async () => {
   const failure = new ORPCError('FORBIDDEN', { message: 'not allowed' });
 
   const create = mock<(host: string) => Promise<string>>(() => Promise.reject(failure));
@@ -1180,11 +1182,12 @@ test('#createPlaced ends placement on a refusal other than RAM, with no second c
     () => {},
   );
 
-  expect(placed).rejects.toBe(failure);
+  await expect(placed).rejects.toBe(failure);
+
   expect(create.mock.calls).toStrictEqual([['a']]);
 });
 
-test('#createPlaced rejects when every host refuses for RAM', () => {
+test('#createPlaced rejects when every host refuses for RAM', async () => {
   const create = mock<(host: string) => Promise<string>>(() =>
     Promise.reject(
       buildStubImpdError('RAM_BUDGET_EXCEEDED', {
@@ -1203,7 +1206,7 @@ test('#createPlaced rejects when every host refuses for RAM', () => {
     () => {},
   );
 
-  expect(placed).rejects.toThrowWithMessage(
+  await expect(placed).rejects.toThrowWithMessage(
     Error,
     'every host that could take the imp turned it away for RAM',
   );
@@ -1211,11 +1214,11 @@ test('#createPlaced rejects when every host refuses for RAM', () => {
   expect(create.mock.calls).toStrictEqual([['a'], ['b'], ['c']]);
 });
 
-test('#createPlaced rejects an empty ranking without a create', () => {
+test('#createPlaced rejects an empty ranking without a create', async () => {
   const create = mock<(host: string) => Promise<string>>(() => Promise.resolve('imp'));
   const placed = createPlaced([], create, () => {});
 
-  expect(placed).rejects.toThrowWithMessage(
+  await expect(placed).rejects.toThrowWithMessage(
     Error,
     'every host that could take the imp turned it away for RAM',
   );

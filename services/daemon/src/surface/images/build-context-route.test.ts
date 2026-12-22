@@ -798,7 +798,7 @@ test('it refuses an upload that a build already took with not found', async () =
 
   const again = await client.images.buildStream({ upload: upload.id });
 
-  expect(Array.fromAsync(again)).rejects.toMatchObject({
+  await expect(Array.fromAsync(again)).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: `build context upload ${upload.id} not found; upload the context again`,
   });
@@ -2048,7 +2048,7 @@ test('it says how impd pinned a build the registry denies, and what to build fro
     body: tar,
   });
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: `docker build failed:\npull access denied, repository does not exist or may require authorization\nimpd pinned FROM base.test/retag:1 as other.test/x@sha256:${'b'.repeat(64)}. On the containerd image store a retag of a multi-platform image cannot be pinned: build FROM its original repository, such as busybox:1.37, instead of the retag.`,
   });
@@ -2630,7 +2630,7 @@ test('it reports the unpack of an on-host build after the builder built the imag
     },
   );
 
-  expect(building).rejects.toThrowWithMessage(
+  await expect(building).rejects.toThrowWithMessage(
     Error,
     /Error response from daemon: no space left on device/u,
   );
@@ -2659,7 +2659,7 @@ test('it refuses an on-host build at once while uploads hold all four build slot
 
   const building = harness.impd.images.runImageBuild('relative/path', 'web');
 
-  expect(building).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+  await expect(building).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
 });
 
 test('it refuses an upload with 429 while on-host builds hold all four build slots', async () => {
@@ -2714,5 +2714,5 @@ test('it lets an on-host build through to its own checks once a build slot is fr
   held[0]?.();
   const building = harness.impd.images.runImageBuild('relative/path', 'web');
 
-  expect(building).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(building).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });

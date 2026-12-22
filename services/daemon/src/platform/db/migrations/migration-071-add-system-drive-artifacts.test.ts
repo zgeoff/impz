@@ -51,5 +51,5 @@ test('it still refuses an artifact of a kind that it does not know', async () =>
      VALUES ('x-1', 'unknown', 'x-1', 'ready', '["disk"]', 1, 1, 1)`,
   );
 
-  expect(insert).rejects.toThrow();
+  await expect(insert).rejects.toThrow();
 });

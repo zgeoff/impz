@@ -54,7 +54,7 @@ test('it fails a create that impd refuses with impd code and message', async () 
 
   await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
 
-  expect(ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs)).rejects.toThrow(
+  await expect(ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs)).rejects.toThrow(
     'secrets.add with CONFLICT',
   );
 });
@@ -509,7 +509,7 @@ test('it deletes the secret, and succeeds when it is already gone', async () => 
 
   expect(secrets).toStrictEqual([]);
 
-  expect(
+  await expect(
     ctx.provider.delete('relay-key', buildUrn('Secret', 'relay-key'), created.outs),
   ).resolves.toBeUndefined();
 });
@@ -603,7 +603,7 @@ test('it passes check on the state that read returned for an adopted secret, whi
 test('it refuses a create with no value', async () => {
   const ctx = await setupTest();
 
-  expect(
+  await expect(
     ctx.provider.create(buildUrn('Secret', 'relay-key'), {
       name: 'relay-key',
       binding: { preset: 'github' },

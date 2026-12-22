@@ -59,20 +59,20 @@ test('it rejects a missing file, naming the path and the error code', async () =
 
   const token = createDnsToken({ kind: 'file', path: ctx.path }, () => 1000);
 
-  expect(token.read()).rejects.toThrowWithMessage(
+  await expect(token.read()).rejects.toThrowWithMessage(
     Error,
     `cannot read the DNS API token from ${ctx.path}: ENOENT`,
   );
 });
 
-test('it calls a read failure with no error code unreadable', () => {
+test('it calls a read failure with no error code unreadable', async () => {
   const token = createDnsToken(
     { kind: 'file', path: '/run/imp/dns/token' },
     () => 1000,
     () => Promise.reject(new Error('the disk went away')),
   );
 
-  expect(token.read()).rejects.toThrowWithMessage(
+  await expect(token.read()).rejects.toThrowWithMessage(
     Error,
     'cannot read the DNS API token from /run/imp/dns/token: unreadable',
   );
@@ -88,7 +88,7 @@ test.each([
 
   await writeFile(ctx.path, content);
 
-  expect(token.read()).rejects.toThrowWithMessage(
+  await expect(token.read()).rejects.toThrowWithMessage(
     Error,
     `the DNS API token file ${ctx.path} is empty`,
   );
@@ -108,7 +108,7 @@ test.each([
 
   await writeFile(ctx.path, content);
 
-  expect(token.read()).rejects.toThrowWithMessage(
+  await expect(token.read()).rejects.toThrowWithMessage(
     Error,
     `the DNS API token file ${ctx.path} holds characters no token has, such as whitespace, '=' or a NUL byte`,
   );

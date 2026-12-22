@@ -67,5 +67,6 @@ test('it stays open until its watcher aborts', async () => {
   stopper.abort();
 
   expect(isPending).toBe(true);
-  expect(watching).resolves.toBeUndefined();
+
+  await expect(watching).resolves.toBeUndefined();
 });

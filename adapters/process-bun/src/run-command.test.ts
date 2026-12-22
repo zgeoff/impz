@@ -43,15 +43,15 @@ test('it returns what a command wrote once it exits, though a child it left hold
 
   const result = runCommand(['sh', '-c', 'sleep 30 & echo "$!" > "$1"; echo wrote', 'sh', pidPath]);
 
-  expect(result).resolves.toStrictEqual({ exitCode: 0, stdout: 'wrote\n', stderr: '' });
+  await expect(result).resolves.toStrictEqual({ exitCode: 0, stdout: 'wrote\n', stderr: '' });
 });
 
-test('it stops a command when the signal aborts', () => {
+test('it stops a command when the signal aborts', async () => {
   const controller = new AbortController();
 
   const result = runCommand(['sleep', '10'], { signal: controller.signal });
 
   controller.abort();
 
-  expect(result).resolves.toStrictEqual({ exitCode: 143, stdout: '', stderr: '' });
+  await expect(result).resolves.toStrictEqual({ exitCode: 143, stdout: '', stderr: '' });
 });

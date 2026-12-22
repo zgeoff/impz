@@ -26,7 +26,7 @@ test('it refuses a second lock on a dev instance while the first holds it, and n
     withDevLock(ctx.directory, 'imp-bench', () => Promise.resolve('measured')),
   );
 
-  expect(inner).rejects.toThrowWithMessage(
+  await expect(inner).rejects.toThrowWithMessage(
     Error,
     `process ${String(process.pid)} holds the dev instance imp-bench (${join(ctx.directory, 'impz-dev-imp-bench.lock')})`,
   );

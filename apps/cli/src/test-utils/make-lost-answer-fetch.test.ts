@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { makeLostAnswerFetch } from './make-lost-answer-fetch';
 
-test('it sends a call on the lost path and throws the error in place of its answer', () => {
+test('it sends a call on the lost path and throws the error in place of its answer', async () => {
   const send = mock<(request: Request) => Promise<Response>>(() =>
     Promise.resolve(new Response('{}')),
   );
@@ -12,7 +12,8 @@ test('it sends a call on the lost path and throws the error in place of its answ
 
   const answered = makeLostAnswerFetch(send, '/rpc/imps/create', reset)(request);
 
-  expect(answered).rejects.toBe(reset);
+  await expect(answered).rejects.toBe(reset);
+
   expect(send).toHaveBeenCalledExactlyOnceWith(request);
 });
 

@@ -339,7 +339,7 @@ test('it keeps the grant that was there when a clashing one is refused', async (
 
   const clash = ctx.client.grants.add({ name: 'dev', secret: 'gh-api' });
 
-  expect(clash).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(clash).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const kept = await ctx.client.grants.list({ name: 'dev' });
 
@@ -414,7 +414,7 @@ test('#upsertSecret refuses a caller whose token row is gone, and writes no secr
     (queries) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([upserting]);
 
@@ -463,7 +463,7 @@ test('#removeSecret refuses a caller whose token row is gone, and removes nothin
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([removing]);
 
@@ -514,7 +514,7 @@ test('#createCheckedGrant refuses a caller whose token row is gone, and grants n
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  expect(granting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(granting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([granting]);
 
@@ -573,7 +573,7 @@ test('#removeCheckedGrant refuses a caller whose token row is gone, and keeps th
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  expect(revoking).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(revoking).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([revoking]);
 

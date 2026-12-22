@@ -61,7 +61,7 @@ test('it refuses a run whose imp names are taken, and leaves those imps alone', 
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     'bench: imps named bench-c0ffee15a7e1-* already exist, so this run would not own them',
   );
@@ -145,7 +145,7 @@ test('it stops at a signal, fails the run, and removes the imps it made', async 
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     'bench: stopped by a signal, and removed the imps it made',
   );
@@ -287,7 +287,7 @@ test('it fails a run whose event stream broke, since its impd figures are incomp
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     "bench: impd's event stream failed, so its figures are incomplete",
   );
@@ -372,7 +372,7 @@ test('it fails with the stream error and makes no imp when the event stream neve
     },
   );
 
-  expect(run).rejects.toBe(streamFailure);
+  await expect(run).rejects.toBe(streamFailure);
 
   const imps = await ctx.box.client.imps.list();
 
@@ -405,7 +405,7 @@ test('it fails a run whose event stream impd ended cleanly', async () => {
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     Error,
     "bench: impd's event stream failed, so its figures are incomplete",
   );
@@ -443,7 +443,7 @@ test('it fails a run that could not remove an imp it made, names it, and reports
     },
   );
 
-  expect(run).rejects.toThrowWithMessage(
+  await expect(run).rejects.toThrowWithMessage(
     AggregateError,
     'bench: could not remove bench-feedface0001-1-0, so they are left on the host',
   );

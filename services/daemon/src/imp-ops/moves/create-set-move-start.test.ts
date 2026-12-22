@@ -515,7 +515,7 @@ test('it refuses a move whose checkpoints’ history would pass the room above t
 
   const started = ctx.startMove('dev');
 
-  expect(started).rejects.toThrow('not enough free disk');
+  await expect(started).rejects.toThrow('not enough free disk');
 
   await Promise.allSettled([started]);
 
@@ -645,7 +645,7 @@ test('it removes the files of a history named at its key when its write fails be
 
   const started = ctx.startMove('dev');
 
-  expect(started).rejects.toThrow('impd stopped after the rename');
+  await expect(started).rejects.toThrow('impd stopped after the rename');
 
   await Promise.allSettled([started]);
 
@@ -833,7 +833,7 @@ test('it refuses a second start while the first writes its history, and the firs
 
   const second = ctx.startMove('dev');
 
-  expect(second).rejects.toThrow('has a move already');
+  await expect(second).rejects.toThrow('has a move already');
 
   await Promise.allSettled([second]);
 
@@ -873,7 +873,7 @@ test('it leaves the mark of a start under way when a second start is refused', a
 
   const second = ctx.startMove('dev');
 
-  expect(second).rejects.toThrow('has a move already');
+  await expect(second).rejects.toThrow('has a move already');
 
   await Promise.allSettled([second]);
 
@@ -1110,7 +1110,7 @@ test('it refuses a move whose history has no room before it stops the imp, and k
 
   const started = ctx.startMove('dev');
 
-  expect(started).rejects.toThrow('not enough free disk');
+  await expect(started).rejects.toThrow('not enough free disk');
 
   await Promise.allSettled([started]);
 
@@ -1165,7 +1165,7 @@ test('it refuses a move whose history has no room before it stops the imp when a
 
   paused.release();
 
-  expect(started).rejects.toThrow('not enough free disk');
+  await expect(started).rejects.toThrow('not enough free disk');
 
   await Promise.allSettled([started]);
 
@@ -1186,7 +1186,7 @@ test('it refuses a move of more checkpoints than it carries before it stops the 
 
   const started = ctx.startMove('dev');
 
-  expect(started).rejects.toThrow('the imp has 2 checkpoints, and a move carries at most 1');
+  await expect(started).rejects.toThrow('the imp has 2 checkpoints, and a move carries at most 1');
 
   await Promise.allSettled([started]);
 
@@ -1233,7 +1233,7 @@ test('it refuses a move whose checkpoints pass the limit while it writes their h
 
   paused.release();
 
-  expect(started).rejects.toThrow('the imp has 2 checkpoints, and a move carries at most 1');
+  await expect(started).rejects.toThrow('the imp has 2 checkpoints, and a move carries at most 1');
 
   await Promise.allSettled([started]);
 
@@ -1473,7 +1473,7 @@ test('it refuses an abort while a start writes its history, and the start goes o
 
   const aborted = ctx.sourceApp.client.moves.abort({ name: 'dev' });
 
-  expect(aborted).rejects.toThrow('still starting');
+  await expect(aborted).rejects.toThrow('still starting');
 
   await Promise.allSettled([aborted]);
 
@@ -1529,7 +1529,7 @@ test('it refuses an abort that read the imp before a start marked it and recorde
 
   const aborted = sender.abort({ kind: 'name', name: 'dev' });
 
-  expect(aborted).rejects.toThrow('still starting');
+  await expect(aborted).rejects.toThrow('still starting');
 
   await Promise.allSettled([aborted]);
 });
@@ -1550,7 +1550,7 @@ test('it removes the history of a start that the mark refuses for a move under w
 
   const second = ctx.startMove('dev');
 
-  expect(second).rejects.toThrow('moving between hosts');
+  await expect(second).rejects.toThrow('moving between hosts');
 
   await Promise.allSettled([second]);
 
@@ -1609,7 +1609,7 @@ test('it refuses a start whose approved placement the imp has left, before it st
     to: ctx.targetIssuer,
   });
 
-  expect(starting).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(starting).rejects.toMatchObject({ code: 'CONFLICT' });
 
   await Promise.allSettled([starting]);
 
@@ -1629,7 +1629,7 @@ test('it refuses a start to a host that takes no moves over sets, and leaves the
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow('has IMP_MOVE_SETS off');
+  await expect(starting).rejects.toThrow('has IMP_MOVE_SETS off');
 
   await Promise.allSettled([starting]);
 
@@ -1665,7 +1665,7 @@ test('it answers a send whose receiver refuses the connection with BAD_GATEWAY t
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
-  expect(sending).rejects.toMatchObject({
+  await expect(sending).rejects.toMatchObject({
     code: 'BAD_GATEWAY',
     message: expect.stringContaining(`the open of the move on ${ctx.targetIssuer} failed`),
   });
@@ -1695,7 +1695,7 @@ test('it refuses a start to a host this host does not trust', async () => {
 
   const starting = ctx.startMove('dev', 'host:unknown');
 
-  expect(starting).rejects.toThrow('not a trusted host');
+  await expect(starting).rejects.toThrow('not a trusted host');
 
   await Promise.allSettled([starting]);
 
@@ -1717,7 +1717,7 @@ test('it refuses a start to a host trusted with no URL, says to trust it again w
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow(
+  await expect(starting).rejects.toThrow(
     `${ctx.targetIssuer} has no URL on record: run impz host untrust, then impz host trust with --url`,
   );
 
@@ -1738,7 +1738,7 @@ test('it refuses a start of an imp that has a move under way, and leaves that mo
 
   const second = ctx.startMove('dev');
 
-  expect(second).rejects.toThrow('moving between hosts');
+  await expect(second).rejects.toThrow('moving between hosts');
 
   await Promise.allSettled([second]);
 
@@ -1756,7 +1756,7 @@ test('it undoes a start whose ticket the receiver would stop waiting on too soon
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow('stop waiting');
+  await expect(starting).rejects.toThrow('stop waiting');
 
   await Promise.allSettled([starting]);
 
@@ -1900,7 +1900,7 @@ test('it leaves the imp stopped with no set and no disk when the capture of the 
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow();
+  await expect(starting).rejects.toThrow();
 
   await Promise.allSettled([starting]);
 
@@ -1932,7 +1932,7 @@ test('it keeps the imp marked while the captured disk cannot be committed, and l
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow();
+  await expect(starting).rejects.toThrow();
 
   await Promise.allSettled([starting]);
 
@@ -2071,7 +2071,7 @@ test('it refuses a start of the imp while a move start has marked it', async () 
 
   const waking = ctx.sourceApp.client.imps.start({ name: 'dev' });
 
-  expect(waking).rejects.toThrow();
+  await expect(waking).rejects.toThrow();
 
   await Promise.allSettled([waking]);
 
@@ -2100,7 +2100,7 @@ test.each([
 
     const starting = ctx.startMove('dev');
 
-    expect(starting).rejects.toThrow(`${ctx.targetIssuer} ${message}`);
+    await expect(starting).rejects.toThrow(`${ctx.targetIssuer} ${message}`);
 
     await Promise.allSettled([starting]);
 
@@ -2153,7 +2153,7 @@ test('it refuses a ticket id that the peer chose and this host uses already, and
 
   const starting = ctx.startMove('second');
 
-  expect(starting).rejects.toThrow(
+  await expect(starting).rejects.toThrow(
     `${ctx.targetIssuer} chose a ticket id that this host uses already`,
   );
 
@@ -2203,7 +2203,7 @@ test('it refuses a reply that picks a form of the disk this host did not offer, 
 
   const starting = ctx.startMove('web');
 
-  expect(starting).rejects.toThrow(
+  await expect(starting).rejects.toThrow(
     `${ctx.targetIssuer} picked zfs-stream, which this host did not offer`,
   );
 
@@ -2225,7 +2225,7 @@ test('it refuses a start to a host that no longer trusts this one, and leaves it
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow('does not trust this host');
+  await expect(starting).rejects.toThrow('does not trust this host');
 
   await Promise.allSettled([starting]);
 
@@ -2356,7 +2356,7 @@ test.each([
       },
     });
 
-  expect(running).rejects.toThrow('stop');
+  await expect(running).rejects.toThrow('stop');
 
   await Promise.allSettled([running]);
 
@@ -2376,7 +2376,7 @@ test('it leaves the imp stopped with no set and no disk when the publish step fa
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow();
+  await expect(starting).rejects.toThrow();
 
   await Promise.allSettled([starting]);
 
@@ -2728,7 +2728,9 @@ test('it passes the receiver’s refusal of a warm move to the caller, and leave
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow(/jail and a namespace[\s\S]*impz move --stop moves it cold/u);
+  await expect(starting).rejects.toThrow(
+    /jail and a namespace[\s\S]*impz move --stop moves it cold/u,
+  );
 
   await Promise.allSettled([starting]);
 
@@ -2759,7 +2761,7 @@ test('it refuses a sleeping imp that sits on a private network, naming the netwo
 
   const starting = ctx.startMove('dev');
 
-  expect(starting).rejects.toThrow(
+  await expect(starting).rejects.toThrow(
     /private networks \(lan\)[\s\S]*impz move --stop moves it cold/u,
   );
 

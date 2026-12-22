@@ -302,7 +302,7 @@ test('#resetBaseline fails when impd refuses to remove what the prefix names', a
 
   await ctx.client.imps.create({ name: 'dev', image: 'e2e-x-img' });
 
-  expect(
+  await expect(
     resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 });
@@ -399,7 +399,7 @@ test('#removeImpIfPresent fails when impd refuses the removal', async () => {
     fetch: sendStrangerRequest,
   });
 
-  expect(removeImpIfPresent(stranger, 'e2e-x-dev')).rejects.toMatchObject({
+  await expect(removeImpIfPresent(stranger, 'e2e-x-dev')).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
@@ -432,7 +432,7 @@ test('#removeImageIfPresent fails while an imp boots the image', async () => {
   await ctx.client.images.add({ imp: 'e2e-x-dev', name: 'e2e-x-golden' });
   await ctx.client.imps.create({ name: 'e2e-x-copy', image: 'e2e-x-golden' });
 
-  expect(removeImageIfPresent(ctx.client, 'e2e-x-golden')).rejects.toMatchObject({
+  await expect(removeImageIfPresent(ctx.client, 'e2e-x-golden')).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -468,7 +468,7 @@ test('#removeTokenIfPresent fails when impd refuses the removal', async () => {
     fetch: sendStrangerRequest,
   });
 
-  expect(removeTokenIfPresent(stranger, 'e2e-x-reader')).rejects.toMatchObject({
+  await expect(removeTokenIfPresent(stranger, 'e2e-x-reader')).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
@@ -509,7 +509,7 @@ test('#removeSecretIfPresent fails when impd refuses the removal', async () => {
     fetch: sendStrangerRequest,
   });
 
-  expect(removeSecretIfPresent(stranger, 'e2e-x-gh')).rejects.toMatchObject({
+  await expect(removeSecretIfPresent(stranger, 'e2e-x-gh')).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
@@ -545,7 +545,7 @@ test('#removeNetworkIfPresent fails when impd refuses the removal', async () => 
     fetch: sendStrangerRequest,
   });
 
-  expect(removeNetworkIfPresent(stranger, 'e2e-x-lab')).rejects.toMatchObject({
+  await expect(removeNetworkIfPresent(stranger, 'e2e-x-lab')).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });
@@ -587,7 +587,7 @@ test('#removeOAuthClientIfPresent fails when impd refuses the removal', async ()
     fetch: sendStrangerRequest,
   });
 
-  expect(removeOAuthClientIfPresent(stranger, 'e2e-x-conn')).rejects.toMatchObject({
+  await expect(removeOAuthClientIfPresent(stranger, 'e2e-x-conn')).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
   });
 });

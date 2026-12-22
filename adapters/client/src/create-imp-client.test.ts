@@ -81,7 +81,7 @@ test('#createImpClient rejects a call with a wrong token as UNAUTHORIZED', async
 
   const client = createImpClient({ url: 'http://impd.test/', token: 'wrong' });
 
-  expect(client.system.info()).rejects.toMatchObject({
+  await expect(client.system.info()).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     cause: { response: { status: 401 } },
   });
@@ -189,7 +189,7 @@ test('#createImpClient rejects a procedure impd does not have as an unknown proc
     ),
   );
 
-  expect(ctx.client.events.stream()).rejects.toMatchObject({
+  await expect(ctx.client.events.stream()).rejects.toMatchObject({
     name: 'UnknownProcedureError',
     procedure: 'events.stream',
     message: 'impd has no procedure events.stream',
@@ -201,7 +201,7 @@ test('#createImpClient keeps the code, message, data and status of impd’s NOT_
 
   await ctx.startImpd();
 
-  expect(ctx.client.imps.get({ name: 'ghost' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.get({ name: 'ghost' })).rejects.toMatchObject({
     defined: true,
     code: 'NOT_FOUND',
     message: 'imp ghost not found',
@@ -258,7 +258,7 @@ test('#requireAwake refuses an imp in error with INVALID_STATE', async () => {
 
   await ctx.client.imps.create({ name: 'dev' }).catch(() => null);
 
-  expect(ctx.client.requireAwake('dev')).rejects.toMatchObject({
+  await expect(ctx.client.requireAwake('dev')).rejects.toMatchObject({
     code: 'INVALID_STATE',
     data: { state: 'error' },
   });
@@ -306,7 +306,7 @@ test('#requireAwake passes RAM_BUDGET_EXCEEDED on after one wake', async () => {
 
   const waking = ctx.client.requireAwake('a', { retryUnavailable: { attempts: 3, delayMs: 1 } });
 
-  expect(waking).rejects.toMatchObject({
+  await expect(waking).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     data: { budgetMib: 600, requestedMib: 512 },
   });
@@ -322,7 +322,9 @@ test('#requireAwake rejects with SERVICE_UNAVAILABLE while impd stops', async ()
   await ctx.client.imps.create({ name: 'dev' });
   await harness.imps.sleepAllImps();
 
-  expect(ctx.client.requireAwake('dev')).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  await expect(ctx.client.requireAwake('dev')).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+  });
 });
 
 test('#requireAwake waits out a stopping impd for the one that replaces it when asked to', async () => {
@@ -373,13 +375,13 @@ test('#requireAwake waits out a stopping impd for the one that replaces it when 
   ]);
 });
 
-test('#requireAwake rejects with the TypeError of an impd it cannot reach', () => {
+test('#requireAwake rejects with the TypeError of an impd it cannot reach', async () => {
   const client = createImpClient({
     url: `http://127.0.0.1:${String(claimFreePorts(1).take())}/`,
     token: 'root-token',
   });
 
-  expect(client.requireAwake('dev')).rejects.toBeInstanceOf(TypeError);
+  await expect(client.requireAwake('dev')).rejects.toBeInstanceOf(TypeError);
 });
 
 test('#requireAwake retries an impd it cannot reach when asked to', async () => {
@@ -434,7 +436,8 @@ test('#requireAwake rejects with the abort reason when aborted while it waits to
 
   abort.abort(reason);
 
-  expect(waking).rejects.toBe(reason);
+  await expect(waking).rejects.toBe(reason);
+
   expect(wakes).toHaveBeenCalledOnce();
 });
 
@@ -447,7 +450,7 @@ test('#requireAwake rejects with the reason of a signal that already aborted', a
 
   const reason = new Error('gave up');
 
-  expect(ctx.client.requireAwake('dev', { signal: AbortSignal.abort(reason) })).rejects.toBe(
+  await expect(ctx.client.requireAwake('dev', { signal: AbortSignal.abort(reason) })).rejects.toBe(
     reason,
   );
 });
@@ -485,7 +488,7 @@ test('#checkServer rejects at the abort of its signal when impd never answers', 
 
   stopped.abort(reason);
 
-  expect(check).rejects.toBe(reason);
+  await expect(check).rejects.toBe(reason);
 });
 
 test('#images.addStream hands on each progress event, then the image', async () => {
@@ -536,9 +539,9 @@ test('#images.addStream throws the ORPCError of an add that impd refuses', async
 
   const reading = Array.fromAsync(events);
 
-  expect(reading).rejects.toBeInstanceOf(ORPCError);
+  await expect(reading).rejects.toBeInstanceOf(ORPCError);
 
-  expect(reading).rejects.toMatchObject({
+  await expect(reading).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.toInclude("the image name imp-builder is impd's"),
   });

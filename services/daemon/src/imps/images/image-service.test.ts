@@ -122,7 +122,7 @@ test.each(['--help', '-v/:/host', 'ubuntu --privileged', ''])(
 
     const adding = images.addImage(ref, 'x');
 
-    expect(adding).rejects.toMatchObject({
+    await expect(adding).rejects.toMatchObject({
       code: 'BAD_REQUEST',
       message: `invalid image reference ${JSON.stringify(ref)}`,
     });
@@ -149,7 +149,7 @@ test('#runImageBuild refuses a context path that docker could read as a flag', a
 
   const building = images.runImageBuild('--file=/etc/passwd', 'x');
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'build context "--file=/etc/passwd" is not an absolute path',
   });
@@ -186,7 +186,8 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
 
   await ensuring.catch(() => {});
 
-  expect(ensuring).rejects.toThrow('MANIFEST_UNKNOWN');
+  await expect(ensuring).rejects.toThrow('MANIFEST_UNKNOWN');
+
   expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
@@ -312,7 +313,7 @@ test('#ensureBuilderImage refuses a builder image of an architecture impd does n
 
   const ensuring = images.ensureBuilderImage();
 
-  expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringContaining(
       `the builder image ${config.build.image} is for 386, which impd does not boot`,
@@ -364,7 +365,7 @@ test('#ensureBuilderImage refuses a builder image of another architecture than t
 
   const ensuring = images.ensureBuilderImage();
 
-  expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringContaining(
       `the builder image ${config.build.image} is for ${foreignName}, and this host boots ${config.guestArch} guests`,
@@ -506,7 +507,7 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
 
   fireNextTimer(timers);
 
-  expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.toEndWith(
       `: oci-fetch export ${config.build.image.split('@')[0]}@sha256:${'c'.repeat(64)} sent nothing in 120 s`,
@@ -676,7 +677,7 @@ test('#addImage answers SERVICE_UNAVAILABLE while the builders are not up', asyn
 
   const adding = images.addImage('busybox:1.37', 'x');
 
-  expect(adding).rejects.toMatchObject({
+  await expect(adding).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: 'impd is starting; try again',
   });
@@ -712,7 +713,7 @@ test('#buildImageFromContext answers SERVICE_UNAVAILABLE while the builders are 
     signal: new AbortController().signal,
   });
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: 'impd is starting; try again',
   });
@@ -738,7 +739,7 @@ test('#addImage refuses the name imp-builder, which is impd’s', async () => {
 
   const adding = images.addImage('busybox:latest', BUILDER_IMAGE);
 
-  expect(adding).rejects.toMatchObject({
+  await expect(adding).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: `the image name ${BUILDER_IMAGE} is impd's, for its image builders; pick another`,
   });
@@ -766,7 +767,7 @@ test('#buildImageFromContext refuses the name imp-builder, which is impd’s', a
     signal: new AbortController().signal,
   });
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: `the image name ${BUILDER_IMAGE} is impd's, for its image builders; pick another`,
   });
@@ -792,7 +793,7 @@ test('#runImageBuild refuses a context that is not on the impd host', async () =
 
   const building = images.runImageBuild(join(ctx.dataDir, 'no-such-dir'), 'x');
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('does not exist on the impd host'),
   });
@@ -818,7 +819,7 @@ test('#runImageBuild refuses a context on the impd host with no Dockerfile', asy
 
   const building = images.runImageBuild(ctx.dataDir, 'x');
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('there is no Dockerfile'),
   });
@@ -850,7 +851,7 @@ test('#runImageBuild refuses a context over IMP_BUILD_CONTEXT_MAX_MIB before it 
 
   const building = images.runImageBuild(contextDir, 'x');
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('over the limit of 1 MiB (IMP_BUILD_CONTEXT_MAX_MIB)'),
   });
@@ -882,7 +883,7 @@ test('#runImageBuild refuses a Dockerfile image that is not an image reference',
 
   const building = images.runImageBuild(contextDir, 'x');
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'FROM "a..b" is not an image reference',
   });
@@ -918,7 +919,7 @@ test('#runImageBuild answers BAD_REQUEST when the pinned Dockerfile does not par
 
   const building = images.runImageBuild(contextDir, 'x');
 
-  expect(building).rejects.toMatchObject({
+  await expect(building).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'the Dockerfile: impd could not pin the images this Dockerfile names',
   });
@@ -1114,7 +1115,7 @@ test('#updateImagePin answers NOT_FOUND for a name no image has', async () => {
     readBuilders: () => null,
   });
 
-  expect(
+  await expect(
     images.updateImagePin('missing', { isPinned: true, subject: 'tester' }, null),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -1139,7 +1140,7 @@ test('#updateImagePin answers NOT_FOUND to a prefix for a name no image has', as
     readBuilders: () => null,
   });
 
-  expect(
+  await expect(
     images.updateImagePin('missing', { isPinned: true, subject: 'tester' }, 'ghcr.io/acme/'),
   ).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -1277,7 +1278,7 @@ test('#resolveImage answers NOT_FOUND for a name no image has', async () => {
 
   const resolving = images.resolveImage('missing');
 
-  expect(resolving).rejects.toMatchObject({
+  await expect(resolving).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image missing not found',
   });
@@ -1303,7 +1304,10 @@ test('#resolveImage answers NOT_FOUND naming the default image when neither defa
 
   const resolving = images.resolveImage();
 
-  expect(resolving).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'image tools not found' });
+  await expect(resolving).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    message: 'image tools not found',
+  });
 });
 
 test('#removeImage answers NOT_FOUND for a name no image has', async () => {
@@ -1326,7 +1330,10 @@ test('#removeImage answers NOT_FOUND for a name no image has', async () => {
 
   const removing = images.removeImage('missing');
 
-  expect(removing).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'image missing not found' });
+  await expect(removing).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    message: 'image missing not found',
+  });
 });
 
 test('#removeImage keeps the files while another name uses the artifact', async () => {
@@ -1438,13 +1445,13 @@ test('#resolveImage prefers an image of the name over an alias', async () => {
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  expect(ctx.images.resolveImage('base-1')).resolves.toMatchObject({ name: 'base-1' });
+  await expect(ctx.images.resolveImage('base-1')).resolves.toMatchObject({ name: 'base-1' });
 });
 
 test('#resolveImage answers NOT_FOUND for a name that is neither an image nor an alias', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({
+  await expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image agent not found',
   });
@@ -1458,7 +1465,7 @@ test('#resolveImage answers NOT_FOUND for an alias that was removed', async () =
   await ctx.images.updateImageAlias('agent', 'base-1');
   await ctx.images.removeImageAlias('agent');
 
-  expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#updateImageAlias moving an alias changes later creates and leaves existing imps', async () => {
@@ -1499,7 +1506,7 @@ test('#resolveImage resolves the default image name as an alias', async () => {
 
   await images.updateImageAlias('agent', 'base-1');
 
-  expect(images.resolveImage()).resolves.toStrictEqual(created);
+  await expect(images.resolveImage()).resolves.toStrictEqual(created);
 });
 
 test('#resolveImage falls back to the built-in default image when the configured name is neither an image nor an alias', async () => {
@@ -1522,7 +1529,7 @@ test('#resolveImage falls back to the built-in default image when the configured
 
   const created = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  expect(images.resolveImage()).resolves.toStrictEqual(created);
+  await expect(images.resolveImage()).resolves.toStrictEqual(created);
 });
 
 test('#findDefaultImage finds the image the default image name is an alias for', async () => {
@@ -1547,7 +1554,7 @@ test('#findDefaultImage finds the image the default image name is an alias for',
 
   await images.updateImageAlias('agent', 'base-1');
 
-  expect(images.findDefaultImage()).resolves.toStrictEqual(created);
+  await expect(images.findDefaultImage()).resolves.toStrictEqual(created);
 });
 
 test('#updateImageAlias returns the image it already points at', async () => {
@@ -1556,7 +1563,7 @@ test('#updateImageAlias returns the image it already points at', async () => {
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  expect(ctx.images.updateImageAlias('agent', 'base-1')).resolves.toStrictEqual(created);
+  await expect(ctx.images.updateImageAlias('agent', 'base-1')).resolves.toStrictEqual(created);
 });
 
 test('#updateImageAlias leaves the last use of the target alone', async () => {
@@ -1589,7 +1596,7 @@ test('#updateImageAlias alias refuses an image’s name', async () => {
   await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
   await createImage(ctx.db, buildMockNewImage({ name: 'base-2' }));
 
-  expect(ctx.images.updateImageAlias('base-2', 'base-1')).rejects.toMatchObject({
+  await expect(ctx.images.updateImageAlias('base-2', 'base-1')).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -1597,7 +1604,7 @@ test('#updateImageAlias alias refuses an image’s name', async () => {
 test('#updateImageAlias answers NOT_FOUND for an image that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.images.updateImageAlias('agent', 'missing')).rejects.toMatchObject({
+  await expect(ctx.images.updateImageAlias('agent', 'missing')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image missing not found',
   });
@@ -1610,7 +1617,7 @@ test('#updateImageAlias answers NOT_FOUND for an image that is an alias', async 
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  expect(ctx.images.updateImageAlias('stable', 'agent')).rejects.toMatchObject({
+  await expect(ctx.images.updateImageAlias('stable', 'agent')).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
 });
@@ -1618,7 +1625,7 @@ test('#updateImageAlias answers NOT_FOUND for an image that is an alias', async 
 test('#removeImageAlias answers NOT_FOUND for an alias that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.images.removeImageAlias('agent')).rejects.toMatchObject({
+  await expect(ctx.images.removeImageAlias('agent')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image alias agent not found',
   });
@@ -1637,7 +1644,7 @@ test('#removeImageAlias refuses a caller whose token row is gone, and keeps the 
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([removing]);
 
@@ -1681,7 +1688,7 @@ test('#removeImage refuses a caller whose token row is gone, and keeps the image
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([removing]);
 
@@ -1719,7 +1726,7 @@ test('#addImage refuses a name an alias holds, before any pull', async () => {
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  expect(ctx.images.addImage('busybox', 'agent')).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.addImage('busybox', 'agent')).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('#buildImageFromContext refuses a name an alias holds, before any build', async () => {
@@ -1733,7 +1740,7 @@ test('#buildImageFromContext refuses a name an alias holds, before any build', a
     signal: new AbortController().signal,
   });
 
-  expect(building).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(building).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('#removeImage refuses an image an alias points at, and names the alias', async () => {
@@ -1746,7 +1753,7 @@ test('#removeImage refuses an image an alias points at, and names the alias', as
 
   const removing = ctx.images.removeImage('base-1');
 
-  expect(removing).rejects.toMatchObject({
+  await expect(removing).rejects.toMatchObject({
     code: 'CONFLICT',
     message: expect.stringContaining('agent, stable'),
   });
@@ -1805,7 +1812,7 @@ test('#resolveImage answers NOT_FOUND for an alias removed between the image loo
     }
   });
 
-  expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({
+  await expect(ctx.images.resolveImage('agent')).rejects.toMatchObject({
     code: 'NOT_FOUND',
     message: 'image agent not found',
   });
@@ -1818,7 +1825,7 @@ test('#addImage refuses a name derived from its ref when an alias holds it, befo
 
   await ctx.images.updateImageAlias('busybox', 'base-1');
 
-  expect(ctx.images.addImage('busybox:1.37')).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.addImage('busybox:1.37')).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('#ensureBuilderImage refuses before any pull when an alias holds the builder image name', async () => {
@@ -1828,7 +1835,7 @@ test('#ensureBuilderImage refuses before any pull when an alias holds the builde
 
   await ctx.images.updateImageAlias(BUILDER_IMAGE, 'base-1');
 
-  expect(ctx.images.ensureBuilderImage()).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.ensureBuilderImage()).rejects.toMatchObject({ code: 'CONFLICT' });
 });
 
 test('#runImageBuild refuses a name an alias holds before it reads the build context', async () => {
@@ -1838,7 +1845,7 @@ test('#runImageBuild refuses a name an alias holds before it reads the build con
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  expect(ctx.images.runImageBuild('/no-such-context', 'agent')).rejects.toMatchObject({
+  await expect(ctx.images.runImageBuild('/no-such-context', 'agent')).rejects.toMatchObject({
     code: 'CONFLICT',
   });
 });
@@ -1854,7 +1861,7 @@ test('#removeImage answers CONFLICT naming both the imps and the aliases of an i
 
   await ctx.images.updateImageAlias('agent', 'base-1');
 
-  expect(ctx.images.removeImage('base-1')).rejects.toMatchObject({
+  await expect(ctx.images.removeImage('base-1')).rejects.toMatchObject({
     code: 'CONFLICT',
     message:
       'image base-1 is used by 1 imp(s) and pointed at by alias agent; remove it with image unalias first',
@@ -1875,5 +1882,5 @@ test('#removeImage answers CONFLICT when an alias is set after the first check',
     }
   });
 
-  expect(ctx.images.removeImage('base-1')).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(ctx.images.removeImage('base-1')).rejects.toMatchObject({ code: 'CONFLICT' });
 });

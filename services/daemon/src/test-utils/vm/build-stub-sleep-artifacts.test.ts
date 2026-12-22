@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import { buildStubSleepArtifacts } from './build-stub-sleep-artifacts';
 
-test('#buildStubSleepArtifacts refuses a commit, as a runtime that commits no sleep does', () => {
+test('#buildStubSleepArtifacts refuses a commit, as a runtime that commits no sleep does', async () => {
   const artifacts = buildStubSleepArtifacts();
 
-  expect(
+  await expect(
     artifacts.commitStaged({
       kind: 'sleep',
       origin: null,

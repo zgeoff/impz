@@ -91,7 +91,7 @@ test('#withImp refuses an imp whose move is in flight', async () => {
 
   const action = mock(() => Promise.resolve());
 
-  expect(ctx.lock.withImp({ kind: 'name', name: 'dev' }, action)).rejects.toMatchObject({
+  await expect(ctx.lock.withImp({ kind: 'name', name: 'dev' }, action)).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -110,7 +110,8 @@ test('#withImpId refuses an imp whose move is in flight', async () => {
   const action = mock(() => Promise.resolve());
   const refusal = ctx.lock.withImpId(imp.id, action);
 
-  expect(refusal).rejects.toMatchObject({ code: 'MOVING' });
+  await expect(refusal).rejects.toMatchObject({ code: 'MOVING' });
+
   expect(action).not.toHaveBeenCalled();
 });
 
@@ -221,7 +222,8 @@ test('#withImp refuses a caller whose token was removed before it held the lock,
 
   const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, action);
 
-  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
   expect(action).not.toHaveBeenCalled();
 });
 
@@ -270,7 +272,7 @@ test('#withImp refuses a caller whose token goes while the locked probe finds th
   const action = mock(() => Promise.resolve());
   const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, action);
 
-  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([refusal]);
 
@@ -294,7 +296,7 @@ test("#withImp completes impd's repair of a sleeping imp whose memory is lost, t
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
   const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
 
-  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([refusal]);
 

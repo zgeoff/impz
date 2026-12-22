@@ -154,7 +154,7 @@ test('it rejects with impd’s code and message when impd refuses the exec', asy
     onStderr: () => {},
   });
 
-  expect(opening).rejects.toThrowWithMessage(
+  await expect(opening).rejects.toThrowWithMessage(
     Error,
     "AGENT_OUTDATED: the imp's agent has no imp cp yet; stop and start the imp to update it",
   );
@@ -304,12 +304,15 @@ test('it rejects and closes the socket when impd faults with a message the proto
     connect: peer.connect,
   });
 
-  expect(opening).rejects.toThrowWithMessage(Error, 'impd sent a message the client does not know');
+  await expect(opening).rejects.toThrowWithMessage(
+    Error,
+    'impd sent a message the client does not know',
+  );
 
   await expect(peer.closed).toResolve();
 });
 
-test('it rejects and names impd when impd faults by closing the connection unanswered', () => {
+test('it rejects and names impd when impd faults by closing the connection unanswered', async () => {
   const peer = buildStubExecPeer((link) => {
     link.close(1011, 'gone');
   });
@@ -325,7 +328,7 @@ test('it rejects and names impd when impd faults by closing the connection unans
     connect: peer.connect,
   });
 
-  expect(opening).rejects.toThrowWithMessage(
+  await expect(opening).rejects.toThrowWithMessage(
     Error,
     'the connection to impd at http://impd.test closed',
   );
@@ -365,7 +368,7 @@ test('it rejects with impd’s message when the imp’s agent drops the exec aft
 
   exec.endStdin();
 
-  expect(exec.waitExit()).rejects.toThrowWithMessage(
+  await expect(exec.waitExit()).rejects.toThrowWithMessage(
     Error,
     'error: the agent connection closed before the process exited',
   );

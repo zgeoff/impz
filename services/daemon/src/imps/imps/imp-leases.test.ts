@@ -282,7 +282,7 @@ test('it refuses a renew of an ended lease and wakes nothing', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(
+  await expect(
     ctx.client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 30 }),
   ).rejects.toMatchObject({ code: 'LEASE_NOT_HELD' });
 
@@ -333,7 +333,7 @@ test('it refuses a lease with the label hold', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev' });
 
-  expect(
+  await expect(
     ctx.client.leases.acquire({ name: 'dev', label: 'hold', ttlSeconds: 60 }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
@@ -361,7 +361,7 @@ test('it refuses another token’s sleep of a leased imp with LEASED and hides t
 
   await first.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  expect(second.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
+  await expect(second.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
     code: 'LEASED',
     data: { leases: [], otherCount: 1 },
   });
@@ -387,7 +387,7 @@ test('it refuses the owner’s stop of a leased imp with LEASED naming its lease
 
   invariant(caller);
 
-  expect(first.imps.stop({ name: 'dev' })).rejects.toMatchObject({
+  await expect(first.imps.stop({ name: 'dev' })).rejects.toMatchObject({
     code: 'LEASED',
     data: {
       leases: [
@@ -416,7 +416,7 @@ test('it refuses root’s sleep of a leased imp with LEASED and keeps it running
 
   await first.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.sleep({ name: 'dev' })).rejects.toMatchObject({
     code: 'LEASED',
     data: { otherCount: 0 },
   });
@@ -507,7 +507,9 @@ test('it refuses a renew of a lease a forced sleep ended', async () => {
   await first.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
   await ctx.client.imps.sleep({ name: 'dev', force: true });
 
-  expect(first.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 })).rejects.toMatchObject({
+  await expect(
+    first.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({
     code: 'LEASE_NOT_HELD',
   });
 });
@@ -662,7 +664,9 @@ test('it refuses a renew by a new token of a deleted token’s lease', async () 
     fetch: ctx.sendToImpd,
   });
 
-  expect(client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 })).rejects.toMatchObject({
+  await expect(
+    client.leases.renew({ name: 'dev', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({
     code: 'LEASE_NOT_HELD',
   });
 });
@@ -704,7 +708,7 @@ test('it fails a limited caller’s list of the leases of an imp it may not reac
     fetch: ctx.sendToImpd,
   });
 
-  expect(limited.leases.list({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(limited.leases.list({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it sleeps a leased imp in the shutdown pass and keeps its lease', async () => {
@@ -749,7 +753,7 @@ test('it names only the protected imps the caller may manage in a RAM refusal', 
     fetch: ctx.sendToImpd,
   });
 
-  expect(
+  await expect(
     limited.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -788,7 +792,7 @@ test('it names no protected imp to a caller that may not manage one, in a RAM re
     fetch: ctx.sendToImpd,
   });
 
-  expect(
+  await expect(
     limited.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -827,7 +831,7 @@ test('it emits the governor’s refusal with every protected imp counted', async
     fetch: ctx.sendToImpd,
   });
 
-  expect(
+  await expect(
     limited.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 }),
   ).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 

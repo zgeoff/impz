@@ -199,7 +199,7 @@ test('it refuses a move from a source whose impd takes no moves over sets, namin
     print: () => {},
   });
 
-  expect(moving).rejects.toThrowWithMessage(
+  await expect(moving).rejects.toThrowWithMessage(
     UsageError,
     "a does not take moves over sets: upgrade its impd, and b's, to the same release before a move; nothing was changed",
   );
@@ -255,7 +255,7 @@ test('it moves only the imp that --stop stopped, when another imp takes its name
     print: () => {},
   });
 
-  expect(moving).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(moving).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   await Promise.allSettled([moving]);
 
@@ -305,7 +305,7 @@ test.each([
     print: () => {},
   });
 
-  expect(moving).rejects.toThrowWithMessage(UsageError, row.message);
+  await expect(moving).rejects.toThrowWithMessage(UsageError, row.message);
 
   await Promise.allSettled([moving]);
 
@@ -332,7 +332,7 @@ test('it refuses a move from a source that has IMP_MOVE_SETS off', async () => {
     print: () => {},
   });
 
-  expect(moving).rejects.toThrowWithMessage(
+  await expect(moving).rejects.toThrowWithMessage(
     UsageError,
     'a has IMP_MOVE_SETS off: turn it on there before a move; nothing was changed',
   );

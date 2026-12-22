@@ -98,7 +98,7 @@ test('#updateTokenRecord refuses a caller whose token row is gone, and changes n
     guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  expect(updating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(updating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([updating]);
 
@@ -141,7 +141,7 @@ test('#removeTokenRecord refuses a caller whose token row is gone, and removes n
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([removing]);
 
@@ -205,7 +205,7 @@ test('#writeTokenSshKeyRecord refuses a caller whose token row is gone, and writ
     (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(writing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(writing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([writing]);
 
@@ -250,7 +250,7 @@ test('#removeTokenSshKeyRecord refuses a caller whose token row is gone, and rem
     requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([removing]);
 

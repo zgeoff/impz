@@ -84,13 +84,13 @@ test('#sendRequest half-closes after the body and resolves with all the far end 
   expect(reply).toBe('got ping');
 });
 
-test('#sendRequest rejects when nothing listens', () => {
+test('#sendRequest rejects when nothing listens', async () => {
   const server = Bun.listen({ hostname: '127.0.0.1', port: 0, socket: { data: () => {} } });
   const port = server.port;
 
   server.stop(true);
 
-  expect(sendRequest(port, 'ping')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  await expect(sendRequest(port, 'ping')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
 });
 
 test('#openHeldSocket settles closed when the far end closes the connection', async () => {
@@ -166,7 +166,7 @@ test('#sendOverHeldSocket rejects when the far end closes before it replies', as
     held.socket.destroy();
   });
 
-  expect(sendOverHeldSocket(held, 'x')).rejects.toThrowWithMessage(
+  await expect(sendOverHeldSocket(held, 'x')).rejects.toThrowWithMessage(
     Error,
     'the held socket closed before a reply',
   );

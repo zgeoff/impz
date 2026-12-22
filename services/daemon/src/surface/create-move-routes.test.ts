@@ -41,7 +41,7 @@ test('#moves.send over a set refuses a credential that was removed after the acc
     { context: { principal: removed, ends: null }, path: ['moves', 'send'] },
   );
 
-  expect(sending).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(sending).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([sending]);
 
@@ -67,7 +67,7 @@ test('#moves.send over a set refuses an imp that left its approved project after
     { context: { principal: moved, ends: null }, path: ['moves', 'send'] },
   );
 
-  expect(sending).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(sending).rejects.toMatchObject({ code: 'CONFLICT' });
 
   await Promise.allSettled([sending]);
 

@@ -143,7 +143,7 @@ function setupTest() {
   };
 }
 
-test('#start refuses a userland and kernel module of different major versions', () => {
+test('#start refuses a userland and kernel module of different major versions', async () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
@@ -155,7 +155,7 @@ test('#start refuses a userland and kernel module of different major versions', 
     readModuleVersion: () => '3.0.0-1',
   });
 
-  expect(
+  await expect(
     backend.start({
       impIds: new Set(),
       checkpointIds: new Set(),
@@ -354,7 +354,7 @@ test('#start mounts nothing on a kernel module with the zfs_uiomove bug', async 
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'mem'))).toBeNull();
 });
 
-test('#start refuses a host whose zfs kernel module is not loaded', () => {
+test('#start refuses a host whose zfs kernel module is not loaded', async () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
@@ -366,7 +366,7 @@ test('#start refuses a host whose zfs kernel module is not loaded', () => {
     readModuleVersion: () => null,
   });
 
-  expect(
+  await expect(
     backend.start({
       impIds: new Set(),
       checkpointIds: new Set(),
@@ -381,7 +381,7 @@ test('#start refuses a host whose zfs kernel module is not loaded', () => {
   );
 });
 
-test('#start refuses a data dir that is not the root dataset', () => {
+test('#start refuses a data dir that is not the root dataset', async () => {
   const ctx = setupTest();
 
   const backend = createZfsBackend({
@@ -393,7 +393,7 @@ test('#start refuses a data dir that is not the root dataset', () => {
     readModuleVersion: () => '2.4.4',
   });
 
-  expect(
+  await expect(
     backend.start({
       impIds: new Set(),
       checkpointIds: new Set(),
@@ -417,7 +417,7 @@ test('#start refuses a memory dir that holds another dataset', async () => {
 
   await ctx.fake.run(['mount', '-t', 'zfs', 'tank/imp/other', join(ctx.dataDir, 'mem')]);
 
-  expect(
+  await expect(
     ctx.backend.start({
       impIds: new Set(),
       checkpointIds: new Set(),
@@ -559,7 +559,7 @@ test('#captureArtifactDisk does not wait for a removal that holds the general lo
 
   const captured = ctx.backend.captureArtifactDisk('new-op1', 'a');
 
-  expect(captured).resolves.toBeGreaterThanOrEqual(0);
+  await expect(captured).resolves.toBeGreaterThanOrEqual(0);
 
   blocked.release();
 
@@ -605,7 +605,7 @@ test('#renameArtifact finds the dataset renamed when it runs again', async () =>
   await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
   await ctx.backend.renameArtifact('new-op1', 'img-one');
 
-  expect(ctx.backend.renameArtifact('new-op1', 'img-one')).resolves.toBeUndefined();
+  await expect(ctx.backend.renameArtifact('new-op1', 'img-one')).resolves.toBeUndefined();
 });
 
 test('#renameArtifact refuses a staged artifact that does not exist', async () => {
@@ -620,7 +620,7 @@ test('#renameArtifact refuses a staged artifact that does not exist', async () =
     templateKeys: new Set(),
   });
 
-  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow(
+  await expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow(
     /no artifact new-none/u,
   );
 });
@@ -662,7 +662,9 @@ test('#readArtifactKeys lists the datasets of the artifacts that start with the 
   await ctx.backend.writeArtifactTree('fetch-bb-img-two', () => Promise.resolve());
   await ctx.backend.writeArtifactTree('img-three', () => Promise.resolve());
 
-  expect(ctx.backend.readArtifactKeys('fetch-aa-')).resolves.toStrictEqual(['fetch-aa-img-one']);
+  await expect(ctx.backend.readArtifactKeys('fetch-aa-')).resolves.toStrictEqual([
+    'fetch-aa-img-one',
+  ]);
 });
 
 test('#removeArtifact does nothing for an artifact that is already gone', async () => {
@@ -677,7 +679,7 @@ test('#removeArtifact does nothing for an artifact that is already gone', async 
     templateKeys: new Set(),
   });
 
-  expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
+  await expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
 });
 
 test('#removeArtifact leaves an image and the other artifacts alone', async () => {
@@ -721,7 +723,7 @@ test('#removeArtifact rejects while the retiring rename fails, and the dataset s
 
   const removed = ctx.backend.removeArtifact('img-one');
 
-  expect(removed).rejects.toThrow(/rename.*failed/u);
+  await expect(removed).rejects.toThrow(/rename.*failed/u);
 
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
@@ -764,7 +766,7 @@ test('#writeArtifactTree refuses a key outside the artifacts dataset', async () 
     templateKeys: new Set(),
   });
 
-  expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
+  await expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
     /is not a storage key/u,
   );
 });
@@ -781,7 +783,9 @@ test('#captureArtifactDisk refuses a key outside the artifacts dataset', async (
     templateKeys: new Set(),
   });
 
-  expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(
+    /is not a storage key/u,
+  );
 });
 
 test('#renameArtifact refuses a key outside the artifacts dataset', async () => {
@@ -796,7 +800,9 @@ test('#renameArtifact refuses a key outside the artifacts dataset', async () => 
     templateKeys: new Set(),
   });
 
-  expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(
+    /is not a storage key/u,
+  );
 });
 
 test('#removeArtifact refuses a key outside the artifacts dataset', async () => {
@@ -811,7 +817,7 @@ test('#removeArtifact refuses a key outside the artifacts dataset', async () => 
     templateKeys: new Set(),
   });
 
-  expect(ctx.backend.removeArtifact('../x')).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.removeArtifact('../x')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('it keeps the hold on the parent while the removal of the child fails and the child stays removing', async () => {
@@ -1287,7 +1293,7 @@ test('#createImpDisk refuses a checkpoint that no snapshot holds', async () => {
 
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
-  expect(
+  await expect(
     ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-gone' }),
   ).rejects.toThrowWithMessage(Error, 'zfs: expected one snapshot named cp-gone, found 0');
 });
@@ -1384,7 +1390,7 @@ test('#restoreImpDisk drops the staged clone and keeps the disk when the halt fa
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  expect(
+  await expect(
     ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.reject(new Error('stop failed'))),
   ).rejects.toThrowWithMessage(Error, 'stop failed');
 
@@ -1413,7 +1419,7 @@ test('#restoreImpDisk throws the failed halt even when dropping the clone fails,
 
   ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/staging/restore-a');
 
-  expect(
+  await expect(
     ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.reject(new Error('stop failed'))),
   ).rejects.toThrowWithMessage(Error, 'stop failed');
 
@@ -1484,9 +1490,9 @@ test('#restoreImpDisk remounts the old disk when the swap fails to retire it', a
 
   ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/disks/a '));
 
-  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
-    /^zfs rename tank\/imp\/disks\/a tank\/imp\/retired\/\S+ exited 1: /u,
-  );
+  await expect(
+    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
+  ).rejects.toThrow(/^zfs rename tank\/imp\/disks\/a tank\/imp\/retired\/\S+ exited 1: /u);
 
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
@@ -1513,9 +1519,9 @@ test('#restoreImpDisk finishes the swap when its last rename fails', async () =>
 
   ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/staging/restore-a'));
 
-  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
-    /^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u,
-  );
+  await expect(
+    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
+  ).rejects.toThrow(/^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u);
 
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toEndWith('@cp-one');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
@@ -1544,9 +1550,9 @@ test('#restoreImpDisk logs a swap whose repair fails too', async () => {
 
   const lines = captureImpdLogs();
 
-  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
-    /^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u,
-  );
+  await expect(
+    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
+  ).rejects.toThrow(/^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u);
 
   expect(lines).toContain(
     'WARNING impd.zfs a: the disk swap failed and so did its repair: zfs rename tank/imp/staging/restore-a tank/imp/disks/a exited 1: fake zfs: zfs rename tank/imp/staging/restore-a tank/imp/disks/a failed',
@@ -1593,7 +1599,7 @@ test.each([
 
     await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-    expect(
+    await expect(
       ctx.backend.restoreImpDisk('a', 'a/cp-one', () => {
         ctx.fake.crashBefore((command) => before.test(command));
 
@@ -1643,9 +1649,9 @@ test('#start leaves the disk as it was after a crash before the restore clone', 
 
   ctx.fake.crashBefore((command) => command.startsWith('zfs clone'));
 
-  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
-    StubZfsCrashError,
-  );
+  await expect(
+    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve()),
+  ).rejects.toThrow(StubZfsCrashError);
 
   ctx.fake.restart(true);
 
@@ -1681,7 +1687,7 @@ test('#start drops the staged clone and keeps the disk after impd died during th
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-  expect(
+  await expect(
     ctx.backend.restoreImpDisk('a', 'a/cp-one', () => {
       ctx.fake.crashBefore(() => true);
 
@@ -1766,7 +1772,7 @@ test('#removeArtifact of a legacy checkpoint refuses a checkpoint id that two sn
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@cp-twice']);
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@cp-twice']);
 
-  expect(ctx.backend.removeArtifact('a/cp-twice')).rejects.toThrowWithMessage(
+  await expect(ctx.backend.removeArtifact('a/cp-twice')).rejects.toThrowWithMessage(
     Error,
     'zfs: 2 snapshots are named cp-twice',
   );
@@ -3291,7 +3297,7 @@ test('#openBackupTree refuses a tree in which a mount is still in place', async 
     join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk'),
   ]);
 
-  expect(
+  await expect(
     ctx.backend.openBackupTree({
       runId: 'r1',
       imps: [{ impId: 'a', checkpoints: [] }],
@@ -3373,7 +3379,7 @@ test('#openBackupTree releases what it made when it fails to open', async () => 
 
   ctx.fake.failOnce((command) => command.includes('staging/bki-'));
 
-  expect(
+  await expect(
     ctx.backend.openBackupTree({
       runId: 'r1',
       imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
@@ -3407,7 +3413,7 @@ test('#openBackupTree logs a release that fails after it fails to open', async (
 
   const lines = captureImpdLogs();
 
-  expect(
+  await expect(
     ctx.backend.openBackupTree({
       runId: 'r1',
       imps: [{ impId: 'a', checkpoints: [] }],
@@ -3603,7 +3609,7 @@ test('#openMoveSource tries every clone when one destroy fails, and removes the 
 
   const closed = source.close();
 
-  expect(closed).rejects.toThrow();
+  await expect(closed).rejects.toThrow();
 
   await Promise.allSettled([closed]);
 
@@ -3657,7 +3663,7 @@ test('#openMoveSource removes only the folder of a clone on the next close when 
 
   destroy.release();
 
-  expect(closed).rejects.toThrow();
+  await expect(closed).rejects.toThrow();
 
   await Promise.allSettled([closed]);
 
@@ -4981,7 +4987,7 @@ test('#streams.receive cancels the stream it was given when its staging dataset 
     body,
   );
 
-  expect(received).rejects.toThrow(/zfs create/v);
+  await expect(received).rejects.toThrow(/zfs create/v);
 
   await received.catch(() => {});
 
@@ -5050,7 +5056,7 @@ test('#streams.receive cancels the stream it was given at once when zfs recv fai
     body,
   );
 
-  expect(received).rejects.toThrow('cannot receive: out of space');
+  await expect(received).rejects.toThrow('cannot receive: out of space');
 
   await received.catch(() => {});
 
@@ -5112,7 +5118,7 @@ test('#streams.receive removes its staging when zfs recv fails and cancelling th
     body,
   );
 
-  expect(received).rejects.toThrow('cannot receive: out of space');
+  await expect(received).rejects.toThrow('cannot receive: out of space');
 
   await received.catch(() => {});
   await backend.waitForReclaim();
@@ -5391,7 +5397,7 @@ test('#renameArtifact finds a sleep stage made a dataset when it runs again', as
 
   await ctx.backend.renameArtifact(key, 'sl-op1');
 
-  expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
+  await expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
 });
 
 test('#renameArtifact flushes the copied memory of a sleep stage to the disk before it returns', async () => {

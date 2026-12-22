@@ -230,5 +230,5 @@ test('it stops listening once the stack is released', async () => {
 
   await stack.disposeAsync();
 
-  expect(fetch(`${proxy.url}/rpc/imps/list`)).rejects.toThrow();
+  await expect(fetch(`${proxy.url}/rpc/imps/list`)).rejects.toThrow();
 });

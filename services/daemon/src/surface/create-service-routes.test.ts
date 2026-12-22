@@ -143,7 +143,7 @@ test('#services.restart answers NOT_FOUND to a manage token limited to some imps
     .buildClient(token.secret)
     .services.restart({ name: 'prod-a', service: 'db' });
 
-  expect(restarting).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(restarting).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#services.list reaches an imp in a project by its project and name', async () => {

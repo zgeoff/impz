@@ -6,7 +6,7 @@ test('it finds room for the first checks it passes', async () => {
 
   await room.requireRoom(10);
 
-  expect(room.requireRoom(10)).resolves.toBeUndefined();
+  await expect(room.requireRoom(10)).resolves.toBeUndefined();
 });
 
 test('it rejects every check past the ones it passes with the given error', async () => {

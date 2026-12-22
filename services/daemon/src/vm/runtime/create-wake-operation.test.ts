@@ -337,7 +337,8 @@ test('it loads no memory of a fork into a VM launched while the imp has no jail'
 
   await Promise.allSettled([loading]);
 
-  expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+  await expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+
   expect(ctx.calls).toStrictEqual([]);
 });
 
@@ -357,7 +358,8 @@ test('it loads no memory of a fork into a VM launched with no jail after the jai
 
   await Promise.allSettled([loading]);
 
-  expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+  await expect(loading).rejects.toThrow(/restores only in a jail and a namespace/u);
+
   expect(ctx.calls).toStrictEqual([]);
 });
 
@@ -392,7 +394,8 @@ test('it fails the load of a wake whose lease another lease replaced since its l
 
   const loading = ctx.run('loadMemory', null);
 
-  expect(loading).rejects.toBeInstanceOf(LeaseLostError);
+  await expect(loading).rejects.toBeInstanceOf(LeaseLostError);
+
   expect(ctx.calls).toStrictEqual(['launch']);
 });
 
@@ -404,12 +407,12 @@ test.each([
   },
 ] as const)(
   'it refuses to start the resume of a wake whose lease is $name, so the tag stays',
-  (row) => {
+  async (row) => {
     const ctx = setupTest('loaded');
 
     ctx.held.lease = row.lease;
 
-    expect(ctx.start('resume')).rejects.toBeInstanceOf(LeaseLostError);
+    await expect(ctx.start('resume')).rejects.toBeInstanceOf(LeaseLostError);
   },
 );
 
@@ -428,14 +431,15 @@ test.each([
 
   await Promise.allSettled([resuming]);
 
-  expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
+  await expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
+
   expect(ctx.calls).toStrictEqual([]);
 });
 
-test('it starts the resume of a wake whose lease it still holds', () => {
+test('it starts the resume of a wake whose lease it still holds', async () => {
   const ctx = setupTest('loaded');
 
-  expect(ctx.start('resume')).resolves.toBeFunction();
+  await expect(ctx.start('resume')).resolves.toBeFunction();
 });
 
 test('it fails every step of a boot template restore that a restart cut, and asks none to resolve', () => {
@@ -532,7 +536,7 @@ test('it launches nothing for a boot template restore that no pending disk waits
     ctx.operation.templateDefinition,
   );
 
-  expect(launching).rejects.toThrowWithMessage(
+  await expect(launching).rejects.toThrowWithMessage(
     Error,
     /no disk is pending for imp imp-1, so a restart cut its boot template restore/u,
   );

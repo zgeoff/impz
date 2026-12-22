@@ -73,7 +73,7 @@ test('#checkpoints.unpin by an unscoped caller drops the pins of every caller', 
 test('#checkpoints.listKept answers FORBIDDEN to a token limited to some imps', async () => {
   const ctx = await setupTest();
 
-  expect(ctx.scoped.checkpoints.listKept()).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(ctx.scoped.checkpoints.listKept()).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#checkpoints.unpinKept answers FORBIDDEN to a token limited to some imps', async () => {
@@ -85,7 +85,8 @@ test('#checkpoints.unpinKept answers FORBIDDEN to a token limited to some imps',
 
   const details = await ctx.client.checkpoints.listDetails({ name: 'dev-a' });
 
-  expect(unpinning).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(unpinning).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
   expect(details.map((detail) => detail.pinned)).toStrictEqual([true]);
 });
 

@@ -164,7 +164,9 @@ test('it refuses a connection to the socket of a destroyed imp, and the imp that
   await ctx.proxy.syncListeners();
 
   expect(taker.slot).toBe(old.slot);
-  expect(fetch('http://localhost/', { unix: oldPath })).rejects.toThrow();
+
+  await expect(fetch('http://localhost/', { unix: oldPath })).rejects.toThrow();
+
   expect(replacement).toStrictEqual([]);
 });
 
@@ -239,7 +241,8 @@ test('it stops the socket of an imp whose service name changes, and serves the n
 
   expect(before).toBe(ctx.socketPath(imp.id, 'box'));
   expect(ctx.proxy.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'crate'));
-  expect(fetch('http://localhost/', { unix: String(before) })).rejects.toThrow();
+
+  await expect(fetch('http://localhost/', { unix: String(before) })).rejects.toThrow();
 });
 
 test('it answers 404 on a socket whose path is no longer the imp’s current one', async () => {
@@ -295,7 +298,10 @@ test('it closes the old name’s socket and serves the new one once an update mo
   await ctx.proxy.syncListeners();
 
   expect(ctx.proxy.readSocketPath(imp.id)).toBe(ctx.socketPath(imp.id, 'box--shop'));
-  expect(fetch('http://localhost/', { unix: ctx.socketPath(imp.id, 'box') })).rejects.toThrow();
+
+  await expect(
+    fetch('http://localhost/', { unix: ctx.socketPath(imp.id, 'box') }),
+  ).rejects.toThrow();
 });
 
 test('it ends a connection through the socket on closeImp and serves a socket on the same path at the next sync', async () => {

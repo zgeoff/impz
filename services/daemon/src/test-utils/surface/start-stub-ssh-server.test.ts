@@ -19,7 +19,7 @@ test('it accepts a login with its password', async () => {
   client.on('error', ready.reject);
   client.connect({ host: '127.0.0.1', port: server.port, username: 'dev', password: 'secret' });
 
-  expect(ready.promise).resolves.toBeUndefined();
+  await expect(ready.promise).resolves.toBeUndefined();
 });
 
 test('it refuses a login with another password', async () => {
@@ -39,7 +39,7 @@ test('it refuses a login with another password', async () => {
   client.on('error', ready.reject);
   client.connect({ host: '127.0.0.1', port: server.port, username: 'dev', password: 'wrong' });
 
-  expect(ready.promise).rejects.toThrowWithMessage(
+  await expect(ready.promise).rejects.toThrowWithMessage(
     Error,
     'All configured authentication methods failed',
   );
@@ -143,7 +143,7 @@ test('it stops listening when the test finishes', async () => {
   const server = await startStubSshServer({ password: 'secret' });
 
   // runs after the stand-in's own release
-  onTestFinished(() => {
+  onTestFinished(async () => {
     const refused = Promise.withResolvers<void>();
     const socket = createConnection(server.port, '127.0.0.1');
 
@@ -154,6 +154,6 @@ test('it stops listening when the test finishes', async () => {
 
     socket.once('error', refused.reject);
 
-    expect(refused.promise).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+    await expect(refused.promise).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
 });

@@ -48,7 +48,7 @@ test.each([512, 10_240])(
       },
     });
 
-    expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+    await expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
   },
 );
 
@@ -81,7 +81,7 @@ test('it keeps the write failure when tar exits as soon as it is killed', async 
     },
   });
 
-  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+  await expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
 });
 
 test('it stops tar when the output file cannot be opened', async () => {
@@ -119,7 +119,7 @@ test('it stops tar when the output file cannot be opened', async () => {
     runExport: () => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
   });
 
-  expect(writing).rejects.toMatchObject({ code: 'EISDIR' });
+  await expect(writing).rejects.toMatchObject({ code: 'EISDIR' });
 
   await waitFor(() => {
     expect(tar.hasExited).toBe(true);
@@ -165,7 +165,7 @@ test('it keeps the write failure when tar exits while the export is unwinding', 
     },
   });
 
-  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+  await expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
 });
 
 test('it keeps the write failure when closing the file fails after it', async () => {
@@ -205,7 +205,7 @@ test('it keeps the write failure when closing the file fails after it', async ()
     },
   });
 
-  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+  await expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
 });
 
 test('it keeps the write failure when the listing turns unreadable after it', async () => {
@@ -249,7 +249,7 @@ test('it keeps the write failure when the listing turns unreadable after it', as
     },
   });
 
-  expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
+  await expect(writing).rejects.toMatchObject({ code: 'ENOSPC' });
 });
 
 test('it keeps the failure to close the file when the listing turns unreadable after it', async () => {
@@ -306,5 +306,5 @@ test('it keeps the failure to close the file when the listing turns unreadable a
     runExport: () => Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
   });
 
-  expect(writing).rejects.toBe(failure);
+  await expect(writing).rejects.toBe(failure);
 });

@@ -15,7 +15,7 @@ test('it sets a move mark that updateImpMove refuses', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'moved' }),
   );
 
-  expect(updateImpMove(ctx.db, imp.id, 'sending')).rejects.toThrow(/cannot go from moved/u);
+  await expect(updateImpMove(ctx.db, imp.id, 'sending')).rejects.toThrow(/cannot go from moved/u);
 
   await seedImpMoveState(ctx, imp.id, 'sending');
 

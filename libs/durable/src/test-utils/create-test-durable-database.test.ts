@@ -8,10 +8,11 @@ import { createTestDurableDatabase } from './create-test-durable-database';
 test('it closes the database and removes its folder when the test ends', async () => {
   const ctx = await createTestDurableDatabase();
 
-  onTestFinished(() => {
+  onTestFinished(async () => {
     const reading = ctx.db.selectFrom('event_log').select('log_id').execute();
 
-    expect(reading).rejects.toThrow();
+    await expect(reading).rejects.toThrow();
+
     expect(existsSync(dirname(ctx.path))).toBe(false);
   });
 });

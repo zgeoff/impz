@@ -84,7 +84,7 @@ test('#setupNamespace removes what stands, then builds, and removes what it buil
 
   const setting = devices.setupNamespace(ctx.plan);
 
-  expect(setting).rejects.toThrow(/Command failed/v);
+  await expect(setting).rejects.toThrow(/Command failed/v);
 
   await setting.catch(() => {});
 
@@ -111,7 +111,7 @@ test('#setupNamespace names the failed line of a batch in its error', async () =
 
   const setting = devices.setupNamespace(ctx.plan);
 
-  expect(setting).rejects.toThrow(/line 2: tuntap add tap0 mode tap/v);
+  await expect(setting).rejects.toThrow(/line 2: tuntap add tap0 mode tap/v);
 
   await setting.catch(() => {});
 });
@@ -204,7 +204,7 @@ test('#setupNamespace quotes the whole batch when ip fails without naming a line
     link: buildMockGuestLink({ ip6: null, gateway6: null, gateway: '10.66.0.1.9' }),
   });
 
-  expect(setting).rejects.toThrow(
+  await expect(setting).rejects.toThrow(
     /any valid prefix is expected[^]*\(batch: link set lo up; tuntap add tap0 mode tap; link set tap0 address 06:01:0a:42:00:01; addr add 10\.66\.0\.1\.9\/30 dev tap0;/v,
   );
 

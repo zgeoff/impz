@@ -788,7 +788,7 @@ test('it gives no tunnel to a connection opened under an open policy once a tigh
 
   early.sendHead();
 
-  expect(early.established).rejects.toThrow('HTTP/1.1 403 Forbidden');
+  await expect(early.established).rejects.toThrow('HTTP/1.1 403 Forbidden');
 });
 
 test('it closes the connection of a guest on another imp’s gateway without a reply', async () => {

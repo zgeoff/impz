@@ -302,7 +302,7 @@ test('#createHostBFixture rejects the start when B made from nothing still fails
     resetHost: () => Promise.reject(new Error('impd refused the removal')),
   }).start();
 
-  expect(start).rejects.toThrowWithMessage(Error, 'impd refused the removal');
+  await expect(start).rejects.toThrowWithMessage(Error, 'impd refused the removal');
 });
 
 test('#createHostBFixture keeps B’s data under --keep and rejects the start when its reset fails', async () => {
@@ -318,7 +318,7 @@ test('#createHostBFixture keeps B’s data under --keep and rejects the start wh
     },
   }).start();
 
-  expect(start).rejects.toThrowWithMessage(Error, 'e2e-mv-cold is moving');
+  await expect(start).rejects.toThrowWithMessage(Error, 'e2e-mv-cold is moving');
 
   expect(ctx.steps).toStrictEqual([
     'leftovers',

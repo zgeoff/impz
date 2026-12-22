@@ -79,7 +79,7 @@ test('it answers any other op UNKNOWN_OP', async () => {
 
   await startStubInnerAgent(path, { inner: { up: true, restarts: 0 }, stack: ctx.stack });
 
-  expect(sendAgentRequest(dialStubAgent(path), { op: 'thaw' })).rejects.toMatchObject({
+  await expect(sendAgentRequest(dialStubAgent(path), { op: 'thaw' })).rejects.toMatchObject({
     code: 'UNKNOWN_OP',
   });
 });

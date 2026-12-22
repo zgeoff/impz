@@ -81,7 +81,7 @@ test('it refuses a data dir elsewhere with no imp.xfs and no ZFS proof', async (
 
   await Promise.allSettled([attempt]);
 
-  expect(attempt).rejects.toThrow(`refusing to wipe ${directory}: it is not under`);
+  await expect(attempt).rejects.toThrow(`refusing to wipe ${directory}: it is not under`);
 });
 
 test('it empties the proven ZFS root of a data dir outside the repo', async () => {

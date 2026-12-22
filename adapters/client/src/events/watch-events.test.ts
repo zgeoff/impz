@@ -177,7 +177,7 @@ test('it passes a reset to a watch of one imp', async () => {
   expect(onEvent).toHaveBeenCalledExactlyOnceWith(reset);
 });
 
-test('it rejects with the stream’s failure when it has no reconnect', () => {
+test('it rejects with the stream’s failure when it has no reconnect', async () => {
   const failure = new TypeError('Unable to connect');
 
   const watching = watchEvents(
@@ -185,7 +185,7 @@ test('it rejects with the stream’s failure when it has no reconnect', () => {
     { onEvent: () => {} },
   );
 
-  expect(watching).rejects.toBe(failure);
+  await expect(watching).rejects.toBe(failure);
 });
 
 test('it opens a fresh stream after one ends, numbering each open', async () => {
@@ -424,7 +424,7 @@ test('it tells each open the cursor its stream starts at', async () => {
   ]);
 });
 
-test('it ends with impd’s refusal of the stream, without opening another', () => {
+test('it ends with impd’s refusal of the stream, without opening another', async () => {
   const refusal = buildStubImpdError('FORBIDDEN');
   const stream = mock(() => Promise.reject(refusal));
 
@@ -433,7 +433,7 @@ test('it ends with impd’s refusal of the stream, without opening another', () 
     { onEvent: () => {}, reconnect: { delayMs: 1 } },
   );
 
-  expect(watching).rejects.toBe(refusal);
+  await expect(watching).rejects.toBe(refusal);
 });
 
 test('it ends on an impd that has no event stream, without opening another', async () => {
@@ -451,7 +451,7 @@ test('it ends on an impd that has no event stream, without opening another', asy
   expect(stream).toHaveBeenCalledOnce();
 });
 
-test('it ends with a failure the caller’s retry rule refuses', () => {
+test('it ends with a failure the caller’s retry rule refuses', async () => {
   const failure = new TypeError('Unable to connect');
 
   const watching = watchEvents(
@@ -459,10 +459,10 @@ test('it ends with a failure the caller’s retry rule refuses', () => {
     { onEvent: () => {}, reconnect: { delayMs: 1, shouldRetry: () => false } },
   );
 
-  expect(watching).rejects.toBe(failure);
+  await expect(watching).rejects.toBe(failure);
 });
 
-test('it ends with what an event callback throws, even with a reconnect', () => {
+test('it ends with what an event callback throws, even with a reconnect', async () => {
   const removed: ImpEvent = {
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
     v: EVENT_VERSION,
@@ -485,10 +485,10 @@ test('it ends with what an event callback throws, even with a reconnect', () => 
     },
   );
 
-  expect(watching).rejects.toBe(failure);
+  await expect(watching).rejects.toBe(failure);
 });
 
-test('it ends with what the open callback throws', () => {
+test('it ends with what the open callback throws', async () => {
   const failure = buildStubImpdError('NOT_FOUND');
 
   const watching = watchEvents(
@@ -499,7 +499,7 @@ test('it ends with what the open callback throws', () => {
     },
   );
 
-  expect(watching).rejects.toBe(failure);
+  await expect(watching).rejects.toBe(failure);
 });
 
 test('it closes the stream when the open callback throws', async () => {

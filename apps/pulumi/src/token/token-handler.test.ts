@@ -90,7 +90,7 @@ test('it fails a create that impd refuses with impd code and message', async () 
 
   expect(first.id).toBe('dispatcher');
 
-  expect(
+  await expect(
     ctx.provider.create(buildUrn('Token', 'dispatcher'), { name: 'dispatcher', scope: 'read' }),
   ).rejects.toThrow('tokens.create with CONFLICT');
 });
@@ -468,7 +468,7 @@ test('it deletes the token, and succeeds when it is already gone', async () => {
 
   expect(tokens.map((token) => token.name)).toStrictEqual([]);
 
-  expect(
+  await expect(
     ctx.provider.delete('dispatcher', buildUrn('Token', 'dispatcher'), created.outs),
   ).resolves.toBeUndefined();
 });

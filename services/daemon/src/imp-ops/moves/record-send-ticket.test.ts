@@ -67,7 +67,7 @@ test('it refuses an imp that is not marked sending', async () => {
 
   const recording = ctx.record();
 
-  expect(recording).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(recording).rejects.toMatchObject({ code: 'CONFLICT' });
 
   await Promise.allSettled([recording]);
 });
@@ -79,7 +79,7 @@ test('it refuses an imp that does not exist', async () => {
 
   const recording = ctx.record({ impId: 'no-such-imp' });
 
-  expect(recording).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(recording).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   await Promise.allSettled([recording]);
 });
@@ -93,7 +93,7 @@ test('it refuses a peer that this host does not trust', async () => {
 
   const recording = ctx.record({ peerIssuer: ctx.peer.outsider.issuer });
 
-  expect(recording).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(recording).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   await Promise.allSettled([recording]);
 });
@@ -106,7 +106,7 @@ test('it refuses a ticket whose set is not published', async () => {
 
   const recording = ctx.record();
 
-  expect(recording).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(recording).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   await Promise.allSettled([recording]);
 });
@@ -122,7 +122,7 @@ test('it refuses a second ticket for an imp that has one', async () => {
 
   const recording = ctx.record({ ticket: 't2.other' });
 
-  expect(recording).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(recording).rejects.toMatchObject({ code: 'CONFLICT' });
 
   await Promise.allSettled([recording]);
 });
@@ -157,7 +157,7 @@ test('it refuses a ticket that is not <id>.<secret>', async () => {
 
   const recording = ctx.record({ ticket: 'nodot' });
 
-  expect(recording).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(recording).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
   await Promise.allSettled([recording]);
 });
@@ -176,7 +176,7 @@ test('it records no ticket when the insert writes no row', async () => {
 
   const recording = ctx.record();
 
-  expect(recording).rejects.toThrow();
+  await expect(recording).rejects.toThrow();
 
   await Promise.allSettled([recording]);
 });

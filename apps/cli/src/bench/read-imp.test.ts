@@ -37,9 +37,9 @@ test('it reads a name with no imp as null', async () => {
   expect(imp).toBeNull();
 });
 
-test('it throws a failure other than a missing imp', () => {
+test('it throws a failure other than a missing imp', async () => {
   const port = claimFreePorts(1).take();
   const client = createImpClient({ url: `http://127.0.0.1:${String(port)}` });
 
-  expect(readImp(client, 'bench-unreached')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  await expect(readImp(client, 'bench-unreached')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
 });

@@ -112,7 +112,7 @@ test('it rolls back the write of the transaction it dies at, before its commit',
 
   await ctx.killer.stopped;
 
-  expect(ctx.readOpen()).resolves.toStrictEqual([]);
+  await expect(ctx.readOpen()).resolves.toStrictEqual([]);
 });
 
 test('it keeps the write of the transaction it dies at, after its commit', async () => {

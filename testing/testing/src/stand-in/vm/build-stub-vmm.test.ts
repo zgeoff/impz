@@ -247,7 +247,7 @@ test('#buildStubVmm rejects a failed boot with a fake error', async () => {
     jail: null,
   });
 
-  expect(booting).rejects.toThrowWithMessage(StubVmError, /^boot failed/u);
+  await expect(booting).rejects.toThrowWithMessage(StubVmError, /^boot failed/u);
 });
 
 test('#buildStubVmm returns the pid of a VM that is already gone when a boot dies', async () => {
@@ -600,7 +600,10 @@ test('#buildStubVmm counts a load, and refuses to resume a woken VM that never l
 
   const resuming = ctx.runner.resume(launched.group, ctx.paths);
 
-  expect(resuming).rejects.toThrowWithMessage(StubVmError, 'resume failed: no memory was loaded');
+  await expect(resuming).rejects.toThrowWithMessage(
+    StubVmError,
+    'resume failed: no memory was loaded',
+  );
 
   await ctx.runner.loadMemory(launched.group, ctx.paths, {
     vmstate: ctx.paths.vmstate,
@@ -710,7 +713,7 @@ test('#buildStubVmm rejects a failed sleep with a fake error', async () => {
 
   ctx.fake.queue('sleep', 'fail');
 
-  expect(ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths)).rejects.toThrowWithMessage(
+  await expect(ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths)).rejects.toThrowWithMessage(
     StubVmError,
     'snapshot failed',
   );
@@ -763,7 +766,7 @@ test('#buildStubVmm rejects a failed stop as a VM that survived SIGKILL', async 
 
   ctx.fake.queue('stop', 'fail');
 
-  expect(ctx.runner.stopVm(pid, ctx.paths, false)).rejects.toThrowWithMessage(
+  await expect(ctx.runner.stopVm(pid, ctx.paths, false)).rejects.toThrowWithMessage(
     StubVmError,
     /survived SIGKILL/u,
   );
@@ -792,7 +795,7 @@ test('#buildStubVmm rejects a failed grow with a fake error', async () => {
 
   ctx.fake.queue('grow', 'fail');
 
-  expect(ctx.runner.growDrive(ctx.paths, 4_294_967_296)).rejects.toThrowWithMessage(
+  await expect(ctx.runner.growDrive(ctx.paths, 4_294_967_296)).rejects.toThrowWithMessage(
     StubVmError,
     'grow failed',
   );
@@ -803,7 +806,7 @@ test('#buildStubVmm rejects a grow that dies as an agent from before grow', asyn
 
   ctx.fake.queue('grow', 'die');
 
-  expect(ctx.runner.growDrive(ctx.paths, 4_294_967_296)).rejects.toThrowWithMessage(
+  await expect(ctx.runner.growDrive(ctx.paths, 4_294_967_296)).rejects.toThrowWithMessage(
     AgentError,
     /no online disk grow/u,
   );
@@ -862,7 +865,7 @@ test('#buildStubVmm rejects finishing a wake when the agent step fails', async (
 
   ctx.fake.queue('agentReady', 'fail');
 
-  expect(ctx.runner.finishWake(ctx.paths)).rejects.toThrowWithMessage(
+  await expect(ctx.runner.finishWake(ctx.paths)).rejects.toThrowWithMessage(
     StubVmError,
     /did not answer/u,
   );
@@ -943,7 +946,8 @@ test('#buildStubVmm rejects a failed resume with a fake error and leaves the VM 
 
   const resuming = ctx.runner.resumeVm(pid, ctx.paths);
 
-  expect(resuming).rejects.toThrowWithMessage(StubVmError, 'resume failed');
+  await expect(resuming).rejects.toThrowWithMessage(StubVmError, 'resume failed');
+
   expect(ctx.fake.readState(pid)).toBe('Paused');
 });
 
@@ -1000,7 +1004,7 @@ test('#buildStubVmm lets a held call through on release', async () => {
 
   hold.release();
 
-  expect(call).resolves.toBeTrue();
+  await expect(call).resolves.toBeTrue();
 });
 
 test('#buildStubVmm stops holding a step after release', async () => {
@@ -1068,7 +1072,7 @@ test('#buildStubVmm lets a hung call succeed when the hangs are released', async
 
   ctx.fake.releaseHangs();
 
-  expect(call).resolves.toBeTrue();
+  await expect(call).resolves.toBeTrue();
 });
 
 test('#buildStubVmm hangs a later call again after the hangs are released', async () => {
@@ -1229,7 +1233,8 @@ test('#buildStubVmm rejects a failed plug request with a fake error and plugs no
 
   const requesting = ctx.runner.requestPluggedMib(ctx.paths, 256);
 
-  expect(requesting).rejects.toThrowWithMessage(StubVmError, 'plug failed');
+  await expect(requesting).rejects.toThrowWithMessage(StubVmError, 'plug failed');
+
   expect(ctx.fake.guestMemory.get(ctx.paths.directory)).toBeUndefined();
 });
 
@@ -1407,7 +1412,7 @@ test('#buildStubVmm rejects a failed template build with a fake error', async ()
 
   ctx.fake.queue('template', 'fail');
 
-  expect(
+  await expect(
     ctx.runner.createTemplateVm({
       firecrackerBin: '/usr/bin/firecracker',
       kernelPath: '/images/vmlinux',
@@ -1563,10 +1568,10 @@ test('#buildStubVmm leaves the parked-build signal pending for a template build 
   expect(Bun.peek.status(ctx.fake.whenTemplateBuildParks(ctx.runner))).toBe('pending');
 });
 
-test('#buildStubVmm rejects the parked-build signal of a runner from another fake', () => {
+test('#buildStubVmm rejects the parked-build signal of a runner from another fake', async () => {
   const runner = buildStubVmm().startGeneration();
 
-  expect(buildStubVmm().whenTemplateBuildParks(runner)).rejects.toThrowWithMessage(
+  await expect(buildStubVmm().whenTemplateBuildParks(runner)).rejects.toThrowWithMessage(
     Error,
     'not a runner of this fake',
   );
@@ -1707,7 +1712,7 @@ test('#buildStubVmm rejects the launch of a template restore that is queued to f
 
   ctx.fake.queue('restore', 'fail');
 
-  expect(
+  await expect(
     ctx.runner.launch({
       vmId: 'v_restored',
       paths: ctx.paths,
@@ -1751,7 +1756,7 @@ test('#buildStubVmm rejects a parked agent that never answers', async () => {
     },
   });
 
-  expect(ctx.runner.waitForParkedGuest(ctx.paths)).rejects.toThrowWithMessage(
+  await expect(ctx.runner.waitForParkedGuest(ctx.paths)).rejects.toThrowWithMessage(
     StubVmError,
     'the parked agent never answered',
   );
@@ -1911,7 +1916,10 @@ test('#tapCheck fails the load of a snapshot into the host tap of its boot once 
     memFile: ctx.paths.memFile,
   });
 
-  expect(loading).rejects.toThrowWithMessage(StubVmError, 'load failed: tap imp1 does not exist');
+  await expect(loading).rejects.toThrowWithMessage(
+    StubVmError,
+    'load failed: tap imp1 does not exist',
+  );
 });
 
 test("#attachments keeps the tap of the imp's boot for a load that names none, because the snapshot holds it", async () => {
@@ -2020,7 +2028,8 @@ test('#reidentifyGuest fails as an outdated agent for an agent of 0.21.0, and re
     seed: new Uint8Array(64),
   });
 
-  expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  await expect(sending).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+
   expect(ctx.fake.reidentifies).toStrictEqual([]);
 });
 

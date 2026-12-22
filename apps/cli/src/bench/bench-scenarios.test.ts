@@ -46,7 +46,7 @@ test('it restores the checkpoint that the restore arrange found, with no lookup 
   await ctx.box.client.checkpoints.delete({ name: 'bench-restore', checkpoint: arranged.id });
   await ctx.box.client.checkpoints.create({ name: 'bench-restore', label: 'bench' });
 
-  expect(step()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(step()).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it never removes or claims an imp of that name that the run did not make', async () => {
@@ -385,7 +385,7 @@ test('it refuses to arrange a wake for an imp whose boot left it in error', asyn
     leftovers: new Set(),
   });
 
-  expect(arranged).rejects.toThrowWithMessage(Error, 'bench-broken is error');
+  await expect(arranged).rejects.toThrowWithMessage(Error, 'bench-broken is error');
 });
 
 test("it claims no name when its create never reaches impd, so another run's imp under it stays", async () => {
@@ -424,7 +424,7 @@ test("it claims no name when its create never reaches impd, so another run's imp
   expect(theirs.state).toBe('running');
 });
 
-test('it fails the arrange at the lookup, and claims no imp, when impd cannot be reached', () => {
+test('it fails the arrange at the lookup, and claims no imp, when impd cannot be reached', async () => {
   const sleep = BENCH_SCENARIOS.find((scenario) => scenario.name === 'sleep');
 
   invariant(sleep);
@@ -442,7 +442,8 @@ test('it fails the arrange at the lookup, and claims no imp, when impd cannot be
     leftovers: new Set(),
   });
 
-  expect(arranged).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  await expect(arranged).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+
   expect(owned).toBeEmpty();
 });
 

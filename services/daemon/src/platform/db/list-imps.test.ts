@@ -156,7 +156,7 @@ test('#createImp rejects a duplicate name with a clash naming the column', async
     buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id, slot: 0 }),
   );
 
-  expect(
+  await expect(
     createImp(
       ctx.db,
       buildMockNewImp({
@@ -194,7 +194,7 @@ test('#createImp rejects a second imp of one name with no project as a clash on 
 
   await createImp(ctx.db, buildMockNewImp({ ...base, slot: 0 }));
 
-  expect(
+  await expect(
     createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' })),
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
 });
@@ -207,7 +207,7 @@ test('#createImp rejects a second imp of one name in one project as a clash on n
 
   await createImp(ctx.db, buildMockNewImp({ ...base, slot: 0 }));
 
-  expect(
+  await expect(
     createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' })),
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
 });
@@ -275,7 +275,7 @@ test('#createImp rejects a duplicate slot with a clash naming the column', async
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0, ip: '10.66.0.2' }),
   );
 
-  expect(
+  await expect(
     createImp(
       ctx.db,
       buildMockNewImp({
@@ -342,7 +342,7 @@ test('#createImp throws when every jail uid is taken', async () => {
       ${JAIL_UIDS.first} + i
     FROM n`.execute(ctx.db);
 
-  expect(
+  await expect(
     createImp(
       ctx.db,
       buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: JAIL_UIDS.count }),
@@ -554,7 +554,7 @@ test('#createImpInFreeSlot refuses a caller whose token row is gone, and writes 
     },
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([creating]);
 
@@ -695,7 +695,7 @@ test('#createImpInFreeSlot refuses a warm move a slot an imp holds', async () =>
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
   );
 
-  expect(
+  await expect(
     createImpInFreeSlot(
       ctx.db,
       {
@@ -715,7 +715,7 @@ test('#createImpInFreeSlot refuses a warm move a slot past this host’s slots',
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  expect(
+  await expect(
     createImpInFreeSlot(
       ctx.db,
       {
@@ -742,7 +742,7 @@ test('#createImpInFreeSlot refuses a named slot that another ticket reserves', a
     buildMockMoveTicketRow({ id: 'other', slot: 1, issued_at: nowMs, stream_by: nowMs + 60_000 }),
   );
 
-  expect(
+  await expect(
     createImpInFreeSlot(
       ctx.db,
       {
@@ -950,7 +950,7 @@ test('#updateImpCommitted refuses a warm commit the lifecycle table does not lis
 
   await updateImpState(ctx.db, imp.id, { reason: 'failed', state: 'error' });
 
-  expect(
+  await expect(
     updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
   ).rejects.toMatchObject({
     code: 'INVALID_STATE',
@@ -1100,7 +1100,7 @@ test.each([
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
   );
 
-  expect(updateImpMove(ctx.db, imp.id, to)).rejects.toThrow(
+  await expect(updateImpMove(ctx.db, imp.id, to)).rejects.toThrow(
     `imp ${imp.id}: the move mark cannot go from ${change}`,
   );
 
@@ -1122,7 +1122,7 @@ test.each([
 
     await createImp(ctx.db, buildMockNewImp({ ...base, ...row.first, slot: 0 }));
 
-    expect(
+    await expect(
       createImp(ctx.db, buildMockNewImp({ ...base, ...row.second, slot: 1, ip: '10.66.0.3' })),
     ).rejects.toMatchObject({
       name: 'ImpClashError',
@@ -1213,7 +1213,7 @@ test('#createImpInFreeSlot refuses a named slot that a ticket live on the databa
     buildMockMoveTicketRow({ slot: 1, issued_at: 1_700_000_000_000, stream_by: 1_700_000_060_000 }),
   );
 
-  expect(
+  await expect(
     createImpInFreeSlot(
       ctx.db,
       {

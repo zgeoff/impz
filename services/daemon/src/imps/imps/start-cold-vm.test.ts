@@ -465,7 +465,8 @@ test('it fails a create whose clone fails before any restore', async () => {
 
   const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
 
-  expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(creating).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+
   expect(ctx.fake.restorePlans).toBeEmpty();
 });
 

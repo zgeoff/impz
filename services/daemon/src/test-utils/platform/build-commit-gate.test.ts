@@ -47,7 +47,7 @@ test('it hands the held transaction’s result to its caller after release', asy
 
   gate.release();
 
-  expect(held).resolves.toBe('updated');
+  await expect(held).resolves.toBe('updated');
 });
 
 test('it lets a transaction that only reads the table finish', async () => {

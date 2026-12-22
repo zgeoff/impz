@@ -62,7 +62,8 @@ test('it fails the body and aborts its request when a read waits for the whole d
   const [timer] = ctx.timers.readWaiting();
 
   timer?.fire();
-  expect(reading).rejects.toThrow('no byte arrived');
+
+  await expect(reading).rejects.toThrow('no byte arrived');
 
   await Promise.allSettled([reading]);
 

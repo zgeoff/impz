@@ -40,7 +40,7 @@ test('it refuses a second artifact with the same storage key', async () => {
 
   await ctx.insertArtifact('img-1', 'key-1');
 
-  expect(ctx.insertArtifact('img-2', 'key-1')).rejects.toThrow();
+  await expect(ctx.insertArtifact('img-2', 'key-1')).rejects.toThrow();
 });
 
 test('it refuses an artifact with no id', async () => {
@@ -51,7 +51,7 @@ test('it refuses an artifact with no id', async () => {
     VALUES (NULL, 'image', 'key-1', 'ready', '["disk"]', 1, 1, 1)
   `.execute(ctx.db);
 
-  expect(inserted).rejects.toThrow();
+  await expect(inserted).rejects.toThrow();
 });
 
 test.each([
@@ -65,7 +65,7 @@ test.each([
     VALUES ('img-1', 'image', 'key-1', 'ready', ${row.parts}, 1, 1, 1)
   `.execute(ctx.db);
 
-  expect(inserted).rejects.toThrow();
+  await expect(inserted).rejects.toThrow();
 });
 
 test('it refuses an artifact whose meta is not JSON', async () => {
@@ -76,7 +76,7 @@ test('it refuses an artifact whose meta is not JSON', async () => {
     VALUES ('img-1', 'image', 'key-1', 'ready', '["disk"]', '{broken', 1, 1, 1)
   `.execute(ctx.db);
 
-  expect(inserted).rejects.toThrow();
+  await expect(inserted).rejects.toThrow();
 });
 
 test('it accepts an artifact whose meta is JSON', async () => {
@@ -107,7 +107,7 @@ test('it refuses a second tag with the same scope and name', async () => {
       ctx.db,
     );
 
-  expect(repeated).rejects.toThrow();
+  await expect(repeated).rejects.toThrow();
 });
 
 test.each([{ scope: 'anything' }, { scope: 'imp:' }, { scope: 'imps:a' }, { scope: '' }])(
@@ -122,7 +122,7 @@ test.each([{ scope: 'anything' }, { scope: 'imp:' }, { scope: 'imps:a' }, { scop
         ctx.db,
       );
 
-    expect(inserted).rejects.toThrow();
+    await expect(inserted).rejects.toThrow();
   },
 );
 
@@ -138,7 +138,7 @@ test.each([{ scope: 'images' }, { scope: 'boot' }, { scope: 'imp:imp-a' }])(
         ctx.db,
       );
 
-    expect(inserted).resolves.toBeDefined();
+    await expect(inserted).resolves.toBeDefined();
   },
 );
 
@@ -150,7 +150,7 @@ test('it refuses a holder that names no artifact', async () => {
       ctx.db,
     );
 
-  expect(orphaned).rejects.toThrow();
+  await expect(orphaned).rejects.toThrow();
 });
 
 test('it refuses a repeat of a holder', async () => {
@@ -167,7 +167,7 @@ test('it refuses a repeat of a holder', async () => {
       ctx.db,
     );
 
-  expect(repeated).rejects.toThrow();
+  await expect(repeated).rejects.toThrow();
 });
 
 test.each([{ holder: 'someone' }, { holder: 'imp:' }, { holder: 'op:x' }])(
@@ -182,7 +182,7 @@ test.each([{ holder: 'someone' }, { holder: 'imp:' }, { holder: 'op:x' }])(
         ctx.db,
       );
 
-    expect(inserted).rejects.toThrow();
+    await expect(inserted).rejects.toThrow();
   },
 );
 
@@ -195,5 +195,5 @@ test('it refuses an artifact row that a tag still names', async () => {
     ctx.db,
   );
 
-  expect(sql`DELETE FROM artifacts WHERE id = 'img-1'`.execute(ctx.db)).rejects.toThrow();
+  await expect(sql`DELETE FROM artifacts WHERE id = 'img-1'`.execute(ctx.db)).rejects.toThrow();
 });

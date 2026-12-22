@@ -442,7 +442,7 @@ test('it returns a failed pull in the builder as the client error', async () => 
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage('busybox:nope', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('busybox:nope', 'box')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'the pull of busybox:nope in the builder failed: Error response from daemon: manifest unknown',
@@ -494,7 +494,7 @@ test("it returns a registry's refusal of a pull in the builder as the client err
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage('private.test/x:1', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('private.test/x:1', 'box')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('requested access to the resource is denied'),
   });
@@ -545,7 +545,7 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
 
   await adding.catch(() => {});
 
-  expect(adding).rejects.toMatchObject({
+  await expect(adding).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message:
       'the pull of busybox:nope in the builder failed: Error response from daemon: manifest unknown',
@@ -603,7 +603,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('IMP_BUILD_IMAGE_MAX_MIB'),
   });
@@ -654,7 +654,7 @@ test('it leaves no builder, row or work directory after an export over the limit
 
   await adding.catch(() => {});
 
-  expect(adding).rejects.toMatchObject({
+  await expect(adding).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining('IMP_BUILD_IMAGE_MAX_MIB'),
   });
@@ -780,7 +780,7 @@ test('it ends the pull in the builder, and the builder, when the client goes', a
 
   client.abort(new Error('the client went'));
 
-  expect(adding).rejects.toThrowWithMessage(Error, 'the client went');
+  await expect(adding).rejects.toThrowWithMessage(Error, 'the client went');
 
   const imps = await listImps(ctx.db);
   const box = await readImageByName(ctx.db, 'box');
@@ -834,7 +834,7 @@ test.each([
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage(ref, 'box')).rejects.toMatchObject({
+  await expect(images.addImage(ref, 'box')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.stringContaining(problem),
   });
@@ -883,7 +883,7 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage('busybox:1.37', 'box')).rejects.toThrowWithMessage(
+  await expect(images.addImage('busybox:1.37', 'box')).rejects.toThrowWithMessage(
     Error,
     /is larger than the whole RAM budget \(16384 MiB\)/v,
   );
@@ -995,7 +995,7 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage('busybox', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('busybox', 'box')).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
     message: expect.toInclude('not enough 2 MiB pages'),
   });
@@ -1122,7 +1122,9 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage('busybox', 'box')).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  await expect(images.addImage('busybox', 'box')).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+  });
 });
 
 test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give the builder image', async () => {
@@ -1160,7 +1162,7 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
+  await expect(images.addImage('busybox:1.37', 'box')).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringContaining(`impd cannot add its builder image ${config.build.image}`),
   });
@@ -1205,7 +1207,7 @@ test('it asks the registry only for the builder image config when it cannot give
 
   await adding.catch(() => {});
 
-  expect(adding).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  await expect(adding).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
 
   const imps = await listImps(ctx.db);
 
@@ -1450,7 +1452,7 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
     limit.abort(new DOMException('The operation timed out.', 'TimeoutError'));
   }
 
-  expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: `impd cannot add its builder image ${image} (IMP_BUILD_IMAGE) from its registry, so no image add or build can run: the fetch did not finish in 0.3 s`,
   });
@@ -1517,7 +1519,8 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
 
   await ensuring.catch(() => {});
 
-  expect(ensuring).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+  await expect(ensuring).rejects.toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+
   expect(ctx.ociFetch.readCalls()).toStrictEqual([`config ${config.build.image}`]);
 });
 
@@ -1661,7 +1664,7 @@ test('it stops the wait of a caller that goes, and the fetch it shared goes on f
 
   client.abort(new Error('the client went'));
 
-  expect(leaving).rejects.toThrowWithMessage(Error, 'the client went');
+  await expect(leaving).rejects.toThrowWithMessage(Error, 'the client went');
 
   await staying;
 
@@ -1739,7 +1742,7 @@ test('it names the error of a step after the fetch that fails past the limit, no
 
   mkfs.fail('no space left on device');
 
-  expect(ensuring).rejects.toMatchObject({
+  await expect(ensuring).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: expect.stringMatching(/^(?!.*the fetch did not finish).*no space left on device/sv),
   });
@@ -1943,7 +1946,7 @@ test('it leaves no new row and no rootfs when a template takes the name during a
 
   aliased.resolve(null);
 
-  expect(adding).rejects.toThrowWithMessage(
+  await expect(adding).rejects.toThrowWithMessage(
     Error,
     'image box is a template; make it again from an imp, or pick another name',
   );
@@ -2021,7 +2024,7 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
 
   await Promise.allSettled([adding]);
 
-  expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(adding).rejects.toMatchObject({ code: 'CONFLICT' });
 
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
@@ -2077,7 +2080,7 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
     guard: () => Promise.reject(buildCredentialGoneError()),
   });
 
-  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([adding]);
 
@@ -2136,7 +2139,7 @@ test('#addImage runs its one check after the platform probe and before the pull,
     },
   });
 
-  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([adding]);
 

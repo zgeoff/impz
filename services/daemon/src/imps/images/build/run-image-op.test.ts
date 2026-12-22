@@ -173,7 +173,7 @@ test('it sends progress every 15 s through work silent for 400 s', async () => {
   );
 });
 
-test('it throws the failure through the stream and records what was thrown', () => {
+test('it throws the failure through the stream and records what was thrown', async () => {
   const records: unknown[] = [];
 
   const failure = new Error('pull denied');
@@ -190,7 +190,8 @@ test('it throws the failure through the stream and records what was thrown', () 
     }),
   );
 
-  expect(collected).rejects.toBe(failure);
+  await expect(collected).rejects.toBe(failure);
+
   expect(records).toStrictEqual([failure]);
 });
 
@@ -232,7 +233,7 @@ test('it writes the audit row of work the client left once the work ends', async
 
   done.resolve(buildMockImage());
 
-  expect(recorded.promise).resolves.toBeNull();
+  await expect(recorded.promise).resolves.toBeNull();
 });
 
 test('it stops the keepalive timer once the work ends', async () => {
@@ -584,8 +585,8 @@ test('it throws a failed add through the stream with a code that keeps its messa
 
   await adding.catch(() => {});
 
-  expect(adding).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
-  expect(adding).rejects.not.toThrow('no space left on device');
+  await expect(adding).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
+  await expect(adding).rejects.not.toThrow('no space left on device');
 });
 
 test('it audits a failed streamed add with its code', async () => {
@@ -604,7 +605,7 @@ test('it audits a failed streamed add with its code', async () => {
 
   const stream = await harness.client.images.addStream({ ref: 'busybox:1.37' });
 
-  expect(Array.fromAsync(stream)).rejects.toThrow();
+  await expect(Array.fromAsync(stream)).rejects.toThrow();
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(harness.db, null, 100, null);
@@ -629,7 +630,7 @@ test('it refuses a streamed add to a read token and audits the refusal', async (
   const reader = harness.buildClient(made.secret);
   const adding = reader.images.addStream({ ref: 'busybox:1.37' });
 
-  expect(adding).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(adding).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(harness.db, null, 100, null);
@@ -652,7 +653,7 @@ test('it refuses a streamed build to a read token and audits the refusal', async
   const reader = harness.buildClient(made.secret);
   const building = reader.images.buildStream({ contextDir: '/srv/ctx', name: 'web' });
 
-  expect(building).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(building).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   const calls = await waitFor(async () => {
     const rows = await listApiCalls(harness.db, null, 100, null);
@@ -732,7 +733,7 @@ test('it ends a streamed build from a directory that fails inside impd with the 
 
   const events = await harness.client.images.buildStream({ contextDir, name: 'web' });
 
-  expect(Array.fromAsync(events)).rejects.toMatchObject({
+  await expect(Array.fromAsync(events)).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
     message: 'docker create in the builder: no space left on device',
   });
@@ -873,7 +874,7 @@ test('it stops the builder build of a plain build whose client goes', async () =
 
   client.abort();
 
-  expect(building).rejects.toThrow();
+  await expect(building).rejects.toThrow();
 
   const closed = await waitFor(() => {
     expect(build.closed).toBeTrue();
@@ -915,7 +916,7 @@ test('it stops the builder pull of a plain add whose client goes, and audits it'
 
   client.abort();
 
-  expect(adding).rejects.toThrow();
+  await expect(adding).rejects.toThrow();
 
   const outcomes = await waitFor(async () => {
     const rows = await listApiCalls(harness.db, null, 100, null);

@@ -27,7 +27,10 @@ test('it rejects with the client’s error when the server refuses the login', a
     password: 'wrong',
   });
 
-  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
 });
 
 test('it ends the client when the test finishes', async () => {

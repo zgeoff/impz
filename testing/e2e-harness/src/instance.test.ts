@@ -3,19 +3,19 @@ import { join } from 'node:path';
 import { CommandTimeoutError } from './command-timeout-error';
 import { runCommand } from './instance';
 
-test('#runCommand kills a command past its limit with a CommandTimeoutError, even when a child holds its output', () => {
+test('#runCommand kills a command past its limit with a CommandTimeoutError, even when a child holds its output', async () => {
   const running = runCommand(['bash', '-c', 'sleep 5; echo done'], { timeoutMs: 200 });
 
-  expect(running).rejects.toThrowWithMessage(
+  await expect(running).rejects.toThrowWithMessage(
     CommandTimeoutError,
     'bash -c sleep 5; echo done ran past its limit of 200 ms and was killed',
   );
 });
 
-test('#runCommand fails at its limit when a command exits but leaves a child that holds its output', () => {
+test('#runCommand fails at its limit when a command exits but leaves a child that holds its output', async () => {
   const running = runCommand(['bash', '-c', 'sleep 5 & exit 0'], { timeoutMs: 200 });
 
-  expect(running).rejects.toThrowWithMessage(
+  await expect(running).rejects.toThrowWithMessage(
     CommandTimeoutError,
     'bash -c sleep 5 & exit 0 ran past its limit of 200 ms and was killed',
   );

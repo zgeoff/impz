@@ -72,7 +72,7 @@ test('it rejects an abort before the socket connects with the stage connecting',
 
   abort.abort();
 
-  expect(connecting).rejects.toMatchObject({
+  await expect(connecting).rejects.toMatchObject({
     stage: 'connecting',
     elapsedMs: expect.toBeWithin(0, 5000),
   });

@@ -87,7 +87,7 @@ test('#openListener rejects with AGENT_OUTDATED for an agent from before agent f
     );
   });
 
-  expect(
+  await expect(
     openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' }),
   ).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
@@ -191,7 +191,7 @@ test('#openListener rejects with AGENT_OUTDATED for an agent from before reverse
     );
   });
 
-  expect(
+  await expect(
     openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 0 }),
   ).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
@@ -206,7 +206,7 @@ test('#openListener rejects when the agent closes the connection before it answe
     socket.end();
   });
 
-  expect(
+  await expect(
     openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' }),
   ).rejects.toThrowWithMessage(Error, 'agent closed the listen connection before it answered');
 });
@@ -244,7 +244,7 @@ test('#openAccept rejects with NO_CONNECTION for a client that is gone', async (
     );
   });
 
-  expect(openAccept(dialStubAgent(ctx.vsockPath), 'ab', 7)).rejects.toMatchObject({
+  await expect(openAccept(dialStubAgent(ctx.vsockPath), 'ab', 7)).rejects.toMatchObject({
     code: 'NO_CONNECTION',
     detail: 'no waiting connection 7',
   });
@@ -255,7 +255,7 @@ test('#openListener names the guest and the listener answer when the agent never
 
   await startStubAgent(ctx.vsockPath, () => {});
 
-  expect(
+  await expect(
     openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' }, 1),
   ).rejects.toThrowWithMessage(Error, 'the agent sent no listener answer within 1 ms');
 });

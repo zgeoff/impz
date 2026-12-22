@@ -92,7 +92,7 @@ test('it reports a failed unmount, keeps the mounted dataset and still removes t
 
   ctx.fake.failOnce((command) => command.startsWith('umount -R'));
 
-  expect(ctx.stack.disposeAsync()).rejects.toMatchObject({
+  await expect(ctx.stack.disposeAsync()).rejects.toMatchObject({
     error: {
       message: `zfs destroy -R ${dataset.root} exited 1: cannot destroy '${dataset.root}': dataset is busy`,
     },

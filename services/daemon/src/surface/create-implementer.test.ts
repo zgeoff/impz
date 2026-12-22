@@ -41,7 +41,7 @@ test('it runs a procedure whose metadata lets the caller in', async () => {
 
   const procedure = ctx.implementer.system.info.handler(handler);
 
-  expect(
+  await expect(
     call(procedure, undefined, {
       context: { principal: buildMockPrincipal(), ends: null },
       path: ['system', 'info'],
@@ -62,7 +62,7 @@ test('it refuses a procedure without access metadata at a path the contract rule
 
   const stripped = new Procedure({ ...implemented['~orpc'], meta: {} });
 
-  expect(
+  await expect(
     call(stripped, undefined, {
       context: { principal: buildMockPrincipal(), ends: null },
       path: ['system', 'info'],
@@ -90,7 +90,8 @@ test('it reads the imp a call names once for the access check, the builder refus
 
   await outcome.catch(() => null);
 
-  expect(outcome).rejects.toThrow();
+  await expect(outcome).rejects.toThrow();
+
   expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 });
 
@@ -114,7 +115,8 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
 
   await outcome.catch(() => null);
 
-  expect(outcome).rejects.toThrow();
+  await expect(outcome).rejects.toThrow();
+
   expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 
   expect(ctx.record).toHaveBeenCalledWith(
@@ -232,7 +234,7 @@ test('it records a fork whose source read failed, by its new name in the source 
     },
   );
 
-  expect(forking).rejects.toThrow();
+  await expect(forking).rejects.toThrow();
 
   await Promise.allSettled([forking]);
 
@@ -266,7 +268,7 @@ test('it records a fork whose source named by ID failed to read with no imp, not
     },
   );
 
-  expect(forking).rejects.toThrow();
+  await expect(forking).rejects.toThrow();
 
   await Promise.allSettled([forking]);
 
@@ -297,7 +299,7 @@ test('it records a destroy whose read of the imp failed once, by the project and
     },
   );
 
-  expect(destroying).rejects.toThrow();
+  await expect(destroying).rejects.toThrow();
 
   await Promise.allSettled([destroying]);
 
@@ -325,7 +327,7 @@ test('it records the refusal of an exec ticket whose credential went before the 
     { context: { principal: buildMockPrincipal(), ends: null }, path: ['exec', 'ticket'] },
   );
 
-  expect(calling).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(calling).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([calling]);
 
@@ -352,7 +354,7 @@ test('it records a failed create in the project its input names', async () => {
     },
   );
 
-  expect(creating).rejects.toThrow();
+  await expect(creating).rejects.toThrow();
 
   await Promise.allSettled([creating]);
 

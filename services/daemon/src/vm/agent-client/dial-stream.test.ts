@@ -86,7 +86,7 @@ test('it rejects with DIAL_FAILED when the agent cannot connect', async () => {
     );
   });
 
-  expect(
+  await expect(
     openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toMatchObject({
     code: 'DIAL_FAILED',
@@ -105,7 +105,7 @@ test('it rejects with AGENT_OUTDATED for an agent from before dial', async () =>
     );
   });
 
-  expect(
+  await expect(
     openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
@@ -117,7 +117,7 @@ test('it rejects when the agent closes the connection before it answers', async 
     socket.end();
   });
 
-  expect(
+  await expect(
     openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toThrowWithMessage(Error, 'agent closed the dial connection before it answered');
 });
@@ -129,7 +129,7 @@ test('it rejects when the agent sends output before it answers', async () => {
     socket.write(encodeFrame(FRAME_TYPES.stdout, new TextEncoder().encode('early')));
   });
 
-  expect(
+  await expect(
     openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toThrowWithMessage(Error, 'agent closed the dial connection before it answered');
 });
@@ -139,7 +139,7 @@ test('it rejects when the agent does not answer within the answer timeout', asyn
 
   await startStubAgent(ctx.vsockPath, () => {});
 
-  expect(
+  await expect(
     openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }, 1),
   ).rejects.toThrowWithMessage(Error, 'the agent sent no dial answer within 1 ms');
 });

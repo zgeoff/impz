@@ -242,7 +242,7 @@ test('#imps.create refuses a scoped caller the template an alias points at', asy
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'agent' });
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#imps.list shows a caller whose grant covers dev-* only the imps with no project that match', async () => {
@@ -277,7 +277,8 @@ test('#imps.list shows a token with an exec grant on one name only that imp, and
   const listed = await holder.imps.list();
 
   expect(listed.map((imp) => imp.name)).toStrictEqual(['dev-a']);
-  expect(holder.imps.get({ name: 'prod-a' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await expect(holder.imps.get({ name: 'prod-a' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('#imps.create refuses a scoped caller the template of an imp that another imp has since replaced', async () => {
@@ -293,7 +294,7 @@ test('#imps.create refuses a scoped caller the template of an imp that another i
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#imps.create refuses a scoped caller the template of an imp that no longer exists', async () => {
@@ -308,7 +309,7 @@ test('#imps.create refuses a scoped caller the template of an imp that no longer
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#imps.create makes an imp for a scoped caller from the template of an imp it may manage', async () => {
@@ -353,7 +354,7 @@ test('#imps.create refuses a network to a principal with read on every imp and m
     }),
   );
 
-  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test.each([
@@ -498,7 +499,7 @@ test('#imps.fork records a failed fork by its new name in the source project, no
     { context: { principal, ends: null }, path: ['imps', 'fork'] },
   );
 
-  expect(forking).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(forking).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   await Promise.allSettled([forking]);
 
@@ -545,7 +546,7 @@ test('#imps.destroy records the destroy of a project imp and a later call on it 
     { context: { principal, ends: null }, path: ['imps', 'destroy'] },
   );
 
-  expect(again).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  await expect(again).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   await Promise.allSettled([again]);
 
@@ -579,7 +580,7 @@ test('#imps.destroy names a project imp by its project and name when its ID no l
     { context: { principal, ends: null }, path: ['imps', 'destroy'] },
   );
 
-  expect(destroying).rejects.toMatchObject({
+  await expect(destroying).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'imp shop/pr-142 is no longer the imp with id 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
     data: { kind: 'imp', name: 'shop/pr-142', reason: 'id_changed' },
@@ -604,7 +605,7 @@ test.each([['shop/pr-142'], ['shop/missing']])(
       { context: { principal, ends: null }, path: ['imps', 'get'] },
     );
 
-    expect(getting).rejects.toMatchObject({
+    await expect(getting).rejects.toMatchObject({
       code: 'NOT_FOUND',
       message: `imp ${name} not found`,
       data: { kind: 'imp', name },
@@ -626,7 +627,10 @@ test('#imps.get fails a reference to no imp for a caller whose grants reach ever
     { context: { principal, ends: null }, path: ['imps', 'get'] },
   );
 
-  expect(getting).rejects.toMatchObject({ code: 'NOT_FOUND', data: { name: 'shop/missing' } });
+  await expect(getting).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { name: 'shop/missing' },
+  });
 });
 
 test('#imps.update takes one lock for the two references of one imp', async () => {
@@ -913,7 +917,7 @@ test('#imps.update decides a move to another project again on the grants its tok
 
   const updating = ctx.callUpdate(caller, { name: seeded.id, project: 'shop' });
 
-  expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   await Promise.allSettled([updating]);
 
@@ -1057,7 +1061,7 @@ test.each([
 
   await ctx.createTestImage('base-1');
 
-  expect(
+  await expect(
     ctx.client.imps.create({ name: row.name, image: 'base-1', project: 'shop' }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
@@ -1186,7 +1190,7 @@ test('#imps.update refuses a move into a project that holds the name, and change
     labels: { tier: 'web' },
   });
 
-  expect(
+  await expect(
     ctx.client.imps.update({ name: moving.id, project: 'shop', labels: { tier: 'db' } }),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 
@@ -1207,7 +1211,7 @@ test('#imps.update refuses a move that takes the host label of another imp, and 
 
   const moving = await ctx.client.imps.create({ name: 'pr-142', image: 'base-1' });
 
-  expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
     code: 'CONFLICT',
     message: expect.stringContaining('would share its host label with imp pr-142--shop'),
   });
@@ -1231,7 +1235,7 @@ test.each([
 
   const moving = await ctx.client.imps.create({ name: row.name, image: 'base-1' });
 
-  expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
+  await expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 
@@ -1283,7 +1287,7 @@ test('#imps.update refuses a change when the imp changed its project after the a
 
   await holding;
 
-  expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
 
   await Promise.allSettled([updating]);
 
@@ -1330,7 +1334,7 @@ test('#imps.fork refuses a source that changed its labels after the access check
 
   await holding;
 
-  expect(forking).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(forking).rejects.toMatchObject({ code: 'CONFLICT' });
 
   await Promise.allSettled([forking]);
 
@@ -1386,7 +1390,7 @@ test('#imps.fork refuses a fork that names a null project from a caller who may 
 
   const forking = ctx.callFork(principal, { source: seeded.id, name: 'pr-143', project: null });
 
-  expect(forking).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(forking).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   await Promise.allSettled([forking]);
 

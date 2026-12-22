@@ -625,7 +625,7 @@ test('it refuses a move over a set when the sender has the setting off', async (
 
   const refused = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
-  expect(refused).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(refused).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 });
 
 test('it reports moveSets in the features of a host that has the setting on', async () => {
@@ -2052,7 +2052,7 @@ test('it refuses a move to a host name that no trust holds, and leaves the imp a
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: 'nowhere' });
 
-  expect(sending).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(sending).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   await Promise.allSettled([sending]);
 
@@ -2719,7 +2719,7 @@ test.each(
 
     await ctx.waitForCommitted(created.id);
 
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -2764,7 +2764,8 @@ test.each(
     await ctx.waitForCommitted(created.id);
 
     expect(ctx.commits).toStrictEqual(['dev']);
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -2983,7 +2984,7 @@ test.each(
 
     await ctx[row.settle](created.id);
 
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -3017,7 +3018,7 @@ test('it finishes the move when impd restarts after the outcome of the accept wa
     isDone: true,
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it commits the ticket on the ask after a restart that cut the accept, and again after a restart that cut the ask', async () => {
@@ -3062,7 +3063,7 @@ test('it commits the ticket on the ask after a restart that cut the accept, and 
     outcome: ticket?.outcome,
   }).toStrictEqual({ phaseAtAsk: 'committed', phase: 'committed', outcome: 'moved' });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it frees the imp and drops the copy when impd restarts after the outcome of an abort was written, before its reply', async () => {
@@ -3096,7 +3097,7 @@ test('it frees the imp and drops the copy when impd restarts after the outcome o
     outcomes: [{ outcome: 'aborted' }],
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test.each([
@@ -3167,7 +3168,8 @@ test.each([
   }).toStrictEqual({ atDeath: row.atDeath, outcome: 'moved', isDone: true });
 
   expect(ctx.commits).toStrictEqual(['dev']);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test.each([
@@ -3193,7 +3195,8 @@ test.each([
     const outcomes = await ctx.readOutcomes();
 
     expect(outcomes).toStrictEqual([{ outcome: row.outcome }]);
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 
@@ -3216,7 +3219,7 @@ test('it ends the move with one outcome when the last reply of its ask is lost a
     senderCalls: ['accept', 'ask', 'ask', 'done'],
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it frees the imp with one outcome when the last reply of its abort is lost once', async () => {
@@ -3235,7 +3238,8 @@ test('it frees the imp with one outcome when the last reply of its abort is lost
   const outcomes = await ctx.readOutcomes();
 
   expect(outcomes).toStrictEqual([{ outcome: 'aborted' }]);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it removes the imp of the sender once when the last reply of its done is lost and the receiver restarts', async () => {
@@ -3262,7 +3266,8 @@ test('it removes the imp of the sender once when the last reply of its done is l
   });
 
   expect(ctx.commits).toStrictEqual(['dev']);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it leaves the imp runnable on the sender alone when the last reply of the open is lost, and the receiver drops its ticket at its deadline', async () => {
@@ -3331,7 +3336,7 @@ test('it leaves the imp runnable on the sender alone when the last reply of the 
     outcomes: [],
   });
 
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it records one outcome when an accept reaches the sender only after the receiver restarted and asked', async () => {
@@ -3384,7 +3389,8 @@ test('it records one outcome when an accept reaches the sender only after the re
   });
 
   expect(ctx.commits).toStrictEqual(['dev']);
-  expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+  await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
 });
 
 test('it reports the ticket and the sender of the staged imp in the status of its imp on the receiver', async () => {
@@ -3756,7 +3762,7 @@ test('it aborts a move whose set names more artifacts than the bounded fetch lim
 
   const sending = ctx.sourceApp.client.moves.send({ name: 'dev', to: ctx.targetIssuer });
 
-  expect(sending).rejects.toThrow(/the move was aborted/v);
+  await expect(sending).rejects.toThrow(/the move was aborted/v);
 
   await Promise.allSettled([sending]);
 });
@@ -3824,7 +3830,8 @@ test.each(
     const received = await ctx.readCheckpointDisks('target', created.id);
 
     expect(received).toStrictEqual(sentCheckpoints);
-    expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
+
+    await expect(ctx.requireOneOwner('dev')).resolves.toBeUndefined();
   },
 );
 

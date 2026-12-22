@@ -221,7 +221,7 @@ test('it refuses a move that offers only a stream on a host that receives none, 
 
   const opened = ctx.open({ formats: ['zfs-stream'], streamBytes: 70_000_000 });
 
-  expect(opened).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  await expect(opened).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
 
   await opened.catch(() => {});
 
@@ -304,7 +304,7 @@ test('it refuses with a fixed text when the setting is off, and writes nothing',
 
   const opening = ctx.open();
 
-  expect(opening).rejects.toMatchObject({
+  await expect(opening).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'this host does not take moves over sets',
   });
@@ -324,7 +324,7 @@ test('it refuses a nonce that it saw before, and mints one ticket', async () => 
 
   const opening = ctx.open({}, 'same');
 
-  expect(opening).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await expect(opening).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
   await Promise.allSettled([opening]);
 
@@ -340,7 +340,7 @@ test('it mints no ticket and keeps no nonce when the signing key is gone before 
 
   const opening = ctx.open();
 
-  expect(opening).rejects.toMatchObject({
+  await expect(opening).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
     message: 'the key that signed this request is not trusted',
   });
@@ -402,7 +402,7 @@ test('it refuses a ninth open ticket of one sender', async () => {
 
   const opening = ctx.open();
 
-  expect(opening).rejects.toMatchObject({
+  await expect(opening).rejects.toMatchObject({
     code: 'TOO_MANY_REQUESTS',
     message: 'this host holds too many open moves',
   });
@@ -431,7 +431,7 @@ test('it refuses a thirty-third open ticket of the host, whoever sent the rest',
 
   const opening = ctx.open();
 
-  expect(opening).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
+  await expect(opening).rejects.toMatchObject({ code: 'TOO_MANY_REQUESTS' });
 
   await Promise.allSettled([opening]);
 
@@ -559,7 +559,7 @@ test('it refuses a warm move whose slot is past this host’s slots', async () =
 
   const opening = ctx.open({ warm: ctx.buildWarm({ slot: 8 }) });
 
-  expect(opening).rejects.toMatchObject({
+  await expect(opening).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: expect.stringMatching(/slot 8 is past/u),
   });
@@ -587,7 +587,7 @@ test('it refuses a warm move whose slot another live ticket holds, and writes no
 
   const opening = ctx.open({ warm: ctx.buildWarm({ slot: 3 }) });
 
-  expect(opening).rejects.toMatchObject({
+  await expect(opening).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     data: { refusal: 'warm' },
     message: expect.stringMatching(/slot 3.*is taken here/u),
@@ -605,7 +605,7 @@ test('it refuses a warm move on a host with no jail and namespace to restore the
 
   const opening = ctx.open({ warm: ctx.buildWarm() });
 
-  expect(opening).rejects.toMatchObject({
+  await expect(opening).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: expect.stringMatching(/jail and a namespace/u),
   });
@@ -626,7 +626,10 @@ test.each([
   const warm = { ...ctx.buildWarm(), ...row.change };
   const opening = ctx.open({ bytes: row.bytes, warm });
 
-  expect(opening).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', data: { refusal: 'warm' } });
+  await expect(opening).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    data: { refusal: 'warm' },
+  });
 
   await Promise.allSettled([opening]);
 });

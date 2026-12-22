@@ -81,7 +81,7 @@ test('#buildStubZfs refuses a full stream onto a dataset that exists', async () 
   const send = source.streams.readFrom(['zfs', 'send', 'tank/imp/a@one']);
   const received = target.streams.writeTo(['zfs', 'recv', '-u', 'cold/imp/a@one'], send.stdout);
 
-  expect(received).rejects.toThrowWithMessage(
+  await expect(received).rejects.toThrowWithMessage(
     Error,
     "cannot receive new filesystem stream: destination 'cold/imp/a' exists",
   );
@@ -105,7 +105,7 @@ test('#buildStubZfs refuses an incremental stream whose base is not the latest s
   const send = source.streams.readFrom(['zfs', 'send', '-i', 'tank/imp/a@one', 'tank/imp/a@two']);
   const received = target.streams.writeTo(['zfs', 'recv', '-u', 'cold/imp/a@two'], send.stdout);
 
-  expect(received).rejects.toThrowWithMessage(
+  await expect(received).rejects.toThrowWithMessage(
     Error,
     'cannot receive incremental stream: most recent snapshot of cold/imp/a does not match incremental source',
   );
@@ -135,7 +135,7 @@ test('#buildStubZfs refuses a clone stream without an origin', async () => {
 
   const received = target.streams.writeTo(['zfs', 'recv', '-u', 'cold/imp/a@cp'], send.stdout);
 
-  expect(received).rejects.toThrowWithMessage(
+  await expect(received).rejects.toThrowWithMessage(
     Error,
     'cannot receive: local origin for clone cold/imp/a does not exist',
   );
@@ -165,7 +165,7 @@ test('#buildStubZfs refuses a clone stream whose origin is not the stream base',
     send.stdout,
   );
 
-  expect(received).rejects.toThrowWithMessage(
+  await expect(received).rejects.toThrowWithMessage(
     Error,
     'cannot receive: local origin for clone cold/imp/a does not exist',
   );
@@ -180,18 +180,22 @@ test('#buildStubZfs refuses to send a snapshot that does not exist', () => {
   );
 });
 
-test('#buildStubZfs receives nothing from a stream that ends before its end record', () => {
+test('#buildStubZfs receives nothing from a stream that ends before its end record', async () => {
   const target = buildStubZfs({ root: 'cold/imp', rootDir: '/mnt/cold' });
 
   const input = new Blob([buildMockSendBegin(), '{"guid":"0199a","baseG']).stream();
 
   const received = target.streams.writeTo(['zfs', 'recv', '-u', 'cold/imp/a@one'], input);
 
-  expect(received).rejects.toThrowWithMessage(Error, 'cannot receive: the stream ended early');
+  await expect(received).rejects.toThrowWithMessage(
+    Error,
+    'cannot receive: the stream ended early',
+  );
+
   expect(target.listDatasets()).toStrictEqual(['cold/imp']);
 });
 
-test('#buildStubZfs commits a receive once the end record is in, though the input fails after', () => {
+test('#buildStubZfs commits a receive once the end record is in, though the input fails after', async () => {
   const target = buildStubZfs({ root: 'cold/imp', rootDir: '/mnt/cold' });
 
   const input = new ReadableStream<Uint8Array>({
@@ -206,6 +210,7 @@ test('#buildStubZfs commits a receive once the end record is in, though the inpu
 
   const received = target.streams.writeTo(['zfs', 'recv', '-u', 'cold/imp/a@one'], input);
 
-  expect(received).rejects.toThrowWithMessage(Error, 'ssh: connection reset');
+  await expect(received).rejects.toThrowWithMessage(Error, 'ssh: connection reset');
+
   expect(target.listSnapshots()).toStrictEqual(['cold/imp/a@one']);
 });
