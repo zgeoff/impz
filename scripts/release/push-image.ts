@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { $ } from 'bun';
 import { formatStepValues } from '../lib/format-step-values.ts';
 import { getStepEnv } from '../lib/get-step-env.ts';
+import { isPushRefused } from './is-push-refused.ts';
 import { parsePushedDigest } from './parse-pushed-digest.ts';
 
 // The digest comes from the push itself, so the attestation names exactly what this runner pushed. A step that sets DIGEST_FILE also gets the digest in that file, for a later job.
@@ -12,14 +13,19 @@ async function main(): Promise<void> {
   const pushTag = getStepEnv(process.env, 'PUSH_TAG');
   const outputs = getStepEnv(process.env, 'GITHUB_OUTPUT');
   const ref = `${image}:${pushTag}`;
+  const retrySeconds = Number(process.env['PUSH_RETRY_SECONDS'] ?? '15');
 
   if (builtTag !== pushTag) {
     await $`docker tag ${`${image}:${builtTag}`} ${ref}`;
   }
 
-  const pushed = await $`docker push ${ref}`.text();
+  const pushed = await runPush(ref, retrySeconds * 1000);
 
-  process.stdout.write(pushed);
+  if (pushed === null) {
+    process.exitCode = 1;
+
+    return;
+  }
 
   const digest = parsePushedDigest(pushed);
 
@@ -38,6 +44,40 @@ async function main(): Promise<void> {
   if (digestFile !== undefined && digestFile !== '') {
     mkdirSync(dirname(digestFile), { recursive: true });
     writeFileSync(digestFile, `${digest}\n`);
+  }
+}
+
+const PUSH_TRIES = 3;
+
+// docker push gives up on some passing registry errors, such as "unknown blob" for a layer it has
+// just uploaded, and a new push succeeds. Returns what the push printed, or null once it has failed
+// for good.
+async function runPush(ref: string, retryDelayMs: number): Promise<string | null> {
+  for (let attempt = 1; ; attempt += 1) {
+    const result = await $`docker push ${ref}`.nothrow().quiet();
+
+    const stdout = result.stdout.toString();
+    const stderr = result.stderr.toString();
+
+    process.stdout.write(stdout);
+    process.stderr.write(stderr);
+
+    if (result.exitCode === 0) {
+      return stdout;
+    }
+
+    // a workflow command ends at its first newline
+    const error = stderr.trim().replaceAll('\n', ' ') || `exit ${result.exitCode}`;
+
+    console.log(`::warning::try ${attempt} of ${PUSH_TRIES} to push ${ref} failed: ${error}`);
+
+    if (isPushRefused(stderr) || attempt === PUSH_TRIES) {
+      console.log(`::error::the push of ${ref} failed: ${error}`);
+
+      return null;
+    }
+
+    await Bun.sleep(retryDelayMs);
   }
 }
 
