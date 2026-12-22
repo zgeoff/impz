@@ -255,3 +255,48 @@ test('it calls nothing back once the caller closed it', async () => {
 
   expect(onEnd).not.toHaveBeenCalled();
 });
+
+test('it ends as failed when the caller fails to take the data', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const identity = readVmIdentity(paths);
+
+  invariant(identity);
+  writeVmIdentity(paths, { ...identity, agentVersion: '0.18.0' });
+
+  const agent = await startStubDialAgent(paths.vsockSocket, (asked) => `got ${asked}`);
+
+  onTestFinished(() => {
+    agent.close();
+  });
+
+  const ended = Promise.withResolvers<ForwardTunnelEnd>();
+
+  const tunnel = openForwardTunnel({
+    baseUrl: ctx.baseUrl,
+    token: ctx.token,
+    name: 'box',
+    port: 5432,
+    connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
+    onOpened: () => {
+      tunnel.send(new TextEncoder().encode('hello'));
+      tunnel.sendEof();
+    },
+    onData: () => Promise.reject(new Error('the disk is full')),
+    onEof: () => {},
+    onEnd: ended.resolve,
+  });
+
+  onTestFinished(() => {
+    tunnel.close();
+  });
+
+  const end = await ended.promise;
+
+  expect(end).toStrictEqual({ kind: 'failed', code: null, message: 'the disk is full' });
+});

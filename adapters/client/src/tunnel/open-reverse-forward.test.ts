@@ -251,3 +251,46 @@ test('it ends as closed with the code and reason of a tunnel impd closes as it r
     reason: 'impd is restarting',
   });
 });
+
+test('it closes a relay as lost when the caller fails to take its data', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.fake.agent.version = '0.18.0';
+
+  const box = await ctx.client.imps.create({ name: 'box' });
+
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
+    stack: ctx.stack,
+  });
+
+  const closed = Promise.withResolvers<boolean>();
+
+  const forward = openReverseForward({
+    baseUrl: ctx.url,
+    token: ctx.rootToken,
+    name: 'box',
+    guest: { network: 'unix', path: '/tmp/app.sock' },
+    connect: (url, headers) => new WebSocket(url, { headers: { ...headers } }),
+    onConnection: (accept) => {
+      const relay = accept({
+        onData: () => Promise.reject(new Error('the disk is full')),
+        onEof: () => {},
+        onClose: closed.resolve,
+      });
+
+      relay.send(new TextEncoder().encode('hello'));
+    },
+  });
+
+  onTestFinished(forward.stop);
+
+  await forward.listening;
+
+  ctx.agent.connect(3);
+
+  const isLost = await closed.promise;
+
+  expect(isLost).toBeTrue();
+});

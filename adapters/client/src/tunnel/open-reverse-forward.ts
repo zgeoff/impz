@@ -220,7 +220,15 @@ function openRelay(
   };
 
   const sendAck = async (data: Uint8Array): Promise<void> => {
-    await handlers.onData(data);
+    try {
+      await handlers.onData(data);
+    } catch {
+      ws.close(TUNNEL_CLOSE_NORMAL, 'local delivery failed');
+
+      stopRelay(true);
+
+      return;
+    }
 
     sendText({ type: 'ack', bytes: data.byteLength });
   };
@@ -263,10 +271,14 @@ function openRelay(
   });
 
   ws.addEventListener('message', (event) => {
+    if (state.done) {
+      return;
+    }
+
     if (event.data instanceof ArrayBuffer) {
       ignoreRejection(
         sendAck(new Uint8Array(event.data)),
-        'onData resolves once the socket takes or drops the data',
+        'a failure to take the data closes the relay as lost',
       );
 
       return;

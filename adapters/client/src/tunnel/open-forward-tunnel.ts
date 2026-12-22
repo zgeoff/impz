@@ -113,7 +113,17 @@ export function openForwardTunnel(options: Readonly<ForwardTunnelOptions>): Forw
   };
 
   const sendAck = async (data: Uint8Array): Promise<void> => {
-    await options.onData(data);
+    try {
+      await options.onData(data);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      ws.close(TUNNEL_CLOSE_NORMAL, 'local delivery failed');
+
+      stopTunnel({ kind: 'failed', code: null, message });
+
+      return;
+    }
 
     sendText({ type: 'ack', bytes: data.byteLength });
   };
@@ -158,7 +168,7 @@ export function openForwardTunnel(options: Readonly<ForwardTunnelOptions>): Forw
     if (event.data instanceof ArrayBuffer) {
       ignoreRejection(
         sendAck(new Uint8Array(event.data)),
-        'onData resolves once the socket takes or drops the data',
+        'a failure to take the data ends the tunnel as failed',
       );
 
       return;
