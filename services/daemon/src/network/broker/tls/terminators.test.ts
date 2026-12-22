@@ -1,9 +1,11 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { loadOrCreateBrokerCa } from './broker-ca';
 import type { LeafCertificate } from './broker-ca';
 import { createTerminators } from './terminators';
@@ -600,4 +602,60 @@ test('it leaves a connection that ended out of the prune', async () => {
   await terminators.prune(() => false);
 
   expect(close).not.toHaveBeenCalled();
+});
+
+test('it warns of a replaced server whose socket it cannot delete, and still cuts its requests when it stops', async () => {
+  const ctx = await setupTest();
+
+  const logs = captureImpdLogs();
+  const arrived = Promise.withResolvers<void>();
+
+  const terminators = createTerminators({
+    socketDir: join(ctx.directoryPath, 'run'),
+    issueLeaf: ctx.ca.issueLeaf,
+    isLeafDue: () => true,
+    createHandler: () => () => {
+      arrived.resolve();
+
+      return new Promise<Response>(() => {});
+    },
+  });
+
+  const socket = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    impProject: null,
+    host: 'api.github.com',
+  });
+
+  const request = fetch('https://api.github.com/x', {
+    unix: socket,
+    tls: { ca: [ctx.ca.certPem] },
+  });
+
+  await arrived.promise;
+
+  // a folder in the place of the socket fails its delete
+  rmSync(socket);
+  mkdirSync(socket);
+
+  await terminators.prune(() => true);
+
+  // one turn of the event loop, in which a server that is no longer tracked would be let go
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
+  rmSync(socket, { recursive: true });
+
+  await terminators.stop();
+
+  await expect(request).toReject();
+
+  await waitFor(() => {
+    expect(logs).toStrictEqual([
+      expect.toStartWith('WARNING impd.broker could not retire the listener for api.github.com: '),
+    ]);
+  });
 });

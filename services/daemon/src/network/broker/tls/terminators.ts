@@ -1,8 +1,10 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { getErrorMessage } from '@impz/shared';
 import { ignoreRejection } from '@zgeoff/std';
 import type { Server } from 'bun';
 import { NO_IDLE_TIMEOUT_S } from '../../../platform/http/no-idle-timeout-s';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { LeafCertificate } from './broker-ca';
 import { RELAY_SOCKET_HANDLER } from './relay-socket-handler';
 import type { RelayData } from './relay-socket-handler';
@@ -111,6 +113,17 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
     }
   };
 
+  const retireLogged = async (entry: Entry): Promise<void> => {
+    try {
+      await retire(entry);
+    } catch (error) {
+      getImpdLogger('broker').warning('could not retire the listener for {host}: {error}', {
+        host: entry.key.host,
+        error: getErrorMessage(error),
+      });
+    }
+  };
+
   const start = async (id: string, key: TerminatorKey): Promise<Entry> => {
     const leaf = await deps.issueLeaf(key.host);
 
@@ -135,9 +148,11 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
       stop: async (force) => {
         const drained = server.stop(force);
 
-        rmSync(socket, { force: true });
-
-        await drained;
+        try {
+          rmSync(socket, { force: true });
+        } finally {
+          await drained;
+        }
       },
     };
   };
@@ -193,10 +208,7 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
         } else if (deps.isLeafDue(entry.leaf)) {
           entries.delete(id);
 
-          ignoreRejection(
-            retire(entry),
-            'a socket file left behind goes with its folder at the next start',
-          );
+          ignoreRejection(retireLogged(entry), 'retireLogged logs the failure');
         }
       }
 
