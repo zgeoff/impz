@@ -212,7 +212,7 @@ test('it releases a held select when the test finishes', async () => {
       "  left.held = testDatabase.db.withPlugin(gate.plugin).selectFrom('artifact_tags').select('name').execute();",
       '  await gate.reached;',
       '});',
-      "test('it finds it released', () => { expect(left.held).resolves.toStrictEqual([]); });",
+      "test('it finds it released', async () => { await expect(left.held).resolves.toStrictEqual([]); });",
     ].join('\n'),
   );
 

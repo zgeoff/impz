@@ -175,7 +175,7 @@ test('it rejects', async () => {
 
   const stopping = stop();
 
-  expect(stopping).rejects.toThrow();
+  await expect(stopping).rejects.toThrow();
   await collector.stop(true);
   expect(paths).toContain('/v1/traces');
 });
@@ -219,7 +219,7 @@ test('it rejects', async () => {
 
   const stopping = stop();
 
-  expect(stopping).rejects.toThrow();
+  await expect(stopping).rejects.toThrow();
 });
 `,
   );
