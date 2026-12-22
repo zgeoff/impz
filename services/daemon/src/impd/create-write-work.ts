@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import { createBackgroundWork } from '@zgeoff/std';
 import type { BackgroundWork } from '@zgeoff/std';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
+import { waitWithin } from '../platform/process/wait-within';
 
 // Owns the work that follows a database write, which stops first, so a later write starts none.
 export function createWriteWork(): BackgroundWork {
@@ -38,4 +39,31 @@ export async function stopBackground(
       unfinished: outcome.unfinished.join(', '),
     });
   }
+}
+
+interface StoppableOperations {
+  readonly stop: () => Promise<void>;
+}
+
+interface StopOperationsLimits {
+  readonly operationsMs: number;
+  readonly backgroundMs: number;
+}
+
+// The two waits share one step of the stop, which gets 10 s, so together they end within it and the
+// names of unfinished work reach the log.
+const STOP_OPERATIONS_LIMITS: StopOperationsLimits = { operationsMs: 4000, backgroundMs: 5000 };
+
+// An operation can take the whole step to stop, or never stop, so the background work stops after
+// `operationsMs` at the latest. The step still waits for the operations after that.
+export async function stopOperations(
+  operations: StoppableOperations,
+  background: Pick<BackgroundWork, 'stop'>,
+  limits: StopOperationsLimits = STOP_OPERATIONS_LIMITS,
+): Promise<void> {
+  const stopping = operations.stop();
+
+  await waitWithin(stopping, limits.operationsMs);
+  await stopBackground(background, limits.backgroundMs);
+  await stopping;
 }

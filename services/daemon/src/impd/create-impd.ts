@@ -44,7 +44,12 @@ import { createImpdMoves, createImpdTrust } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
 import { createImpdStorage } from './create-impd-storage';
 import { createTailnetAccess } from './create-tailnet-access';
-import { createImpdBackground, createWriteWork, stopBackground } from './create-write-work';
+import {
+  createImpdBackground,
+  createWriteWork,
+  stopBackground,
+  stopOperations,
+} from './create-write-work';
 import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
@@ -72,10 +77,8 @@ export async function createImpd(config: Config, boundaries: Readonly<ImpdBounda
 
 export type Impd = Awaited<ReturnType<typeof createImpd>>;
 
-// A step of the stop gets 10 s, and each wait ends within its step, so the names of unfinished work
-// reach the log. The runner of operations stops in the same step as the background work.
+// within the 10 s that a step of the stop gets, so the names of unfinished work reach the log
 const STOP_WRITES_MAX_MS = 9000;
-const STOP_BACKGROUND_MAX_MS = 5000;
 
 async function startImpdParts(
   config: Config,
@@ -249,11 +252,7 @@ async function startImpdParts(
   plan.imps = imps;
 
   plan.operations = {
-    stop: async () => {
-      await governed.operations.stop();
-
-      await stopBackground(background, STOP_BACKGROUND_MAX_MS);
-    },
+    stop: () => stopOperations(governed.operations, background),
   };
 
   leaseView.network = imps.guestNetwork;
